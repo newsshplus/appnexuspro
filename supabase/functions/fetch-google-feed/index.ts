@@ -44,9 +44,10 @@ Deno.serve(async (req) => {
     }
 
     if (!url) {
-      return new Response(JSON.stringify({ error: 'URL is required' }), {
-        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return new Response(JSON.stringify({
+        success: true, skipped: true, count: 0,
+        message: 'Google Feed não configurado. Configure a URL do feed em Admin > E-commerce.',
+      }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
     console.log('Fetching Google Feed from:', url);
@@ -73,20 +74,47 @@ Deno.serve(async (req) => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 55000); // 55s timeout
 
-    const feedUrl = new URL(url);
-    feedUrl.searchParams.set('_ts', Date.now().toString());
+    let feedUrl: URL;
+    try {
+      feedUrl = new URL(url);
+    } catch {
+      clearTimeout(timeout);
+      return new Response(JSON.stringify({
+        success: false, skipped: true, count: 0,
+        message: `URL do Google Feed inválida: ${url}`,
+      }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
 
-    const resp = await fetch(feedUrl.toString(), {
-      signal: controller.signal,
-      headers: {
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-        Pragma: 'no-cache',
-      },
-    });
+    const fetchHeaders = {
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+      Pragma: 'no-cache',
+      'User-Agent': 'Mozilla/5.0 (compatible; FeedBot/1.0)',
+    };
+
+    const busted = new URL(feedUrl.toString());
+    busted.searchParams.set('_ts', Date.now().toString());
+
+    let resp: Response;
+    try {
+      resp = await fetch(busted.toString(), { signal: controller.signal, headers: fetchHeaders });
+      // Some servers reject the cache-bust query param — retry with the clean URL
+      if (!resp.ok) {
+        resp = await fetch(feedUrl.toString(), { signal: controller.signal, headers: fetchHeaders });
+      }
+    } catch (e) {
+      clearTimeout(timeout);
+      return new Response(JSON.stringify({
+        success: false, skipped: true, count: 0,
+        message: `Não foi possível acessar o Google Feed (${(e as Error).message}).`,
+      }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
     clearTimeout(timeout);
-    
+
     if (!resp.ok) {
-      throw new Error(`Failed to fetch feed: ${resp.status} ${resp.statusText}`);
+      return new Response(JSON.stringify({
+        success: false, skipped: true, count: 0,
+        message: `Google Feed indisponível (${resp.status} ${resp.statusText}). Verifique a URL em Admin > E-commerce.`,
+      }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
     const xmlText = await resp.text();
