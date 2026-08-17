@@ -8,7 +8,7 @@ select cron.schedule(
   $$
   select
     net.http_post(
-      url := 'https://qaddatkxglftlkpercix.supabase.co/functions/v1/sync-ai-models',
+      url := 'https://xbrvrhfluzpslhnebbqv.supabase.co/functions/v1/sync-ai-models',
       headers := '{"Content-Type": "application/json", "Authorization": "Bearer ' || current_setting('app.settings.service_role_key') || '"}'::jsonb
     ) as request_id;
   $$

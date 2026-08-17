@@ -16,7 +16,7 @@ SELECT cron.schedule(
   '0 * * * *',
   $$
   SELECT net.http_post(
-    url := 'https://qaddatkxglftlkpercix.supabase.co/functions/v1/system-auto-sync',
+    url := 'https://xbrvrhfluzpslhnebbqv.supabase.co/functions/v1/system-auto-sync',
     headers := '{"Content-Type":"application/json","Authorization":"Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFhZGRhdGt4Z2xmdGxrcGVyY2l4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM0MTI4NTQsImV4cCI6MjA4ODk4ODg1NH0.A0ZNaGYDUU2IPsMFas7yF_Fydi_Uaz2OX-xznd5t5OQ","apikey":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFhZGRhdGt4Z2xmdGxrcGVyY2l4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM0MTI4NTQsImV4cCI6MjA4ODk4ODg1NH0.A0ZNaGYDUU2IPsMFas7yF_Fydi_Uaz2OX-xznd5t5OQ"}'::jsonb,
     body := '{"source":"cron","syncAll":true,"force":true}'::jsonb
   ) AS request_id;
