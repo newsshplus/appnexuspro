@@ -134,7 +134,6 @@ const ConfiguracoesPage = () => {
       const { data: result, error } = await supabase.functions.invoke("update-user", {
         method: "POST",
         body: {
-        body: JSON.stringify({
           user_id: user?.id,
           password: newPassword,
           self_password_change: true,

@@ -488,13 +488,13 @@ const AdminPage = () => {
       const { data, error } = await supabase.functions.invoke("create-user", {
         method: "POST",
         body: {
-        body: JSON.stringify({
           email: newEmail,
           password: newPassword,
           full_name: newName,
           role: newRole,
           menu_permissions: Object.entries(newPerms).map(([menu_key, allowed]) => ({ menu_key, allowed })),
           seller_name: newSellerName || null,
+          category_ids: newCategoryIds,
         },
       });
       if (error) throw error;

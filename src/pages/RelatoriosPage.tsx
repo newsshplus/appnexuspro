@@ -1593,7 +1593,7 @@ const RelatoriosPage = () => {
                     <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-2">
                       <Sparkles className="w-4 h-4 text-accent" />Análise Inteligente (IA)
                     </h3>
-                     <div className="flex flex-wrap items-end gap-2">
+                      <div className="flex flex-wrap items-end gap-2">
                       <div>
                         <label className="text-[9px] font-mono text-muted-foreground uppercase block mb-0.5">Comparar com</label>
                         <div className="flex flex-wrap items-center gap-2">
