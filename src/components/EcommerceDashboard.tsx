@@ -107,12 +107,18 @@ const EcommerceDashboard = () => {
     let hasMore = true;
 
     try {
+      // Sincroniza primeiro o catálogo para ter estoque atualizado
+      const { data: catData, error: catError } = await supabase.functions.invoke("magento-products", {
+        body: { fetchAll: true, pageSize: 1000 }
+      });
+      if (catError) throw catError;
+
       while (hasMore && currentPage <= 20) { 
         const { data, error } = await supabase.functions.invoke("magento-sync-orders", {
           body: { 
             startDate: `${filterYear}-01-01`,
             currentPage: currentPage,
-            maxPages: 2 // Reduced per batch to avoid timeout, but the loop handles it
+            maxPages: 5 // Aumentado para 5 páginas por lote para maior velocidade
           }
         });
 
@@ -125,7 +131,7 @@ const EcommerceDashboard = () => {
         if (hasMore) {
           toast({ 
             title: "Sincronizando...", 
-            description: `${totalSynced} pedidos processados até agora.` 
+            description: `${totalSynced} pedidos processados. Buscando mais...` 
           });
         }
       }
