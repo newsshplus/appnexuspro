@@ -53,8 +53,8 @@ export function useCachedData<T>(
       setError(null);
       
       // Save to persistent cache
-      setJsonCache(fullKey, fresh);
-      setCacheString(tsKey, String(Date.now()));
+      await setJsonCache(fullKey, fresh);
+      await setCacheString(tsKey, String(Date.now()));
       
       onSuccessRef.current?.(fresh);
     } catch (err: any) {
