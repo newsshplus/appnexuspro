@@ -1,0 +1,223 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.4"
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders })
+  }
+
+  try {
+    const supabase = createClient(
+      Deno.env.get('SUPABASE_URL') ?? '',
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+    )
+
+    const { data: settings, error: configError } = await supabase
+      .from('system_settings')
+      .select('key, value')
+      .in('key', ['magento_url', 'magento_username', 'magento_password', 'magento_access_token'])
+
+    const config: any = {}
+    settings?.forEach(s => config[s.key] = s.value)
+
+    if (configError || !config.magento_url || !config.magento_username || !config.magento_password) {
+      return new Response(
+        JSON.stringify({ error: 'Configuração do Magento não encontrada.' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
+
+    let baseUrl = config.magento_url
+    if (baseUrl.endsWith('/rest')) baseUrl = baseUrl.slice(0, -5)
+    else if (baseUrl.endsWith('/rest/')) baseUrl = baseUrl.slice(0, -6)
+    baseUrl = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl
+
+    let token = "";
+    if (config.magento_access_token) {
+      token = config.magento_access_token;
+      console.log("Using stored Magento integration token.");
+    } else {
+      const tokenResponse = await fetch(`${baseUrl}/rest/V1/integration/admin/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: config.magento_username, password: config.magento_password })
+      })
+
+      if (!tokenResponse.ok) {
+        return new Response(JSON.stringify({ error: 'Falha na autenticação com o Magento.' }), { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      }
+
+      token = await tokenResponse.json()
+    }
+
+
+    async function checkIsReturning(email: string, customerId?: string) {
+      if (!email && !customerId) return false;
+      const criteria = new URLSearchParams({ 'searchCriteria[pageSize]': '1' });
+      let groupIdx = 0;
+      if (email) {
+        criteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][field]`, 'customer_email');
+        criteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][value]`, email);
+        groupIdx++;
+      } else if (customerId) {
+        criteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][field]`, 'customer_id');
+        criteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][value]`, customerId);
+        groupIdx++;
+      }
+      criteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][field]`, 'status');
+      criteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][value]`, 'complete,processing');
+      criteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][condition_type]`, 'in');
+      
+      const response = await fetch(`${baseUrl}/rest/V1/orders?${criteria.toString()}`, {
+        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
+      });
+      if (response.ok) {
+        const data = await response.json();
+        return data.total_count > 0;
+      }
+      return false;
+    }
+
+    // 1. Fetch Active Quotes (Carts) - Sorted by updated_at DESC
+    const quoteCriteria = new URLSearchParams({
+      'searchCriteria[filter_groups][0][filters][0][field]': 'is_active',
+      'searchCriteria[filter_groups][0][filters][0][value]': '1',
+      'searchCriteria[sortOrders][0][field]': 'updated_at',
+      'searchCriteria[sortOrders][0][direction]': 'DESC',
+      'searchCriteria[pageSize]': '100' 
+    })
+    const quotesResponse = await fetch(`${baseUrl}/rest/V1/carts/search?${quoteCriteria.toString()}`, {
+      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
+    })
+
+    // 2. Fetch Orders - Sorted by created_at DESC
+    const now = new Date();
+    const twoDaysAgo = new Date(now.getTime() - (48 * 60 * 60 * 1000));
+    const thirtyDaysAgo = new Date(now.getTime() - (30 * 24 * 60 * 60 * 1000));
+    
+    const orderCriteria = new URLSearchParams({
+      'searchCriteria[filter_groups][0][filters][0][field]': 'status',
+      'searchCriteria[filter_groups][0][filters][0][value]': 'canceled,pending,pending_payment',
+      'searchCriteria[filter_groups][0][filters][0][condition_type]': 'in',
+      'searchCriteria[sortOrders][0][field]': 'created_at',
+      'searchCriteria[sortOrders][0][direction]': 'DESC',
+      'searchCriteria[pageSize]': '200'
+    })
+    
+    const ordersResponse = await fetch(`${baseUrl}/rest/V1/orders?${orderCriteria.toString()}`, {
+      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
+    })
+
+    const { items: quotes } = await quotesResponse.json()
+    const { items: orders } = await ordersResponse.json()
+    
+    const { data: sellers } = await supabase.from('user_roles').select('user_id').eq('role', 'user')
+    const syncedResults = []
+
+    // Process Quotes
+    for (const quote of (quotes || [])) {
+      try {
+        let phone = '', customerId = quote.customer_id || null, customerEmail = quote.customer_email, customerName = `${quote.customer_firstname || ''} ${quote.customer_lastname || ''}`.trim();
+        
+        if (customerId && customerId !== 0) {
+          const custRes = await fetch(`${baseUrl}/rest/V1/customers/${customerId}`, { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } })
+          if (custRes.ok) {
+            const custData = await custRes.json()
+            customerName = `${custData.firstname || ''} ${custData.lastname || ''}`.trim()
+            customerEmail = custData.email
+            if (custData.addresses?.length > 0) {
+              const mainAddr = custData.addresses.find((a: any) => a.default_billing || a.default_shipping) || custData.addresses[0]
+              phone = mainAddr.telephone || ''
+            }
+          }
+        } else {
+          const addrRes = await fetch(`${baseUrl}/rest/V1/carts/${quote.id}/billing-address`, { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } })
+          if (addrRes.ok) {
+            const addrData = await addrRes.json()
+            phone = addrData.telephone || ''
+            customerEmail = addrData.email || customerEmail
+            if (!customerName) customerName = `${addrData.firstname || ''} ${addrData.lastname || ''}`.trim()
+          }
+        }
+
+        if (!customerEmail && !phone) continue;
+        const isReturning = await checkIsReturning(customerEmail, customerId?.toString())
+        let assignedSellerId = (sellers && sellers.length > 0) ? sellers[Math.floor(Math.random() * sellers.length)].user_id : null;
+
+        const cartData = {
+          magento_quote_id: quote.id.toString(),
+          magento_customer_id: customerId?.toString() || null,
+          customer_email: customerEmail,
+          customer_name: customerName || (customerId ? 'Cliente Registrado' : 'Visitante'),
+          phone: phone,
+          total_value: quote.grand_total,
+          items_count: quote.items_count,
+          items: quote.items?.map((item: any) => ({ sku: item.sku, name: item.name, price: item.price, qty: item.qty || 0 })),
+          updated_at: quote.updated_at,
+          synced_at: new Date().toISOString(),
+          source_type: 'quote',
+          is_returning: isReturning
+        }
+        
+        const { data: existing } = await supabase.from('abandoned_carts').select('assigned_seller_id').eq('magento_quote_id', quote.id.toString()).maybeSingle()
+        if (!existing?.assigned_seller_id && assignedSellerId) (cartData as any).assigned_seller_id = assignedSellerId
+        
+        const { data, error } = await supabase.from('abandoned_carts').upsert(cartData, { onConflict: 'magento_quote_id' }).select().single()
+        if (!error) syncedResults.push(data)
+      } catch (e) { console.error(e); }
+    }
+
+    // Process Orders
+    for (const order of (orders || [])) {
+      try {
+        const orderDate = new Date(order.created_at);
+        const isPending = order.status === 'pending' || order.status === 'pending_payment';
+        const isCanceled = order.status === 'canceled';
+        
+        // Strict Filter Rule based on User Request
+        if (isPending && (orderDate > twoDaysAgo || orderDate < thirtyDaysAgo)) continue;
+        if (isCanceled && orderDate < thirtyDaysAgo) continue;
+
+        let phone = order.billing_address?.telephone || order.shipping_address?.telephone || '';
+        let customerName = `${order.customer_firstname || order.billing_address?.firstname || ''} ${order.customer_lastname || order.billing_address?.lastname || ''}`.trim();
+        let customerEmail = order.customer_email || order.billing_address?.email;
+
+        if (!customerEmail && !phone) continue;
+        const isReturning = await checkIsReturning(customerEmail, order.customer_id?.toString())
+        let assignedSellerId = (sellers && sellers.length > 0) ? sellers[Math.floor(Math.random() * sellers.length)].user_id : null;
+
+        const orderData = {
+          magento_quote_id: `ord-${order.increment_id || order.entity_id}`,
+          magento_customer_id: order.customer_id?.toString() || null,
+          magento_order_id: order.increment_id || order.entity_id.toString(),
+          customer_email: customerEmail,
+          customer_name: customerName || 'Cliente',
+          phone: phone,
+          total_value: order.grand_total,
+          items_count: order.total_item_count,
+          items: order.items?.map((item: any) => ({ sku: item.sku, name: item.name, price: item.price, qty: item.qty_ordered || 0 })),
+          updated_at: order.created_at, // Use created_at as reference for orders
+          synced_at: new Date().toISOString(),
+          source_type: 'order',
+          order_status: order.status,
+          is_returning: isReturning
+        }
+
+        const { data: existing } = await supabase.from('abandoned_carts').select('assigned_seller_id').eq('magento_quote_id', orderData.magento_quote_id).maybeSingle()
+        if (!existing?.assigned_seller_id && assignedSellerId) (orderData as any).assigned_seller_id = assignedSellerId
+
+        const { data, error } = await supabase.from('abandoned_carts').upsert(orderData, { onConflict: 'magento_quote_id' }).select().single()
+        if (!error) syncedResults.push(data)
+      } catch (e) { console.error(e); }
+    }
+
+    return new Response(JSON.stringify({ message: 'Sincronização concluída.', count: syncedResults.length }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+  } catch (error) {
+    return new Response(JSON.stringify({ error: error.message }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+  }
+})

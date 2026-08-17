@@ -1,0 +1,450 @@
+import { useState, useMemo, useEffect } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { toast } from "@/hooks/use-toast";
+import { motion } from "framer-motion";
+import { 
+  BarChart3, 
+  Package, 
+  TrendingUp, 
+  AlertTriangle, 
+  RefreshCw, 
+  Loader2, 
+  Brain,
+  History,
+  ShoppingCart,
+  Users,
+  Search,
+  ArrowUpRight,
+  ArrowDownRight,
+  Clock,
+  CheckCircle,
+  DollarSign,
+  Download,
+  Filter,
+  FileText,
+  Mail,
+  Zap,
+  LayoutGrid,
+  CreditCard,
+  Monitor
+} from "lucide-react";
+import {
+  AreaChart, Area, BarChart, Bar, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell, LineChart, Line, Legend
+} from "recharts";
+import EcommerceHealth from "./EcommerceHealth";
+import { Input } from "./ui/input";
+import { format } from "date-fns";
+import { ptBR } from "date-fns/locale";
+
+const COLORS = ["#0ea5e9", "#f43f5e", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899"];
+
+const EcommerceDashboard = () => {
+  const [activeTab, setActiveTab] = useState("health");
+  const [syncing, setSyncing] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [orders, setOrders] = useState<any[]>([]);
+  const [forecasts, setForecasts] = useState<any[]>([]);
+  const [searchTerms, setSearchTerms] = useState<any[]>([]);
+  
+  const [productReports, setProductReports] = useState<any[]>([]);
+  // couponsUsage removido: agregação centralizada em useCouponPerformance (hooks/useCouponPerformance)
+  const [loading, setLoading] = useState(true);
+  
+  const [filterYear, setFilterYear] = useState(new Date().getFullYear());
+  const [filterMonth, setFilterMonth] = useState(new Date().getMonth());
+  const [filterDay, setFilterMonthDay] = useState<string>("all");
+  const [abandonedCustomerType, setAbandonedCustomerType] = useState<"all" | "registered" | "guest">("all");
+  const [cartMinTotal, setCartMinTotal] = useState<string>("");
+  const [cartMaxTotal, setCartMaxTotal] = useState<string>("");
+  const [skuFilter, setSkuFilter] = useState("");
+
+  const fetchDashboardData = async () => {
+    setLoading(true);
+    try {
+      const monthStr = String(filterMonth + 1).padStart(2, '0');
+      let startDateStr = `${filterYear}-${monthStr}-01`;
+      const lastDay = new Date(filterYear, filterMonth + 1, 0).getDate();
+      let endDateStr = `${filterYear}-${monthStr}-${String(lastDay).padStart(2, '0')}`;
+      
+      if (filterDay !== "all") {
+        const day = String(filterDay).padStart(2, '0');
+        const month = String(filterMonth + 1).padStart(2, '0');
+        startDateStr = `${filterYear}-${month}-${day}`;
+        endDateStr = `${filterYear}-${month}-${day}`;
+      }
+
+      const [ordersRes, forecastsRes, searchRes, prodRes] = await Promise.all([
+        supabase.from("magento_orders").select("*").gte("order_date", `${startDateStr}T00:00:00`).lte("order_date", `${endDateStr}T23:59:59`).order("order_date", { ascending: false }),
+        supabase.from("ecommerce_ai_forecasts").select("*"),
+        supabase.from("magento_search_terms").select("*").gte("report_date", startDateStr).lte("report_date", endDateStr).order("uses_count", { ascending: false }).limit(20),
+        supabase.from("magento_product_reports").select("*").gte("report_date", startDateStr).lte("report_date", endDateStr),
+      ]);
+
+      if (ordersRes.data) setOrders(ordersRes.data);
+      if (forecastsRes.data) setForecasts(forecastsRes.data);
+      if (searchRes.data) setSearchTerms(searchRes.data);
+
+      if (prodRes.data) setProductReports(prodRes.data);
+    } catch (err: any) {
+      toast({ title: "Erro ao carregar dados", description: err.message, variant: "destructive" });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchDashboardData();
+  }, [filterYear, filterMonth, filterDay]);
+
+  const syncMagento = async () => {
+    setSyncing(true);
+    let totalSynced = 0;
+    let currentPage = 1;
+    let hasMore = true;
+
+    try {
+      while (hasMore && currentPage <= 20) { // Limit to 20 batches (100 pages) to avoid infinite loop
+        const { data, error } = await supabase.functions.invoke("magento-sync-orders", {
+          body: { 
+            startDate: `${filterYear}-01-01`,
+            currentPage: currentPage
+          }
+        });
+
+        if (error) throw error;
+        
+        totalSynced += data.count;
+        hasMore = data.hasMore;
+        currentPage = data.nextPage;
+
+        if (hasMore) {
+          toast({ 
+            title: "Sincronizando...", 
+            description: `${totalSynced} pedidos processados até agora.` 
+          });
+        }
+      }
+
+      toast({ title: "Sincronização concluída", description: `${totalSynced} pedidos atualizados.` });
+      fetchDashboardData();
+    } catch (err: any) {
+      toast({ title: "Erro na sincronização", description: err.message, variant: "destructive" });
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+
+  const runAiAnalysis = async () => {
+    setAnalyzing(true);
+    try {
+      // Get inventory from health component (simplification for this draft)
+      const { data: { session } } = await supabase.auth.getSession();
+      const healthData = await supabase.functions.invoke("magento-products", {
+        body: { page: 1, pageSize: 100 },
+        headers: { Authorization: `Bearer ${session?.access_token}` },
+      });
+
+      const { data, error } = await supabase.functions.invoke("ecommerce-ai-analysis", {
+        body: { 
+          orders: orders.slice(0, 200), 
+          inventory: healthData.data?.products?.slice(0, 100) || [],
+          settings: { forecast_days: 30 }
+        }
+      });
+
+      if (error) throw error;
+      
+      // Upsert forecasts to DB
+      if (data.forecasts) {
+        for (const f of data.forecasts) {
+          await supabase.from("ecommerce_ai_forecasts").upsert(f, { onConflict: 'sku' });
+        }
+      }
+      
+      toast({ title: "Análise IA Concluída", description: "Previsões de demanda atualizadas." });
+      fetchDashboardData();
+    } catch (err: any) {
+      toast({ title: "Erro na análise IA", description: err.message, variant: "destructive" });
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const totalSales = useMemo(() => orders.reduce((acc, o) => acc + Number(o.total_amount), 0), [orders]);
+  const avgOrderValue = useMemo(() => orders.length > 0 ? totalSales / orders.length : 0, [orders, totalSales]);
+
+  // Chart data
+  const salesChartData = useMemo(() => {
+    const daily: Record<string, number> = {};
+    orders.forEach(o => {
+      const d = o.order_date.split("T")[0];
+      daily[d] = (daily[d] || 0) + Number(o.total_amount);
+    });
+    return Object.entries(daily)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, value]) => ({ date, value }));
+  }, [orders]);
+
+  const filteredForecasts = useMemo(() => {
+    if (!skuFilter) return forecasts;
+    const s = skuFilter.toLowerCase();
+    return forecasts.filter(f => f.sku.toLowerCase().includes(s));
+  }, [forecasts, skuFilter]);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col xl:flex-row gap-4 justify-between items-stretch xl:items-center bg-card p-4 rounded-xl border border-border">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 flex-1">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1">Ano</label>
+            <select 
+              value={filterYear}
+              onChange={(e) => setFilterYear(Number(e.target.value))}
+              className="w-full px-3 py-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono focus:ring-1 focus:ring-primary outline-none transition-all"
+            >
+              {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1">Mês</label>
+            <select 
+              value={filterMonth}
+              onChange={(e) => setFilterMonth(Number(e.target.value))}
+              className="w-full px-3 py-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono focus:ring-1 focus:ring-primary outline-none transition-all"
+            >
+              {["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"].map((m, i) => <option key={i} value={i}>{m}</option>)}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1">Dia</label>
+            <select 
+              value={filterDay}
+              onChange={(e) => setFilterMonthDay(e.target.value)}
+              className="w-full px-3 py-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono focus:ring-1 focus:ring-primary outline-none transition-all"
+            >
+              <option value="all">Todos</option>
+              {Array.from({ length: 31 }, (_, i) => i + 1).map(d => (
+                <option key={d} value={String(d)}>{d}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2 mt-2 xl:mt-0">
+          <Button onClick={syncMagento} disabled={syncing} variant="outline" size="sm" className="gap-2 w-full sm:w-auto justify-center">
+            {syncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+            <span className="truncate">Sincronizar Magento</span>
+          </Button>
+          <Button onClick={runAiAnalysis} disabled={analyzing} size="sm" className="gap-2 w-full sm:w-auto justify-center bg-gradient-to-r from-violet-600 to-indigo-600">
+            {analyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Brain className="w-4 h-4" />}
+            <span className="truncate">Análise IA</span>
+          </Button>
+        </div>
+      </div>
+
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList className="bg-secondary/50 border border-border">
+          <TabsTrigger value="health" className="gap-2">
+            <TrendingUp className="w-4 h-4" /> E-commerce Health
+          </TabsTrigger>
+          <TabsTrigger value="overview" className="gap-2">
+            <BarChart3 className="w-4 h-4" /> Visão Geral
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="health" className="space-y-6 animate-in fade-in duration-500">
+          <EcommerceHealth />
+        </TabsContent>
+
+        <TabsContent value="overview" className="space-y-6 animate-in fade-in duration-500">
+          {(() => {
+            const statusStats = orders.reduce((acc: any, o) => {
+              const status = o.status || 'other';
+              acc[status] = (acc[status] || 0) + 1;
+              return acc;
+            }, {});
+
+            const platformStats = orders.reduce((acc: any, o) => {
+              const platform = o.source_platform || 'Site';
+              acc[platform] = (acc[platform] || 0) + 1;
+              return acc;
+            }, {});
+
+            const paymentStats = orders.reduce((acc: any, o) => {
+              const method = o.payment_method || 'N/A';
+              acc[method] = (acc[method] || 0) + 1;
+              return acc;
+            }, {});
+
+            return (
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <Card>
+                    <CardContent className="p-6">
+                      <p className="text-sm font-medium text-muted-foreground">Vendas Faturadas</p>
+                      <div className="text-2xl font-bold text-emerald-500">
+                        {totalSales.toLocaleString("pt-BR", {
+                          style: "currency",
+                          currency: "BRL",
+                        })}
+                      </div>
+                      <p className="text-[10px] text-muted-foreground mt-1">{orders.length} pedidos no período</p>
+                    </CardContent>
+                  </Card>
+                  {/* Status Summary */}
+                  <Card>
+                    <CardContent className="p-6">
+                      <p className="text-sm font-medium text-muted-foreground">Status do Pedido</p>
+                      <div className="mt-2 space-y-1">
+                        {Object.entries(statusStats).map(([status, count]: [string, any]) => (
+                          <div key={status} className="flex justify-between text-xs capitalize">
+                            <span className="text-muted-foreground">{status}</span>
+                            <span className="font-bold">{count}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                  {/* Platform Summary */}
+                  <Card>
+                    <CardContent className="p-6">
+                      <p className="text-sm font-medium text-muted-foreground">Plataforma</p>
+                      <div className="mt-2 space-y-1">
+                        {Object.entries(platformStats).map(([platform, count]: [string, any]) => (
+                          <div key={platform} className="flex justify-between text-xs">
+                            <span className="text-muted-foreground">{platform}</span>
+                            <span className="font-bold">{count}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                  {/* Payment Summary */}
+                  <Card>
+                    <CardContent className="p-6">
+                      <p className="text-sm font-medium text-muted-foreground">Método de pagamento</p>
+                      <div className="mt-2 space-y-1 overflow-auto max-h-24">
+                        {Object.entries(paymentStats).map(([method, count]: [string, any]) => (
+                          <div key={method} className="flex justify-between text-xs">
+                            <span className="text-muted-foreground truncate max-w-[100px]">{method}</span>
+                            <span className="font-bold">{count}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  <Card className="lg:col-span-2">
+                    <CardHeader>
+                      <CardTitle className="text-sm font-mono uppercase tracking-wider">Desempenho de Vendas (Diário)</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="h-[300px]">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <AreaChart data={salesChartData}>
+                            <defs>
+                              <linearGradient id="colorSales" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3}/>
+                                <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
+                              </linearGradient>
+                            </defs>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#374151" />
+                            <XAxis dataKey="date" stroke="#94a3b8" fontSize={10} />
+                            <YAxis stroke="#94a3b8" fontSize={10} tickFormatter={(v) => `R$${v}`} />
+                            <Tooltip contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: '#f8fafc' }} />
+                            <Area type="monotone" dataKey="value" stroke="#3b82f6" fillOpacity={1} fill="url(#colorSales)" strokeWidth={2} />
+                          </AreaChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-sm font-mono uppercase tracking-wider flex items-center gap-2">
+                         <LayoutGrid className="w-4 h-4" /> Distribuição por Canal
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="h-[300px]">
+                       <ResponsiveContainer width="100%" height="100%">
+                          <PieChart>
+                            <Pie
+                              data={Object.entries(platformStats).map(([name, value]) => ({ name, value }))}
+                              cx="50%"
+                              cy="50%"
+                              innerRadius={60}
+                              outerRadius={80}
+                              paddingAngle={5}
+                              dataKey="value"
+                            >
+                              {Object.entries(platformStats).map((_, index) => (
+                                <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                              ))}
+                            </Pie>
+                            <Tooltip contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px' }} />
+                            <Legend />
+                          </PieChart>
+                       </ResponsiveContainer>
+                    </CardContent>
+                  </Card>
+                </div>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-sm font-mono uppercase tracking-wider">Últimos Pedidos Detalhados</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="text-xs font-mono">Pedido</TableHead>
+                          <TableHead className="text-xs font-mono">Plataforma</TableHead>
+                          <TableHead className="text-xs font-mono">Pagamento</TableHead>
+                          <TableHead className="text-xs font-mono">Status</TableHead>
+                          <TableHead className="text-xs font-mono text-right">Total</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {orders.slice(0, 10).map(order => (
+                          <TableRow key={order.id}>
+                            <TableCell>
+                              <div className="font-bold text-xs">{order.customer_name}</div>
+                              <div className="text-[10px] text-muted-foreground">#{order.increment_id}</div>
+                            </TableCell>
+                            <TableCell className="text-xs">{order.source_platform || 'Site'}</TableCell>
+                            <TableCell className="text-xs">{order.payment_method || 'N/A'}</TableCell>
+                            <TableCell>
+                               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                 order.status === 'complete' || order.status === 'processing' ? 'bg-emerald-500/10 text-emerald-500' : 'bg-orange-500/10 text-orange-500'
+                               }`}>
+                                 {order.status}
+                               </span>
+                            </TableCell>
+                            <TableCell className="text-right font-mono text-xs font-bold">R$ {Number(order.total_amount).toFixed(2)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              </div>
+            );
+          })()}
+        </TabsContent>
+
+
+
+
+      </Tabs>
+    </div>
+  );
+};
+
+export default EcommerceDashboard;

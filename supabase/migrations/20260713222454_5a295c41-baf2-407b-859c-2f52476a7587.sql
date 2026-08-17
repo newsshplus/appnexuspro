@@ -1,0 +1,1 @@
+DELETE FROM public.sales_orders WHERE numero_pedido LIKE 'SHEET-1%' OR numero_pedido ~ '^SHEET-[0-9]{10,}-';

@@ -1,0 +1,54 @@
+import React, { createContext, useContext, useState, useCallback, useRef } from "react";
+
+interface SyncState {
+  active: boolean;
+  progress: number; // 0-100
+  label: string;
+  itemsProcessed: number;
+  itemsTotal: number;
+}
+
+interface SyncContextType {
+  sync: SyncState;
+  startSync: (label: string, total?: number) => void;
+  updateProgress: (pct: number, processed?: number) => void;
+  endSync: (message?: string) => void;
+}
+
+const defaultSync: SyncState = { active: false, progress: 0, label: "", itemsProcessed: 0, itemsTotal: 0 };
+
+const SyncContext = createContext<SyncContextType>({
+  sync: defaultSync,
+  startSync: () => {},
+  updateProgress: () => {},
+  endSync: () => {},
+});
+
+export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [sync, setSync] = useState<SyncState>(defaultSync);
+  const timerRef = useRef<ReturnType<typeof setTimeout>>();
+
+  const startSync = useCallback((label: string, total = 0) => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setSync({ active: true, progress: 5, label, itemsProcessed: 0, itemsTotal: total });
+  }, []);
+
+  const updateProgress = useCallback((pct: number, processed = 0) => {
+    setSync(prev => ({ ...prev, progress: Math.min(99, pct), itemsProcessed: processed || prev.itemsProcessed }));
+  }, []);
+
+  const endSync = useCallback((_message?: string) => {
+    setSync(prev => ({ ...prev, progress: 100 }));
+    timerRef.current = setTimeout(() => {
+      setSync(defaultSync);
+    }, 1500);
+  }, []);
+
+  return (
+    <SyncContext.Provider value={{ sync, startSync, updateProgress, endSync }}>
+      {children}
+    </SyncContext.Provider>
+  );
+};
+
+export const useSync = () => useContext(SyncContext);

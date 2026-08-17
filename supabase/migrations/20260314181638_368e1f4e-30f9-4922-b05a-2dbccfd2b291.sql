@@ -1,0 +1,1 @@
+ALTER TABLE public.seller_goals ADD COLUMN bonus_semanal numeric NOT NULL DEFAULT 0;

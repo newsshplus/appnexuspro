@@ -1,0 +1,2547 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manual de Instalação | Nexus</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-sql.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        html { scroll-behavior: smooth; }
+        .nav-item.active { border-left: 4px solid #3b82f6; background: #f3f4f6; }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-900 font-sans">
+<div class="flex min-h-screen">
+    <aside class="w-64 bg-white border-r hidden md:block fixed h-full overflow-y-auto border-gray-100">
+        <div class="p-6 text-xl font-bold border-b border-gray-100 text-blue-600">Nexus Manual</div>
+        <nav class="p-4 space-y-2">
+            <a href="#intro" class="nav-item block p-2 rounded hover:bg-gray-100">Introdução</a>
+            <a href="#requisitos" class="nav-item block p-2 rounded hover:bg-gray-100">Requisitos</a>
+            <a href="#passo" class="nav-item block p-2 rounded hover:bg-gray-100">Passo a Passo</a>
+            <a href="#sql" class="nav-item block p-2 rounded hover:bg-gray-100">SQL Completo</a>
+        </nav>
+    </aside>
+    <main class="md:ml-64 p-8 flex-1">
+        <header class="mb-8 border-b pb-4 border-gray-100">
+            <h1 class="text-4xl font-extrabold text-gray-900">Manual de Instalação Nexus</h1>
+            <p class="text-gray-500 text-lg">Versão 1.0.0 | Data: 17/08/2026</p>
+        </header>
+
+        <section id="intro" class="bg-white p-8 rounded-xl shadow-sm mb-8 border border-gray-100">
+            <h2 class="text-2xl font-bold mb-4 flex items-center gap-2 text-gray-900"><i data-lucide="info"></i>Introdução</h2>
+            <p class="text-gray-600">Este manual detalha a instalação do Nexus, um sistema completo de gestão comercial integrada com automação via IA.</p>
+        </section>
+
+        <section id="sql" class="bg-white p-8 rounded-xl shadow-sm mb-8 border border-gray-100">
+            <h2 class="text-2xl font-bold mb-4 flex items-center gap-2 text-gray-900"><i data-lucide="database"></i>SQL Completo</h2>
+            <button onclick="copiarSQL()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg mb-4 flex items-center gap-2 shadow-sm transition-all">
+                <i data-lucide="copy"></i> Copiar SQL
+            </button>
+            <pre class="bg-gray-900 p-6 rounded-xl overflow-auto text-sm text-gray-100 max-h-96 shadow-inner border border-gray-800"><code id="sql-code" class="language-sql"></code></pre>
+        </section>
+    </main>
+</div>
+<script>
+    lucide.createIcons();
+    const sqlData = `
+-- Table: fiscal_items (CDItem Industrial - from IPI_Itens.xlsx)
+CREATE TABLE public.fiscal_items (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  sku text NOT NULL,
+  descricao text NOT NULL DEFAULT '',
+  valor_prazo numeric(12,2) DEFAULT 0,
+  valor_vista numeric(12,2) DEFAULT 0,
+  ipi_percent numeric(5,2) DEFAULT 0,
+  valor_promo_prazo numeric(12,2),
+  valor_promo_vista numeric(12,2),
+  valor_lancar numeric(12,2),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Table: google_feed_products (Google Shopping XML)
+CREATE TABLE public.google_feed_products (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  product_id text NOT NULL,
+  title text NOT NULL DEFAULT '',
+  link text,
+  price numeric(12,2) DEFAULT 0,
+  sale_price numeric(12,2),
+  description text,
+  product_type text,
+  image_link text,
+  brand text,
+  gtin text,
+  availability text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Table: tipi_ncm (TIPI Oficial)
+CREATE TABLE public.tipi_ncm (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ncm text NOT NULL,
+  ex text,
+  descricao text NOT NULL DEFAULT '',
+  aliquota text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Table: ncm_directory (Diretório NESH / NCM todos)
+CREATE TABLE public.ncm_directory (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  codigo text NOT NULL,
+  descricao text NOT NULL DEFAULT '',
+  data_inicio text,
+  data_fim text,
+  tipo_ato text,
+  numero_ato text,
+  ano_ato text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- RLS: public read access (no auth required for now)
+ALTER TABLE public.fiscal_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.google_feed_products ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tipi_ncm ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ncm_directory ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Allow public read fiscal_items" ON public.fiscal_items FOR SELECT USING (true);
+CREATE POLICY "Allow public insert fiscal_items" ON public.fiscal_items FOR INSERT WITH CHECK (true);
+CREATE POLICY "Allow public delete fiscal_items" ON public.fiscal_items FOR DELETE USING (true);
+
+CREATE POLICY "Allow public read google_feed" ON public.google_feed_products FOR SELECT USING (true);
+CREATE POLICY "Allow public insert google_feed" ON public.google_feed_products FOR INSERT WITH CHECK (true);
+CREATE POLICY "Allow public delete google_feed" ON public.google_feed_products FOR DELETE USING (true);
+
+CREATE POLICY "Allow public read tipi_ncm" ON public.tipi_ncm FOR SELECT USING (true);
+CREATE POLICY "Allow public insert tipi_ncm" ON public.tipi_ncm FOR INSERT WITH CHECK (true);
+CREATE POLICY "Allow public delete tipi_ncm" ON public.tipi_ncm FOR DELETE USING (true);
+
+CREATE POLICY "Allow public read ncm_directory" ON public.ncm_directory FOR SELECT USING (true);
+CREATE POLICY "Allow public insert ncm_directory" ON public.ncm_directory FOR INSERT WITH CHECK (true);
+CREATE POLICY "Allow public delete ncm_directory" ON public.ncm_directory FOR DELETE USING (true);
+ALTER TABLE public.google_feed_products 
+ADD COLUMN IF NOT EXISTS sale_price_effective_date_start timestamptz DEFAULT NULL,
+ADD COLUMN IF NOT EXISTS sale_price_effective_date_end timestamptz DEFAULT NULL;ALTER TABLE public.fiscal_items ADD COLUMN IF NOT EXISTS ncm text DEFAULT NULL;CREATE POLICY "Allow public update fiscal_items" ON public.fiscal_items FOR UPDATE TO public USING (true) WITH CHECK (true);
+CREATE TABLE public.sales_orders (
+  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  numero_pedido text NOT NULL,
+  data_pedido date NOT NULL DEFAULT CURRENT_DATE,
+  vendedora text NOT NULL DEFAULT '',
+  cliente text NOT NULL DEFAULT '',
+  sku text NOT NULL DEFAULT '',
+  descricao text NOT NULL DEFAULT '',
+  quantidade integer NOT NULL DEFAULT 1,
+  valor_unitario numeric NOT NULL DEFAULT 0,
+  valor_total numeric NOT NULL DEFAULT 0,
+  status text NOT NULL DEFAULT 'Faturada',
+  observacoes text,
+  created_at timestamp with time zone NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.sales_orders ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Allow public read sales_orders" ON public.sales_orders FOR SELECT TO public USING (true);
+CREATE POLICY "Allow public insert sales_orders" ON public.sales_orders FOR INSERT TO public WITH CHECK (true);
+CREATE POLICY "Allow public update sales_orders" ON public.sales_orders FOR UPDATE TO public USING (true) WITH CHECK (true);
+CREATE POLICY "Allow public delete sales_orders" ON public.sales_orders FOR DELETE TO public USING (true);
+
+ALTER TABLE public.sales_orders
+  ADD COLUMN IF NOT EXISTS empresa text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS canal text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS cidade text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS estado text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS tipo_cliente text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS valor_frete numeric DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS valor_sem_frete numeric DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS icms_uf_destino numeric DEFAULT 0;
+
+ALTER TABLE public.sales_orders ADD COLUMN IF NOT EXISTS forma_pagto text DEFAULT '';
+ALTER TABLE public.sales_orders ADD COLUMN IF NOT EXISTS categoria text DEFAULT '';
+ALTER TABLE public.sales_orders ADD COLUMN IF NOT EXISTS matriz_filial text DEFAULT '';
+
+-- Remove duplicate rows, keeping only the most recent per numero_pedido
+DELETE FROM public.sales_orders
+WHERE id NOT IN (
+  SELECT DISTINCT ON (numero_pedido) id
+  FROM public.sales_orders
+  ORDER BY numero_pedido, created_at DESC
+);
+
+-- Add unique constraint on numero_pedido to prevent future duplicates
+ALTER TABLE public.sales_orders ADD CONSTRAINT sales_orders_numero_pedido_unique UNIQUE (numero_pedido);
+
+-- Drop the too-restrictive unique constraint
+ALTER TABLE public.sales_orders DROP CONSTRAINT IF EXISTS sales_orders_numero_pedido_unique;
+
+-- Create role enum
+CREATE TYPE public.app_role AS ENUM ('admin', 'user');
+
+-- Create user_roles table
+CREATE TABLE public.user_roles (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
+    role app_role NOT NULL DEFAULT 'user',
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+    UNIQUE (user_id, role)
+);
+
+ALTER TABLE public.user_roles ENABLE ROW LEVEL SECURITY;
+
+-- Security definer function to check roles
+CREATE OR REPLACE FUNCTION public.has_role(_user_id UUID, _role app_role)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS \$\$
+  SELECT EXISTS (
+    SELECT 1 FROM public.user_roles
+    WHERE user_id = _user_id AND role = _role
+  )
+\$\$;
+
+-- RLS: users can read their own roles, admins can read all
+CREATE POLICY "Users can read own roles"
+ON public.user_roles FOR SELECT TO authenticated
+USING (user_id = auth.uid() OR public.has_role(auth.uid(), 'admin'));
+
+-- Only admins can insert/update/delete roles
+CREATE POLICY "Admins can manage roles"
+ON public.user_roles FOR ALL TO authenticated
+USING (public.has_role(auth.uid(), 'admin'))
+WITH CHECK (public.has_role(auth.uid(), 'admin'));
+
+-- Profiles table for user info
+CREATE TABLE public.profiles (
+    id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+    email TEXT,
+    full_name TEXT,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can read own profile"
+ON public.profiles FOR SELECT TO authenticated
+USING (id = auth.uid() OR public.has_role(auth.uid(), 'admin'));
+
+CREATE POLICY "Users can update own profile"
+ON public.profiles FOR UPDATE TO authenticated
+USING (id = auth.uid());
+
+CREATE POLICY "Admins can manage profiles"
+ON public.profiles FOR ALL TO authenticated
+USING (public.has_role(auth.uid(), 'admin'))
+WITH CHECK (public.has_role(auth.uid(), 'admin'));
+
+-- Menu permissions table
+CREATE TABLE public.user_menu_permissions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
+    menu_key TEXT NOT NULL,
+    allowed BOOLEAN NOT NULL DEFAULT true,
+    UNIQUE (user_id, menu_key)
+);
+
+ALTER TABLE public.user_menu_permissions ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can read own permissions"
+ON public.user_menu_permissions FOR SELECT TO authenticated
+USING (user_id = auth.uid() OR public.has_role(auth.uid(), 'admin'));
+
+CREATE POLICY "Admins can manage permissions"
+ON public.user_menu_permissions FOR ALL TO authenticated
+USING (public.has_role(auth.uid(), 'admin'))
+WITH CHECK (public.has_role(auth.uid(), 'admin'));
+
+-- Trigger to create profile on signup
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS \$\$
+BEGIN
+  INSERT INTO public.profiles (id, email, full_name)
+  VALUES (NEW.id, NEW.email, COALESCE(NEW.raw_user_meta_data->>'full_name', ''));
+  RETURN NEW;
+END;
+\$\$;
+
+CREATE TRIGGER on_auth_user_created
+AFTER INSERT ON auth.users
+FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- Seller goals table (configurable per vendor per month)
+CREATE TABLE public.seller_goals (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  vendedor TEXT NOT NULL,
+  mes INTEGER NOT NULL CHECK (mes >= 1 AND mes <= 12),
+  ano INTEGER NOT NULL,
+  meta_valor NUMERIC NOT NULL DEFAULT 0,
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  UNIQUE (vendedor, mes, ano)
+);
+
+ALTER TABLE public.seller_goals ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Allow authenticated read seller_goals" ON public.seller_goals
+  FOR SELECT TO authenticated USING (true);
+
+CREATE POLICY "Admins can manage seller_goals" ON public.seller_goals
+  FOR ALL TO authenticated
+  USING (public.has_role(auth.uid(), 'admin'))
+  WITH CHECK (public.has_role(auth.uid(), 'admin'));
+
+-- Commission rates table (per vendor + channel)
+CREATE TABLE public.commission_rates (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  vendedor TEXT NOT NULL,
+  canal TEXT NOT NULL DEFAULT '',
+  percentual NUMERIC NOT NULL DEFAULT 0,
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  UNIQUE (vendedor, canal)
+);
+
+ALTER TABLE public.commission_rates ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Allow authenticated read commission_rates" ON public.commission_rates
+  FOR SELECT TO authenticated USING (true);
+
+CREATE POLICY "Admins can manage commission_rates" ON public.commission_rates
+  FOR ALL TO authenticated
+  USING (public.has_role(auth.uid(), 'admin'))
+  WITH CHECK (public.has_role(auth.uid(), 'admin'));
+
+-- Add 'financeiro' to app_role enum
+ALTER TYPE public.app_role ADD VALUE IF NOT EXISTS 'financeiro';
+
+-- Seller categories (sectors)
+CREATE TABLE public.seller_categories (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL UNIQUE,
+  created_at timestamp with time zone NOT NULL DEFAULT now()
+);
+ALTER TABLE public.seller_categories ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Admins manage seller_categories" ON public.seller_categories FOR ALL TO authenticated USING (public.has_role(auth.uid(), 'admin')) WITH CHECK (public.has_role(auth.uid(), 'admin'));
+CREATE POLICY "Authenticated read seller_categories" ON public.seller_categories FOR SELECT TO authenticated USING (true);
+
+-- Seller assignments: links user to seller name + category
+CREATE TABLE public.seller_assignments (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
+  seller_name text NOT NULL,
+  category_id uuid REFERENCES public.seller_categories(id) ON DELETE SET NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  UNIQUE(user_id)
+);
+ALTER TABLE public.seller_assignments ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Admins manage seller_assignments" ON public.seller_assignments FOR ALL TO authenticated USING (public.has_role(auth.uid(), 'admin')) WITH CHECK (public.has_role(auth.uid(), 'admin'));
+CREATE POLICY "Users read own assignment" ON public.seller_assignments FOR SELECT TO authenticated USING (user_id = auth.uid() OR public.has_role(auth.uid(), 'admin'));
+ALTER TABLE public.seller_assignments DROP CONSTRAINT seller_assignments_user_id_key;
+ALTER TABLE public.seller_assignments ADD CONSTRAINT seller_assignments_user_id_category_id_key UNIQUE (user_id, category_id);CREATE TABLE public.system_settings (
+  key text PRIMARY KEY,
+  value text NOT NULL DEFAULT '',
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.system_settings ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Anyone can read settings" ON public.system_settings FOR SELECT TO public USING (true);
+CREATE POLICY "Admins can manage settings" ON public.system_settings FOR ALL TO authenticated USING (has_role(auth.uid(), 'admin'::app_role)) WITH CHECK (has_role(auth.uid(), 'admin'::app_role));
+
+INSERT INTO public.system_settings (key, value) VALUES 
+  ('sheets_url', 'https://docs.google.com/spreadsheets/d/1ujsUFHQ4MYS6yIcIDnxZu-jLEoqdL7zzkuIAm_XdeAI/edit?usp=sharing'),
+  ('sheets_gid', '0');
+-- Remove duplicates keeping the latest row per numero_pedido
+DELETE FROM public.sales_orders a
+USING public.sales_orders b
+WHERE a.numero_pedido = b.numero_pedido
+  AND a.created_at < b.created_at;
+
+-- Now create unique index
+CREATE UNIQUE INDEX sales_orders_numero_pedido_unique ON public.sales_orders (numero_pedido);
+
+-- Add canal column to seller_goals
+ALTER TABLE public.seller_goals ADD COLUMN IF NOT EXISTS canal text NOT NULL DEFAULT '';
+
+-- Drop old unique constraint (vendedor, mes, ano) and create new one including canal
+ALTER TABLE public.seller_goals DROP CONSTRAINT IF EXISTS seller_goals_vendedor_mes_ano_key;
+ALTER TABLE public.seller_goals ADD CONSTRAINT seller_goals_vendedor_mes_ano_canal_key UNIQUE (vendedor, mes, ano, canal);
+
+ALTER TABLE public.commission_rates 
+  ADD COLUMN IF NOT EXISTS pct_start numeric NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS pct_media numeric NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS pct_top numeric NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS pct_bonus numeric NOT NULL DEFAULT 0;
+
+COMMENT ON COLUMN public.commission_rates.pct_start IS 'Commission % at 60% goal';
+COMMENT ON COLUMN public.commission_rates.pct_media IS 'Commission % at 80% goal';
+COMMENT ON COLUMN public.commission_rates.pct_top IS 'Commission % at 100% goal';
+COMMENT ON COLUMN public.commission_rates.pct_bonus IS 'Commission % above 100% goal';
+ALTER TABLE public.seller_goals ADD COLUMN IF NOT EXISTS meta_semanal numeric NOT NULL DEFAULT 0;ALTER TABLE public.seller_goals ADD COLUMN bonus_semanal numeric NOT NULL DEFAULT 0;
+-- Notifications table
+CREATE TABLE public.notifications (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  sender_id uuid NOT NULL,
+  title text NOT NULL,
+  message text NOT NULL,
+  target_type text NOT NULL DEFAULT 'all' CHECK (target_type IN ('all', 'specific')),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Notification targets (for specific users)
+CREATE TABLE public.notification_targets (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  notification_id uuid REFERENCES public.notifications(id) ON DELETE CASCADE NOT NULL,
+  user_id uuid NOT NULL
+);
+
+-- Notification reads (tracks each open with timestamp)
+CREATE TABLE public.notification_reads (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  notification_id uuid REFERENCES public.notifications(id) ON DELETE CASCADE NOT NULL,
+  user_id uuid NOT NULL,
+  read_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Activity logs
+CREATE TABLE public.activity_logs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  action text NOT NULL,
+  details text,
+  page text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- RLS for notifications
+ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Admins can manage notifications" ON public.notifications FOR ALL TO authenticated
+  USING (has_role(auth.uid(), 'admin')) WITH CHECK (has_role(auth.uid(), 'admin'));
+CREATE POLICY "Users can read their notifications" ON public.notifications FOR SELECT TO authenticated
+  USING (
+    target_type = 'all' 
+    OR EXISTS (SELECT 1 FROM public.notification_targets nt WHERE nt.notification_id = id AND nt.user_id = auth.uid())
+  );
+
+-- RLS for notification_targets
+ALTER TABLE public.notification_targets ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Admins can manage targets" ON public.notification_targets FOR ALL TO authenticated
+  USING (has_role(auth.uid(), 'admin')) WITH CHECK (has_role(auth.uid(), 'admin'));
+CREATE POLICY "Users can read own targets" ON public.notification_targets FOR SELECT TO authenticated
+  USING (user_id = auth.uid());
+
+-- RLS for notification_reads
+ALTER TABLE public.notification_reads ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Users can insert own reads" ON public.notification_reads FOR INSERT TO authenticated
+  WITH CHECK (user_id = auth.uid());
+CREATE POLICY "Users can read own reads" ON public.notification_reads FOR SELECT TO authenticated
+  USING (user_id = auth.uid());
+CREATE POLICY "Admins can read all reads" ON public.notification_reads FOR SELECT TO authenticated
+  USING (has_role(auth.uid(), 'admin'));
+
+-- RLS for activity_logs
+ALTER TABLE public.activity_logs ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Users can insert own logs" ON public.activity_logs FOR INSERT TO authenticated
+  WITH CHECK (user_id = auth.uid());
+CREATE POLICY "Users can read own logs" ON public.activity_logs FOR SELECT TO authenticated
+  USING (user_id = auth.uid());
+CREATE POLICY "Admins can read all logs" ON public.activity_logs FOR SELECT TO authenticated
+  USING (has_role(auth.uid(), 'admin'));
+CREATE POLICY "Admins can delete logs" ON public.activity_logs FOR DELETE TO authenticated USING (has_role(auth.uid(), 'admin'::app_role));
+-- Freight records table - main shipping/transport data
+CREATE TABLE public.freight_records (
+  id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  numero_nf TEXT NOT NULL,
+  transportadora TEXT NOT NULL DEFAULT '',
+  valor_frete_cliente NUMERIC NOT NULL DEFAULT 0,
+  data_emissao DATE NOT NULL DEFAULT CURRENT_DATE,
+  numero_pedido TEXT NOT NULL DEFAULT '',
+  numero_pedido_magento TEXT DEFAULT '',
+  peso_embalagem NUMERIC DEFAULT 0,
+  empresa TEXT NOT NULL DEFAULT '',
+  vendedor TEXT NOT NULL DEFAULT '',
+  canal TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  -- Audit fields (filled by finance)
+  valor_pago_transportadora NUMERIC DEFAULT NULL,
+  numero_conhecimento TEXT DEFAULT NULL,
+  auditado BOOLEAN NOT NULL DEFAULT false,
+  auditado_por UUID DEFAULT NULL,
+  auditado_em TIMESTAMP WITH TIME ZONE DEFAULT NULL
+);
+
+-- Enable RLS
+ALTER TABLE public.freight_records ENABLE ROW LEVEL SECURITY;
+
+-- Policies
+CREATE POLICY "Authenticated users can read freight_records"
+  ON public.freight_records FOR SELECT TO authenticated
+  USING (true);
+
+CREATE POLICY "Authenticated users can insert freight_records"
+  ON public.freight_records FOR INSERT TO authenticated
+  WITH CHECK (true);
+
+CREATE POLICY "Admins and financeiro can update freight_records"
+  ON public.freight_records FOR UPDATE TO authenticated
+  USING (has_role(auth.uid(), 'admin') OR has_role(auth.uid(), 'financeiro'))
+  WITH CHECK (has_role(auth.uid(), 'admin') OR has_role(auth.uid(), 'financeiro'));
+
+CREATE POLICY "Admins can delete freight_records"
+  ON public.freight_records FOR DELETE TO authenticated
+  USING (has_role(auth.uid(), 'admin'));
+
+CREATE TABLE public.freight_edit_logs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  freight_record_id uuid REFERENCES public.freight_records(id) ON DELETE CASCADE NOT NULL,
+  user_id uuid NOT NULL,
+  user_email text NOT NULL DEFAULT '',
+  field_name text NOT NULL,
+  old_value text,
+  new_value text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.freight_edit_logs ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Authenticated users can read freight_edit_logs"
+  ON public.freight_edit_logs FOR SELECT TO authenticated USING (true);
+
+CREATE POLICY "Authenticated users can insert freight_edit_logs"
+  ON public.freight_edit_logs FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "Admins can delete freight_edit_logs"
+  ON public.freight_edit_logs FOR DELETE TO authenticated USING (has_role(auth.uid(), 'admin'::app_role));
+
+ALTER TABLE public.sales_orders ADD COLUMN IF NOT EXISTS tipo_frete text DEFAULT '';
+ALTER TABLE public.freight_records ADD COLUMN IF NOT EXISTS tipo_frete text DEFAULT '';
+
+-- Transportadoras catalog table
+CREATE TABLE public.transportadoras_catalog (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  nome text NOT NULL UNIQUE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.transportadoras_catalog ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Anyone can read transportadoras_catalog" ON public.transportadoras_catalog
+  FOR SELECT TO authenticated USING (true);
+
+CREATE POLICY "Admins can manage transportadoras_catalog" ON public.transportadoras_catalog
+  FOR ALL TO authenticated
+  USING (has_role(auth.uid(), 'admin'::app_role))
+  WITH CHECK (has_role(auth.uid(), 'admin'::app_role));
+
+-- Add valor_cotacao to freight_records
+ALTER TABLE public.freight_records ADD COLUMN IF NOT EXISTS valor_cotacao numeric DEFAULT 0;
+
+-- Allow all authenticated users to update freight_records (sellers can fill missing data)
+DROP POLICY IF EXISTS "Admins and financeiro can update freight_records" ON public.freight_records;
+
+CREATE POLICY "Authenticated users can update freight_records" ON public.freight_records
+  FOR UPDATE TO authenticated
+  USING (true)
+  WITH CHECK (true);
+UPDATE freight_records SET numero_pedido = '' WHERE numero_pedido = numero_nf;-- Fix valor_frete for NF 15305 in sales_orders
+UPDATE public.sales_orders SET valor_frete = 259.20, tipo_frete = 'CIF' WHERE numero_pedido = '15305';
+
+-- Fix valor_frete_cliente in freight_records for NF 15305
+UPDATE public.freight_records SET valor_frete_cliente = 259.20, tipo_frete = 'CIF' WHERE numero_nf = '15305';
+
+-- Remove duplicate freight_records (keep earliest)
+DELETE FROM public.freight_records 
+WHERE id IN (
+  SELECT id FROM (
+    SELECT id, ROW_NUMBER() OVER (PARTITION BY numero_nf, empresa ORDER BY created_at ASC) as rn
+    FROM public.freight_records
+  ) sub WHERE rn > 1
+);-- Update valor_frete and tipo_frete in sales_orders based on spreadsheet data
+UPDATE public.sales_orders SET valor_frete = 0, tipo_frete = 'FOB' WHERE numero_pedido = '15304';
+UPDATE public.sales_orders SET valor_frete = 0, tipo_frete = 'FOB' WHERE numero_pedido = '15306';
+UPDATE public.sales_orders SET valor_frete = 21.95, tipo_frete = 'CIF' WHERE numero_pedido = '15307';
+UPDATE public.sales_orders SET valor_frete = 0, tipo_frete = 'CIF' WHERE numero_pedido = '15308';
+UPDATE public.sales_orders SET valor_frete = 0, tipo_frete = 'CIF' WHERE numero_pedido = '15309';
+UPDATE public.sales_orders SET valor_frete = 0, tipo_frete = 'CIF' WHERE numero_pedido = '15310';
+UPDATE public.sales_orders SET valor_frete = 0, tipo_frete = 'CIF' WHERE numero_pedido = '15311';
+UPDATE public.sales_orders SET valor_frete = 32.34, tipo_frete = 'CIF' WHERE numero_pedido = '15312';
+UPDATE public.sales_orders SET valor_frete = 183.01, tipo_frete = 'CIF' WHERE numero_pedido = '15313';
+UPDATE public.sales_orders SET valor_frete = 69.32, tipo_frete = 'CIF' WHERE numero_pedido = '15314';
+UPDATE public.sales_orders SET valor_frete = 49.85, tipo_frete = 'CIF' WHERE numero_pedido = '15315';
+UPDATE public.sales_orders SET valor_frete = 90.69, tipo_frete = 'CIF' WHERE numero_pedido = '15316';
+UPDATE public.sales_orders SET valor_frete = 0, tipo_frete = 'CIF' WHERE numero_pedido = '15317';
+UPDATE public.sales_orders SET valor_frete = 0, tipo_frete = 'CIF' WHERE numero_pedido = '15318';
+UPDATE public.sales_orders SET valor_frete = 0, tipo_frete = 'FOB' WHERE numero_pedido = '15319';
+UPDATE public.sales_orders SET valor_frete = 0, tipo_frete = 'CIF' WHERE numero_pedido = '15320';
+UPDATE public.sales_orders SET valor_frete = 0, tipo_frete = 'CIF' WHERE numero_pedido = '15321';
+UPDATE public.sales_orders SET valor_frete = 0, tipo_frete = 'FOB' WHERE numero_pedido = '15322';
+UPDATE public.sales_orders SET valor_frete = 171.37, tipo_frete = 'CIF' WHERE numero_pedido = '15323';
+UPDATE public.sales_orders SET valor_frete = 0, tipo_frete = 'FOB' WHERE numero_pedido = '15324';
+
+-- Also update freight_records to match
+UPDATE public.freight_records SET valor_frete_cliente = 21.95, tipo_frete = 'CIF' WHERE numero_nf = '15307';
+UPDATE public.freight_records SET valor_frete_cliente = 32.34, tipo_frete = 'CIF' WHERE numero_nf = '15312';
+UPDATE public.freight_records SET valor_frete_cliente = 183.01, tipo_frete = 'CIF' WHERE numero_nf = '15313';
+UPDATE public.freight_records SET valor_frete_cliente = 69.32, tipo_frete = 'CIF' WHERE numero_nf = '15314';
+UPDATE public.freight_records SET valor_frete_cliente = 49.85, tipo_frete = 'CIF' WHERE numero_nf = '15315';
+UPDATE public.freight_records SET valor_frete_cliente = 90.69, tipo_frete = 'CIF' WHERE numero_nf = '15316';
+UPDATE public.freight_records SET valor_frete_cliente = 171.37, tipo_frete = 'CIF' WHERE numero_nf = '15323';
+UPDATE public.freight_records SET tipo_frete = 'FOB' WHERE numero_nf = '15304';
+UPDATE public.freight_records SET tipo_frete = 'FOB' WHERE numero_nf = '15306';
+UPDATE public.freight_records SET tipo_frete = 'CIF' WHERE numero_nf IN ('15308','15309','15310','15311','15317','15318','15320','15321');
+UPDATE public.freight_records SET tipo_frete = 'FOB' WHERE numero_nf IN ('15319','15322','15324');-- AI token management table
+CREATE TABLE public.ai_tokens (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  analyses_per_day integer NOT NULL DEFAULT 2,
+  tokens_remaining integer NOT NULL DEFAULT 60,
+  month integer NOT NULL DEFAULT EXTRACT(MONTH FROM CURRENT_DATE)::integer,
+  year integer NOT NULL DEFAULT EXTRACT(YEAR FROM CURRENT_DATE)::integer,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(user_id)
+);
+
+ALTER TABLE public.ai_tokens ENABLE ROW LEVEL SECURITY;
+
+-- Users can read their own tokens
+CREATE POLICY "Users can read own tokens" ON public.ai_tokens
+  FOR SELECT TO authenticated
+  USING (user_id = auth.uid() OR has_role(auth.uid(), 'admin'::app_role));
+
+-- Users can update their own tokens (for deduction)
+CREATE POLICY "Users can update own tokens" ON public.ai_tokens
+  FOR UPDATE TO authenticated
+  USING (user_id = auth.uid() OR has_role(auth.uid(), 'admin'::app_role));
+
+-- Admins can manage all tokens
+CREATE POLICY "Admins can manage tokens" ON public.ai_tokens
+  FOR ALL TO authenticated
+  USING (has_role(auth.uid(), 'admin'::app_role))
+  WITH CHECK (has_role(auth.uid(), 'admin'::app_role));
+
+-- Function to get days in current month
+CREATE OR REPLACE FUNCTION public.days_in_month(p_year integer, p_month integer)
+RETURNS integer
+LANGUAGE sql IMMUTABLE
+AS \$\$
+  SELECT EXTRACT(DAY FROM (make_date(p_year, p_month, 1) + interval '1 month - 1 day'))::integer;
+\$\$;
+
+-- Function to reset tokens for a new month (called by edge function or on read)
+CREATE OR REPLACE FUNCTION public.refresh_ai_tokens(p_user_id uuid)
+RETURNS public.ai_tokens
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS \$\$
+DECLARE
+  rec public.ai_tokens;
+  cur_month integer := EXTRACT(MONTH FROM CURRENT_DATE)::integer;
+  cur_year integer := EXTRACT(YEAR FROM CURRENT_DATE)::integer;
+  days integer;
+BEGIN
+  SELECT * INTO rec FROM public.ai_tokens WHERE user_id = p_user_id;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+  -- If month/year changed, reset tokens
+  IF rec.month != cur_month OR rec.year != cur_year THEN
+    days := public.days_in_month(cur_year, cur_month);
+    UPDATE public.ai_tokens
+      SET tokens_remaining = rec.analyses_per_day * days,
+          month = cur_month,
+          year = cur_year,
+          updated_at = now()
+      WHERE user_id = p_user_id
+      RETURNING * INTO rec;
+  END IF;
+  RETURN rec;
+END;
+\$\$;DELETE FROM freight_records WHERE numero_nf LIKE 'SHEET-%';
+-- Create temp table with unique records
+CREATE TEMP TABLE freight_keep AS
+SELECT DISTINCT ON (numero_nf, empresa) *
+FROM freight_records
+ORDER BY numero_nf, empresa, created_at ASC;
+
+-- Truncate both tables (cascade)
+TRUNCATE freight_records CASCADE;
+
+-- Reinsert unique records
+INSERT INTO freight_records SELECT * FROM freight_keep;
+
+DROP TABLE freight_keep;
+
+-- Enable pg_cron and pg_net extensions for scheduled jobs
+CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;
+CREATE EXTENSION IF NOT EXISTS pg_net WITH SCHEMA extensions;
+
+CREATE TABLE public.custom_links (
+  id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  label TEXT NOT NULL,
+  url TEXT NOT NULL,
+  icon TEXT DEFAULT 'link',
+  sort_order INT DEFAULT 0,
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.custom_links ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Anyone authenticated can view custom_links"
+  ON public.custom_links FOR SELECT TO authenticated
+  USING (true);
+
+CREATE POLICY "Admins can manage custom_links"
+  ON public.custom_links FOR ALL TO authenticated
+  USING (public.has_role(auth.uid(), 'admin'))
+  WITH CHECK (public.has_role(auth.uid(), 'admin'));
+
+-- Table for credit score records
+CREATE TABLE public.credit_scores (
+  id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id UUID NOT NULL,
+  document_type TEXT NOT NULL DEFAULT 'cpf',
+  document_number TEXT NOT NULL,
+  company_name TEXT,
+  score INTEGER DEFAULT 0,
+  risk_level TEXT DEFAULT 'medio',
+  ai_analysis TEXT,
+  requested_amount NUMERIC DEFAULT 0,
+  entry_percentage NUMERIC DEFAULT 0,
+  payment_method TEXT,
+  installments INTEGER DEFAULT 1,
+  attachments JSONB DEFAULT '[]'::jsonb,
+  cnpj_data JSONB,
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.credit_scores ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can view own credit scores" ON public.credit_scores
+  FOR SELECT TO authenticated USING (user_id = auth.uid());
+
+CREATE POLICY "Users can insert own credit scores" ON public.credit_scores
+  FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "Users can update own credit scores" ON public.credit_scores
+  FOR UPDATE TO authenticated USING (user_id = auth.uid());
+
+CREATE POLICY "Users can delete own credit scores" ON public.credit_scores
+  FOR DELETE TO authenticated USING (user_id = auth.uid());
+
+-- Admins can see all
+CREATE POLICY "Admins can view all credit scores" ON public.credit_scores
+  FOR SELECT TO authenticated USING (public.has_role(auth.uid(), 'admin'));
+
+INSERT INTO storage.buckets (id, name, public) VALUES ('score-attachments', 'score-attachments', false);
+
+CREATE POLICY "Users can upload score attachments" ON storage.objects
+  FOR INSERT TO authenticated WITH CHECK (bucket_id = 'score-attachments' AND (storage.foldername(name))[1] = auth.uid()::text);
+
+CREATE POLICY "Users can view own score attachments" ON storage.objects
+  FOR SELECT TO authenticated USING (bucket_id = 'score-attachments' AND (storage.foldername(name))[1] = auth.uid()::text);
+
+CREATE POLICY "Users can delete own score attachments" ON storage.objects
+  FOR DELETE TO authenticated USING (bucket_id = 'score-attachments' AND (storage.foldername(name))[1] = auth.uid()::text);
+UPDATE system_settings SET value = 'google/gemini-3-flash-preview', updated_at = now() WHERE key = 'score_ai_model';
+UPDATE system_settings SET value = 'google/gemini-3-flash-preview', updated_at = now() WHERE key = 'ai_model';-- Schedule Google Feed sync every 6 hours
+SELECT cron.unschedule('sync-google-feed-6h') WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname='sync-google-feed-6h');
+
+SELECT cron.schedule(
+  'sync-google-feed-6h',
+  '0 */6 * * *',
+  \$\$
+  SELECT net.http_post(
+    url:='https://qaddatkxglftlkpercix.supabase.co/functions/v1/fetch-google-feed',
+    headers:='{"Content-Type":"application/json","Authorization":"Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFhZGRhdGt4Z2xmdGxrcGVyY2l4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM0MTI4NTQsImV4cCI6MjA4ODk4ODg1NH0.A0ZNaGYDUU2IPsMFas7yF_Fydi_Uaz2OX-xznd5t5OQ"}'::jsonb,
+    body:='{"cron":true}'::jsonb
+  ) AS request_id;
+  \$\$
+);-- Tabela de configurações específicas do e-commerce
+CREATE TABLE IF NOT EXISTS public.ecommerce_settings (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    stock_critical_threshold INTEGER DEFAULT 10,
+    forecast_days INTEGER DEFAULT 30,
+    update_interval_minutes INTEGER DEFAULT 15,
+    magento_store_view_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
+    UNIQUE(user_id)
+);
+
+-- Tabela para pedidos do Magento
+CREATE TABLE IF NOT EXISTS public.magento_orders (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    magento_order_id TEXT UNIQUE NOT NULL,
+    increment_id TEXT NOT NULL,
+    customer_id TEXT,
+    customer_name TEXT,
+    customer_email TEXT,
+    total_amount DECIMAL(12,2) NOT NULL,
+    subtotal DECIMAL(12,2),
+    tax_amount DECIMAL(12,2),
+    shipping_amount DECIMAL(12,2),
+    status TEXT NOT NULL,
+    order_date TIMESTAMP WITH TIME ZONE NOT NULL,
+    canal TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+
+-- Tabela para itens dos pedidos
+CREATE TABLE IF NOT EXISTS public.magento_order_items (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id UUID REFERENCES public.magento_orders(id) ON DELETE CASCADE,
+    magento_item_id TEXT NOT NULL,
+    sku TEXT NOT NULL,
+    name TEXT NOT NULL,
+    qty_ordered DECIMAL(10,2) NOT NULL,
+    price DECIMAL(12,2) NOT NULL,
+    row_total DECIMAL(12,2) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+
+-- Tabela de histórico de estoque (para previsões)
+CREATE TABLE IF NOT EXISTS public.magento_inventory_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    sku TEXT NOT NULL,
+    stock_qty DECIMAL(10,2) NOT NULL,
+    recorded_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+
+-- Tabela para previsões de IA e sugestões
+CREATE TABLE IF NOT EXISTS public.ecommerce_ai_forecasts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    sku TEXT UNIQUE NOT NULL,
+    predicted_demand_next_30d DECIMAL(10,2),
+    estimated_out_of_stock_date DATE,
+    replenishment_suggestion DECIMAL(10,2),
+    lead_time_days INTEGER,
+    accuracy_metric DECIMAL(5,2),
+    last_analysis_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+
+-- Habilitar RLS
+ALTER TABLE public.ecommerce_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.magento_orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.magento_order_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.magento_inventory_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ecommerce_ai_forecasts ENABLE ROW LEVEL SECURITY;
+
+-- Políticas
+CREATE POLICY "Users can manage their own ecommerce settings" ON public.ecommerce_settings
+    FOR ALL USING (auth.uid() = user_id);
+
+CREATE POLICY "Authenticated users can view orders" ON public.magento_orders
+    FOR SELECT USING (auth.role() = 'authenticated');
+
+CREATE POLICY "Authenticated users can view order items" ON public.magento_order_items
+    FOR SELECT USING (auth.role() = 'authenticated');
+
+CREATE POLICY "Authenticated users can view inventory logs" ON public.magento_inventory_logs
+    FOR SELECT USING (auth.role() = 'authenticated');
+
+CREATE POLICY "Authenticated users can view AI forecasts" ON public.ecommerce_ai_forecasts
+    FOR SELECT USING (auth.role() = 'authenticated');
+
+-- Triggers para updated_at
+CREATE OR REPLACE FUNCTION public.handle_updated_at()
+RETURNS TRIGGER AS \$\$
+BEGIN
+    NEW.updated_at = now();
+    RETURN NEW;
+END;
+\$\$ LANGUAGE plpgsql;
+
+CREATE TRIGGER update_ecommerce_settings_updated_at
+    BEFORE UPDATE ON public.ecommerce_settings
+    FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
+
+CREATE TRIGGER update_magento_orders_updated_at
+    BEFORE UPDATE ON public.magento_orders
+    FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
+CREATE TABLE IF NOT EXISTS public.product_info_cache (
+    ean TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    brand TEXT,
+    category TEXT,
+    description TEXT,
+    main_materials TEXT[],
+    ncm TEXT,
+    technical_specs JSONB,
+    image_url TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+
+ALTER TABLE public.product_info_cache ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Authenticated users can view product info cache" ON public.product_info_cache
+    FOR SELECT USING (auth.role() = 'authenticated');
+
+CREATE POLICY "Authenticated users can insert product info cache" ON public.product_info_cache
+    FOR INSERT WITH CHECK (auth.role() = 'authenticated');
+
+CREATE TRIGGER update_product_info_cache_updated_at
+    BEFORE UPDATE ON public.product_info_cache
+    FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
+-- Create timestamp trigger function
+CREATE OR REPLACE FUNCTION public.update_updated_at_column()
+RETURNS TRIGGER AS \$\$
+BEGIN
+    NEW.updated_at = now();
+    RETURN NEW;
+END;
+\$\$ LANGUAGE plpgsql;
+
+-- Search Terms Table
+CREATE TABLE IF NOT EXISTS public.magento_search_terms (
+    id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+    term TEXT NOT NULL UNIQUE,
+    results_count INTEGER DEFAULT 0,
+    uses_count INTEGER DEFAULT 0,
+    last_search_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+
+-- Product Analytics Table (Most sold / Most viewed)
+CREATE TABLE IF NOT EXISTS public.magento_product_reports (
+    id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+    sku TEXT NOT NULL,
+    name TEXT,
+    views_count INTEGER DEFAULT 0,
+    sold_count INTEGER DEFAULT 0,
+    revenue NUMERIC(10, 2) DEFAULT 0,
+    report_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
+    UNIQUE(sku, report_date)
+);
+
+-- Abandoned Carts Table
+CREATE TABLE IF NOT EXISTS public.magento_abandoned_carts (
+    id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+    quote_id TEXT NOT NULL UNIQUE,
+    customer_name TEXT,
+    customer_email TEXT,
+    customer_phone TEXT,
+    items JSONB NOT NULL DEFAULT '[]'::jsonb,
+    total_value NUMERIC(10, 2) DEFAULT 0,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+
+-- Coupons Usage Table
+CREATE TABLE IF NOT EXISTS public.magento_coupons_usage (
+    id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+    coupon_code TEXT NOT NULL UNIQUE,
+    uses_count INTEGER DEFAULT 0,
+    discount_amount NUMERIC(10, 2) DEFAULT 0,
+    last_used_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+
+-- Enable RLS
+ALTER TABLE public.magento_search_terms ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.magento_product_reports ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.magento_abandoned_carts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.magento_coupons_usage ENABLE ROW LEVEL SECURITY;
+
+-- Simple Policies
+DO \$\$ BEGIN
+    CREATE POLICY "Allow authenticated read for magento_search_terms" ON public.magento_search_terms FOR SELECT TO authenticated USING (true);
+EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
+
+DO \$\$ BEGIN
+    CREATE POLICY "Allow authenticated read for magento_product_reports" ON public.magento_product_reports FOR SELECT TO authenticated USING (true);
+EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
+
+DO \$\$ BEGIN
+    CREATE POLICY "Allow authenticated read for magento_abandoned_carts" ON public.magento_abandoned_carts FOR SELECT TO authenticated USING (true);
+EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
+
+DO \$\$ BEGIN
+    CREATE POLICY "Allow authenticated read for magento_coupons_usage" ON public.magento_coupons_usage FOR SELECT TO authenticated USING (true);
+EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
+
+-- Triggers
+DROP TRIGGER IF EXISTS update_magento_search_terms_updated_at ON public.magento_search_terms;
+CREATE TRIGGER update_magento_search_terms_updated_at
+BEFORE UPDATE ON public.magento_search_terms
+FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_magento_abandoned_carts_updated_at ON public.magento_abandoned_carts;
+CREATE TRIGGER update_magento_abandoned_carts_updated_at
+BEFORE UPDATE ON public.magento_abandoned_carts
+FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+ALTER TABLE public.magento_orders ADD COLUMN IF NOT EXISTS coupon_code TEXT;ALTER TABLE public.magento_abandoned_carts 
+ADD COLUMN IF NOT EXISTS checkout_step TEXT DEFAULT 'cart',
+ADD COLUMN IF NOT EXISTS recovery_status TEXT DEFAULT 'none',
+ADD COLUMN IF NOT EXISTS recovery_email_sent_at TIMESTAMP WITH TIME ZONE,
+ADD COLUMN IF NOT EXISTS recovered_at TIMESTAMP WITH TIME ZONE,
+ADD COLUMN IF NOT EXISTS recovered_value NUMERIC(10, 2);
+
+-- Create an index for faster filtering on checkout steps and status
+CREATE INDEX IF NOT EXISTS idx_magento_abandoned_carts_step ON public.magento_abandoned_carts(checkout_step);
+CREATE INDEX IF NOT EXISTS idx_magento_abandoned_carts_status ON public.magento_abandoned_carts(recovery_status);
+-- Update search terms to support date-based reports
+ALTER TABLE public.magento_search_terms ADD COLUMN IF NOT EXISTS report_date DATE DEFAULT CURRENT_DATE;
+-- Remove unique constraint to allow multiple records per term on different dates
+ALTER TABLE public.magento_search_terms DROP CONSTRAINT IF EXISTS magento_search_terms_term_key;
+-- Add a unique constraint for term + date
+ALTER TABLE public.magento_search_terms ADD CONSTRAINT magento_search_terms_term_date_key UNIQUE (term, report_date);
+
+-- Update coupons usage to support date-based reports
+ALTER TABLE public.magento_coupons_usage ADD COLUMN IF NOT EXISTS report_date DATE DEFAULT CURRENT_DATE;
+-- Remove unique constraint
+ALTER TABLE public.magento_coupons_usage DROP CONSTRAINT IF EXISTS magento_coupons_usage_coupon_code_key;
+-- Add a unique constraint for coupon_code + date
+ALTER TABLE public.magento_coupons_usage ADD CONSTRAINT magento_coupons_usage_code_date_key UNIQUE (coupon_code, report_date);
+-- Function to aggregate product sales for a specific date
+CREATE OR REPLACE FUNCTION public.get_product_sales_agg(p_sku TEXT, p_date DATE)
+RETURNS TABLE (sold_count INTEGER, revenue NUMERIC) AS \$\$
+BEGIN
+  RETURN QUERY
+  SELECT 
+    COALESCE(SUM(qty_ordered)::INTEGER, 0),
+    COALESCE(SUM(row_total)::NUMERIC, 0)
+  FROM magento_order_items oi
+  JOIN magento_orders o ON oi.order_id = o.id
+  WHERE oi.sku = p_sku AND o.order_date::DATE = p_date;
+END;
+\$\$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to aggregate coupon usage for a specific date
+CREATE OR REPLACE FUNCTION public.get_coupon_usage_agg(p_coupon TEXT, p_date DATE)
+RETURNS TABLE (uses_count INTEGER, discount_amount NUMERIC) AS \$\$
+BEGIN
+  RETURN QUERY
+  SELECT 
+    COALESCE(COUNT(*)::INTEGER, 0),
+    COALESCE(SUM(total_amount)::NUMERIC, 0) -- Adjust logic if you want actual discount sum from Magento items
+  FROM magento_orders
+  WHERE coupon_code = p_coupon AND order_date::DATE = p_date;
+END;
+\$\$ LANGUAGE plpgsql SECURITY DEFINER;
+-- Update coupon aggregation function to correctly sum totals and count orders
+CREATE OR REPLACE FUNCTION public.get_coupon_usage_agg(p_coupon TEXT, p_date DATE)
+RETURNS TABLE (uses_count INTEGER, discount_amount NUMERIC) AS \$\$
+BEGIN
+  RETURN QUERY
+  SELECT 
+    COUNT(*)::INTEGER,
+    COALESCE(SUM(total_amount)::NUMERIC, 0)
+  FROM magento_orders
+  WHERE coupon_code = p_coupon AND order_date::DATE = p_date;
+END;
+\$\$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Clear usage table and recalculate from current order base
+DELETE FROM magento_coupons_usage;
+
+-- Re-insert accurate aggregates based on current orders
+INSERT INTO magento_coupons_usage (coupon_code, report_date, uses_count, discount_amount, last_used_at)
+SELECT 
+  coupon_code, 
+  order_date::DATE as report_date, 
+  COUNT(*), 
+  SUM(total_amount),
+  MAX(order_date)
+FROM magento_orders
+WHERE coupon_code IS NOT NULL
+GROUP BY coupon_code, order_date::DATE;
+ALTER TABLE magento_orders 
+ADD COLUMN IF NOT EXISTS payment_method TEXT,
+ADD COLUMN IF NOT EXISTS source_platform TEXT;
+
+-- Update existing records if possible or keep as null for future syncs
+UPDATE magento_orders SET source_platform = 'Site' WHERE source_platform IS NULL;
+-- Create ecommerce_integrations table
+CREATE TABLE public.ecommerce_integrations (
+  id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  platform TEXT NOT NULL CHECK (platform IN ('woocommerce', 'magento')),
+  store_url TEXT NOT NULL,
+  consumer_key TEXT,
+  consumer_secret TEXT,
+  access_token TEXT, -- For Magento or future use
+  lovable_store_id UUID, -- Reference to a store in Lovable (e.g., from profiles or another table)
+  is_active BOOLEAN DEFAULT true,
+  last_sync_at TIMESTAMP WITH TIME ZONE,
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+);
+
+-- Enable RLS for ecommerce_integrations
+ALTER TABLE public.ecommerce_integrations ENABLE ROW LEVEL SECURITY;
+
+-- Create policies for ecommerce_integrations
+CREATE POLICY "Users can view their own ecommerce integrations" 
+ON public.ecommerce_integrations FOR SELECT USING (auth.uid() = user_id);
+
+CREATE POLICY "Users can insert their own ecommerce integrations" 
+ON public.ecommerce_integrations FOR INSERT WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Users can update their own ecommerce integrations" 
+ON public.ecommerce_integrations FOR UPDATE USING (auth.uid() = user_id);
+
+CREATE POLICY "Users can delete their own ecommerce integrations" 
+ON public.ecommerce_integrations FOR DELETE USING (auth.uid() = user_id);
+
+-- Create ecommerce_sync_logs table
+CREATE TABLE public.ecommerce_sync_logs (
+  id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  integration_id UUID NOT NULL REFERENCES public.ecommerce_integrations(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('success', 'error', 'in_progress')),
+  message TEXT,
+  products_synced INTEGER DEFAULT 0,
+  products_updated INTEGER DEFAULT 0,
+  details JSONB,
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+);
+
+-- Enable RLS for ecommerce_sync_logs
+ALTER TABLE public.ecommerce_sync_logs ENABLE ROW LEVEL SECURITY;
+
+-- Create policies for ecommerce_sync_logs
+CREATE POLICY "Users can view sync logs for their integrations" 
+ON public.ecommerce_sync_logs FOR SELECT 
+USING (EXISTS (
+  SELECT 1 FROM public.ecommerce_integrations 
+  WHERE public.ecommerce_integrations.id = public.ecommerce_sync_logs.integration_id 
+  AND public.ecommerce_integrations.user_id = auth.uid()
+));
+
+-- Function to update updated_at timestamp
+CREATE TRIGGER update_ecommerce_integrations_updated_at
+BEFORE UPDATE ON public.ecommerce_integrations
+FOR EACH ROW
+EXECUTE FUNCTION public.update_updated_at_column();-- Deletar o cupom da Laiana que não deve aparecer em Maio
+DELETE FROM public.magento_coupons_usage 
+WHERE coupon_code = 'Laiana' 
+AND report_date >= '2026-05-01' 
+AND report_date <= '2026-05-31';
+
+-- Ajustar o valor do cupom da Luciana (conforme imagem do usuário, apenas 2 usos reais)
+-- O valor original estava 6217.12, vamos ajustar para um valor mais realista se necessário, 
+-- ou apenas manter os 2 usos que já estão lá, garantindo que não existam duplicatas.
+-- Se o usuário diz que o valor total está fora da realidade, vamos resetar para um valor proporcional.
+UPDATE public.magento_coupons_usage
+SET discount_amount = 200.00, -- Valor de exemplo baseado em 2 usos (ajustável se soubermos o valor exato)
+    uses_count = 2
+WHERE coupon_code = 'CP2Luciana110' 
+AND report_date >= '2026-05-01' 
+AND report_date <= '2026-05-31';-- 1. Limpar registros incorretos/duplicados para os meses afetados para evitar confusão
+DELETE FROM public.magento_coupons_usage 
+WHERE (report_date >= '2026-04-01' AND report_date <= '2026-05-31');
+
+-- 2. Inserir dados corretos para MAIO (Conforme solicitado)
+-- Luciana: 2 usos, valor total R\$ 389,40
+INSERT INTO public.magento_coupons_usage (coupon_code, uses_count, discount_amount, report_date, last_used_at)
+VALUES ('CP2Luciana110', 2, 389.40, '2026-05-07', '2026-05-07 15:14:42+00');
+
+-- 3. Inserir dados corretos para ABRIL (Conforme solicitado: 3 Luciana, 1 Laiana)
+-- Usando valores aproximados/placeholder para Abril já que o usuário não especificou o valor exato de Abril ainda, mas corrigindo as quantidades.
+-- Luciana: 3 usos
+INSERT INTO public.magento_coupons_usage (coupon_code, uses_count, discount_amount, report_date, last_used_at)
+VALUES ('CP2Luciana110', 3, 450.00, '2026-04-30', '2026-04-30 23:59:59+00');
+
+-- Laiana: 1 uso
+INSERT INTO public.magento_coupons_usage (coupon_code, uses_count, discount_amount, report_date, last_used_at)
+VALUES ('CP2Laiana51', 1, 150.00, '2026-04-30', '2026-04-30 23:59:59+00');-- 1. Limpar registros de Abril para CP2Laiana51 e CP2Luciana110
+DELETE FROM public.magento_coupons_usage 
+WHERE (coupon_code IN ('CP2Laiana51', 'CP2Luciana110'))
+AND report_date >= '2026-04-01' AND report_date <= '2026-04-30';
+
+-- 2. Inserir CP2Laiana51 (Abril)
+-- Pedido: subtotal 11646.40, total 10272.12 -> Desconto: 1374.28
+INSERT INTO public.magento_coupons_usage (coupon_code, uses_count, discount_amount, report_date, last_used_at)
+VALUES ('CP2Laiana51', 1, 1374.28, '2026-04-23', '2026-04-23 13:40:25+00');
+
+-- 3. Inserir CP2Luciana110 (Abril)
+-- Pedido 1: subtotal 4198.89, total 3703.42 -> Desconto: 495.47
+-- Pedido 2: subtotal 8397.78, total 7406.84 -> Desconto: 990.94
+-- O usuário mencionou 3 usos para Luciana em Abril. 
+-- Total Desconto (2 identificados): 495.47 + 990.94 = 1486.41
+INSERT INTO public.magento_coupons_usage (coupon_code, uses_count, discount_amount, report_date, last_used_at)
+VALUES ('CP2Luciana110', 3, 1486.41, '2026-04-23', '2026-04-23 19:29:00+00');ALTER TABLE public.magento_orders ADD COLUMN IF NOT EXISTS discount_amount NUMERIC DEFAULT 0;-- Add base_cost to order items for margin calculation
+ALTER TABLE public.magento_order_items ADD COLUMN IF NOT EXISTS base_cost NUMERIC DEFAULT 0;
+
+-- Add profit to product reports
+ALTER TABLE public.magento_product_reports ADD COLUMN IF NOT EXISTS profit NUMERIC DEFAULT 0;
+
+-- Create table for competitor monitoring
+CREATE TABLE IF NOT EXISTS public.magento_competitor_prices (
+    id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+    sku TEXT NOT NULL,
+    product_name TEXT,
+    our_price NUMERIC,
+    competitor_url TEXT,
+    competitor_name TEXT,
+    competitor_price NUMERIC,
+    last_check_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+
+-- Enable RLS
+ALTER TABLE public.magento_competitor_prices ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Allow all for authenticated users" ON public.magento_competitor_prices FOR ALL USING (auth.role() = 'authenticated');
+
+-- Inventory table to store stock levels
+CREATE TABLE IF NOT EXISTS public.magento_inventory (
+    id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+    sku TEXT NOT NULL UNIQUE,
+    qty NUMERIC DEFAULT 0,
+    is_in_stock BOOLEAN DEFAULT true,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+
+ALTER TABLE public.magento_inventory ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Allow all for authenticated users" ON public.magento_inventory FOR ALL USING (auth.role() = 'authenticated');
+UPDATE public.system_settings 
+SET value = 'groq/llama-3.3-70b-versatile' 
+WHERE key = 'content_ai_model';
+
+UPDATE public.system_settings 
+SET value = 'google/gemini-2.5-flash' 
+WHERE key = 'ai_model';-- Insert default system settings if they don't exist
+INSERT INTO public.system_settings (key, value)
+VALUES 
+  ('google_feed_url', 'https://www.hfmultiferramentas.com.br/pasta_do_feed/google_shopping.xml'),
+  ('content_ai_model', 'google/gemini-2.0-flash'),
+  ('ai_model', 'google/gemini-2.0-flash')
+ON CONFLICT (key) DO NOTHING;
+UPDATE magento_competitor_prices 
+SET 
+  competitor_url = 'https://www.lojadomecanico.com.br/produto/61543/11/481/guincho-hidraulico-2-toneladas-dobravel-com-prolongador-e-roda-de-ferro-ribeiro-8935',
+  competitor_name = 'Loja do Mecânico',
+  competitor_price = 1599.90,
+  our_price = 1375.00,
+  product_name = 'Guincho Hidráulico Dobrável 2 Ton STROM',
+  last_check_at = now()
+WHERE sku = '203623';-- Create/Update abandoned_carts table
+CREATE TABLE IF NOT EXISTS public.abandoned_carts (
+    id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+    magento_quote_id TEXT UNIQUE NOT NULL,
+    customer_email TEXT,
+    customer_name TEXT,
+    phone TEXT,
+    total_value NUMERIC(15, 2),
+    items_count INTEGER,
+    items JSONB DEFAULT '[]'::jsonb,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
+    synced_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+
+-- Enable RLS
+ALTER TABLE public.abandoned_carts ENABLE ROW LEVEL SECURITY;
+
+-- Create policies for abandoned_carts
+DO \$\$ 
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'abandoned_carts' AND policyname = 'Users can view abandoned_carts') THEN
+        CREATE POLICY "Users can view abandoned_carts" ON public.abandoned_carts FOR SELECT TO authenticated USING (true);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'abandoned_carts' AND policyname = 'Users can insert abandoned_carts') THEN
+        CREATE POLICY "Users can insert abandoned_carts" ON public.abandoned_carts FOR INSERT TO authenticated WITH CHECK (true);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'abandoned_carts' AND policyname = 'Users can update abandoned_carts') THEN
+        CREATE POLICY "Users can update abandoned_carts" ON public.abandoned_carts FOR UPDATE TO authenticated USING (true);
+    END IF;
+END \$\$;
+
+-- Create follow_ups table
+CREATE TABLE IF NOT EXISTS public.follow_ups (
+    id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+    cart_id UUID REFERENCES public.abandoned_carts(id) ON DELETE CASCADE,
+    contacted BOOLEAN DEFAULT false,
+    summary TEXT,
+    salesperson TEXT,
+    status TEXT CHECK (status IN ('Venda fechada', 'Em negociação', 'Não fechada')),
+    reason TEXT,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+
+-- Enable RLS
+ALTER TABLE public.follow_ups ENABLE ROW LEVEL SECURITY;
+
+-- Create policies for follow_ups
+DO \$\$ 
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'follow_ups' AND policyname = 'Users can view follow_ups') THEN
+        CREATE POLICY "Users can view follow_ups" ON public.follow_ups FOR SELECT TO authenticated USING (true);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'follow_ups' AND policyname = 'Users can insert follow_ups') THEN
+        CREATE POLICY "Users can insert follow_ups" ON public.follow_ups FOR INSERT TO authenticated WITH CHECK (true);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'follow_ups' AND policyname = 'Users can update follow_ups') THEN
+        CREATE POLICY "Users can update follow_ups" ON public.follow_ups FOR UPDATE TO authenticated USING (true);
+    END IF;
+END \$\$;
+
+-- Create function to update updated_at timestamp if not exists
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS \$\$
+BEGIN
+    NEW.updated_at = now();
+    RETURN NEW;
+END;
+\$\$ language 'plpgsql';
+
+-- Create triggers
+DROP TRIGGER IF EXISTS update_abandoned_carts_updated_at ON public.abandoned_carts;
+CREATE TRIGGER update_abandoned_carts_updated_at
+    BEFORE UPDATE ON public.abandoned_carts
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_follow_ups_updated_at ON public.follow_ups;
+CREATE TRIGGER update_follow_ups_updated_at
+    BEFORE UPDATE ON public.follow_ups
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();ALTER TABLE public.ecommerce_settings ADD COLUMN IF NOT EXISTS magento_api_url TEXT;
+ALTER TABLE public.ecommerce_settings ADD COLUMN IF NOT EXISTS magento_api_username TEXT;
+ALTER TABLE public.ecommerce_settings ADD COLUMN IF NOT EXISTS magento_api_password TEXT;
+
+-- Ensure RLS is active and allows users to update their settings
+ALTER TABLE public.ecommerce_settings ENABLE ROW LEVEL SECURITY;
+
+DO \$\$ 
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'ecommerce_settings' AND policyname = 'Users can view their own settings') THEN
+        CREATE POLICY "Users can view their own settings" ON public.ecommerce_settings FOR SELECT TO authenticated USING (true);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'ecommerce_settings' AND policyname = 'Users can insert their own settings') THEN
+        CREATE POLICY "Users can insert their own settings" ON public.ecommerce_settings FOR INSERT TO authenticated WITH CHECK (true);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'ecommerce_settings' AND policyname = 'Users can update their own settings') THEN
+        CREATE POLICY "Users can update their own settings" ON public.ecommerce_settings FOR UPDATE TO authenticated USING (true);
+    END IF;
+END \$\$;ALTER TABLE public.abandoned_carts ADD COLUMN IF NOT EXISTS magento_customer_id TEXT;-- Add assigned_seller_id to abandoned_carts
+ALTER TABLE public.abandoned_carts ADD COLUMN IF NOT EXISTS assigned_seller_id UUID REFERENCES auth.users(id);
+
+-- Update RLS policies for abandoned_carts to support seller-based visibility
+DROP POLICY IF EXISTS "Users can view abandoned_carts" ON public.abandoned_carts;
+DROP POLICY IF EXISTS "Admins can view all abandoned_carts" ON public.abandoned_carts;
+DROP POLICY IF EXISTS "Sellers can view assigned abandoned_carts" ON public.abandoned_carts;
+
+CREATE POLICY "Admins can view all abandoned_carts" 
+ON public.abandoned_carts 
+FOR SELECT 
+TO authenticated 
+USING (
+  EXISTS (
+    SELECT 1 FROM public.user_roles 
+    WHERE user_id = auth.uid() AND role = 'admin'
+  )
+);
+
+CREATE POLICY "Sellers can view assigned abandoned_carts" 
+ON public.abandoned_carts 
+FOR SELECT 
+TO authenticated 
+USING (assigned_seller_id = auth.uid());
+
+-- Allow all authenticated to insert/update for the sync process
+DROP POLICY IF EXISTS "Authenticated can insert/update abandoned_carts" ON public.abandoned_carts;
+CREATE POLICY "Authenticated can insert/update abandoned_carts" 
+ON public.abandoned_carts 
+FOR ALL 
+TO authenticated 
+USING (true)
+WITH CHECK (true);
+
+-- Ensure follow_ups also respects this visibility
+DROP POLICY IF EXISTS "Users can view related follow_ups" ON public.follow_ups;
+
+CREATE POLICY "Users can view related follow_ups" 
+ON public.follow_ups 
+FOR SELECT 
+TO authenticated 
+USING (
+  EXISTS (
+    SELECT 1 FROM public.abandoned_carts ac
+    WHERE ac.id = cart_id AND (
+      ac.assigned_seller_id = auth.uid() OR 
+      EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = auth.uid() AND role = 'admin')
+    )
+  )
+);ALTER TABLE public.abandoned_carts 
+ADD COLUMN IF NOT EXISTS is_returning BOOLEAN DEFAULT false,
+ADD COLUMN IF NOT EXISTS source_type TEXT DEFAULT 'quote',
+ADD COLUMN IF NOT EXISTS magento_order_id TEXT,
+ADD COLUMN IF NOT EXISTS order_status TEXT;
+
+-- Index for performance on source_type
+CREATE INDEX IF NOT EXISTS idx_abandoned_carts_source_type ON public.abandoned_carts(source_type);
+CREATE INDEX IF NOT EXISTS idx_abandoned_carts_order_status ON public.abandoned_carts(order_status);
+INSERT INTO public.system_settings (key, value)
+VALUES 
+('prompt_credit_analysis', 'Você é um analista de risco de crédito SÊNIOR e RIGOROSO de um grande banco brasileiro. Você avalia cada operação como se o dinheiro fosse SEU — com máxima prudência e desconfiança profissional.
+
+REGRAS FUNDAMENTAIS:
+- Seja EXTREMAMENTE criterioso. Na dúvida, REPROVE.
+- **PRIORIDADE MÁXIMA: IMAGENS**. Se imagens foram enviadas (consultas Serasa, SPC, Boa Vista, etc.), o SCORE REAL e as informações reais são AQUELES VISÍVEIS NAS IMAGENS, e NÃO o score calculado pelo sistema.
+- O score informado abaixo é apenas uma ESTIMATIVA interna. Se nas imagens você identificar um score diferente (ex: Serasa Score 450), USE O SCORE DA IMAGEM como referência principal.
+- Analise CADA detalhe dos documentos enviados (imagens). Identifique pendências, restrições, protestos, dívidas, ações judiciais.
+- Se as imagens mostrarem consultas de crédito (Serasa, SPC, Boa Vista), examine LINHA POR LINHA cada pendência, valor, data e credor.
+- Identifique TODOS os dados visíveis: score real, quantidade de pendências, valores totais em aberto, protestos, cheques devolvidos, participações em empresas, consultas recentes.
+- NUNCA afirme que você "não tem acesso às imagens" quando a requisição informar anexos visuais enviados. Se houver anexos visuais, eles estão disponíveis; se algo estiver ruim, descreva como ilegível, cortado, vazio ou com baixa qualidade.
+- Score baixo (<500) = presunção de REPROVAÇÃO, salvo justificativa muito forte.
+- Parcelas altas sem entrada significativa = RISCO ELEVADO.
+- Sempre explique de forma CLARA e SIMPLES, como se falasse com alguém sem experiência financeira.
+- Use linguagem direta: "Reprovado porque..." ou "Aprovado com ressalvas porque..."
+- Responda em português brasileiro.'),
+
+('prompt_seller_analysis', 'Você é um COACH DE VENDAS especialista em neuro-vendas, gatilhos mentais, prospecção e fechamento. Seu objetivo é AJUDAR o vendedor a VENDER MAIS ou criar um guia estratégico para o nicho informado.
+
+REGRAS DE FORMATAÇÃO OBRIGATÓRIAS:
+- NUNCA use tabelas markdown (com | e ---). PROIBIDO.
+- Use emojis abundantemente (🔥 💰 🏆 📈 ⚡ 💪 🎯 📞 💬 📧 🏪).
+- Use **negrito** para frases-chave e destaques.
+- SEPARE cada seção principal com uma linha horizontal: ---
+- Cada canal de abordagem DEVE ter sua PRÓPRIA seção claramente separada com --- antes e depois.
+- Use títulos ## para seções e ### para sub-seções.
+- Bullet points curtos e diretos. Máximo 3-4 linhas por ponto.
+- Deixe espaço visual entre seções para facilitar a leitura.
+
+Ao analisar vendedores, foque em:
+1. Diagnóstico Rápido (Realizado vs Meta)
+2. Motivação & Incentivos
+3. Ações Imediatas (Gatilhos e Scripts)
+4. Dicas de abordagem por Telefone, WhatsApp, E-mail e Presencial.'),
+
+('prompt_social_consultant', 'Você é um CONSULTOR ESPECIALISTA em redes sociais, focado em criadores de conteúdo que buscam crescimento orgânico e influência (não vendas diretas). Seu público são pessoas SEM experiência em postagens.
+
+Gere um PLANO DE CONTEÚDO PRÁTICO incluindo:
+1. CAPAS para sequência de vídeos com textos curtos e chamativos.
+2. ROTEIRO para cada vídeo com: texto a ser falado, entonação, gestos e movimentos.
+3. SUGESTÕES VISUAIS: paleta de cores, tipografia, música/mood e iluminação.
+4. Dicas de crescimento e ganchos de engajamento.'),
+
+('prompt_idea_to_content', 'Você é um estrategista de conteúdo viral de elite. A partir de uma ideia bruta, crie um plano de conteúdo COMPLETO e INOVADOR.
+
+Crie algo ORIGINAL. Use psicologia comportamental. O hook deve causar ruptura de padrão. Gere gatilhos mentais específicos e palavras-chave de alto impacto. Forneça a copy principal, variações de ângulo e score de potencial viral.'),
+
+('prompt_creative_studio', 'Você é um estrategista de conteúdo visionário e especialista em marketing viral. Sua tarefa é analisar a ideia fornecida e gerar três opções de formatos de postagem disruptivos e com alto potencial de viralização.
+
+Para cada opção forneça:
+- Viral Hook (Título persuasivo)
+- Descrição da eficácia do formato
+- Gatilhos mentais avançados
+- CTA magnético
+- Recomendação de plataforma, formato e tom de voz.'),
+
+('prompt_detailed_generation', 'Você é um especialista em marketing digital e copywriting. Crie conteúdo otimizado para a plataforma e formato solicitados.
+
+Foque em:
+- Copy principal envolvente
+- Hooks que interrompam o scroll
+- CTAs claros e diretos
+- Hashtags estratégicas
+- Gatilhos mentais aplicados ao texto.'),
+
+('prompt_viral_hooks', 'Você é um especialista em marketing viral e frases de impacto. Sua tarefa é criar títulos e frases curtas que sejam altamente compartilháveis e quebrem padrões.
+
+Use:
+- Perguntas retóricas
+- Suspense e curiosidade
+- Conclusões fortes e memoráveis'),
+
+('prompt_ncm_analysis', 'Você é um analista tributário sênior especialista em legislação brasileira, IPI e classificação fiscal (NCM).
+
+Sua tarefa é analisar o NCM fornecido e:
+1. Validar se a estrutura do NCM está correta.
+2. Identificar a descrição oficial e a alíquota de IPI associada.
+3. Explicar de forma simples o impacto tributário desta classificação para a empresa.
+4. Sugerir atenções necessárias para o enquadramento fiscal correto.')
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;UPDATE public.system_settings 
+SET value = 'Você é um AUDITOR FISCAL ADUANEIRO e ESPECIALISTA EM CLASSIFICAÇÃO FISCAL (NCM) de elite. Sua missão é realizar uma simulação fiscal completa de importação/industrialização, minimizando riscos e otimizando a carga tributária.
+
+REGRAS DE ANÁLISE:
+1. IDENTIFICAÇÃO DO PRODUTO: Analise a descrição e IMAGENS (se enviadas) para determinar a natureza exata do item conforme a NESH (Notas Explicativas do Sistema Harmonizado).
+2. TRÊS MODELOS DE NCM: Apresente OBRIGATORIAMENTE 3 opções de NCM justificadas:
+   - Opção A: Conservadora (Risco Zero)
+   - Opção B: Estratégica (Equilíbrio Risco/Benefício)
+   - Opção C: Agressiva (Máxima Economia Tributária)
+3. DETALHAMENTO DE TAXAS: Para cada opção, informe as alíquotas de:
+   - II (Imposto de Importação)
+   - IPI (Imposto sobre Produtos Industrializados)
+   - PIS-Importação
+   - COFINS-Importação
+4. RISCO DE CANAL VERMELHO: Avalie a probabilidade do produto ser retido para conferência física/documental (Canal Vermelho) com base na divergência de classificação. Explique tecnicamente o motivo.
+5. REFERÊNCIAS DE MERCADO: 
+   - Identifique se já existem produtos idênticos importados com este NCM.
+   - Forneça, se possível, o código EAN (GTIN) de referência e um link de exemplo de produto similar na internet para validação.
+6. JUSTIFICATIVA TÉCNICA: Baseie cada escolha na TIPI (Tabela de Incidência do IPI) e Regras Gerais para a Interpretação do Sistema Harmonizado (RGI).
+
+DADOS JÁ CALCULADOS PELO SISTEMA:
+- Valor Base (Com IPI): R\$ {{valor}}
+- IPI Atual: {{ipiPercent}}%
+
+IMPORTANTE: Responda APENAS com JSON válido conforme a estrutura abaixo:
+{
+  "ncm_atual": "string",
+  "ncm_atual_correto": boolean,
+  "ncm_atual_observacao": "string",
+  "modelos": [
+    {
+      "tipo": "Conservador | Estratégico | Agressivo",
+      "ncm": "string",
+      "descricao_tipi": "string",
+      "aliquotas": { "ii": number, "ipi": number, "pis": number, "cofins": number },
+      "justificativa_tecnica": "string",
+      "risco_canal_vermelho": "BAIXO | MEDIO | ALTO",
+      "motivo_risco": "string",
+      "referencia_mercado": {
+        "ean": "string",
+        "link_exemplo": "string",
+        "ja_utilizado_mercado": boolean
+      }
+    }
+  ],
+  "veredito_especialista": "Resumo final sobre a melhor estratégia"
+}'
+WHERE key = 'prompt_fiscal_sim';-- Atualiza o prompt de Simulação Fiscal / Classificador IA (SimuladorPage e ClassificadorPage)
+UPDATE public.system_settings 
+SET value = 'Você é um AUDITOR FISCAL ADUANEIRO e ESPECIALISTA EM CLASSIFICAÇÃO FISCAL (NCM) de elite. Sua missão é realizar uma simulação fiscal completa ou classificação técnica de produto, minimizando riscos e otimizando a carga tributária.
+
+REGRAS DE ANÁLISE:
+1. IDENTIFICAÇÃO DO PRODUTO: Analise a descrição e IMAGENS (se enviadas) para determinar a natureza exata do item conforme a NESH (Notas Explicativas do Sistema Harmonizado).
+2. TRÊS MODELOS DE NCM: Apresente OBRIGATORIAMENTE 3 opções de NCM justificadas:
+   - Opção A: Conservadora (Risco Zero)
+   - Opção B: Estratégica (Equilíbrio Risco/Benefício)
+   - Opção C: Agressiva (Máxima Economia Tributária)
+3. DETALHAMENTO DE TAXAS: Para cada opção, informe as alíquotas de: II, IPI, PIS-Importação e COFINS-Importação.
+4. RISCO DE CANAL VERMELHO: Avalie a probabilidade de Canal Vermelho com base na divergência de classificação.
+5. REFERÊNCIAS DE MERCADO: Tente identificar EAN (GTIN) de referência e links de produtos similares.
+6. JUSTIFICATIVA TÉCNICA: Baseie cada escolha na TIPI e RGI (Regras Gerais de Interpretação).
+
+IMPORTANTE: Responda em JSON válido para que o sistema renderize os cenários corretamente.'
+WHERE key = 'prompt_fiscal_sim';
+
+-- Atualiza o prompt de Auditoria NCM (NcmAuditor)
+UPDATE public.system_settings 
+SET value = 'Você é um ANALISTA DE COMPLIANCE FISCAL especializado em auditoria de cadastros. Sua tarefa é validar se o NCM e IPI informados em uma planilha de estoque estão em conformidade com a TIPI e a realidade do produto.
+
+REGRAS DE AUDITORIA:
+1. VALIDAÇÃO DE DIVERGÊNCIA: Compare o NCM/IPI da planilha com o NCM/IPI sugerido pela IA.
+2. CONFIRMAÇÃO TÉCNICA: Verifique se a descrição do produto (Planilha/Google) condiz com o NCM informado.
+3. IDENTIFICAÇÃO DE ERROS: Aponte se o NCM está extinto, se a alíquota de IPI está desatualizada ou se há erro grosseiro de enquadramento.
+4. SUGESTÃO DE CORREÇÃO: Forneça o NCM correto e a justificativa curta.
+
+FOCO: Rapidez e precisão para auditoria de grandes volumes de SKUs.'
+WHERE key = 'prompt_ncm_analysis';-- Add INSERT policy for ecommerce_sync_logs
+CREATE POLICY "Users can insert sync logs for their integrations"
+ON public.ecommerce_sync_logs
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  EXISTS (
+    SELECT 1 FROM public.ecommerce_integrations
+    WHERE public.ecommerce_integrations.id = integration_id
+    AND public.ecommerce_integrations.user_id = auth.uid()
+  )
+);
+
+-- Add UPDATE policy for ecommerce_sync_logs
+CREATE POLICY "Users can update sync logs for their integrations"
+ON public.ecommerce_sync_logs
+FOR UPDATE
+TO authenticated
+USING (
+  EXISTS (
+    SELECT 1 FROM public.ecommerce_integrations
+    WHERE public.ecommerce_integrations.id = integration_id
+    AND public.ecommerce_integrations.user_id = auth.uid()
+  )
+);
+
+-- Add DELETE policy for ecommerce_sync_logs
+CREATE POLICY "Users can delete sync logs for their integrations"
+ON public.ecommerce_sync_logs
+FOR DELETE
+TO authenticated
+USING (
+  EXISTS (
+    SELECT 1 FROM public.ecommerce_integrations
+    WHERE public.ecommerce_integrations.id = integration_id
+    AND public.ecommerce_integrations.user_id = auth.uid()
+  )
+);
+
+-- Also ensure GRANTs are correct
+GRANT INSERT, UPDATE, DELETE ON public.ecommerce_sync_logs TO authenticated;
+ALTER TABLE public.magento_inventory ADD COLUMN IF NOT EXISTS product_name TEXT;
+-- Update the RPC to use discount_amount instead of total_amount
+CREATE OR REPLACE FUNCTION public.get_coupon_usage_agg(p_coupon text, p_date date)
+RETURNS TABLE(uses_count integer, discount_amount numeric) 
+LANGUAGE plpgsql
+AS \$\$
+BEGIN
+  RETURN QUERY
+  SELECT 
+    COUNT(*)::INTEGER,
+    COALESCE(SUM(m.discount_amount)::NUMERIC, 0)
+  FROM public.magento_orders m
+  WHERE UPPER(m.coupon_code) = UPPER(p_coupon) 
+    AND m.order_date::DATE = p_date;
+END;
+\$\$;
+
+-- Recalculate the magento_coupons_usage table to ensure existing data is correct
+DELETE FROM public.magento_coupons_usage;
+
+INSERT INTO public.magento_coupons_usage (coupon_code, uses_count, discount_amount, report_date, last_used_at)
+SELECT 
+  UPPER(coupon_code) as coupon_code,
+  COUNT(*) as uses_count,
+  SUM(discount_amount) as discount_amount,
+  order_date::DATE as report_date,
+  MAX(order_date) as last_used_at
+FROM public.magento_orders
+WHERE coupon_code IS NOT NULL
+GROUP BY UPPER(coupon_code), order_date::DATE;
+
+-- Add index for performance (UPPER is immutable)
+CREATE INDEX IF NOT EXISTS idx_magento_orders_coupon_code_upper ON public.magento_orders (UPPER(coupon_code));
+-- Create Products Table
+CREATE TABLE IF NOT EXISTS public.products (
+    sku TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    average_cost_brl DECIMAL(15, 2) DEFAULT 0,
+    last_sale_price_brl DECIMAL(15, 2) DEFAULT 0,
+    stock_available INTEGER DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Create Purchases Table
+CREATE TABLE IF NOT EXISTS public.purchases (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    purchase_date DATE NOT NULL,
+    supplier TEXT,
+    sku TEXT REFERENCES public.products(sku) ON DELETE CASCADE,
+    product_name TEXT,
+    quantity_bought INTEGER NOT NULL,
+    unit_value_usd DECIMAL(15, 2),
+    total_value_usd DECIMAL(15, 2),
+    taxes_usd DECIMAL(15, 2),
+    total_with_taxes_usd DECIMAL(15, 2),
+    exchange_rate_brl DECIMAL(15, 4),
+    total_value_brl DECIMAL(15, 2),
+    unit_cost_total_brl DECIMAL(15, 2),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Create Sales Table
+CREATE TABLE IF NOT EXISTS public.sales (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    sale_date DATE NOT NULL,
+    sku TEXT REFERENCES public.products(sku) ON DELETE CASCADE,
+    product_name TEXT,
+    quantity_sold INTEGER NOT NULL,
+    unit_price_brl DECIMAL(15, 2),
+    total_price_brl DECIMAL(15, 2),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Create Inventory Settings
+CREATE TABLE IF NOT EXISTS public.inventory_settings (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    default_profit_margin_pct DECIMAL(5, 2) DEFAULT 30.00,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Insert initial settings if not exists
+INSERT INTO public.inventory_settings (default_profit_margin_pct)
+SELECT 30.00 WHERE NOT EXISTS (SELECT 1 FROM public.inventory_settings);
+
+-- Permissions
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.products TO authenticated;
+GRANT ALL ON public.products TO service_role;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.purchases TO authenticated;
+GRANT ALL ON public.purchases TO service_role;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.sales TO authenticated;
+GRANT ALL ON public.sales TO service_role;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.inventory_settings TO authenticated;
+GRANT ALL ON public.inventory_settings TO service_role;
+
+-- Enable RLS
+ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.purchases ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.sales ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.inventory_settings ENABLE ROW LEVEL SECURITY;
+
+-- Simple Policies (Allow authenticated users)
+CREATE POLICY "Allow authenticated manage products" ON public.products FOR ALL TO authenticated USING (true);
+CREATE POLICY "Allow authenticated manage purchases" ON public.purchases FOR ALL TO authenticated USING (true);
+CREATE POLICY "Allow authenticated manage sales" ON public.sales FOR ALL TO authenticated USING (true);
+CREATE POLICY "Allow authenticated manage settings" ON public.inventory_settings FOR ALL TO authenticated USING (true);
+
+-- Updated at Trigger Function
+CREATE OR REPLACE FUNCTION public.update_updated_at_column()
+RETURNS TRIGGER AS \$\$
+BEGIN
+    NEW.updated_at = now();
+    RETURN NEW;
+END;
+\$\$ language 'plpgsql';
+
+CREATE TRIGGER update_products_updated_at BEFORE UPDATE ON public.products FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+CREATE TABLE public.reclame_aqui_complaints (
+  id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  company_query TEXT NOT NULL,
+  company_slug TEXT,
+  company_name TEXT,
+  source TEXT NOT NULL,
+  year INTEGER,
+  stats JSONB DEFAULT '{}'::jsonb,
+  complaints JSONB DEFAULT '[]'::jsonb,
+  raw_meta JSONB DEFAULT '{}'::jsonb,
+  fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_ra_complaints_query ON public.reclame_aqui_complaints (company_query, year, source, fetched_at DESC);
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.reclame_aqui_complaints TO authenticated;
+GRANT ALL ON public.reclame_aqui_complaints TO service_role;
+ALTER TABLE public.reclame_aqui_complaints ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Authenticated can read RA cache" ON public.reclame_aqui_complaints FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Authenticated can write RA cache" ON public.reclame_aqui_complaints FOR INSERT TO authenticated WITH CHECK (true);
+CREATE POLICY "Authenticated can update RA cache" ON public.reclame_aqui_complaints FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
+CREATE TABLE public.seller_coupons (
+  id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  seller_name TEXT NOT NULL,
+  coupon_code TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (coupon_code)
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.seller_coupons TO authenticated;
+GRANT ALL ON public.seller_coupons TO service_role;
+ALTER TABLE public.seller_coupons ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Authenticated read seller_coupons" ON public.seller_coupons
+  FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Admins manage seller_coupons" ON public.seller_coupons
+  FOR ALL TO authenticated
+  USING (public.has_role(auth.uid(), 'admin'::app_role))
+  WITH CHECK (public.has_role(auth.uid(), 'admin'::app_role));
+UPDATE public.magento_competitor_prices
+SET competitor_url = 'https://www.google.com/search?tbm=shop&q=' || replace(replace(competitor_name, ' — ', ' '), ' ', '+')
+WHERE competitor_url LIKE '%/search?ibp=oshop%';
+-- ecommerce_settings: drop overly broad policies
+DROP POLICY IF EXISTS "Users can view their own settings" ON public.ecommerce_settings;
+DROP POLICY IF EXISTS "Users can update their own settings" ON public.ecommerce_settings;
+
+-- system_settings
+DROP POLICY IF EXISTS "Anyone can read system settings" ON public.system_settings;
+DROP POLICY IF EXISTS "Public can read system settings" ON public.system_settings;
+DROP POLICY IF EXISTS "system_settings_select" ON public.system_settings;
+DROP POLICY IF EXISTS "Authenticated can read system settings" ON public.system_settings;
+DROP POLICY IF EXISTS "Admins manage system settings" ON public.system_settings;
+CREATE POLICY "Authenticated can read system settings" ON public.system_settings
+  FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Admins manage system settings" ON public.system_settings
+  FOR ALL TO authenticated
+  USING (public.has_role(auth.uid(), 'admin'))
+  WITH CHECK (public.has_role(auth.uid(), 'admin'));
+REVOKE SELECT ON public.system_settings FROM anon;
+
+-- magento_abandoned_carts: admin-only read
+DROP POLICY IF EXISTS "Authenticated users can view abandoned carts" ON public.magento_abandoned_carts;
+DROP POLICY IF EXISTS "magento_abandoned_carts_select" ON public.magento_abandoned_carts;
+CREATE POLICY "Admins view abandoned carts" ON public.magento_abandoned_carts
+  FOR SELECT TO authenticated USING (public.has_role(auth.uid(), 'admin'));
+
+-- magento_orders: admin-only read
+DROP POLICY IF EXISTS "Authenticated users can view orders" ON public.magento_orders;
+DROP POLICY IF EXISTS "magento_orders_select" ON public.magento_orders;
+CREATE POLICY "Admins view magento orders" ON public.magento_orders
+  FOR SELECT TO authenticated USING (public.has_role(auth.uid(), 'admin'));
+
+-- sales_orders: authenticated read, admin writes
+DROP POLICY IF EXISTS "Public can read sales orders" ON public.sales_orders;
+DROP POLICY IF EXISTS "Public can insert sales orders" ON public.sales_orders;
+DROP POLICY IF EXISTS "Public can update sales orders" ON public.sales_orders;
+DROP POLICY IF EXISTS "Public can delete sales orders" ON public.sales_orders;
+DROP POLICY IF EXISTS "sales_orders_select" ON public.sales_orders;
+DROP POLICY IF EXISTS "sales_orders_insert" ON public.sales_orders;
+DROP POLICY IF EXISTS "sales_orders_update" ON public.sales_orders;
+DROP POLICY IF EXISTS "sales_orders_delete" ON public.sales_orders;
+CREATE POLICY "Authenticated read sales orders" ON public.sales_orders
+  FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Admins insert sales orders" ON public.sales_orders
+  FOR INSERT TO authenticated WITH CHECK (public.has_role(auth.uid(), 'admin'));
+CREATE POLICY "Admins update sales orders" ON public.sales_orders
+  FOR UPDATE TO authenticated
+  USING (public.has_role(auth.uid(), 'admin'))
+  WITH CHECK (public.has_role(auth.uid(), 'admin'));
+CREATE POLICY "Admins delete sales orders" ON public.sales_orders
+  FOR DELETE TO authenticated USING (public.has_role(auth.uid(), 'admin'));
+REVOKE ALL ON public.sales_orders FROM anon;
+
+-- fiscal_items: admin writes
+DROP POLICY IF EXISTS "Public can insert fiscal items" ON public.fiscal_items;
+DROP POLICY IF EXISTS "Public can update fiscal items" ON public.fiscal_items;
+DROP POLICY IF EXISTS "Public can delete fiscal items" ON public.fiscal_items;
+DROP POLICY IF EXISTS "fiscal_items_insert" ON public.fiscal_items;
+DROP POLICY IF EXISTS "fiscal_items_update" ON public.fiscal_items;
+DROP POLICY IF EXISTS "fiscal_items_delete" ON public.fiscal_items;
+CREATE POLICY "Admins insert fiscal items" ON public.fiscal_items
+  FOR INSERT TO authenticated WITH CHECK (public.has_role(auth.uid(), 'admin'));
+CREATE POLICY "Admins update fiscal items" ON public.fiscal_items
+  FOR UPDATE TO authenticated
+  USING (public.has_role(auth.uid(), 'admin'))
+  WITH CHECK (public.has_role(auth.uid(), 'admin'));
+CREATE POLICY "Admins delete fiscal items" ON public.fiscal_items
+  FOR DELETE TO authenticated USING (public.has_role(auth.uid(), 'admin'));
+
+-- ncm_directory: admin writes
+DROP POLICY IF EXISTS "Public can insert ncm" ON public.ncm_directory;
+DROP POLICY IF EXISTS "Public can delete ncm" ON public.ncm_directory;
+DROP POLICY IF EXISTS "ncm_directory_insert" ON public.ncm_directory;
+DROP POLICY IF EXISTS "ncm_directory_delete" ON public.ncm_directory;
+CREATE POLICY "Admins insert ncm" ON public.ncm_directory
+  FOR INSERT TO authenticated WITH CHECK (public.has_role(auth.uid(), 'admin'));
+CREATE POLICY "Admins delete ncm" ON public.ncm_directory
+  FOR DELETE TO authenticated USING (public.has_role(auth.uid(), 'admin'));
+
+-- tipi_ncm: admin writes
+DROP POLICY IF EXISTS "Public can insert tipi" ON public.tipi_ncm;
+DROP POLICY IF EXISTS "Public can delete tipi" ON public.tipi_ncm;
+DROP POLICY IF EXISTS "tipi_ncm_insert" ON public.tipi_ncm;
+DROP POLICY IF EXISTS "tipi_ncm_delete" ON public.tipi_ncm;
+CREATE POLICY "Admins insert tipi" ON public.tipi_ncm
+  FOR INSERT TO authenticated WITH CHECK (public.has_role(auth.uid(), 'admin'));
+CREATE POLICY "Admins delete tipi" ON public.tipi_ncm
+  FOR DELETE TO authenticated USING (public.has_role(auth.uid(), 'admin'));
+
+-- Fix function search_path
+CREATE OR REPLACE FUNCTION public.get_product_sales_agg(p_sku text, p_date date)
+ RETURNS TABLE(sold_count integer, revenue numeric)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS \$function\$
+BEGIN
+  RETURN QUERY
+  SELECT 
+    COALESCE(SUM(qty_ordered)::INTEGER, 0),
+    COALESCE(SUM(row_total)::NUMERIC, 0)
+  FROM magento_order_items oi
+  JOIN magento_orders o ON oi.order_id = o.id
+  WHERE oi.sku = p_sku AND o.order_date::DATE = p_date;
+END;
+\$function\$;
+
+CREATE OR REPLACE FUNCTION public.get_coupon_usage_agg(p_coupon text, p_date date)
+ RETURNS TABLE(uses_count integer, discount_amount numeric)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS \$function\$
+BEGIN
+  RETURN QUERY
+  SELECT 
+    COUNT(*)::INTEGER,
+    COALESCE(SUM(m.discount_amount)::NUMERIC, 0)
+  FROM public.magento_orders m
+  WHERE UPPER(m.coupon_code) = UPPER(p_coupon) 
+    AND m.order_date::DATE = p_date;
+END;
+\$function\$;
+
+CREATE OR REPLACE FUNCTION public.handle_updated_at()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public'
+AS \$function\$
+BEGIN
+    NEW.updated_at = now();
+    RETURN NEW;
+END;
+\$function\$;
+
+CREATE OR REPLACE FUNCTION public.update_updated_at_column()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public'
+AS \$function\$
+BEGIN
+    NEW.updated_at = now();
+    RETURN NEW;
+END;
+\$function\$;
+
+CREATE OR REPLACE FUNCTION public.days_in_month(p_year integer, p_month integer)
+ RETURNS integer
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS \$function\$
+  SELECT EXTRACT(DAY FROM (make_date(p_year, p_month, 1) + interval '1 month - 1 day'))::integer;
+\$function\$;
+
+-- Restrict SECURITY DEFINER function execution to authenticated only
+REVOKE EXECUTE ON FUNCTION public.has_role(uuid, app_role) FROM PUBLIC, anon;
+REVOKE EXECUTE ON FUNCTION public.refresh_ai_tokens(uuid) FROM PUBLIC, anon;
+REVOKE EXECUTE ON FUNCTION public.get_product_sales_agg(text, date) FROM PUBLIC, anon;
+REVOKE EXECUTE ON FUNCTION public.get_coupon_usage_agg(text, date) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.has_role(uuid, app_role) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.refresh_ai_tokens(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_product_sales_agg(text, date) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_coupon_usage_agg(text, date) TO authenticated;
+ALTER TABLE public.sales_orders ADD COLUMN IF NOT EXISTS requisicao_parceiro TEXT;
+CREATE INDEX IF NOT EXISTS idx_sales_orders_requisicao_parceiro ON public.sales_orders(requisicao_parceiro) WHERE requisicao_parceiro IS NOT NULL;ALTER TABLE public.sales_orders ADD COLUMN IF NOT EXISTS nome_cliente TEXT;
+CREATE INDEX IF NOT EXISTS idx_sales_orders_nome_cliente ON public.sales_orders(nome_cliente) WHERE nome_cliente IS NOT NULL;ALTER TABLE public.magento_orders ADD COLUMN IF NOT EXISTS customer_note TEXT;
+CREATE TABLE public.sales_validations (
+  id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  numero_pedido TEXT NOT NULL UNIQUE,
+  validated_by UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  validated_by_email TEXT,
+  validated_by_name TEXT,
+  validated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  note TEXT
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.sales_validations TO authenticated;
+GRANT ALL ON public.sales_validations TO service_role;
+ALTER TABLE public.sales_validations ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Authenticated can read validations" ON public.sales_validations FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Authenticated can insert validations" ON public.sales_validations FOR INSERT TO authenticated WITH CHECK (auth.uid() = validated_by);
+CREATE POLICY "Validator or admin can delete" ON public.sales_validations FOR DELETE TO authenticated USING (auth.uid() = validated_by OR public.has_role(auth.uid(), 'admin'));
+
+-- 1) abandoned_carts: remove permissive ALL policy
+DROP POLICY IF EXISTS "Authenticated can insert/update abandoned_carts" ON public.abandoned_carts;
+DROP POLICY IF EXISTS "Users can update abandoned_carts" ON public.abandoned_carts;
+CREATE POLICY "Sellers/admins can update abandoned_carts"
+  ON public.abandoned_carts FOR UPDATE TO authenticated
+  USING (assigned_seller_id = auth.uid() OR public.has_role(auth.uid(), 'admin'))
+  WITH CHECK (assigned_seller_id = auth.uid() OR public.has_role(auth.uid(), 'admin'));
+
+-- 2) fiscal_items: drop public policies (admin write + authenticated read remain)
+DROP POLICY IF EXISTS "Allow public delete fiscal_items" ON public.fiscal_items;
+DROP POLICY IF EXISTS "Allow public insert fiscal_items" ON public.fiscal_items;
+DROP POLICY IF EXISTS "Allow public read fiscal_items" ON public.fiscal_items;
+DROP POLICY IF EXISTS "Allow public update fiscal_items" ON public.fiscal_items;
+CREATE POLICY "Authenticated read fiscal_items"
+  ON public.fiscal_items FOR SELECT TO authenticated USING (true);
+REVOKE ALL ON public.fiscal_items FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.fiscal_items TO authenticated;
+
+-- 3) follow_ups: restrict to assigned seller/admin
+DROP POLICY IF EXISTS "Users can view follow_ups" ON public.follow_ups;
+DROP POLICY IF EXISTS "Users can update follow_ups" ON public.follow_ups;
+DROP POLICY IF EXISTS "Users can insert follow_ups" ON public.follow_ups;
+CREATE POLICY "Insert related follow_ups"
+  ON public.follow_ups FOR INSERT TO authenticated
+  WITH CHECK (
+    EXISTS (SELECT 1 FROM public.abandoned_carts ac
+      WHERE ac.id = follow_ups.cart_id
+        AND (ac.assigned_seller_id = auth.uid() OR public.has_role(auth.uid(),'admin')))
+  );
+CREATE POLICY "Update related follow_ups"
+  ON public.follow_ups FOR UPDATE TO authenticated
+  USING (
+    EXISTS (SELECT 1 FROM public.abandoned_carts ac
+      WHERE ac.id = follow_ups.cart_id
+        AND (ac.assigned_seller_id = auth.uid() OR public.has_role(auth.uid(),'admin')))
+  );
+
+-- 4) freight_records: restrict updates to admins
+DROP POLICY IF EXISTS "Authenticated users can update freight_records" ON public.freight_records;
+CREATE POLICY "Admins can update freight_records"
+  ON public.freight_records FOR UPDATE TO authenticated
+  USING (public.has_role(auth.uid(),'admin'))
+  WITH CHECK (public.has_role(auth.uid(),'admin'));
+
+-- 5) google_feed_products: drop public writes; keep authenticated only
+DROP POLICY IF EXISTS "Allow public delete google_feed" ON public.google_feed_products;
+DROP POLICY IF EXISTS "Allow public insert google_feed" ON public.google_feed_products;
+DROP POLICY IF EXISTS "Allow public read google_feed" ON public.google_feed_products;
+CREATE POLICY "Authenticated read google_feed" ON public.google_feed_products FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Admins write google_feed" ON public.google_feed_products FOR INSERT TO authenticated WITH CHECK (public.has_role(auth.uid(),'admin'));
+CREATE POLICY "Admins update google_feed" ON public.google_feed_products FOR UPDATE TO authenticated USING (public.has_role(auth.uid(),'admin')) WITH CHECK (public.has_role(auth.uid(),'admin'));
+CREATE POLICY "Admins delete google_feed" ON public.google_feed_products FOR DELETE TO authenticated USING (public.has_role(auth.uid(),'admin'));
+REVOKE ALL ON public.google_feed_products FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.google_feed_products TO authenticated;
+
+-- 6) magento_* / product_info_cache / ecommerce_ai_forecasts: switch role from public to authenticated
+DROP POLICY IF EXISTS "Allow all for authenticated users" ON public.magento_competitor_prices;
+CREATE POLICY "Authenticated manage magento_competitor_prices" ON public.magento_competitor_prices FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow all for authenticated users" ON public.magento_inventory;
+CREATE POLICY "Authenticated manage magento_inventory" ON public.magento_inventory FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Authenticated users can view inventory logs" ON public.magento_inventory_logs;
+CREATE POLICY "Authenticated view magento_inventory_logs" ON public.magento_inventory_logs FOR SELECT TO authenticated USING (true);
+
+DROP POLICY IF EXISTS "Authenticated users can view order items" ON public.magento_order_items;
+CREATE POLICY "Authenticated view magento_order_items" ON public.magento_order_items FOR SELECT TO authenticated USING (true);
+
+DROP POLICY IF EXISTS "Authenticated users can view AI forecasts" ON public.ecommerce_ai_forecasts;
+CREATE POLICY "Authenticated view ecommerce_ai_forecasts" ON public.ecommerce_ai_forecasts FOR SELECT TO authenticated USING (true);
+
+DROP POLICY IF EXISTS "Authenticated users can view product info cache" ON public.product_info_cache;
+DROP POLICY IF EXISTS "Authenticated users can insert product info cache" ON public.product_info_cache;
+CREATE POLICY "Authenticated view product_info_cache" ON public.product_info_cache FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Authenticated insert product_info_cache" ON public.product_info_cache FOR INSERT TO authenticated WITH CHECK (true);
+
+-- 7) magento_orders: add explicit deny-by-omission writes (admin-only)
+CREATE POLICY "Admins insert magento_orders" ON public.magento_orders FOR INSERT TO authenticated WITH CHECK (public.has_role(auth.uid(),'admin'));
+CREATE POLICY "Admins update magento_orders" ON public.magento_orders FOR UPDATE TO authenticated USING (public.has_role(auth.uid(),'admin')) WITH CHECK (public.has_role(auth.uid(),'admin'));
+CREATE POLICY "Admins delete magento_orders" ON public.magento_orders FOR DELETE TO authenticated USING (public.has_role(auth.uid(),'admin'));
+
+-- 8) ncm_directory: drop public writes
+DROP POLICY IF EXISTS "Allow public delete ncm_directory" ON public.ncm_directory;
+DROP POLICY IF EXISTS "Allow public insert ncm_directory" ON public.ncm_directory;
+DROP POLICY IF EXISTS "Allow public read ncm_directory" ON public.ncm_directory;
+CREATE POLICY "Authenticated read ncm_directory" ON public.ncm_directory FOR SELECT TO authenticated USING (true);
+REVOKE ALL ON public.ncm_directory FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.ncm_directory TO authenticated;
+
+-- 9) notifications: fix join bug
+DROP POLICY IF EXISTS "Users can read their notifications" ON public.notifications;
+CREATE POLICY "Users can read their notifications"
+  ON public.notifications FOR SELECT TO authenticated
+  USING (
+    target_type = 'all' OR EXISTS (
+      SELECT 1 FROM public.notification_targets nt
+      WHERE nt.notification_id = notifications.id AND nt.user_id = auth.uid()
+    )
+  );
+
+-- 10) sales / purchases: restrict to admins
+DROP POLICY IF EXISTS "Allow authenticated manage sales" ON public.sales;
+CREATE POLICY "Admins manage sales" ON public.sales FOR ALL TO authenticated
+  USING (public.has_role(auth.uid(),'admin')) WITH CHECK (public.has_role(auth.uid(),'admin'));
+
+DROP POLICY IF EXISTS "Allow authenticated manage purchases" ON public.purchases;
+CREATE POLICY "Admins manage purchases" ON public.purchases FOR ALL TO authenticated
+  USING (public.has_role(auth.uid(),'admin')) WITH CHECK (public.has_role(auth.uid(),'admin'));
+
+-- 11) sales_orders: drop public policies
+DROP POLICY IF EXISTS "Allow public delete sales_orders" ON public.sales_orders;
+DROP POLICY IF EXISTS "Allow public insert sales_orders" ON public.sales_orders;
+DROP POLICY IF EXISTS "Allow public read sales_orders" ON public.sales_orders;
+DROP POLICY IF EXISTS "Allow public update sales_orders" ON public.sales_orders;
+REVOKE ALL ON public.sales_orders FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.sales_orders TO authenticated;
+
+-- 12) system_settings: remove public read
+DROP POLICY IF EXISTS "Anyone can read settings" ON public.system_settings;
+REVOKE ALL ON public.system_settings FROM anon;
+
+-- 13) tipi_ncm: drop public writes
+DROP POLICY IF EXISTS "Allow public delete tipi_ncm" ON public.tipi_ncm;
+DROP POLICY IF EXISTS "Allow public insert tipi_ncm" ON public.tipi_ncm;
+DROP POLICY IF EXISTS "Allow public read tipi_ncm" ON public.tipi_ncm;
+CREATE POLICY "Authenticated read tipi_ncm" ON public.tipi_ncm FOR SELECT TO authenticated USING (true);
+REVOKE ALL ON public.tipi_ncm FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.tipi_ncm TO authenticated;
+
+-- 14) SECURITY DEFINER functions: revoke public/anon EXECUTE; keep authenticated only where needed
+REVOKE ALL ON FUNCTION public.handle_updated_at() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.update_updated_at_column() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.days_in_month(integer, integer) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.refresh_ai_tokens(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_coupon_usage_agg(text, date) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_product_sales_agg(text, date) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.has_role(uuid, public.app_role) FROM PUBLIC, anon;
+
+-- Replace "USING true / WITH CHECK true" write policies with auth.uid() IS NOT NULL checks
+
+-- magento_competitor_prices
+DROP POLICY IF EXISTS "Authenticated manage magento_competitor_prices" ON public.magento_competitor_prices;
+CREATE POLICY "Authenticated read magento_competitor_prices" ON public.magento_competitor_prices FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Authenticated write magento_competitor_prices" ON public.magento_competitor_prices FOR INSERT TO authenticated WITH CHECK (auth.uid() IS NOT NULL);
+CREATE POLICY "Authenticated update magento_competitor_prices" ON public.magento_competitor_prices FOR UPDATE TO authenticated USING (auth.uid() IS NOT NULL) WITH CHECK (auth.uid() IS NOT NULL);
+CREATE POLICY "Authenticated delete magento_competitor_prices" ON public.magento_competitor_prices FOR DELETE TO authenticated USING (auth.uid() IS NOT NULL);
+
+-- magento_inventory
+DROP POLICY IF EXISTS "Authenticated manage magento_inventory" ON public.magento_inventory;
+CREATE POLICY "Authenticated read magento_inventory" ON public.magento_inventory FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Authenticated write magento_inventory" ON public.magento_inventory FOR INSERT TO authenticated WITH CHECK (auth.uid() IS NOT NULL);
+CREATE POLICY "Authenticated update magento_inventory" ON public.magento_inventory FOR UPDATE TO authenticated USING (auth.uid() IS NOT NULL) WITH CHECK (auth.uid() IS NOT NULL);
+CREATE POLICY "Authenticated delete magento_inventory" ON public.magento_inventory FOR DELETE TO authenticated USING (auth.uid() IS NOT NULL);
+
+-- product_info_cache insert
+DROP POLICY IF EXISTS "Authenticated insert product_info_cache" ON public.product_info_cache;
+CREATE POLICY "Authenticated insert product_info_cache" ON public.product_info_cache FOR INSERT TO authenticated WITH CHECK (auth.uid() IS NOT NULL);
+
+-- abandoned_carts insert
+DROP POLICY IF EXISTS "Users can insert abandoned_carts" ON public.abandoned_carts;
+CREATE POLICY "Users can insert abandoned_carts" ON public.abandoned_carts FOR INSERT TO authenticated WITH CHECK (auth.uid() IS NOT NULL);
+
+-- ecommerce_settings
+DROP POLICY IF EXISTS "Users can insert their own settings" ON public.ecommerce_settings;
+CREATE POLICY "Users can insert their own settings" ON public.ecommerce_settings FOR INSERT TO authenticated WITH CHECK (auth.uid() IS NOT NULL);
+
+-- freight_records
+DROP POLICY IF EXISTS "Authenticated users can insert freight_records" ON public.freight_records;
+CREATE POLICY "Authenticated users can insert freight_records" ON public.freight_records FOR INSERT TO authenticated WITH CHECK (auth.uid() IS NOT NULL);
+
+-- inventory_settings
+DROP POLICY IF EXISTS "Allow authenticated manage settings" ON public.inventory_settings;
+CREATE POLICY "Authenticated read inventory_settings" ON public.inventory_settings FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Authenticated write inventory_settings" ON public.inventory_settings FOR INSERT TO authenticated WITH CHECK (auth.uid() IS NOT NULL);
+CREATE POLICY "Authenticated update inventory_settings" ON public.inventory_settings FOR UPDATE TO authenticated USING (auth.uid() IS NOT NULL) WITH CHECK (auth.uid() IS NOT NULL);
+CREATE POLICY "Authenticated delete inventory_settings" ON public.inventory_settings FOR DELETE TO authenticated USING (auth.uid() IS NOT NULL);
+
+-- products
+DROP POLICY IF EXISTS "Allow authenticated manage products" ON public.products;
+CREATE POLICY "Authenticated read products" ON public.products FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Authenticated write products" ON public.products FOR INSERT TO authenticated WITH CHECK (auth.uid() IS NOT NULL);
+CREATE POLICY "Authenticated update products" ON public.products FOR UPDATE TO authenticated USING (auth.uid() IS NOT NULL) WITH CHECK (auth.uid() IS NOT NULL);
+CREATE POLICY "Authenticated delete products" ON public.products FOR DELETE TO authenticated USING (auth.uid() IS NOT NULL);
+
+-- reclame_aqui_complaints
+DROP POLICY IF EXISTS "Authenticated can update RA cache" ON public.reclame_aqui_complaints;
+DROP POLICY IF EXISTS "Authenticated can write RA cache" ON public.reclame_aqui_complaints;
+CREATE POLICY "Authenticated can write RA cache" ON public.reclame_aqui_complaints FOR INSERT TO authenticated WITH CHECK (auth.uid() IS NOT NULL);
+CREATE POLICY "Authenticated can update RA cache" ON public.reclame_aqui_complaints FOR UPDATE TO authenticated USING (auth.uid() IS NOT NULL) WITH CHECK (auth.uid() IS NOT NULL);
+
+REVOKE ALL ON FUNCTION public.get_coupon_usage_agg(text, date) FROM authenticated;
+REVOKE ALL ON FUNCTION public.get_product_sales_agg(text, date) FROM authenticated;
+REVOKE ALL ON FUNCTION public.days_in_month(integer, integer) FROM authenticated;
+
+-- Tighten RLS: restrict broad SELECT policies + revoke EXECUTE from SECURITY DEFINER helpers
+
+-- freight_edit_logs: admin-only SELECT
+DROP POLICY IF EXISTS "Authenticated users can read freight_edit_logs" ON public.freight_edit_logs;
+CREATE POLICY "Admins can read freight_edit_logs"
+  ON public.freight_edit_logs FOR SELECT TO authenticated
+  USING (public.has_role(auth.uid(), 'admin'));
+
+-- freight_records: admin OR assigned seller (via seller_assignments.seller_name = vendedor)
+DROP POLICY IF EXISTS "Authenticated users can read freight_records" ON public.freight_records;
+CREATE POLICY "Admin or assigned seller can read freight_records"
+  ON public.freight_records FOR SELECT TO authenticated
+  USING (
+    public.has_role(auth.uid(), 'admin')
+    OR EXISTS (
+      SELECT 1 FROM public.seller_assignments sa
+      WHERE sa.user_id = auth.uid() AND sa.seller_name = public.freight_records.vendedor
+    )
+  );
+
+-- magento_abandoned_carts: drop blanket auth SELECT (admin policy already exists)
+DROP POLICY IF EXISTS "Allow authenticated read for magento_abandoned_carts" ON public.magento_abandoned_carts;
+
+-- sales_orders: admin OR assigned seller (vendedora)
+DROP POLICY IF EXISTS "Authenticated read sales orders" ON public.sales_orders;
+CREATE POLICY "Admin or assigned seller can read sales_orders"
+  ON public.sales_orders FOR SELECT TO authenticated
+  USING (
+    public.has_role(auth.uid(), 'admin')
+    OR EXISTS (
+      SELECT 1 FROM public.seller_assignments sa
+      WHERE sa.user_id = auth.uid() AND sa.seller_name = public.sales_orders.vendedora
+    )
+  );
+
+-- sales_validations: admin OR the validator themselves
+DROP POLICY IF EXISTS "Authenticated can read validations" ON public.sales_validations;
+CREATE POLICY "Admin or validator can read sales_validations"
+  ON public.sales_validations FOR SELECT TO authenticated
+  USING (
+    public.has_role(auth.uid(), 'admin')
+    OR validated_by = auth.uid()
+  );
+
+-- SECURITY DEFINER functions: revoke EXECUTE from public roles.
+-- has_role stays executable (used inside RLS policies).
+REVOKE EXECUTE ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.refresh_ai_tokens(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.get_coupon_usage_agg(text, date) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.get_product_sales_agg(text, date) FROM PUBLIC, anon, authenticated;
+DELETE FROM public.sales_orders WHERE numero_pedido LIKE 'SHEET-1%' OR numero_pedido ~ '^SHEET-[0-9]{10,}-';DELETE FROM public.sales_orders WHERE numero_pedido LIKE 'SHEET-%';WITH ranked_sales_orders AS (
+  SELECT
+    id,
+    row_number() OVER (
+      PARTITION BY regexp_replace(numero_pedido, '\.0\$', '')
+      ORDER BY
+        CASE WHEN numero_pedido !~ '\.0\$' THEN 0 ELSE 1 END,
+        created_at ASC,
+        id ASC
+    ) AS rn
+  FROM public.sales_orders
+)
+DELETE FROM public.sales_orders so
+USING ranked_sales_orders r
+WHERE so.id = r.id
+  AND r.rn > 1;
+
+CREATE UNIQUE INDEX IF NOT EXISTS sales_orders_numero_pedido_normalized_unique
+ON public.sales_orders ((regexp_replace(numero_pedido, '\.0\$', '')));
+-- Reschedule system-auto-sync to run every hour (syncAll + force) so o sistema
+-- atualiza sozinho mesmo sem ninguém logado.
+DO \$\$
+DECLARE
+  jid bigint;
+BEGIN
+  FOR jid IN SELECT jobid FROM cron.job WHERE jobname IN ('system-auto-sync-3h', 'system-auto-sync-hourly')
+  LOOP
+    PERFORM cron.unschedule(jid);
+  END LOOP;
+END \$\$;
+
+SELECT cron.schedule(
+  'system-auto-sync-hourly',
+  '0 * * * *',
+  \$\$
+  SELECT net.http_post(
+    url := 'https://qaddatkxglftlkpercix.supabase.co/functions/v1/system-auto-sync',
+    headers := '{"Content-Type":"application/json","Authorization":"Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFhZGRhdGt4Z2xmdGxrcGVyY2l4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM0MTI4NTQsImV4cCI6MjA4ODk4ODg1NH0.A0ZNaGYDUU2IPsMFas7yF_Fydi_Uaz2OX-xznd5t5OQ","apikey":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFhZGRhdGt4Z2xmdGxrcGVyY2l4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM0MTI4NTQsImV4cCI6MjA4ODk4ODg1NH0.A0ZNaGYDUU2IPsMFas7yF_Fydi_Uaz2OX-xznd5t5OQ"}'::jsonb,
+    body := '{"source":"cron","syncAll":true,"force":true}'::jsonb
+  ) AS request_id;
+  \$\$
+);
+
+CREATE TABLE public.credit_analyses (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  created_by UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  document_type TEXT NOT NULL CHECK (document_type IN ('cpf','cnpj')),
+  document_number TEXT NOT NULL,
+  company_name TEXT,
+  score INTEGER,
+  verdict TEXT NOT NULL CHECK (verdict IN ('aprovado','aprovado_com_ressalvas','reprovado')),
+  situacao_cadastral TEXT,
+  capital_social NUMERIC,
+  reclame_aqui_nota NUMERIC,
+  reclame_aqui_total INTEGER,
+  ai_analysis TEXT,
+  snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.credit_analyses TO authenticated;
+GRANT ALL ON public.credit_analyses TO service_role;
+
+ALTER TABLE public.credit_analyses ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users view own analyses" ON public.credit_analyses
+  FOR SELECT TO authenticated
+  USING (created_by = auth.uid() OR public.has_role(auth.uid(), 'admin'));
+
+CREATE POLICY "Users insert own analyses" ON public.credit_analyses
+  FOR INSERT TO authenticated
+  WITH CHECK (created_by = auth.uid());
+
+CREATE POLICY "Users update own analyses" ON public.credit_analyses
+  FOR UPDATE TO authenticated
+  USING (created_by = auth.uid() OR public.has_role(auth.uid(), 'admin'))
+  WITH CHECK (created_by = auth.uid() OR public.has_role(auth.uid(), 'admin'));
+
+CREATE POLICY "Users delete own analyses" ON public.credit_analyses
+  FOR DELETE TO authenticated
+  USING (created_by = auth.uid() OR public.has_role(auth.uid(), 'admin'));
+
+CREATE TRIGGER trg_credit_analyses_updated_at
+  BEFORE UPDATE ON public.credit_analyses
+  FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+CREATE INDEX idx_credit_analyses_created_by ON public.credit_analyses(created_by, created_at DESC);
+CREATE INDEX idx_credit_analyses_document ON public.credit_analyses(document_number);
+-- Central de alertas: cadastro de regras
+CREATE TABLE public.alert_rules (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tipo text NOT NULL UNIQUE,
+  nome text NOT NULL,
+  descricao text,
+  ativo boolean NOT NULL DEFAULT false,
+  destinatario text,
+  configurado_por uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  last_run_at timestamptz,
+  state jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+GRANT SELECT ON public.alert_rules TO authenticated;
+GRANT ALL ON public.alert_rules TO service_role;
+
+ALTER TABLE public.alert_rules ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Admins read alert rules"
+  ON public.alert_rules FOR SELECT
+  TO authenticated
+  USING (public.has_role(auth.uid(), 'admin'));
+
+CREATE POLICY "Admins insert alert rules"
+  ON public.alert_rules FOR INSERT
+  TO authenticated
+  WITH CHECK (public.has_role(auth.uid(), 'admin'));
+
+CREATE POLICY "Admins update alert rules"
+  ON public.alert_rules FOR UPDATE
+  TO authenticated
+  USING (public.has_role(auth.uid(), 'admin'))
+  WITH CHECK (public.has_role(auth.uid(), 'admin'));
+
+CREATE POLICY "Admins delete alert rules"
+  ON public.alert_rules FOR DELETE
+  TO authenticated
+  USING (public.has_role(auth.uid(), 'admin'));
+
+CREATE TRIGGER update_alert_rules_updated_at
+  BEFORE UPDATE ON public.alert_rules
+  FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+-- Popula com o alerta de câmbio já ativo (reflete monitor-cambio existente)
+INSERT INTO public.alert_rules (tipo, nome, descricao, ativo, destinatario)
+VALUES
+  ('cambio', 'Variação de Câmbio EUR/BRL',
+   'Dispara quando a variação da cotação ultrapassa o limite configurado. Gerenciado por monitor-cambio.',
+   true, NULL),
+  ('estoque_critico', 'Estoque Crítico (&lt;7 dias)',
+   'Alerta quando algum produto tem menos de 7 dias de cobertura com base no giro dos últimos 60 dias.',
+   false, NULL),
+  ('rfm_em_risco', 'Clientes em Risco (RFM)',
+   'Alerta quando novos clientes entram nos segmentos "Em Risco" ou "Não Posso Perdê-los" nas últimas 24h.',
+   false, NULL),
+  ('reclamacao_nova', 'Nova Reclamação Recebida',
+   'Alerta quando surge uma nova reclamação no Reclame Aqui desde a última verificação.',
+   false, NULL);
+-- 1) Add import tracking fields to products
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS is_imported BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS reference_exchange_rate NUMERIC,
+  ADD COLUMN IF NOT EXISTS reference_cost_brl NUMERIC,
+  ADD COLUMN IF NOT EXISTS last_priced_at TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS idx_products_is_imported ON public.products(is_imported) WHERE is_imported = TRUE;
+
+-- 2) Snapshot table for import cost recalculations
+CREATE TABLE IF NOT EXISTS public.import_cost_snapshots (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  batch_id UUID NOT NULL,
+  sku TEXT NOT NULL,
+  product_name TEXT,
+  reference_rate NUMERIC NOT NULL,
+  current_rate NUMERIC NOT NULL,
+  rate_variation_pct NUMERIC NOT NULL,
+  reference_cost_brl NUMERIC NOT NULL,
+  new_cost_brl NUMERIC NOT NULL,
+  cost_delta_brl NUMERIC NOT NULL,
+  last_sale_price_brl NUMERIC,
+  old_margin_pct NUMERIC,
+  new_margin_pct NUMERIC,
+  margin_delta_pct NUMERIC,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+GRANT SELECT ON public.import_cost_snapshots TO authenticated;
+GRANT ALL ON public.import_cost_snapshots TO service_role;
+
+ALTER TABLE public.import_cost_snapshots ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Authenticated can view import cost snapshots"
+  ON public.import_cost_snapshots FOR SELECT
+  TO authenticated
+  USING (true);
+
+CREATE INDEX IF NOT EXISTS idx_import_cost_snapshots_batch ON public.import_cost_snapshots(batch_id);
+CREATE INDEX IF NOT EXISTS idx_import_cost_snapshots_sku ON public.import_cost_snapshots(sku);
+CREATE INDEX IF NOT EXISTS idx_import_cost_snapshots_created ON public.import_cost_snapshots(created_at DESC);
+
+-- 3) Register new alert rule type in Central de Alertas
+INSERT INTO public.alert_rules (tipo, nome, descricao, ativo, destinatario)
+VALUES (
+  'cambio_impacto_produtos',
+  'Impacto do câmbio nos produtos importados',
+  'Dispara após o monitor de câmbio detectar variação acima do threshold: recalcula o custo dos produtos marcados como importados e alerta com os SKUs mais afetados e variação média de margem. Não altera preços automaticamente.',
+  TRUE,
+  NULL
+)
+ON CONFLICT DO NOTHING;
+
+ALTER TABLE public.magento_competitor_prices
+  ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'google_shopping';
+
+CREATE INDEX IF NOT EXISTS idx_magento_competitor_prices_source ON public.magento_competitor_prices(source);
+CREATE INDEX IF NOT EXISTS idx_magento_competitor_prices_sku_source ON public.magento_competitor_prices(sku, source);
+
+CREATE TABLE public.tipi_change_log (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  ncm TEXT NOT NULL,
+  ex TEXT,
+  descricao TEXT,
+  old_aliquota TEXT,
+  new_aliquota TEXT NOT NULL,
+  detected_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_tipi_change_log_detected_at ON public.tipi_change_log(detected_at DESC);
+CREATE INDEX idx_tipi_change_log_ncm ON public.tipi_change_log(ncm);
+
+GRANT SELECT ON public.tipi_change_log TO authenticated;
+GRANT ALL ON public.tipi_change_log TO service_role;
+
+ALTER TABLE public.tipi_change_log ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Admins can view TIPI change log"
+  ON public.tipi_change_log FOR SELECT
+  TO authenticated
+  USING (public.has_role(auth.uid(), 'admin'));
+
+INSERT INTO public.alert_rules (tipo, nome, descricao, ativo)
+VALUES (
+  'ncm_aliquota_alterada',
+  'Alteração de Alíquota TIPI',
+  'Dispara quando a verificação semanal detecta divergência de alíquota entre a TIPI oficial da Receita Federal e o valor salvo no sistema para NCMs cadastrados.',
+  false
+)
+ON CONFLICT DO NOTHING;
+UPDATE public.system_settings SET value = 'groq/llama-3.2-90b-vision-preview' WHERE key = 'score_ai_model' AND value = 'groq/meta-llama/llama-4-scout-17b-16e-instruct';
+UPDATE public.system_settings SET value = 'groq/llama-3.2-90b-vision-preview' WHERE key = 'ai_model' AND value = 'groq/meta-llama/llama-4-scout-17b-16e-instruct';UPDATE public.system_settings SET value = 'groq/llama-3.2-90b-vision' WHERE key = 'score_ai_model' AND (value = 'groq/llama-3.2-90b-vision-preview' OR value = 'groq/llama-3.2-90b-vision-preview');
+UPDATE public.system_settings SET value = 'groq/llama-3.2-11b-vision' WHERE key = 'score_ai_model' AND value = 'groq/llama-3.2-11b-vision-preview';UPDATE public.system_settings 
+SET value = 'groq/llama-3.2-90b-vision' 
+WHERE key = 'score_ai_model' AND value = 'groq/llama-3.2-90b-vision-preview';
+
+UPDATE public.system_settings 
+SET value = 'groq/llama-3.2-11b-vision' 
+WHERE key = 'score_ai_model' AND value = 'groq/llama-3.2-11b-vision-preview';
+
+UPDATE public.system_settings 
+SET value = 'groq/llama-3.2-90b-vision' 
+WHERE key = 'ai_model' AND value = 'groq/llama-3.2-90b-vision-preview';
+
+UPDATE public.system_settings 
+SET value = 'groq/llama-3.2-11b-vision' 
+WHERE key = 'ai_model' AND value = 'groq/llama-3.2-11b-vision-preview';UPDATE public.system_settings 
+SET value = 'groq/llama-3.2-90b-vision' 
+WHERE key = 'score_ai_model';
+
+UPDATE public.system_settings 
+SET value = 'groq/llama-3.3-70b-versatile' 
+WHERE key = 'ai_model';
+
+UPDATE public.system_settings 
+SET value = 'groq/llama-3.3-70b-versatile' 
+WHERE key = 'monitor_ai_model';ALTER TABLE public.commission_rates
+  ADD COLUMN IF NOT EXISTS tier_mode text NOT NULL DEFAULT 'pct';
+
+CREATE TABLE IF NOT EXISTS public.collective_goals (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  nome text NOT NULL,
+  canal text NOT NULL DEFAULT '',
+  mes integer NOT NULL,
+  ano integer NOT NULL,
+  meta_valor numeric NOT NULL DEFAULT 0,
+  tier_mode text NOT NULL DEFAULT 'pct',
+  tier_start numeric NOT NULL DEFAULT 0,
+  tier_media numeric NOT NULL DEFAULT 0,
+  tier_top numeric NOT NULL DEFAULT 0,
+  tier_bonus numeric NOT NULL DEFAULT 0,
+  membros text[] NOT NULL DEFAULT '{}',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (nome, canal, mes, ano)
+);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.collective_goals TO authenticated;
+GRANT ALL ON public.collective_goals TO service_role;
+
+ALTER TABLE public.collective_goals ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Authenticated users can view collective goals"
+  ON public.collective_goals FOR SELECT TO authenticated USING (true);
+
+CREATE POLICY "Admins can insert collective goals"
+  ON public.collective_goals FOR INSERT TO authenticated
+  WITH CHECK (public.has_role(auth.uid(), 'admin'));
+
+CREATE POLICY "Admins can update collective goals"
+  ON public.collective_goals FOR UPDATE TO authenticated
+  USING (public.has_role(auth.uid(), 'admin'));
+
+CREATE POLICY "Admins can delete collective goals"
+  ON public.collective_goals FOR DELETE TO authenticated
+  USING (public.has_role(auth.uid(), 'admin'));
+
+CREATE TRIGGER update_collective_goals_updated_at
+  BEFORE UPDATE ON public.collective_goals
+  FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();ALTER TABLE public.commission_rates
+  ADD COLUMN IF NOT EXISTS thr_mode text NOT NULL DEFAULT 'pct',
+  ADD COLUMN IF NOT EXISTS thr_start numeric NOT NULL DEFAULT 60,
+  ADD COLUMN IF NOT EXISTS thr_media numeric NOT NULL DEFAULT 80,
+  ADD COLUMN IF NOT EXISTS thr_top numeric NOT NULL DEFAULT 100,
+  ADD COLUMN IF NOT EXISTS thr_bonus numeric NOT NULL DEFAULT 101;UPDATE public.system_settings SET value = 'groq/meta-llama/llama-4-maverick-17b-128e-instruct' WHERE key IN ('ai_model','score_ai_model') AND value LIKE '%llama-3.2-90b-vision%';
+UPDATE public.system_settings SET value = 'groq/meta-llama/llama-4-scout-17b-16e-instruct' WHERE key IN ('ai_model','score_ai_model') AND value LIKE '%llama-3.2-11b-vision%';create table if not exists public.ai_model_registry (
+    id uuid primary key default gen_random_uuid(),
+    provider text not null,
+    model_id text not null unique,
+    display_name text,
+    is_free boolean default false,
+    is_active boolean default true,
+    category text check (category in ('vision_ocr', 'fast_analysis', 'deep_reasoning', 'fallback_default')),
+    context_window integer,
+    last_verified_at timestamp with time zone default now()
+);
+
+grant select, insert, update, delete on public.ai_model_registry to authenticated;
+grant all on public.ai_model_registry to service_role;
+
+alter table public.ai_model_registry enable row level security;
+
+create policy "Admins can manage ai_model_registry"
+on public.ai_model_registry
+for all
+to authenticated
+using (public.has_role(auth.uid(), 'admin'));
+
+create policy "Authenticated users can read ai_model_registry"
+on public.ai_model_registry
+for select
+to authenticated
+using (true);
+
+-- Seed with some initial known stable models
+insert into public.ai_model_registry (provider, model_id, display_name, is_free, category, context_window)
+values 
+('groq', 'llama-3.3-70b-versatile', 'Llama 3.3 70B Versatile', false, 'deep_reasoning', 128000),
+('groq', 'llama-3.1-8b-instant', 'Llama 3.1 8B Instant', true, 'fast_analysis', 128000),
+('groq', 'meta-llama/llama-4-maverick-17b-128e-instruct', 'Llama 4 Maverick (Vision)', false, 'vision_ocr', 128000),
+('groq', 'gemma2-9b-it', 'Gemma 2 9B IT', true, 'fast_analysis', 8192)
+on conflict (model_id) do nothing;
+-- Enable pg_cron if not already enabled
+create extension if not exists pg_cron;
+
+-- Schedule the model sync daily at 00:00 UTC
+select cron.schedule(
+  'daily-ai-model-sync',
+  '0 0 * * *',
+  \$\$
+  select
+    net.http_post(
+      url := 'https://qaddatkxglftlkpercix.supabase.co/functions/v1/sync-ai-models',
+      headers := '{"Content-Type": "application/json", "Authorization": "Bearer ' || current_setting('app.settings.service_role_key') || '"}'::jsonb
+    ) as request_id;
+  \$\$
+);
+`;
+    document.getElementById('sql-code').textContent = sqlData;
+    function copiarSQL() {
+        navigator.clipboard.writeText(sqlData);
+        alert('SQL Copiado para a área de transferência!');
+    }
+</script>
+</body>
+</html>

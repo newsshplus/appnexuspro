@@ -1,0 +1,291 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap');
+
+#lovable-badge {
+  display: none !important;
+}
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* ─── LIGHT: Off-white / warm taupe / deep navy ─── */
+  :root, .light {
+    --background: 30 12% 97%;          /* warm off-white */
+    --foreground: 220 25% 14%;         /* deep charcoal-navy */
+
+    --card: 0 0% 100%;
+    --card-foreground: 220 25% 14%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 220 25% 14%;
+
+    /* Deep sapphire navy — quiet, analytical */
+    --primary: 218 45% 24%;
+    --primary-foreground: 30 20% 98%;
+
+    --secondary: 30 8% 93%;            /* soft taupe */
+    --secondary-foreground: 220 25% 18%;
+
+    --muted: 30 8% 94%;
+    --muted-foreground: 220 10% 42%;
+
+    /* Muted teal — restrained analytical accent */
+    --accent: 190 32% 38%;
+    --accent-foreground: 30 20% 98%;
+
+    --destructive: 5 55% 46%;
+    --destructive-foreground: 30 20% 98%;
+
+    --border: 30 8% 88%;
+    --input: 30 8% 88%;
+    --ring: 218 45% 24%;
+
+    --radius: 10px;
+    --btn-radius: 10px;
+
+    --chart-up: 160 35% 38%;
+    --chart-down: 5 55% 50%;
+    --chart-neutral: 220 10% 45%;
+
+    --sidebar-background: 30 10% 96%;
+    --sidebar-foreground: 220 15% 30%;
+    --sidebar-primary: 218 45% 24%;
+    --sidebar-primary-foreground: 30 20% 98%;
+    --sidebar-accent: 30 8% 92%;
+    --sidebar-accent-foreground: 220 25% 14%;
+    --sidebar-border: 30 8% 88%;
+    --sidebar-ring: 218 45% 24%;
+
+    /* Diffuse, blurry premium shadows */
+    --shadow-sm: 0 1px 2px rgba(20, 25, 40, 0.04), 0 1px 3px rgba(20, 25, 40, 0.03);
+    --shadow-md: 0 4px 16px rgba(20, 25, 40, 0.06), 0 2px 6px rgba(20, 25, 40, 0.04);
+    --shadow-lg: 0 12px 32px rgba(20, 25, 40, 0.08), 0 4px 12px rgba(20, 25, 40, 0.05);
+  }
+
+  /* ─── DARK: Slate / charcoal / soft sapphire ─── */
+  .dark {
+    /* Deeper true-dark base with clearer surface elevation */
+    --background: 222 24% 7%;            /* near-black slate, less blue tint */
+    --foreground: 210 20% 97%;           /* crisp near-white for max readability */
+
+    --card: 222 20% 11%;                 /* elevated surface */
+    --card-foreground: 210 20% 97%;
+
+    --popover: 222 22% 9%;
+    --popover-foreground: 210 20% 97%;
+
+    /* Brighter sapphire — high contrast on dark, still refined */
+    --primary: 212 90% 72%;
+    --primary-foreground: 222 40% 8%;
+
+    --secondary: 222 16% 16%;
+    --secondary-foreground: 210 20% 97%;
+
+    --muted: 222 16% 15%;
+    --muted-foreground: 215 15% 76%;     /* was 62% — now clearly readable */
+
+    /* Vivid teal accent with real presence in dark */
+    --accent: 186 70% 62%;
+    --accent-foreground: 222 40% 8%;
+
+    --destructive: 0 72% 62%;
+    --destructive-foreground: 210 20% 98%;
+
+    --border: 220 14% 24%;               /* +4% lightness — visible separators */
+    --input: 220 14% 24%;
+    --ring: 212 90% 72%;
+
+    --radius: 10px;
+    --btn-radius: 10px;
+
+    --chart-up: 158 65% 62%;
+    --chart-down: 0 72% 65%;
+    --chart-neutral: 215 15% 72%;
+
+    --sidebar-background: 222 26% 6%;
+    --sidebar-foreground: 215 15% 82%;
+    --sidebar-primary: 212 90% 72%;
+    --sidebar-primary-foreground: 222 40% 8%;
+    --sidebar-accent: 222 18% 13%;
+    --sidebar-accent-foreground: 210 20% 97%;
+    --sidebar-border: 220 14% 20%;
+    --sidebar-ring: 212 90% 72%;
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
+    --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.7), 0 6px 16px rgba(0, 0, 0, 0.5);
+  }
+}
+
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "ss01", "cv11";
+    letter-spacing: -0.005em;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-sans font-semibold;
+    letter-spacing: -0.02em;
+  }
+
+  /* Elegant, uniform transition — quiet luxury */
+  button,
+  [role="button"],
+  input,
+  textarea,
+  select,
+  a,
+  .card,
+  .interactive-element {
+    transition: background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+                border-color 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+                color 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+                box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+                opacity 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  /* Subtle hover — no lift, no violent color change */
+  .card:hover,
+  .interactive-element:hover {
+    box-shadow: var(--shadow-md);
+    border-color: hsl(var(--foreground) / 0.12);
+  }
+}
+
+@layer utilities {
+  .glow-primary {
+    box-shadow: 0 0 0 1px hsl(var(--primary) / 0.15), 0 8px 24px hsl(var(--primary) / 0.08);
+  }
+  .glow-accent {
+    box-shadow: 0 0 0 1px hsl(var(--accent) / 0.15), 0 8px 24px hsl(var(--accent) / 0.06);
+  }
+  .border-glow {
+    border-color: hsl(var(--primary) / 0.3);
+  }
+  /* Premium selected state — 2px accent border + soft tint + active dot */
+  .selected-premium {
+    border: 2px solid hsl(var(--accent));
+    background: hsl(var(--accent) / 0.05);
+  }
+  .selected-premium::before {
+    content: "";
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background: hsl(var(--accent));
+  }
+  /* Subtle monochromatic gradient utility */
+  .bg-premium-gradient {
+    background: linear-gradient(180deg, hsl(var(--card)) 0%, hsl(var(--muted) / 0.4) 100%);
+  }
+  .bg-premium-gradient-dark {
+    background: linear-gradient(180deg, hsl(var(--primary) / 0.9) 0%, hsl(var(--primary)) 100%);
+  }
+}
+
+/* ─── Utilities: hidden scrollbar + horizontal fade mask ─── */
+@layer utilities {
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+  .fade-edges-x {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+            mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+  }
+}
+
+/* ─── Print-optimized styles ─── */
+@media print {
+  @page {
+    size: A4;
+    margin: 8mm;
+  }
+
+  * {
+    font-size: 9px !important;
+    line-height: 1.2 !important;
+  }
+
+  body {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Hide sidebar, header, controls */
+  aside, nav, header, .print\\:hidden, [class*="print:hidden"] {
+    display: none !important;
+  }
+
+  /* Report container compact */
+  [ref], .space-y-6 {
+    gap: 4px !important;
+  }
+
+  h1 { font-size: 14px !important; }
+  h2 { font-size: 12px !important; }
+  h4 { font-size: 10px !important; }
+
+  .text-2xl { font-size: 13px !important; }
+  .text-xl { font-size: 12px !important; }
+  .text-lg { font-size: 11px !important; }
+  .text-base { font-size: 10px !important; }
+  .text-sm { font-size: 9px !important; }
+  .text-xs { font-size: 8px !important; }
+
+  /* Reduce padding/margins */
+  .p-8 { padding: 4px !important; }
+  .p-5 { padding: 3px !important; }
+  .p-4 { padding: 3px !important; }
+  .p-3 { padding: 2px 4px !important; }
+  .px-5 { padding-left: 4px !important; padding-right: 4px !important; }
+  .py-3 { padding-top: 2px !important; padding-bottom: 2px !important; }
+  .px-4 { padding-left: 3px !important; padding-right: 3px !important; }
+  .px-3 { padding-left: 3px !important; padding-right: 3px !important; }
+  .py-1\\.5 { padding-top: 1px !important; padding-bottom: 1px !important; }
+  .mb-6 { margin-bottom: 4px !important; }
+  .mb-5 { margin-bottom: 3px !important; }
+  .mb-4 { margin-bottom: 3px !important; }
+  .mb-2 { margin-bottom: 2px !important; }
+  .mt-4 { margin-top: 3px !important; }
+  .mt-8 { margin-top: 6px !important; }
+  .mt-16 { margin-top: 10px !important; }
+  .pb-4 { padding-bottom: 3px !important; }
+  .pt-4 { padding-top: 3px !important; }
+  .pt-6 { padding-top: 4px !important; }
+  .gap-4 { gap: 3px !important; }
+  .gap-3 { gap: 2px !important; }
+  .gap-2 { gap: 1px !important; }
+  .gap-8 { gap: 4px !important; }
+  .space-y-4 > * + * { margin-top: 3px !important; }
+  .space-y-6 > * + * { margin-top: 4px !important; }
+
+  /* Avoid page breaks inside seller cards */
+  .break-inside-avoid {
+    break-inside: avoid;
+  }
+
+  /* Compact grid */
+  .rounded-xl, .rounded-lg { border-radius: 3px !important; }
+
+  /* Reduce congratulations section */
+  .text-lg span { font-size: 10px !important; }
+
+  /* Signature area compact */
+  .grid-cols-3 .border-t { margin-top: 8px !important; }
+}

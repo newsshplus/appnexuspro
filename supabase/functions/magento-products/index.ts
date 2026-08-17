@@ -1,0 +1,420 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
+};
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response(null, { headers: corsHeaders });
+  }
+
+  try {
+    const url = new URL(req.url);
+    let requestBody: Record<string, unknown> = {};
+
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      const rawBody = await req.text();
+      if (rawBody) {
+        try {
+          requestBody = JSON.parse(rawBody);
+        } catch {
+          throw new Error("Parâmetros inválidos para atualização do catálogo.");
+        }
+      }
+    }
+
+    const parsedPage = Number(url.searchParams.get("page") ?? requestBody.page ?? 1);
+    const parsedPageSize = Number(url.searchParams.get("pageSize") ?? requestBody.pageSize ?? 1000);
+    const fetchAll = url.searchParams.get("fetchAll") === "true" || requestBody.fetchAll === true;
+    
+    const currentPage = Number.isFinite(parsedPage) && parsedPage > 0 ? Math.floor(parsedPage) : 1;
+    const pageSize = Number.isFinite(parsedPageSize) && parsedPageSize > 0
+      ? Math.min(1000, Math.max(100, Math.floor(parsedPageSize)))
+      : 1000;
+
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+
+    if (!supabaseUrl || !serviceRoleKey) {
+      console.error("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY");
+      return new Response(
+        JSON.stringify({ error: "Erro de configuração do servidor." }),
+        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const supabase = createClient(supabaseUrl, serviceRoleKey);
+
+    const { data: settings, error: settingsError } = await supabase
+      .from("system_settings")
+      .select("key, value")
+      .in("key", [
+        "magento_url",
+        "magento_consumer_key",
+        "magento_consumer_secret",
+        "magento_username",
+        "magento_password",
+      ]);
+
+    if (settingsError) {
+      console.error("Error reading settings:", settingsError.message);
+      throw new Error("Erro ao ler configurações: " + settingsError.message);
+    }
+
+    const cfg: Record<string, string> = {};
+    settings?.forEach((s: any) => { cfg[s.key] = s.value; });
+
+    const magentoUrl = cfg.magento_url;
+    const consumerKey = cfg.magento_consumer_key;
+    const consumerSecret = cfg.magento_consumer_secret;
+    const adminUser = cfg.magento_username;
+    const adminPass = cfg.magento_password;
+
+    if (!magentoUrl || !consumerKey || !consumerSecret || !adminUser || !adminPass) {
+      return new Response(
+        JSON.stringify({ error: "Credenciais do Magento não configuradas. Acesse o Admin > E-commerce para configurar." }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // 1. Get admin token
+    console.log("Fetching Magento admin token...");
+    let token = "";
+    
+    // Check if we have an integration token in settings
+    const { data: tokenSettings } = await supabase
+      .from("system_settings")
+      .select("value")
+      .eq("key", "magento_access_token")
+      .maybeSingle();
+
+    if (tokenSettings?.value) {
+      token = tokenSettings.value;
+      console.log("Using stored Magento integration token.");
+    } else {
+      const tokenResp = await fetch(`${magentoUrl}/V1/integration/admin/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: adminUser, password: adminPass }),
+      });
+
+      if (!tokenResp.ok) {
+        const err = await tokenResp.text();
+        console.error("Magento auth failed:", err);
+        throw new Error(`Falha na autenticação Magento: ${err}`);
+      }
+      token = await tokenResp.json();
+    }
+    const headers = { Authorization: `Bearer ${token}` };
+    console.log("Magento token obtained successfully");
+
+
+    // 2. Fetch a single page of simple products; frontend aggregates pages.
+    const buildProductsParams = (page: number) => new URLSearchParams({
+      "searchCriteria[pageSize]": String(pageSize),
+      "searchCriteria[currentPage]": String(page),
+      "searchCriteria[filterGroups][0][filters][0][field]": "type_id",
+      "searchCriteria[filterGroups][0][filters][0][value]": "simple",
+      "searchCriteria[filterGroups][0][filters][0][conditionType]": "eq",
+      "fields": "items[id,sku,name,price,status,type_id,visibility,created_at,updated_at,custom_attributes,extension_attributes],search_criteria,total_count",
+    });
+
+    const fetchProductsPage = async (page: number) => {
+      const params = buildProductsParams(page);
+      console.log(`Fetching products page ${page}/${pageSize}...`);
+      const resp = await fetch(`${magentoUrl}/V1/products?${params}`, { headers });
+
+      if (!resp.ok) {
+        const err = await resp.text();
+        throw new Error(`Erro ao buscar produtos (página ${page}): ${err}`);
+      }
+
+      const data = await resp.json();
+      const pageItems = Array.isArray(data?.items) ? data.items : [];
+      return {
+        items: pageItems,
+        totalCount: Number(data?.total_count ?? pageItems.length ?? 0),
+      };
+    };
+
+    const allProducts: any[] = [];
+    let totalCount = 0;
+    let totalPages = 1;
+
+    if (fetchAll) {
+      console.log("Fetching all products in batches...");
+      let page = 1;
+      let hasMore = true;
+      while (hasMore) {
+        const pageData = await fetchProductsPage(page);
+        allProducts.push(...pageData.items);
+        totalCount = pageData.totalCount;
+        totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+        console.log(`Fetched page ${page}/${totalPages} (${allProducts.length}/${totalCount})`);
+        
+        if (page >= totalPages || page >= 50) { // Safety limit increased to 50k products
+          hasMore = false;
+        } else {
+          page++;
+        }
+      }
+    } else {
+      const productPage = await fetchProductsPage(currentPage);
+      allProducts.push(...productPage.items);
+      totalCount = productPage.totalCount;
+      totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+    }
+    
+    console.log(`Total products to process: ${allProducts.length} (total in Magento: ${totalCount})`);
+
+    // 2b. Build stock map
+    const stockMap: Record<string, number> = {};
+    const stockStatusMap: Record<string, boolean> = {}; // true = in stock
+
+    const extractStockFromProduct = (p: any): { qty: number; isInStock: boolean } => {
+      const stockItem = p.extension_attributes?.stock_item;
+      const extQty = parseFloat(stockItem?.qty);
+      const isInStock = stockItem?.is_in_stock === true || stockItem?.is_in_stock === 1;
+
+      if (!Number.isNaN(extQty)) return { qty: extQty, isInStock };
+
+      const attrs = Array.isArray(p.custom_attributes) ? p.custom_attributes : [];
+      const qtyAttr = attrs.find((a: any) => a.attribute_code === "quantity_and_stock_status")?.value;
+
+      if (qtyAttr && typeof qtyAttr === "object") {
+        const q = parseFloat(qtyAttr.qty);
+        if (!Number.isNaN(q)) return { qty: q, isInStock: !!qtyAttr.is_in_stock };
+      }
+
+      if (typeof qtyAttr === "string") {
+        try {
+          const parsed = JSON.parse(qtyAttr);
+          const q = parseFloat(parsed?.qty);
+          if (!Number.isNaN(q)) return { qty: q, isInStock: !!parsed?.is_in_stock };
+        } catch {
+          // ignore
+        }
+      }
+
+      return { qty: 0, isInStock: false };
+    };
+
+    for (const p of allProducts) {
+      const { qty, isInStock } = extractStockFromProduct(p);
+      stockMap[p.sku] = qty;
+      stockStatusMap[p.sku] = isInStock;
+    }
+
+    let sourceItemsApplied = 0;
+    console.log("MSI source-items ignorado neste catálogo; usando consulta direta por SKU.");
+
+    // 2d. Per-SKU fallback for unresolved products
+    const fallbackCandidates = allProducts.filter((p: any) => (stockMap[p.sku] ?? 0) <= 0.001);
+    const stockFallbackStartedAt = Date.now();
+    const maxFallbackMs = 100000;
+    let fallbackUpdated = 0;
+    let fallbackSkipped = 0;
+
+    const fetchStockBySku = async (sku: string, timeoutMs: number) => {
+      const encodedSku = encodeURIComponent(sku);
+      const controller = new AbortController();
+      const abortTimeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+      try {
+        const stockResp = await fetch(`${magentoUrl}/V1/stockItems/${encodedSku}`, {
+          headers,
+          signal: controller.signal,
+        });
+
+        if (!stockResp.ok) {
+          const errorText = await stockResp.text();
+          return { ok: false as const, reason: `http_${stockResp.status}`, detail: errorText.slice(0, 160) };
+        }
+
+        const stockData = await stockResp.json();
+        const qty = parseFloat(stockData?.qty);
+
+        if (Number.isNaN(qty)) {
+          return { ok: false as const, reason: "invalid_qty", detail: "qty ausente ou inválido" };
+        }
+
+        return {
+          ok: true as const,
+          qty,
+          isInStock: stockData?.is_in_stock !== undefined ? !!stockData.is_in_stock : qty > 0,
+        };
+      } catch (err: any) {
+        return {
+          ok: false as const,
+          reason: err?.name === "AbortError" ? "timeout" : "fetch_error",
+          detail: err?.message || String(err),
+        };
+      } finally {
+        clearTimeout(abortTimeoutId);
+      }
+    };
+
+    const runFallbackPass = async (
+      candidates: any[],
+      concurrency: number,
+      timeoutMs: number,
+      label: string,
+    ) => {
+      if (candidates.length === 0) {
+        return { updated: 0, unresolvedSkus: [] as string[] };
+      }
+
+      const unresolvedSkus: string[] = [];
+      const failureReasons: Record<string, number> = {};
+      const state = { index: 0, updated: 0 };
+      const workerCount = Math.min(concurrency, candidates.length);
+
+      const worker = async () => {
+        while (true) {
+          if (Date.now() - stockFallbackStartedAt > maxFallbackMs) {
+            return;
+          }
+
+          const currentIndex = state.index;
+          state.index += 1;
+
+          if (currentIndex >= candidates.length) {
+            return;
+          }
+
+          const product = candidates[currentIndex];
+          const stockResult = await fetchStockBySku(product.sku, timeoutMs);
+
+          if (stockResult.ok) {
+            stockMap[product.sku] = Math.round(stockResult.qty * 100) / 100;
+            stockStatusMap[product.sku] = stockResult.isInStock;
+            state.updated += 1;
+          } else {
+            unresolvedSkus.push(product.sku);
+            failureReasons[stockResult.reason] = (failureReasons[stockResult.reason] ?? 0) + 1;
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+      const unclaimedSkus = candidates.slice(Math.min(state.index, candidates.length)).map((p: any) => p.sku);
+      if (unclaimedSkus.length > 0) {
+        unresolvedSkus.push(...unclaimedSkus);
+        failureReasons.time_budget = (failureReasons.time_budget ?? 0) + unclaimedSkus.length;
+      }
+
+      console.log(
+        `Fallback ${label}: updated=${state.updated}, unresolved=${unresolvedSkus.length}, concurrency=${workerCount}, timeout_ms=${timeoutMs}, reasons=${JSON.stringify(failureReasons)}`,
+      );
+
+      return { updated: state.updated, unresolvedSkus };
+    };
+
+    // Only run fallback for a small number of products or if explicitly requested
+    // This prevents "CPU Time exceeded" for large catalogs
+    const maxFallbackCandidates = fetchAll ? 100 : 500;
+    
+    if (fallbackCandidates.length > 0 && fallbackCandidates.length <= maxFallbackCandidates) {
+      const firstPass = await runFallbackPass(fallbackCandidates, 24, 4500, "pass_1");
+      fallbackUpdated += firstPass.updated;
+
+      const unresolvedSkuSet = new Set(firstPass.unresolvedSkus);
+      const secondPassCandidates = fallbackCandidates.filter((p: any) => unresolvedSkuSet.has(p.sku));
+      const secondPass = await runFallbackPass(secondPassCandidates, 8, 9000, "pass_2");
+      fallbackUpdated += secondPass.updated;
+      fallbackSkipped = secondPass.unresolvedSkus.length;
+    } else if (fallbackCandidates.length > maxFallbackCandidates) {
+      console.log(`Skipping stock fallback: too many candidates (${fallbackCandidates.length} > ${maxFallbackCandidates})`);
+      fallbackSkipped = fallbackCandidates.length;
+    }
+
+    if (Date.now() - stockFallbackStartedAt > maxFallbackMs) {
+      console.log(`Fallback interrompido por limite de tempo após ${fallbackUpdated} atualizações`);
+    }
+
+    console.log(`Stock resolved: source_items=${sourceItemsApplied}, fallback_updated=${fallbackUpdated}, fallback_skipped=${fallbackSkipped}, fallback_candidates=${fallbackCandidates.length}, total=${allProducts.length}`);
+
+    // 3. Analyze products
+    const analyzed = allProducts.map((p: any) => {
+      const price = parseFloat(p.price || 0);
+      const priceAVista = Math.round(price * 0.9 * 100) / 100;
+      const customAttrs = p.custom_attributes || [];
+      const getAttr = (code: string) => customAttrs.find((a: any) => a.attribute_code === code)?.value;
+
+      const specialPrice = getAttr("special_price") ? parseFloat(getAttr("special_price")) : null;
+      const specialFromDate = getAttr("special_from_date") || null;
+      const specialToDate = getAttr("special_to_date") || null;
+      let specialActive = false;
+      if (specialPrice) {
+        const today = new Date().toISOString().split("T")[0];
+        const fromOk = !specialFromDate || specialFromDate.slice(0, 10) <= today;
+        const toOk = !specialToDate || specialToDate.slice(0, 10) >= today;
+        specialActive = fromOk && toOk;
+      }
+
+      const hasPromotion = specialPrice !== null;
+      const effectivePrice = specialActive && specialPrice ? specialPrice : price;
+      const stockQty = stockMap[p.sku] ?? 0;
+      const isInStock = stockStatusMap[p.sku] ?? false;
+      const isDisabled = p.status === 2 || p.status === "2";
+      const urlKey = getAttr("url_key") || "";
+
+      return {
+        sku: p.sku || "SEM SKU",
+        name: (p.name || "SEM NOME").trim(),
+        price: Math.round(price * 100) / 100,
+        price_a_vista: priceAVista,
+        special_price: specialPrice ? Math.round(specialPrice * 100) / 100 : null,
+        special_from_date: specialFromDate ? specialFromDate.slice(0, 10) : null,
+        special_to_date: specialToDate ? specialToDate.slice(0, 10) : null,
+        special_active: specialActive,
+        has_promotion: hasPromotion,
+        effective_price: Math.round(effectivePrice * 100) / 100,
+        stock: Math.round(stockQty * 100) / 100,
+        is_in_stock: isInStock,
+        is_disabled: isDisabled,
+        type: p.type_id || "N/A",
+        visibility: p.visibility || 0,
+        created_at: (p.created_at || "").slice(0, 10),
+        updated_at: (p.updated_at || "").slice(0, 10),
+        url: urlKey ? `${magentoUrl.replace("/rest", "")}/${urlKey}.html` : null,
+        status: p.status,
+        zero_price: effectivePrice <= 0.01,
+        no_stock: stockQty <= 0.001,
+        problematic: (stockQty > 0 && isDisabled) || (effectivePrice <= 0.09 && isInStock && !isDisabled),
+        blocked_stock: stockQty > 0 && (isDisabled || !isInStock),
+      };
+    });
+
+    // Separate active vs blocked for summary
+    const activeProducts = analyzed.filter((p: any) => !p.is_disabled);
+
+    const summary = {
+      total: activeProducts.length,
+      zero_price: activeProducts.filter((p: any) => p.zero_price).length,
+      no_stock: activeProducts.filter((p: any) => p.no_stock).length,
+      problematic: activeProducts.filter((p: any) => p.problematic).length,
+      with_promo: activeProducts.filter((p: any) => p.has_promotion).length,
+      without_promo: activeProducts.filter((p: any) => !p.has_promotion).length,
+      blocked_stock: analyzed.filter((p: any) => p.blocked_stock).length,
+      fetched_at: new Date().toISOString(),
+    };
+
+    console.log("Summary:", JSON.stringify(summary));
+
+    return new Response(
+      JSON.stringify({ summary, products: analyzed, page: currentPage, page_size: pageSize, total_count: totalCount, total_pages: totalPages }),
+      { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  } catch (err: any) {
+    console.error("Magento products error:", err.message || err);
+    return new Response(
+      JSON.stringify({ error: err.message }),
+      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
+});

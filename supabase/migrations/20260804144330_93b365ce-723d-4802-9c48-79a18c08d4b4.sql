@@ -1,0 +1,2 @@
+UPDATE public.system_settings SET value = 'groq/llama-3.2-90b-vision-preview' WHERE key = 'score_ai_model' AND value = 'groq/meta-llama/llama-4-scout-17b-16e-instruct';
+UPDATE public.system_settings SET value = 'groq/llama-3.2-90b-vision-preview' WHERE key = 'ai_model' AND value = 'groq/meta-llama/llama-4-scout-17b-16e-instruct';

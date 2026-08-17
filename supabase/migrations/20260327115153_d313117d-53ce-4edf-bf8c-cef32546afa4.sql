@@ -1,0 +1,1 @@
+DELETE FROM freight_records WHERE numero_nf LIKE 'SHEET-%';

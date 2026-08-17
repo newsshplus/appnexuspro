@@ -1,0 +1,1 @@
+ALTER TABLE public.fiscal_items ADD COLUMN IF NOT EXISTS ncm text DEFAULT NULL;

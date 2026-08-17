@@ -1,0 +1,2 @@
+UPDATE public.system_settings SET value = 'groq/meta-llama/llama-4-maverick-17b-128e-instruct' WHERE key IN ('ai_model','score_ai_model') AND value LIKE '%llama-3.2-90b-vision%';
+UPDATE public.system_settings SET value = 'groq/meta-llama/llama-4-scout-17b-16e-instruct' WHERE key IN ('ai_model','score_ai_model') AND value LIKE '%llama-3.2-11b-vision%';

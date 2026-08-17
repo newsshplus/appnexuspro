@@ -1,0 +1,1 @@
+UPDATE freight_records SET numero_pedido = '' WHERE numero_pedido = numero_nf;

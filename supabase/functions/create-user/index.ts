@@ -1,0 +1,86 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+
+  try {
+    const supabaseAdmin = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
+    );
+
+    // Verify caller is admin
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader) throw new Error("Not authenticated");
+    
+    const token = authHeader.replace("Bearer ", "");
+    const { data: { user: caller } } = await supabaseAdmin.auth.getUser(token);
+    if (!caller) throw new Error("Invalid token");
+
+    // Check if caller is admin
+    const { data: roles } = await supabaseAdmin
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", caller.id)
+      .eq("role", "admin");
+    
+    if (!roles || roles.length === 0) throw new Error("Only admins can create users");
+
+    const { email, password, full_name, role, menu_permissions, seller_name, category_id } = await req.json();
+
+    // Create user
+    const { data: newUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { full_name },
+    });
+    if (createError) throw createError;
+
+    const userId = newUser.user.id;
+
+    // Assign role
+    if (role) {
+      await supabaseAdmin.from("user_roles").insert({
+        user_id: userId,
+        role: role,
+      });
+    }
+
+    // Set menu permissions
+    if (menu_permissions && Array.isArray(menu_permissions)) {
+      const perms = menu_permissions.map((p: { menu_key: string; allowed: boolean }) => ({
+        user_id: userId,
+        menu_key: p.menu_key,
+        allowed: p.allowed,
+      }));
+      if (perms.length > 0) {
+        await supabaseAdmin.from("user_menu_permissions").insert(perms);
+      }
+    }
+
+    // Create seller assignment if provided
+    if (seller_name) {
+      await supabaseAdmin.from("seller_assignments").insert({
+        user_id: userId,
+        seller_name,
+        category_id: category_id || null,
+      });
+    }
+
+    return new Response(JSON.stringify({ user: newUser.user, user_id: userId }), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  } catch (e) {
+    return new Response(JSON.stringify({ error: e.message }), {
+      status: 400,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+});

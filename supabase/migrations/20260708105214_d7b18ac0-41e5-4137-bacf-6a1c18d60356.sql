@@ -1,0 +1,1 @@
+ALTER TABLE public.magento_orders ADD COLUMN IF NOT EXISTS customer_note TEXT;

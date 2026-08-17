@@ -1,0 +1,2 @@
+ALTER TABLE public.seller_assignments DROP CONSTRAINT seller_assignments_user_id_key;
+ALTER TABLE public.seller_assignments ADD CONSTRAINT seller_assignments_user_id_category_id_key UNIQUE (user_id, category_id);

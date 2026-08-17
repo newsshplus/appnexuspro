@@ -1,0 +1,161 @@
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
+};
+
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders });
+  }
+
+  try {
+    const body = await req.json().catch(() => ({}));
+    let url: string | undefined = body?.url;
+    const isCron = body?.cron === true;
+
+    const supabase = createClient(
+      Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+    );
+
+    // Authenticate (skip for cron invocations using service role)
+    if (!isCron) {
+      const token = req.headers.get('Authorization')?.replace('Bearer ', '');
+      if (!token) {
+        return new Response(JSON.stringify({ error: 'Token de autorização ausente' }), {
+          status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const { data: { user }, error: authError } = await supabase.auth.getUser(token);
+      if (authError || !user) {
+        return new Response(JSON.stringify({ error: 'Não autorizado ou token inválido' }), {
+          status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+    }
+
+    // Fallback: load URL from system_settings (used by cron)
+    if (!url) {
+      const { data: setting, error: settingError } = await supabase
+        .from('system_settings').select('value').eq('key', 'google_feed_url').maybeSingle();
+      if (settingError) console.error("Error fetching google_feed_url setting:", settingError.message);
+      url = setting?.value;
+    }
+
+    if (!url) {
+      return new Response(JSON.stringify({ error: 'URL is required' }), {
+        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    console.log('Fetching Google Feed from:', url);
+    
+    const parseLocalizedNumber = (value: string): number => {
+      if (!value) return 0;
+      let str = String(value).trim().replace(/[¤$€£¥\sA-Za-z]/g, '');
+
+      const lastComma = str.lastIndexOf(',');
+      const lastDot = str.lastIndexOf('.');
+      const isCommaDecimal = lastComma > lastDot && lastComma !== -1;
+
+      if (isCommaDecimal) {
+        str = str.replace(/\./g, '').replace(',', '.');
+      } else {
+        str = str.replace(/,/g, '');
+      }
+
+      const parsed = parseFloat(str);
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+
+    // Fetch with abort controller + cache bust to avoid stale XML
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 55000); // 55s timeout
+
+    const feedUrl = new URL(url);
+    feedUrl.searchParams.set('_ts', Date.now().toString());
+
+    const resp = await fetch(feedUrl.toString(), {
+      signal: controller.signal,
+      headers: {
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        Pragma: 'no-cache',
+      },
+    });
+    clearTimeout(timeout);
+    
+    if (!resp.ok) {
+      throw new Error(`Failed to fetch feed: ${resp.status} ${resp.statusText}`);
+    }
+
+    const xmlText = await resp.text();
+    console.log(`Feed fetched: ${xmlText.length} chars`);
+
+    // Parse XML items directly in the edge function to reduce payload size
+    const items: any[] = [];
+    const itemRegex = /<item>([\s\S]*?)<\/item>/g;
+    let match;
+    while ((match = itemRegex.exec(xmlText)) !== null) {
+      const block = match[1];
+      const get = (tag: string) => {
+        const m = block.match(new RegExp(`<${tag}[^>]*>(?:<!\\[CDATA\\[\\s*)?([\\s\\S]*?)(?:\\s*\\]\\]>)?<\\/${tag}>`, 'i'));
+        return m ? m[1].trim() : '';
+      };
+      const priceValue = parseLocalizedNumber(get('g:price'));
+      const salePriceValue = parseLocalizedNumber(get('g:sale_price'));
+      
+      items.push({
+        product_id: get('g:id'),
+        title: get('title'),
+        link: get('link'),
+        price: priceValue || 0,
+        sale_price: salePriceValue || null,
+        description: get('description').substring(0, 1000),
+        product_type: get('g:product_type'),
+        image_link: get('g:image_link'),
+        brand: get('g:brand'),
+        gtin: get('g:gtin'),
+        availability: get('g:availability'),
+      });
+    }
+
+    console.log(`Parsed ${items.length} items from feed`);
+
+    // Insert directly into DB in batches
+    if (items.length > 0) {
+      // Clear existing
+      const { error: deleteError } = await supabase.from('google_feed_products').delete().neq('id', '00000000-0000-0000-0000-000000000000');
+      if (deleteError) {
+        console.error("Error clearing google_feed_products table:", deleteError.message);
+        throw new Error("Falha ao limpar catálogo antigo.");
+      }
+      
+      const BATCH = 500;
+      let inserted = 0;
+      for (let i = 0; i < items.length; i += BATCH) {
+        const batch = items.slice(i, i + BATCH);
+        const { error } = await supabase.from('google_feed_products').insert(batch);
+        if (error) {
+          console.error(`Batch ${i/BATCH} error:`, error.message);
+          throw new Error(`Erro lote ${Math.floor(i/BATCH)+1}: ${error.message}`);
+        }
+        inserted += batch.length;
+      }
+      console.log(`Inserted ${inserted} products`);
+    }
+
+    return new Response(JSON.stringify({ 
+      success: true, 
+      count: items.length,
+      message: `${items.length} produtos importados do Google Feed.`
+    }), {
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  } catch (error) {
+    console.error('Error fetching feed:', error);
+    return new Response(JSON.stringify({ error: error.message }), {
+      status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+});

@@ -1,0 +1,1 @@
+CREATE POLICY "Allow public update fiscal_items" ON public.fiscal_items FOR UPDATE TO public USING (true) WITH CHECK (true);

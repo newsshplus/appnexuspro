@@ -1,0 +1,181 @@
+import { Suspense } from "react";
+import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
+import { Toaster as Sonner } from "@/components/ui/sonner";
+import { Toaster } from "@/components/ui/toaster";
+import { TooltipProvider } from "@/components/ui/tooltip";
+
+import { AuthProvider, useAuth } from "@/hooks/useAuth";
+import { ThemeProvider } from "@/hooks/useTheme";
+import { I18nProvider } from "@/contexts/I18nContext";
+import { DataProvider } from "@/contexts/DataContext";
+import { SyncProvider } from "@/contexts/SyncContext";
+import SyncProgressBar from "@/components/SyncProgressBar";
+import AutoSystemSync from "@/components/AutoSystemSync";
+import WarRoomPage from "./pages/WarRoomPage";
+import LoginPage from "./pages/LoginPage";
+import NotFound from "./pages/NotFound";
+import { Loader2 } from "lucide-react";
+import { useActivityLog } from "@/hooks/useActivityLog";
+import { WebViewManager } from "@/components/WebViewManager";
+import { HelpFab } from "@/components/help/HelpFab";
+import { ChunkErrorBoundary } from "@/components/ChunkErrorBoundary";
+import VendasHub from "./pages/hubs/VendasHub";
+import OperacoesHub from "./pages/hubs/OperacoesHub";
+import IAHub from "./pages/hubs/IAHub";
+import ContaHub from "./pages/hubs/ContaHub";
+
+
+const FiscalPage = lazy(() => import("./pages/FiscalPage"));
+const AdminPage = lazy(() => import("./pages/AdminPage"));
+const CustomLinkPage = lazy(() => import("./pages/CustomLinkPage"));
+
+// Dev-only preview (revisão visual isolada)
+const ModuleCardPreview = lazy(() => import("./pages/dev/ModuleCardPreview"));
+const EcommerceNavPreview = lazy(() => import("./pages/dev/EcommerceNavPreview"));
+
+
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // Cache agressivo: dados permanecem "frescos" por 30min e vivos por 2h.
+      // Isso evita refetch ao trocar de tela — só busca novamente após 30min,
+      // ao clicar em "Atualizar Tudo" ou ao invalidar manualmente.
+      staleTime: 30 * 60 * 1000,
+      gcTime: 2 * 60 * 60 * 1000,
+      refetchOnWindowFocus: false,
+      refetchOnMount: false,
+      refetchOnReconnect: false,
+      retry: 1,
+    },
+  },
+});
+
+const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!user) return <Navigate to="/login" replace />;
+  return <>{children}</>;
+};
+
+const ActivityLogger = ({ children }: { children: React.ReactNode }) => {
+  useActivityLog();
+  return <>{children}</>;
+};
+
+const RouteLoader = () => (
+  <div className="min-h-screen bg-background flex items-center justify-center">
+    <Loader2 className="w-8 h-8 animate-spin text-primary" />
+  </div>
+);
+
+const AppRoutes = () => (
+  <ActivityLogger>
+    
+    <Suspense fallback={<RouteLoader />}>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/" element={<ProtectedRoute><WarRoomPage /></ProtectedRoute>} />
+        <Route path="/war-room" element={<ProtectedRoute><WarRoomPage /></ProtectedRoute>} />
+
+        {/* Hubs */}
+        <Route path="/vendas" element={<ProtectedRoute><VendasHub /></ProtectedRoute>} />
+        <Route path="/fiscal" element={<ProtectedRoute><FiscalPage /></ProtectedRoute>} />
+        <Route path="/operacoes" element={<ProtectedRoute><OperacoesHub /></ProtectedRoute>} />
+        <Route path="/ia" element={<ProtectedRoute><IAHub /></ProtectedRoute>} />
+        <Route path="/conta" element={<ProtectedRoute><ContaHub /></ProtectedRoute>} />
+
+        <Route path="/admin" element={<ProtectedRoute><AdminPage /></ProtectedRoute>} />
+        <Route path="/link/:linkId" element={<ProtectedRoute><CustomLinkPage /></ProtectedRoute>} />
+
+        {/* Dev-only: preview isolado de componentes */}
+        <Route path="/dev/module-card-preview" element={<ProtectedRoute><ModuleCardPreview /></ProtectedRoute>} />
+        <Route path="/dev/ecommerce-nav-preview" element={<ProtectedRoute><EcommerceNavPreview /></ProtectedRoute>} />
+
+        {/* Legacy redirects → Hubs */}
+        <Route path="/relatorios"          element={<Navigate to="/vendas?tab=relatorios" replace />} />
+        <Route path="/metas"               element={<Navigate to="/vendas?tab=metas" replace />} />
+        <Route path="/pagamento"           element={<Navigate to="/vendas?tab=pagamento" replace />} />
+        <Route path="/abandoned-carts"     element={<Navigate to="/vendas?tab=carrinhos" replace />} />
+        <Route path="/clientes"            element={<Navigate to="/vendas?tab=clientes" replace />} />
+
+        <Route path="/inventory"           element={<Navigate to="/operacoes?tab=estoque" replace />} />
+        <Route path="/import"              element={<Navigate to="/operacoes?tab=importar" replace />} />
+        <Route path="/analysis"            element={<Navigate to="/operacoes?tab=analise" replace />} />
+        <Route path="/transportadoras"     element={<Navigate to="/operacoes?tab=transportadoras" replace />} />
+        <Route path="/ecommerce-health"    element={<Navigate to="/operacoes?tab=ecommerce&sub=visao" replace />} />
+        <Route path="/magento-bi"          element={<Navigate to="/operacoes?tab=ecommerce&sub=auditoria" replace />} />
+        <Route path="/magento-relatorios"  element={<Navigate to="/operacoes?tab=ecommerce&sub=visao" replace />} />
+
+        <Route path="/intranet-busca"      element={<Navigate to="/operacoes?tab=intranet" replace />} />
+
+        <Route path="/estudio-criativo"    element={<Navigate to="/ia?tab=estudio" replace />} />
+        <Route path="/titulos-virais"      element={<Navigate to="/ia?tab=titulos" replace />} />
+        <Route path="/blog-vendas"         element={<Navigate to="/ia?tab=blog" replace />} />
+        <Route path="/criativos"           element={<Navigate to="/ia?tab=conteudo" replace />} />
+        <Route path="/conteudo"            element={<Navigate to="/ia?tab=conteudo" replace />} />
+        <Route path="/estudio"             element={<Navigate to="/ia?tab=estudio" replace />} />
+        <Route path="/estudio-copy"        element={<Navigate to="/ia?tab=estudio" replace />} />
+        <Route path="/estudio-viral"       element={<Navigate to="/ia?tab=titulos" replace />} />
+        <Route path="/fabrica-videos"      element={<Navigate to="/ia?tab=estudio" replace />} />
+        <Route path="/score"               element={<Navigate to="/ia?tab=score" replace />} />
+        <Route path="/reclame-aqui"        element={<Navigate to="/ia?tab=reclame" replace />} />
+
+        <Route path="/configuracoes"       element={<Navigate to="/conta?tab=configuracoes" replace />} />
+        <Route path="/ecommerce-integracao" element={<Navigate to="/conta?tab=integracao" replace />} />
+
+        <Route path="/repositorio"         element={<Navigate to="/fiscal" replace />} />
+        <Route path="/ncm-auditor"         element={<Navigate to="/fiscal" replace />} />
+        <Route path="/simulador"           element={<Navigate to="/fiscal" replace />} />
+        <Route path="/classificador"       element={<Navigate to="/fiscal" replace />} />
+        <Route path="/compliance"          element={<Navigate to="/conta?tab=configuracoes" replace />} />
+        <Route path="/analytics"           element={<Navigate to="/" replace />} />
+
+
+
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+    </Suspense>
+    <HelpFab />
+  </ActivityLogger>
+
+);
+
+const App = () => (
+  <QueryClientProvider client={queryClient}>
+    <ThemeProvider>
+      <I18nProvider>
+        <DataProvider>
+          <SyncProvider>
+            <TooltipProvider>
+              <ChunkErrorBoundary>
+                <Toaster />
+                <Sonner />
+                <SyncProgressBar />
+                <WebViewManager />
+                <BrowserRouter>
+                  <AuthProvider>
+                    <AppRoutes />
+                    <AutoSystemSync />
+                  </AuthProvider>
+                </BrowserRouter>
+              </ChunkErrorBoundary>
+            </TooltipProvider>
+          </SyncProvider>
+        </DataProvider>
+      </I18nProvider>
+    </ThemeProvider>
+  </QueryClientProvider>
+);
+
+export default App;

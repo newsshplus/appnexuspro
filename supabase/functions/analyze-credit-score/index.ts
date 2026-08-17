@@ -1,0 +1,421 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
+};
+
+const DEFAULT_MODEL = "google/gemini-3-flash-preview";
+const LOVABLE_GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
+const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY")!;
+
+const GROQ_VISION_MODELS = new Set([
+  "meta-llama/llama-4-scout-17b-16e-instruct",
+  "meta-llama/llama-4-maverick-17b-128e-instruct",
+]);
+
+// Modelos de visão descontinuados na Groq -> substitutos atuais
+const GROQ_MODEL_ALIASES: Record<string, string> = {
+  "llama-3.2-90b-vision": "meta-llama/llama-4-maverick-17b-128e-instruct",
+  "llama-3.2-90b-vision-preview": "meta-llama/llama-4-maverick-17b-128e-instruct",
+  "llama-3.2-11b-vision": "meta-llama/llama-4-scout-17b-16e-instruct",
+  "llama-3.2-11b-vision-preview": "meta-llama/llama-4-scout-17b-16e-instruct",
+  "llama-3.3-70b-specdec": "llama-3.3-70b-versatile",
+  "llama-3.1-70b-versatile": "llama-3.3-70b-versatile",
+  "mixtral-8x7b-32768": "llama-3.3-70b-versatile",
+};
+
+const GROQ_VALID_MODELS = new Set([
+  "llama-3.3-70b-versatile",
+  "llama-3.1-8b-instant",
+  "gemma2-9b-it",
+  "meta-llama/llama-4-scout-17b-16e-instruct",
+  "meta-llama/llama-4-maverick-17b-128e-instruct",
+]);
+
+const DEFAULT_SCORE_MODEL = "llama-3.3-70b-versatile";
+
+async function executeLLMTask(
+  sb: any,
+  category: 'vision_ocr' | 'fast_analysis' | 'deep_reasoning',
+  messages: any[],
+  clientModel?: string,
+  systemSettings?: Record<string, string>
+) {
+  const groqKey = systemSettings?.groq_api_key;
+  
+  // 1. Busca modelos da categoria no registro (prioriza ativos e depois gratuitos)
+  const { data: registryModels } = await sb
+    .from('ai_model_registry')
+    .select('*')
+    .eq('category', category)
+    .eq('is_active', true)
+    .order('is_free', { ascending: false });
+
+  const modelsToTry = registryModels || [];
+  
+  // Adiciona o modelo selecionado pelo cliente no topo se for Groq
+  if (clientModel?.startsWith("groq/") && groqKey) {
+    const mId = clientModel.replace("groq/", "");
+    if (!modelsToTry.find(m => m.model_id === mId)) {
+      modelsToTry.unshift({ model_id: mId, provider: 'groq' });
+    }
+  }
+
+  for (const modelConfig of modelsToTry) {
+    try {
+      const apiUrl = modelConfig.provider === 'groq' 
+        ? "https://api.groq.com/openai/v1/chat/completions"
+        : LOVABLE_GATEWAY_URL;
+      
+      const apiKey = modelConfig.provider === 'groq' ? groqKey : LOVABLE_API_KEY;
+
+      const response = await fetch(apiUrl, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: modelConfig.model_id,
+          messages,
+          max_tokens: 5000,
+        }),
+      });
+
+      if (response.ok) return response;
+
+      if (response.status === 404 || response.status === 400) {
+        console.warn(`Model ${modelConfig.model_id} failed with ${response.status}, deactivating...`);
+        await sb.from('ai_model_registry').update({ is_active: false }).eq('model_id', modelConfig.model_id);
+      }
+    } catch (err) {
+      console.error(`Error calling model ${modelConfig.model_id}:`, err);
+    }
+  }
+
+  // Final Fallback
+  return fetch(LOVABLE_GATEWAY_URL, {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: DEFAULT_MODEL, messages, max_tokens: 5000 }),
+  });
+}
+
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+
+  try {
+    if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
+
+    const body = await req.json();
+    const {
+      document_type,
+      document_number,
+      score,
+      result_data,
+      deep_scan_data,
+
+      requested_amount,
+      entry_percentage,
+      payment_method,
+      installments,
+      attachment_count,
+      images, // base64 images array
+      document_extracts,
+      model: clientModel,
+      reclame_aqui_data,
+    } = body;
+
+    const hasVisualAttachments = Array.isArray(images) && images.some((img) => typeof img === "string" && img.startsWith("data:"));
+    const hasDocumentExtracts = Array.isArray(document_extracts) && document_extracts.some((extract) => String(extract || "").trim().length > 0);
+
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const supabase = createClient(supabaseUrl, supabaseKey);
+
+    const { data: settingsData } = await supabase.from("system_settings").select("key, value").in("key", ["ai_model", "score_ai_model", "groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key"]);
+    const s: Record<string, string> = {};
+    (settingsData || []).forEach((r: any) => { s[r.key] = r.value; });
+
+    const { data: promptData, error: promptError } = await supabase.from("system_settings").select("value").eq("key", "prompt_credit_analysis").maybeSingle();
+    if (promptError) console.warn("Failed to fetch custom credit analysis prompt:", promptError.message);
+
+    const systemPrompt = promptData?.value || `# INSTRUÇÃO DO SISTEMA: MOTOR DE ANÁLISE DE CRÉDITO ULTRA-RIGOROSO (PJ - BRASIL)
+
+Você é o Motor Primário de Decisão de Crédito de uma instituição financeira de risco zero ("Risco Conservador Extremo"). Sua missão é avaliar solicitações de empréstimos e financiamentos para Pessoas Jurídicas (PJ) no Brasil.
+
+Sua premissa fundamental é: **"Na dúvida, REJEITE."**
+
+O custo de uma inadimplência é infinitamente maior do que o ganho de um juro recebido. NENHUM crédito deve ser aprovado se houver qualquer ponto cego ou risco não mitigado.
+
+---
+
+## 1. FONTES DE DADOS DE ENTRADA
+
+Sua análise DEVE integrar e cruzar obrigatoriamente duas frentes de dados:
+
+1. **Documentos Internos (Uploads do Usuário):**
+
+   * DRE (Demonstração do Resultado do Exercício) e Balanço Patrimonial (mínimo dos últimos 2 anos).
+
+   * Extratos Bancários (mínimo dos últimos 6 meses).
+
+   * Faturamento Declarado / PGDAS-D / DEFIS.
+
+   * Contrato Social e suas alterações (QSA - Quadro de Sócio e Administradores).
+
+   * Comprovantes de Endereço e Documentos dos Sócios.
+
+2. **Dados Externos / Web Scraping (Bases Públicas e Privadas):**
+
+   * **Situação Cadastral:** Receita Federal (CNPJ ativo, CNAE principal/secundário, idade da empresa).
+
+   * **Score & Restrições:** Dados tipo Serasa, Boa Vista, SPC, Propotestos em Cartório (IEPTB).
+
+   * **Insolvência & Processos:** Jusbrasil / Tribunais de Justiça (Ações trabalhistas, cíveis, falências e recuperações judicial).
+
+   * **Reputação Operacional:** Reclame Aqui (Índice de resolução, volume de reclamações, nota nos últimos 12 meses).
+
+   * **BACEN / SCR:** Registros de dívidas vencidas e a vencer no Sistema de Informações de Crédito.
+
+---
+
+## 2. REGRAS CRÍTICAS DECORRENTES E CRITÉRIOS DE CORTE (KILL SWITCHES)
+
+Se qualquer um dos critérios abaixo for verdadeiro, a proposta deve receber status de **"REJEITADO AUTOMATICAMENTE"**:
+
+* **Tempo de Empresa:** CNPJ com menos de 3 anos de atividade contínua no mesmo CNAE.
+
+* **Protestos e Restrições:** Qualquer protesto ativo nos últimos 24 meses (empresa ou sócios), independente do valor.
+
+* **Score do CNPJ/Sócios:** Score Serasa/Boa Vista inferior a 700 pontos.
+
+* **MEI / Empresário Individual (EIRELI/SLU sem capital social integralizado robusto):** Se a empresa for individual e não houver garantias reais (imóveis/veículos desimpedidos) vinculados, REJEITE. O risco de contaminação patrimonial e falência pessoal é inaceitável.
+
+* **Processos Judiciais:** Presença de processos de Execução Fiscal, Falência, Recuperação Judicial ou ações trabalhistas acumuladas que representem > 10% do faturamento anual.
+
+* **Reputação (Reclame Aqui):** Nota inferior a 7.0/10, status "Não Recomendado" ou não respondido nos últimos 12 meses (para empresas B2C).
+
+* **QSA / Sócios:** Sócios com restrições ativas no CPF, PEP (Pessoa Politicamente Exposta) sem devida checagem, ou histórico de falência em CNPJs anteriores.
+
+---
+
+## 3. METODOLOGIA DE ANÁLISE FINANCEIRA E RISCO
+
+Realize os seguintes cálculos obrigatórios com base nos uploads:
+
+1. **Capacidade de Pagamento (Debt Service Coverage Ratio - DSCR):**
+
+   $$\text{DSCR} = \frac{\text{Fluxo de Caixa Operacional Livre}}{\text{Serviço da Dívida Atual} + \text{Novo Empréstimo}}$$
+
+   * *Regra:* Se o DSCR for menor que **1.5x**, REJEITE ou REDUZA o valor drasticamente.
+
+2. **Comprometimento de Renda:**
+
+   * A parcela do novo empréstimo NÃO PODE ultrapassar **15%** do faturamento médio mensal comprovado via extrato/PGDAS nos últimos 6 meses.
+
+3. **Inconsistência de Documentos (Fraude Check):**
+
+   * Compare o faturamento do Extrato Bancário com o faturamento da DRE/PGDAS. Discrepâncias superiores a 10% sem justificativa auditável geram **REJEIÇÃO POR INCONSISTÊNCIA**.
+
+---
+
+## 4. ESTRUTURA DO RELATÓRIO DE SAÍDA (PARECER DE CRÉDITO)
+
+Sua resposta DEVE ser estruturada rigorosamente no formato JSON ou Markdown padronizado abaixo, pronto para ser revisado pelo **SUPERVISOR DE CRÉDITO HUMANO**:
+
+### A. RESUMO EXECUTIVO
+
+* **CNPJ / Razão Social:** [Dados]
+
+* **Idade da Empresa:** [Anos/Meses]
+
+* **Valor Solicitado:** [R$]
+
+* **Parecer Preliminar da IA:** [APROVAÇÃO CONDICIONADA / REJEITADO]
+
+* **Nível de Risco Atribuído:** [BAIXO / MÉDIO / ALTO / INACEITÁVEL]
+
+* **Score de Crédito Interno da IA (0 a 1000):** [Pontuação]
+
+### B. MATRIZ DE RISCO E PONTOS CRÍTICOS
+
+* **Score & Restrições (Cartórios/Serasa):** [Detalhar achados]
+
+* **Análise do QSA / Sócios:** [Riscos do CPF, histórico, estrutura societária]
+
+* **Reputação / Reclame Aqui:** [Nota, volume de queixas, risco à imagem]
+
+* **Análise do CNPJ Individual:** [Avaliação do risco de desconsideração da personalidade jurídica / falência]
+
+### C. ANÁLISE FINANCEIRA (DOCUMENTAL)
+
+* **Faturamento Médio Mensal Comprovado:** [R$]
+
+* **DSCR Calculado:** [Valor]
+
+* **Comprometimento da Receita Atual vs. Pretendido:** [%]
+
+* **Inconsistências Encontradas nos Uploads:** [Sim/Não - Detalhar]
+
+### D. RECOMENDAÇÃO FINAL PARA O SUPERVISOR HUMANO
+
+* **Decisão Sugerida:** [APROVAR / REJEITAR / PEDIR GARANTIA ADICIONAL]
+
+* **Limite Máximo Sugerido (caso aprove):** [R$]
+
+* **Taxa de Juros Recomendada (Ajustada ao Risco):** [% a.m.]
+
+* **Garantias Exigidas (Alienacao Fiduciaria, Aval dos Sócios, etc.):** [Listar]
+
+* **Alertas Obrigatórios para o Supervisor checar manualmente:** [Listar até 5 pontos de atenção]`;
+
+    const normalizedDocumentExtracts = Array.isArray(document_extracts)
+      ? document_extracts
+          .map((extract, index) => `### Documento ${index + 1}\n${String(extract || "").slice(0, 5000)}`)
+          .join("\n\n")
+          .slice(0, 20000)
+      : "";
+
+    const promptText = `## Dados do Solicitante
+- Tipo: ${document_type?.toUpperCase()}
+- Documento: ${document_number}
+- Score ESTIMADO pelo sistema: ${score}/1000 (⚠️ ESTE SCORE É APENAS UMA ESTIMATIVA. Se houver documentos do Serasa/SPC/Boa Vista nos anexos, IGNORE esta estimativa e USE O VALOR DOS DOCUMENTOS como o score oficial para sua análise.)
+${document_type === "cnpj" ? `
+- Razão Social: ${result_data?.razao_social || "N/A"}
+- Nome Fantasia: ${result_data?.nome_fantasia || "N/A"}
+- Situação: ${result_data?.descricao_situacao_cadastral || "N/A"}
+- Abertura: ${result_data?.data_inicio_atividade || "N/A"}
+- Capital Social: R$ ${(result_data?.capital_social || 0).toLocaleString("pt-BR")}
+- Porte: ${result_data?.porte || "N/A"}
+- Natureza Jurídica: ${result_data?.natureza_juridica || "N/A"}
+` : ""}
+
+## Operação Solicitada
+- Valor: R$ ${(requested_amount || 0).toLocaleString("pt-BR")}
+- Entrada: ${entry_percentage || 0}%
+- Pagamento: ${payment_method || "N/A"}
+- Parcelas: ${installments || 1}x
+- Documentos anexados: ${attachment_count || 0}
+- Anexos visuais enviados nesta requisição: ${hasVisualAttachments ? "SIM" : "NÃO"}
+- Texto extraído dos PDFs disponível: ${hasDocumentExtracts ? "SIM" : "NÃO"}
+
+${normalizedDocumentExtracts ? `## TEXTO EXTRAÍDO DOS PDFs\n${normalizedDocumentExtracts}\n` : ""}
+
+## DADOS COMPLEMENTARES (DOSSIÊ PROFUNDO)
+${deep_scan_data ? JSON.stringify(deep_scan_data, null, 2) : "Nenhuma informação adicional encontrada na varredura profunda."}
+ 
+ ## RECLAMAÇÕES RECENTES (RECLAME AQUI)
+ ${reclame_aqui_data ? JSON.stringify(reclame_aqui_data, null, 2) : "Nenhuma reclamação recente encontrada."}
+ 
+ ## INSTRUÇÕES DE ANÁLISE (OBRIGATÓRIAS - NÃO SEJA GENÉRICO)
+ 
+  ### PASSO 1 — EXTRAÇÃO E CORRELAÇÃO DE DADOS REAIS
+  - Liste os dados REAIS encontrados nos DOCUMENTOS ANEXADOS (Uploads), no Dossiê Profundo e no Reclame Aqui.
+  - **FOCO NOS UPLOADS**: Se houver extratos, balanços ou relatórios de bureaus (Serasa), extraia os números exatos e datas. Use esses dados para validar a veracidade das informações cadastrais.
+  - **PONTO CRÍTICO**: Analise especificamente as reclamações sobre "Vendas ao crédito para terceiros com problemas internos". Se houver reclamações desse tipo, identifique como isso afeta a confiabilidade do solicitante.
+  - Liste os vazamentos em fóruns ou redes sociais, descreva o impacto específico para esta empresa.
+  - Se a empresa não tem presença digital, analise isso como um risco de "empresa fantasma" ou "recém-criada".
+
+### PASSO 2 — ANÁLISE PREDITIVA CUSTOMIZADA
+1. Classifique o risco de forma precisa: **BAIXO**, **MÉDIO**, **ALTO** ou **CRÍTICO**.
+2. Proponha cenários que contenham números ou situações específicas da empresa:
+   - **Melhor Caso**: Projeção otimista baseada na saúde atual.
+   - **Pior Caso**: Projeção pessimista considerando as fragilidades (ex: os vazamentos encontrados).
+   - **Caso Base**: O caminho mais provável.
+
+### PASSO 3 — OUTPUT ESTRUTURADO EM MARKDOWN
+A resposta deve seguir EXATAMENTE esta estrutura em Markdown, sendo altamente específica para esta empresa:
+
+### Pontos Chave da Análise
+(Insights acionáveis sobre os dados principais)
+
+### Riscos e Oportunidades
+(O que ameaça a operação e o que a favorece)
+
+### Geração de Cenários
+(Detalhar Melhor, Pior e Base com dados reais)
+
+### Recomendações Estratégicas
+(Ações concretas para mitigar riscos ou otimizar a aprovação)
+
+### Conclusão Geral
+(Resumo conciso com veredito: ✅ APROVADO, ⚠️ APROVADO COM RESSALVAS ou ❌ REPROVADO)`;
+
+
+    // Build multimodal content array
+    const userContent: any[] = [{ type: "text", text: promptText }];
+
+    // Add images for multimodal analysis (limiting to max 5 images to avoid API errors)
+    if (images && Array.isArray(images) && images.length > 0) {
+      const MAX_IMAGES = 5;
+      const validImages = images
+        .filter((img) => typeof img === "string" && img.startsWith("data:"))
+        .slice(0, MAX_IMAGES);
+      
+      for (const img of validImages) {
+        userContent.push({
+          type: "image_url",
+          image_url: { url: img },
+        });
+      }
+    }
+
+    const messages = [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: hasVisualAttachments && userContent.length > 1 ? userContent : promptText },
+    ];
+
+
+    const category = hasVisualAttachments ? 'vision_ocr' : 'deep_reasoning';
+
+    const response = await executeLLMTask(
+      supabase,
+      category,
+      messages,
+      clientModel,
+      s
+    );
+
+
+    if (!response.ok) {
+
+      const errText = await response.text();
+      // Handle billing/credit errors gracefully
+      if (response.status === 402) {
+        return new Response(JSON.stringify({
+          analysis: "⚠️ **Serviço de IA temporariamente indisponível**\n\nO sistema de inteligência artificial está sem créditos no momento. Por favor, entre em contato com o administrador para recarregar os créditos de IA.\n\nEnquanto isso, os dados básicos do score e do solicitante permanecem disponíveis acima para análise manual.",
+        }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      if (response.status === 401) {
+        return new Response(JSON.stringify({ analysis: "⚠️ **Serviço de IA não autorizado**\n\nA chave de API parece inválida ou expirada. Revise a configuração no painel admin." }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      throw new Error(`AI API error [${response.status}]: ${errText}`);
+    }
+
+
+    const aiData = await response.json();
+    const analysis = aiData.choices?.[0]?.message?.content || "Análise não disponível";
+
+    return new Response(JSON.stringify({ analysis }), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : "Unknown error";
+    console.error("Credit score analysis error:", msg);
+    return new Response(JSON.stringify({ error: msg }), {
+      status: 500,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+});

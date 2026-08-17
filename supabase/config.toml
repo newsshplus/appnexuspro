@@ -1,0 +1,10 @@
+project_id = "qaddatkxglftlkpercix"
+
+[functions.analyze-sales]
+verify_jwt = false
+
+[functions.magento-products]
+verify_jwt = false
+
+[functions.fetch-google-feed]
+verify_jwt = false

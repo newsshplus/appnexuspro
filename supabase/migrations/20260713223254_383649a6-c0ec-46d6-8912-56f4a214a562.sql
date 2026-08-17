@@ -1,0 +1,1 @@
+DELETE FROM public.sales_orders WHERE numero_pedido LIKE 'SHEET-%';

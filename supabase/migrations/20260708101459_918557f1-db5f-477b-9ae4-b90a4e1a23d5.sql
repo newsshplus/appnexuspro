@@ -1,0 +1,2 @@
+ALTER TABLE public.sales_orders ADD COLUMN IF NOT EXISTS nome_cliente TEXT;
+CREATE INDEX IF NOT EXISTS idx_sales_orders_nome_cliente ON public.sales_orders(nome_cliente) WHERE nome_cliente IS NOT NULL;

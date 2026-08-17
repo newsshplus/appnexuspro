@@ -1,0 +1,2 @@
+UPDATE system_settings SET value = 'google/gemini-3-flash-preview', updated_at = now() WHERE key = 'score_ai_model';
+UPDATE system_settings SET value = 'google/gemini-3-flash-preview', updated_at = now() WHERE key = 'ai_model';

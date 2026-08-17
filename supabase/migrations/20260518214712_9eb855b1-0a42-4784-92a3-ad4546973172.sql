@@ -1,0 +1,1 @@
+ALTER TABLE public.abandoned_carts ADD COLUMN IF NOT EXISTS magento_customer_id TEXT;
