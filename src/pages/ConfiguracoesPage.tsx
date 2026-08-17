@@ -131,20 +131,16 @@ const ConfiguracoesPage = () => {
     }
     setChangingPassword(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const resp = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/update-user`, {
+      const { data: result, error } = await supabase.functions.invoke("update-user", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session?.access_token}`,
-        },
+        body: {
         body: JSON.stringify({
           user_id: user?.id,
           password: newPassword,
           self_password_change: true,
-        }),
+        },
       });
-      const result = await resp.json();
+      if (error) throw error;
       if (result.error) throw new Error(result.error);
       toast.success("Senha alterada com sucesso");
       setNewPassword("");

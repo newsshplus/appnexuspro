@@ -485,13 +485,9 @@ const AdminPage = () => {
     if (!newEmail || !newPassword) return;
     setCreating(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const resp = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/create-user`, {
+      const { data, error } = await supabase.functions.invoke("create-user", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session?.access_token}`,
-        },
+        body: {
         body: JSON.stringify({
           email: newEmail,
           password: newPassword,
@@ -499,10 +495,10 @@ const AdminPage = () => {
           role: newRole,
           menu_permissions: Object.entries(newPerms).map(([menu_key, allowed]) => ({ menu_key, allowed })),
           seller_name: newSellerName || null,
-          category_ids: newCategoryIds,
-        }),
+        },
       });
-      const result = await resp.json();
+      if (error) throw error;
+      const result = data;
       if (result.error) throw new Error(result.error);
 
       // If seller assignment provided, create entries for each category
