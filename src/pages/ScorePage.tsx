@@ -1118,12 +1118,20 @@ const ScorePage = () => {
   }, [user]);
 
   const loadPortfolio = useCallback(async () => {
-    const { data } = await supabase
-      .from("credit_analyses" as any)
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(500);
-    setPortfolio(data || []);
+    try {
+      const { data, error } = await supabase
+        .from("credit_analyses" as any)
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(500);
+      
+      if (error) throw error;
+      setPortfolio(data || []);
+      toast.success("Carteira de risco atualizada");
+    } catch (error: any) {
+      console.error("Erro ao carregar carteira:", error);
+      toast.error("Erro ao carregar carteira: " + (error.message || "Erro desconhecido"));
+    }
   }, []);
 
   useEffect(() => {
