@@ -57,7 +57,7 @@ const ConfiguracoesPage = () => {
     promptCreditAnalysis: "",
     promptFiscalSim: "",
     promptNcmAnalysis: "",
-    aiModel: "google/gemini-2.0-flash",
+    aiModel: "groq/llama-3.3-70b-versatile",
   });
 
   const [isLoading, setIsLoading] = useState(true);
