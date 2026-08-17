@@ -51,6 +51,31 @@ export function useAiTokens() {
   }, [loadTokens]);
 
   const consumeToken = useCallback(async (isForcedExternalCheck?: boolean): Promise<boolean> => {
+    // Read current session to check roles and model settings
+    const { data: { user: currentUser } } = await supabase.auth.getUser();
+    if (!currentUser) return false;
+
+    // Fetch user roles and system settings in parallel
+    const [rolesRes, settingsRes] = await Promise.all([
+      supabase.from("user_roles").select("role").eq("user_id", currentUser.id),
+      supabase.from("system_settings").select("key, value").in("key", ["score_ai_model", "ai_model"])
+    ]);
+
+    const isAdmin = rolesRes.data?.some(r => r.role === "admin");
+    const settings: Record<string, string> = {};
+    settingsRes.data?.forEach(r => { settings[r.key] = r.value; });
+
+    const currentModel = settings.score_ai_model || settings.ai_model || "";
+    const isUsingExternalProvider = currentModel.startsWith("groq/") || currentModel.startsWith("grok/") || currentModel.includes("/"); 
+
+    // Se for administrador OU estiver usando um provedor externo (Groq/Grok/etc), não consome tokens Lovable
+    if (isAdmin || isUsingExternalProvider || isForcedExternalCheck) {
+      if (tokenData) {
+        setTokenData(prev => prev ? { ...prev, tokens_remaining: prev.tokens_remaining } : null);
+      }
+      return true;
+    }
+
     if (!user || !tokenData) {
       toast({
         title: "Tokens de IA não configurados",
@@ -79,29 +104,6 @@ export function useAiTokens() {
       return false;
     }
 
-    // Read current session to check roles and model settings
-    const { data: { user: currentUser } } = await supabase.auth.getUser();
-    if (!currentUser) return false;
-
-    // Fetch user roles and system settings in parallel
-    const [rolesRes, settingsRes] = await Promise.all([
-      supabase.from("user_roles").select("role").eq("user_id", currentUser.id),
-      supabase.from("system_settings").select("key, value").in("key", ["score_ai_model", "ai_model"])
-    ]);
-
-    const isAdmin = rolesRes.data?.some(r => r.role === "admin");
-    const settings: Record<string, string> = {};
-    settingsRes.data?.forEach(r => { settings[r.key] = r.value; });
-
-    const currentModel = settings.score_ai_model || settings.ai_model || "";
-    const isUsingExternalProvider = currentModel.startsWith("groq/") || currentModel.startsWith("grok/") || currentModel.includes("/"); 
-    // Basic logic: if it's not a known internal alias or starts with a provider/ slash, it's external config
-
-    // Se for administrador OU estiver usando um provedor externo (Groq/Grok/etc), não consome tokens Lovable
-    if (isAdmin || isUsingExternalProvider || isForcedExternalCheck) {
-      setTokenData(prev => prev ? { ...prev, tokens_remaining: current.tokens_remaining } : null);
-      return true;
-    }
 
     const { error } = await (supabase as any)
       .from("ai_tokens")
