@@ -4,7 +4,7 @@ import AppSidebar from "@/components/AppSidebar";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import BusinessHealthCard from "@/components/BusinessHealthCard";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "@/integrations/supabase/client";
 import { useSalesFilter } from "@/hooks/useSalesFilter";
 import { useAuth } from "@/hooks/useAuth";
 import { useAiTokens } from "@/hooks/useAiTokens";
@@ -954,10 +954,14 @@ const WarRoomPage = () => {
         };
       });
 
-      const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/analyze-seller-pace`;
-      const resp = await fetch(CHAT_URL, {
+      const session = (await supabase.auth.getSession()).data.session;
+      const resp = await fetch(`${SUPABASE_URL}/functions/v1/analyze-seller-pace`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}` },
+        headers: { 
+          "Content-Type": "application/json", 
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          ...(session?.access_token && { "X-Client-Info": "supabase-js", "Authorization": `Bearer ${session.access_token}` })
+        },
         body: JSON.stringify({ sellers, nicho: coachNicho || undefined }),
       });
 
@@ -1101,10 +1105,14 @@ const WarRoomPage = () => {
           };
         });
 
-      const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/analyze-ceo-team`;
-      const resp = await fetch(CHAT_URL, {
+      const session = (await supabase.auth.getSession()).data.session;
+      const resp = await fetch(`${SUPABASE_URL}/functions/v1/analyze-ceo-team`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}` },
+        headers: { 
+          "Content-Type": "application/json", 
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          ...(session?.access_token && { "X-Client-Info": "supabase-js", "Authorization": `Bearer ${session.access_token}` })
+        },
         body: JSON.stringify({ sellers, periodLabel: rankingPeriodLabel, freightProfit: { receita: freightProfit.receita, custo: freightProfit.custo, lucro: freightProfit.receita - freightProfit.custo } }),
       });
 
@@ -1217,10 +1225,14 @@ const WarRoomPage = () => {
         por_vendedor: prevByVendedor,
       };
 
-      const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/analyze-sales`;
-      const resp = await fetch(CHAT_URL, {
+      const session = (await supabase.auth.getSession()).data.session;
+      const resp = await fetch(`${SUPABASE_URL}/functions/v1/analyze-sales`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}` },
+        headers: { 
+          "Content-Type": "application/json", 
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          ...(session?.access_token && { "X-Client-Info": "supabase-js", "Authorization": `Bearer ${session.access_token}` })
+        },
         body: JSON.stringify({ currentPeriod, previousPeriod, periodLabel }),
       });
 

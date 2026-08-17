@@ -4,7 +4,7 @@ import { format, startOfMonth, endOfMonth } from "date-fns";
 import AppSidebar from "@/components/AppSidebar";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "@/integrations/supabase/client";
 import { useSalesFilter } from "@/hooks/useSalesFilter";
 import { useAuth } from "@/hooks/useAuth";
 import { useAiTokens } from "@/hooks/useAiTokens";
@@ -785,14 +785,19 @@ const RelatoriosPage = () => {
         if (feedData) feedProducts = feedData;
       }
 
-      const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/analyze-sales`;
-      const resp = await fetch(CHAT_URL, {
+      
+      const session = (await supabase.auth.getSession()).data.session;
+      const response = await fetch(`${SUPABASE_URL}/functions/v1/analyze-sales`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}` },
+        headers: { 
+          "Content-Type": "application/json", 
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          ...(session?.access_token && { "X-Client-Info": "supabase-js", "Authorization": `Bearer ${session.access_token}` })
+        },
         body: JSON.stringify({ currentPeriod, previousPeriod, periodLabel, nicho: aiNicho.trim(), siteUrl: aiSiteUrl.trim(), feedProducts: feedProducts.length > 0 ? feedProducts : undefined }),
       });
-      if (!resp.ok) { const err = await resp.json().catch(() => ({ error: "Erro" })); throw new Error(err.error || `Erro ${resp.status}`); }
-      const reader = resp.body?.getReader();
+      if (!response.ok) { const err = await response.json().catch(() => ({ error: "Erro" })); throw new Error(err.error || `Erro ${response.status}`); }
+      const reader = response.body?.getReader();
       if (!reader) throw new Error("Stream indisponível");
       const decoder = new TextDecoder();
       let textBuffer = "", fullText = "";
@@ -865,10 +870,14 @@ const RelatoriosPage = () => {
         return { vendedor, canais: channels, total_realizado: vendedorSales.reduce((s, d) => s + (d.valor_sem_frete || d.valor_total || 0), 0) };
       });
 
-      const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/analyze-goals`;
-      const resp = await fetch(CHAT_URL, {
+      const session = (await supabase.auth.getSession()).data.session;
+      const resp = await fetch(`${SUPABASE_URL}/functions/v1/analyze-goals`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}` },
+        headers: { 
+          "Content-Type": "application/json", 
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          ...(session?.access_token && { "X-Client-Info": "supabase-js", "Authorization": `Bearer ${session.access_token}` })
+        },
         body: JSON.stringify({ goalsData, periodLabel }),
       });
 
@@ -924,10 +933,14 @@ const RelatoriosPage = () => {
       const { data: feedData } = await supabase.from("google_feed_products").select("title, price, sale_price, availability, product_type, brand, link").limit(200);
       if (feedData) feedProducts = feedData;
 
-      const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/analyze-seller-pace`;
-      const resp = await fetch(CHAT_URL, {
+      const session = (await supabase.auth.getSession()).data.session;
+      const resp = await fetch(`${SUPABASE_URL}/functions/v1/analyze-seller-pace`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}` },
+        headers: { 
+          "Content-Type": "application/json", 
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          ...(session?.access_token && { "X-Client-Info": "supabase-js", "Authorization": `Bearer ${session.access_token}` })
+        },
         body: JSON.stringify({ nicho: aiNicho.trim(), feedProducts: feedProducts.length > 0 ? feedProducts : undefined }),
       });
       if (!resp.ok) { const err = await resp.json().catch(() => ({ error: "Erro" })); throw new Error(err.error || `Erro ${resp.status}`); }
@@ -1593,7 +1606,7 @@ const RelatoriosPage = () => {
                     <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-2">
                       <Sparkles className="w-4 h-4 text-accent" />Análise Inteligente (IA)
                     </h3>
-                     <div className="flex flex-wrap items-end gap-2">
+                      <div className="flex flex-wrap items-end gap-2">
                       <div>
                         <label className="text-[9px] font-mono text-muted-foreground uppercase block mb-0.5">Comparar com</label>
                         <div className="flex flex-wrap items-center gap-2">

@@ -485,14 +485,9 @@ const AdminPage = () => {
     if (!newEmail || !newPassword) return;
     setCreating(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const resp = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/create-user`, {
+      const { data, error } = await supabase.functions.invoke("create-user", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session?.access_token}`,
-        },
-        body: JSON.stringify({
+        body: {
           email: newEmail,
           password: newPassword,
           full_name: newName,
@@ -500,9 +495,10 @@ const AdminPage = () => {
           menu_permissions: Object.entries(newPerms).map(([menu_key, allowed]) => ({ menu_key, allowed })),
           seller_name: newSellerName || null,
           category_ids: newCategoryIds,
-        }),
+        },
       });
-      const result = await resp.json();
+      if (error) throw error;
+      const result = data;
       if (result.error) throw new Error(result.error);
 
       // If seller assignment provided, create entries for each category
@@ -592,15 +588,11 @@ const AdminPage = () => {
       if (editEmail) body.email = editEmail;
       if (editPassword) body.password = editPassword;
 
-      const resp = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/update-user`, {
+      const { data, error } = await supabase.functions.invoke("update-user", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session?.access_token}`,
-        },
-        body: JSON.stringify(body),
+        body: body,
       });
-      const result = await resp.json();
+      const result = data;
       if (result.error) throw new Error(result.error);
 
       toast({ title: "Usuário atualizado", description: "Dados salvos com sucesso." });
