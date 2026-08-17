@@ -138,7 +138,7 @@ const AiProcessing = () => {
             className="bg-secondary border border-border rounded px-2 py-1 text-[10px] font-mono font-bold text-primary focus:outline-none focus:ring-1 focus:ring-primary"
           >
             <option value="google/gemini-2.5-flash">GEMINI 2.5 FLASH (Lovable)</option>
-            <option value="groq/llama-3.3-70b-versatile">GROK/LLAMA 3 (Groq - Free Tier)</option>
+            <option value="groq/openai/gpt-oss-120b">GROK/LLAMA 3 (Groq - Free Tier)</option>
             <option value="grok/grok-2">GROK 2 (X.AI)</option>
             <option value="openai/gpt-4o">GPT-4o (OpenAI)</option>
           </select>

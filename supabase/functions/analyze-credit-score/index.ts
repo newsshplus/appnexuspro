@@ -21,20 +21,20 @@ const GROQ_MODEL_ALIASES: Record<string, string> = {
   "llama-3.2-90b-vision-preview": "meta-llama/llama-4-maverick-17b-128e-instruct",
   "llama-3.2-11b-vision": "meta-llama/llama-4-scout-17b-16e-instruct",
   "llama-3.2-11b-vision-preview": "meta-llama/llama-4-scout-17b-16e-instruct",
-  "llama-3.3-70b-specdec": "llama-3.3-70b-versatile",
-  "llama-3.1-70b-versatile": "llama-3.3-70b-versatile",
-  "mixtral-8x7b-32768": "llama-3.3-70b-versatile",
+  "llama-3.3-70b-specdec": "openai/gpt-oss-120b",
+  "llama-3.1-70b-versatile": "openai/gpt-oss-120b",
+  "mixtral-8x7b-32768": "openai/gpt-oss-120b",
 };
 
 const GROQ_VALID_MODELS = new Set([
-  "llama-3.3-70b-versatile",
+  "openai/gpt-oss-120b",
   "llama-3.1-8b-instant",
   "gemma2-9b-it",
   "meta-llama/llama-4-scout-17b-16e-instruct",
   "meta-llama/llama-4-maverick-17b-128e-instruct",
 ]);
 
-const DEFAULT_SCORE_MODEL = "llama-3.3-70b-versatile";
+const DEFAULT_SCORE_MODEL = "openai/gpt-oss-120b";
 
 async function executeLLMTask(
   sb: any,

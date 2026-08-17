@@ -149,7 +149,7 @@ type ModelOption = {
 };
 
 const TEXT_AI_MODELS: ModelOption[] = [
-  { value: "groq/llama-3.3-70b-versatile", label: "Llama 3.3 70B Versatile ⚡", provider: "Groq (Gratuito)", isFree: true },
+  { value: "groq/openai/gpt-oss-120b", label: "Llama 3.3 70B Versatile ⚡", provider: "Groq (Gratuito)", isFree: true },
   { value: "groq/llama-4-scout-17b-16e", label: "Llama 4 Scout 17B ⚡", provider: "Groq (Gratuito)", isFree: true },
   { value: "groq/qwen-qwen3-32b", label: "Qwen 3 32B ⚡", provider: "Groq (Gratuito)", isFree: true },
   { value: "groq/llama-3.1-8b-instant", label: "Llama 3.1 8B Instant ⚡", provider: "Groq (Gratuito)", isFree: true },
