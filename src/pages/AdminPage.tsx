@@ -588,15 +588,11 @@ const AdminPage = () => {
       if (editEmail) body.email = editEmail;
       if (editPassword) body.password = editPassword;
 
-      const resp = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/update-user`, {
+      const { data, error } = await supabase.functions.invoke("update-user", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session?.access_token}`,
-        },
-        body: JSON.stringify(body),
+        body: body,
       });
-      const result = await resp.json();
+      const result = data;
       if (result.error) throw new Error(result.error);
 
       toast({ title: "Usuário atualizado", description: "Dados salvos com sucesso." });
