@@ -13,7 +13,7 @@ import {
   Search, Trash2, TrendingUp, Building2, Upload,
   User, Brain, ImagePlus, X, Paperclip, Shield, BanknoteIcon, Loader2,
   Copy, Eye, MapPin, Phone, Mail, FileText, ChevronDown, CheckCircle2, AlertCircle,
-  MessageCircle
+  MessageCircle, RefreshCw
 } from "lucide-react";
 import ScoreGauge from "@/components/ScoreGauge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -1118,12 +1118,20 @@ const ScorePage = () => {
   }, [user]);
 
   const loadPortfolio = useCallback(async () => {
-    const { data } = await supabase
-      .from("credit_analyses" as any)
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(500);
-    setPortfolio(data || []);
+    try {
+      const { data, error } = await supabase
+        .from("credit_analyses" as any)
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(500);
+      
+      if (error) throw error;
+      setPortfolio(data || []);
+      toast.success("Carteira de risco atualizada");
+    } catch (error: any) {
+      console.error("Erro ao carregar carteira:", error);
+      toast.error("Erro ao carregar carteira: " + (error.message || "Erro desconhecido"));
+    }
   }, []);
 
   useEffect(() => {
@@ -1908,7 +1916,10 @@ const ScorePage = () => {
                       <SelectItem value="reprovado">Reprovado</SelectItem>
                     </SelectContent>
                   </Select>
-                  <Button variant="outline" onClick={() => loadPortfolio()}>Atualizar</Button>
+                  <Button variant="outline" onClick={() => loadPortfolio()} className="gap-2">
+                    <RefreshCw className="w-4 h-4" />
+                    Atualizar
+                  </Button>
                 </div>
 
                 <div className="rounded-lg border border-border/40 overflow-hidden">
