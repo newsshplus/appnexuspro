@@ -394,6 +394,7 @@ const AdminPage = () => {
           (supabase as any).from("system_settings").upsert({ key: k, value: v, updated_at: new Date().toISOString() }, { onConflict: "key" })
         ),
         (supabase as any).from("system_settings").upsert({ key: "google_feed_url", value: googleFeedUrl, updated_at: new Date().toISOString() }, { onConflict: "key" }),
+        (supabase as any).from("system_settings").upsert({ key: "google_feed_url", value: googleFeedUrl, updated_at: new Date().toISOString() }, { onConflict: "key" }),
         (supabase as any).from("system_settings").upsert({ key: "magento_url", value: magentoUrl, updated_at: new Date().toISOString() }, { onConflict: "key" }),
         (supabase as any).from("system_settings").upsert({ key: "magento_consumer_key", value: magentoConsumerKey, updated_at: new Date().toISOString() }, { onConflict: "key" }),
         (supabase as any).from("system_settings").upsert({ key: "magento_consumer_secret", value: magentoConsumerSecret, updated_at: new Date().toISOString() }, { onConflict: "key" }),
@@ -1585,7 +1586,7 @@ const AdminPage = () => {
                   <div className="flex-1 relative">
                     <Globe className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input value={googleFeedUrl} onChange={e => setGoogleFeedUrl(e.target.value)}
-                      placeholder="https://seusite.com.br/feed/GoogleShopping.xml"
+                      placeholder="https://www.hfmultiferramentas.com.br/media/mageplaza/feed/GoogleShopping_full.xml"
                       className="pl-10 h-10 bg-secondary/50 font-mono text-xs" />
                   </div>
                   <Button onClick={handleSaveSettings} disabled={savingSettings} variant="outline" className="gap-2 font-mono text-xs">

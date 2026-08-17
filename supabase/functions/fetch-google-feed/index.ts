@@ -127,8 +127,8 @@ Deno.serve(async (req) => {
     while ((match = itemRegex.exec(xmlText)) !== null) {
       const block = match[1];
       const get = (tag: string) => {
-        const m = block.match(new RegExp(`<${tag}[^>]*>(?:<!\\[CDATA\\[\\s*)?([\\s\\S]*?)(?:\\s*\\]\\]>)?<\\/${tag}>`, 'i'));
-        return m ? m[1].trim() : '';
+        const m = block.match(new RegExp(`<${tag}[^>]*>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/${tag}>`, 'i'));
+        return m ? m[1].replace(/^\s+|\s+$/g, '') : '';
       };
       const priceValue = parseLocalizedNumber(get('g:price'));
       const salePriceValue = parseLocalizedNumber(get('g:sale_price'));
