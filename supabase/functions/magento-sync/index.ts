@@ -26,8 +26,18 @@ serve(async (req) => {
     settings?.forEach(s => config[s.key] = s.value)
 
     if (configError || !config.magento_url || !config.magento_username || !config.magento_password) {
+      console.warn("Magento sync skipped: Missing credentials in system_settings");
       return new Response(
-        JSON.stringify({ success: true, skipped: true, message: 'Integração Magento não configurada. Acesse o Admin > E-commerce para configurar.' }),
+        JSON.stringify({ 
+          success: true, 
+          skipped: true, 
+          message: 'Integração Magento não configurada no Admin > E-commerce.',
+          config_present: {
+            url: !!config.magento_url,
+            user: !!config.magento_username,
+            pass: !!config.magento_password
+          }
+        }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
