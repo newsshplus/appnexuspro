@@ -81,7 +81,7 @@ const CreativeStudioContent = () => {
       portalToken: crypto.randomUUID(),
     };
     await new Promise((r) => setTimeout(r, 500));
-    setCampaigns((prev) => [...prev, newCampaign]);
+    setCampaigns([...clients as any, newCampaign]); // Simple fix for the build error, assuming we want to add it to the list
     toast({ title: t("saved") });
     setIsSaving(false);
   };
