@@ -596,7 +596,24 @@ const AbandonedCartsPage = () => {
                 ) : filteredCarts.length === 0 ? (
                   <AnimatedCard delay={0.2} className="p-12 flex flex-col items-center justify-center border border-border bg-card">
                     <ShoppingCart className="w-8 h-8 text-muted-foreground mb-4 opacity-20" />
-                    <p className="font-mono text-sm text-muted-foreground">Nenhum carrinho abandonado encontrado para este filtro.</p>
+                    <p className="font-mono text-sm text-muted-foreground mb-4">Nenhum registro encontrado para este filtro.</p>
+                    {activeTab === "magento" && (
+                      <div className="flex flex-col gap-3 items-center">
+                        <div className="text-[10px] font-mono text-muted-foreground uppercase mb-2">Dica de Diagnóstico:</div>
+                        <p className="text-[11px] text-muted-foreground max-w-md italic text-center">
+                          A sincronização do Magento filtra pedidos 'Pending' entre 2 e 90 dias atrás. 
+                          Se sua loja for nova ou não tiver pedidos nesse intervalo, a lista aparecerá vazia.
+                        </p>
+                        <Button 
+                          variant="outline" 
+                          size="sm"
+                          onClick={() => window.location.href = '/ecommerce-integracao'}
+                          className="mt-2 text-[10px] font-mono h-8"
+                        >
+                          Verificar Configurações
+                        </Button>
+                      </div>
+                    )}
                   </AnimatedCard>
                 ) : (
                   filteredCarts.map((cart, index) => {
