@@ -1079,6 +1079,7 @@ const ScorePage = () => {
   // History
   const [history, setHistory] = useState<any[]>([]);
   const [featureModel, setFeatureModel] = useState<string>("");
+  const [loadingPortfolio, setLoadingPortfolio] = useState(false);
 
   // Ctrl+V paste handler
   useEffect(() => {
