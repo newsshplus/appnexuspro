@@ -100,6 +100,10 @@ export default function AutoSystemSync() {
       setCacheString(RELATORIOS_CACHE_TS_KEY, nowTs);
       setCacheString("rel_vendedoras", JSON.stringify([...new Set(filtered.map((d) => d.vendedora).filter(Boolean))]));
 
+      // Payment, Goals, and Comission data often depend on same Sales records but usually for specific months.
+      // We don't force-refresh every possible month key here to avoid massive IO,
+      // but the general update event below will trigger individual page reloads if they are mounted.
+
       window.dispatchEvent(new CustomEvent("nexus:sales-cache-updated"));
       await queryClient.invalidateQueries();
       updateProgress(100, filtered.length);
