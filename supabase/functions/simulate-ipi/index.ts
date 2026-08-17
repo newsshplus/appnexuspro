@@ -67,6 +67,31 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+function extractJson(raw: string): any {
+  // remove blocos de raciocínio (<think>...</think>) e markdown
+  let cleaned = raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<think>[\s\S]*$/gi, "")
+    .replace(/```json\s*/gi, "")
+    .replace(/```\s*/g, "")
+    .trim();
+
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start === -1 || end === -1 || end <= start) throw new Error("No JSON found");
+  cleaned = cleaned.substring(start, end + 1);
+
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const fixed = cleaned
+      .replace(/,\s*}/g, "}")
+      .replace(/,\s*]/g, "]")
+      .replace(/[\x00-\x1F\x7F]/g, " ");
+    return JSON.parse(fixed);
+  }
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
@@ -143,7 +168,7 @@ Analise se o NCM atual está correto. Se existir um NCM alternativo com menor IP
 
     const messages = [
       { role: "system", content: systemPrompt },
-      { role: "user", content: userPrompt },
+      { role: "user", content: `${userPrompt}\n\nResponda SOMENTE com o objeto JSON final, sem raciocínio, sem tags <think>, sem markdown.` },
     ];
 
     let response = await executeLLMTask(sb, 'deep_reasoning', messages);
@@ -176,13 +201,15 @@ Analise se o NCM atual está correto. Se existir um NCM alternativo com menor IP
 
     const data = await response.json();
     let content = data.choices?.[0]?.message?.content || "";
-    content = content.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
+    if (!content && data.choices?.[0]?.message?.reasoning) {
+      content = data.choices[0].message.reasoning;
+    }
 
     let parsed;
     try {
-      parsed = JSON.parse(content);
+      parsed = extractJson(content);
     } catch {
-      console.error("Failed to parse AI response:", content);
+      console.error("Failed to parse AI response:", String(content).substring(0, 1000));
       throw new Error("AI retornou formato inválido");
     }
 
