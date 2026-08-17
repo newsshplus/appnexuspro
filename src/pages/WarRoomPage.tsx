@@ -189,66 +189,44 @@ const WarRoomPage = () => {
   }, [canSeeAll, allowedSellers]);
 
 
-  const loadData = useCallback(async (_force = false) => {
-    if (!filterReady) return;
-
-      const cacheKey = `warroom_sales_cache_v4_${allowedScopeKey}`;
-      const cacheTsKey = `warroom_sales_cache_v4_ts_${allowedScopeKey}`;
-
-    // If cache exists and not forced, load from cache (no loader)
-    if (!_force && currentCacheKeyRef.current === cacheKey) {
-      return;
+  const fetchSalesData = useCallback(async () => {
+    const allRows: SalesOrder[] = [];
+    let from = 0;
+    const batchSize = 1000;
+    let batchCount = 0;
+    while (true) {
+      const { data, error } = await supabase.from("sales_orders").select(SALES_SELECT_FIELDS).range(from, from + batchSize - 1);
+      if (error) throw error;
+      if (!data || data.length === 0) break;
+      allRows.push(...(data as SalesOrder[]));
+      from += batchSize;
+      batchCount++;
+      if (typeof updateProgress === "function") updateProgress(Math.min(90, batchCount * 20));
+      if (data.length < batchSize) break;
     }
+    return filterSales(allRows);
+  }, [filterSales]);
 
-    if (!_force) {
-      try {
-        const cached = await getJsonCache<SalesOrder[]>(cacheKey);
-        if (cached) {
-          setAllData(cached);
-          currentCacheKeyRef.current = cacheKey;
-          return;
-        }
-      } catch {}
+  const { data: cachedSales, refreshing: syncing, refresh: forceRefresh } = useCachedData<SalesOrder[]>(
+    `warroom_sales_v5_${allowedScopeKey}`,
+    fetchSalesData,
+    {
+      enabled: filterReady,
+      onSuccess: (data) => {
+        setAllData(data);
+      }
     }
+  );
 
-    // No cache: show progress bar, not full-screen loader
-    startSync("Sincronizando vendas");
-    try {
-      const allRows: SalesOrder[] = [];
-      let from = 0;
-      const batchSize = 1000;
-      // Estimate ~5 batches for progress
-      let batchCount = 0;
-      while (true) {
-        const { data, error } = await supabase.from("sales_orders").select(SALES_SELECT_FIELDS).range(from, from + batchSize - 1);
-        if (error) throw error;
-        if (!data || data.length === 0) break;
-        allRows.push(...(data as SalesOrder[]));
-        from += batchSize;
-        batchCount++;
-        updateProgress(Math.min(90, batchCount * 20));
-        if (data.length < batchSize) break;
-      }
-      const filtered = filterSales(allRows);
-      setAllData(filtered);
-      currentCacheKeyRef.current = cacheKey;
-      updateProgress(95);
-      try {
-        try {
-          removeCacheKey("warroom_sales_cache");
-          removeCacheKey("warroom_sales_cache_ts");
-          removeCacheKey(CACHE_KEY);
-          removeCacheKey(CACHE_TS_KEY);
-        } catch {}
-        setJsonCache(cacheKey, filtered);
-        setCacheString(cacheTsKey, String(Date.now()));
-      } catch {
-        try { removeCacheKey(cacheKey); removeCacheKey(cacheTsKey); } catch {}
-      }
-    } catch (err: any) {
-      // Silencioso: esta função roda em background (cache hydrate, listeners de sync).
-      // Erros transitórios não devem gerar toast vermelho de surpresa — apenas log.
-      console.error("[WarRoom loadData]", err);
+  useEffect(() => {
+    if (cachedSales) {
+      setAllData(cachedSales);
+    }
+  }, [cachedSales]);
+
+  const loadData = useCallback(async (force = false) => {
+    if (force) forceRefresh();
+  }, [forceRefresh]);
     } finally {
       endSync();
     }
