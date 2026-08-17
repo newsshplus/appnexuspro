@@ -1,0 +1,1 @@
+UPDATE public.system_settings SET value = 'google/gemini-2.5-flash' WHERE key = 'ai_model' AND (value LIKE 'groq/%' OR value LIKE 'grok/%');
