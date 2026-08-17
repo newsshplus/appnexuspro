@@ -227,55 +227,49 @@ const RelatoriosPage = () => {
   const [vendedorDetail, setVendedorDetail] = useState<string | null>(null);
   const [saleDetail, setSaleDetail] = useState<SalesOrder | null>(null);
 
-  const loadAllData = useCallback(async (_force = false) => {
-    if (!_force) {
-      try {
-        const cached = await getJsonCache<SalesOrder[]>(RELATORIOS_CACHE_KEY);
-        const cachedTs = await getCacheString(RELATORIOS_CACHE_TS_KEY);
-        if (cached && cachedTs) {
-          if (allData.length === 0) {
-            setAllData(cached);
-            setVendedoras([...new Set(cached.map(d => d.vendedora).filter(Boolean))] as string[]);
-            setLastUpdated(new Date(Number(cachedTs)));
-          }
-          return;
-        }
-      } catch { /* cache corrupted */ }
+  const fetchSalesData = useCallback(async () => {
+    const allRows: SalesOrder[] = [];
+    let from = 0;
+    const batchSize = 1000;
+    let batchCount = 0;
+    while (true) {
+      const { data, error } = await supabase.from("sales_orders").select(REL_SALES_SELECT).range(from, from + batchSize - 1);
+      if (error) throw error;
+      if (!data || data.length === 0) break;
+      allRows.push(...(data as SalesOrder[]));
+      from += batchSize;
+      batchCount++;
+      if (typeof updateProgress === "function") updateProgress(Math.min(90, batchCount * 20), allRows.length);
+      if (data.length < batchSize) break;
     }
+    return filterSales(allRows);
+  }, [filterSales]);
 
-    startSync("Sincronizando relatórios");
-    try {
-      const allRows: SalesOrder[] = [];
-      let from = 0;
-      const batchSize = 1000;
-      let batchCount = 0;
-      while (true) {
-        const { data, error } = await supabase.from("sales_orders").select(REL_SALES_SELECT).range(from, from + batchSize - 1);
-        if (error) throw error;
-        if (!data || data.length === 0) break;
-        allRows.push(...(data as SalesOrder[]));
-        from += batchSize;
-        batchCount++;
-        updateProgress(Math.min(90, batchCount * 20), allRows.length);
-        if (data.length < batchSize) break;
+  const { data: cachedSales, refreshing: syncing, refresh: forceRefresh } = useCachedData<SalesOrder[]>(
+    "relatorios_sales_v5",
+    fetchSalesData,
+    {
+      onSuccess: (data) => {
+        setAllData(data);
+        setVendedoras([...new Set(data.map(d => d.vendedora).filter(Boolean))] as string[]);
+        setLastUpdated(new Date());
       }
-      const filtered = filterSales(allRows);
-      const nowTs = Date.now();
-      setAllData(filtered);
-      setVendedoras([...new Set(filtered.map(d => d.vendedora).filter(Boolean))] as string[]);
-      setLastUpdated(new Date(nowTs));
-      try {
-        setJsonCache(RELATORIOS_CACHE_KEY, filtered);
-        setCacheString(RELATORIOS_CACHE_TS_KEY, String(nowTs));
-      } catch {
-        try { removeCacheKey(RELATORIOS_CACHE_KEY); removeCacheKey(RELATORIOS_CACHE_TS_KEY); } catch {}
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      endSync();
     }
-  }, [allData.length, filterSales, startSync, updateProgress, endSync]);
+  );
+
+  useEffect(() => {
+    if (cachedSales) {
+      setAllData(cachedSales);
+      setVendedoras([...new Set(cachedSales.map(d => d.vendedora).filter(Boolean))] as string[]);
+      getCacheString(RELATORIOS_CACHE_TS_KEY).then(ts => {
+        if (ts) setLastUpdated(new Date(Number(ts)));
+      });
+    }
+  }, [cachedSales]);
+
+  const loadAllData = useCallback(async (force = false) => {
+    if (force) forceRefresh();
+  }, [forceRefresh]);
 
   const backgroundRefreshRelatorios = useCallback(async () => {
     startSync("Atualizando relatórios");
