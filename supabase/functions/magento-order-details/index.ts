@@ -96,6 +96,11 @@ serve(async (req) => {
     const cfg: Record<string, string> = {};
     settings?.forEach((s: any) => { cfg[s.key] = s.value; });
     if (!cfg.magento_url) throw new Error("Magento URL não configurada");
+    {
+      let base = cfg.magento_url.trim().replace(/\/+$/, "");
+      if (!/\/rest$/i.test(base)) base = `${base}/rest`;
+      cfg.magento_url = base;
+    }
 
     let token = cfg.magento_access_token || "";
     if (!token) {
