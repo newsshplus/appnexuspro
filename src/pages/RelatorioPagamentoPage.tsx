@@ -96,72 +96,62 @@ const RelatorioPagamentoPage = () => {
 
   const loadData = useCallback(async (_force = false) => {
     const allowedScope = canSeeAll ? "all" : (allowedSellers || []).map(s => s.trim().toLowerCase()).sort().join("|");
-    const cacheKey = `pagamento_cache_v1_${selectedYear}_${selectedMonth}_${allowedScope}`;
-    const cacheTsKey = `pagamento_cache_v1_ts_${selectedYear}_${selectedMonth}_${allowedScope}`;
-
-    if (!_force && paymentCacheKeyRef.current !== cacheKey) {
-      try {
-        const cached = await getJsonCache<{
-            allData: SalesOrder[];
-            goals: SellerGoal[];
-            commissions: CommissionRate[];
-          }>(cacheKey);
-        if (cached) {
-          setAllData(cached.allData || []);
-          setGoals(cached.goals || []);
-          setCommissions(cached.commissions || []);
-          paymentCacheKeyRef.current = cacheKey;
-          return;
-        }
-      } catch {}
+  const fetchPaymentData = useCallback(async () => {
+    const month = selectedMonth + 1;
+    const rows: SalesOrder[] = [];
+    let from = 0;
+    let bc = 0;
+    while (true) {
+      const { data, error } = await supabase.from("sales_orders").select("*").range(from, from + 999);
+      if (error) throw error;
+      if (!data || data.length === 0) break;
+      rows.push(...(data as SalesOrder[]));
+      from += 1000;
+      bc++;
+      if (typeof updateProgress === "function") updateProgress(Math.min(80, bc * 20), rows.length);
+      if (data.length < 1000) break;
     }
+    const [goalsRes, commRes] = await Promise.all([
+      supabase.from("seller_goals").select("vendedor, meta_valor, meta_semanal, bonus_semanal, canal").eq("mes", month).eq("ano", selectedYear),
+      supabase.from("commission_rates").select("vendedor, canal, percentual, pct_start, pct_media, pct_top, pct_bonus, thr_mode, thr_start, thr_media, thr_top, thr_bonus"),
+    ]);
+    const nextAllData = filterSales(rows);
+    const allGoals = (goalsRes.data as SellerGoal[]) || [];
+    const allComm = (commRes.data as CommissionRate[]) || [];
+    const allowed = new Set((allowedSellers || []).map(s => s.trim().toLowerCase()));
+    const nextGoals = canSeeAll ? allGoals : allGoals.filter(g => allowed.has((g.vendedor || "").trim().toLowerCase()));
+    const nextCommissions = canSeeAll ? allComm : allComm.filter(c => allowed.has((c.vendedor || "").trim().toLowerCase()));
 
-    startSync("Carregando pagamentos");
-    try {
-      const month = selectedMonth + 1;
-      const rows: SalesOrder[] = [];
-      let from = 0;
-      let bc = 0;
-      while (true) {
-        const { data, error } = await supabase.from("sales_orders").select("*").range(from, from + 999);
-        if (error) throw error;
-        if (!data || data.length === 0) break;
-        rows.push(...(data as SalesOrder[]));
-        from += 1000;
-        bc++;
-        updateProgress(Math.min(80, bc * 20), rows.length);
-        if (data.length < 1000) break;
+    return { allData: nextAllData, goals: nextGoals, commissions: nextCommissions };
+  }, [selectedMonth, selectedYear, canSeeAll, allowedSellers, filterSales]);
+
+  const { data: cachedPayment, refresh: forceRefresh } = useCachedData<{
+    allData: SalesOrder[];
+    goals: SellerGoal[];
+    commissions: CommissionRate[];
+  }>(
+    `payment_v5_${selectedYear}_${selectedMonth}`,
+    fetchPaymentData,
+    {
+      onSuccess: (data) => {
+        setAllData(data.allData);
+        setGoals(data.goals);
+        setCommissions(data.commissions);
       }
-      const [goalsRes, commRes] = await Promise.all([
-        supabase.from("seller_goals").select("vendedor, meta_valor, meta_semanal, bonus_semanal, canal").eq("mes", month).eq("ano", selectedYear),
-        supabase.from("commission_rates").select("vendedor, canal, percentual, pct_start, pct_media, pct_top, pct_bonus, thr_mode, thr_start, thr_media, thr_top, thr_bonus"),
-      ]);
-      const nextAllData = filterSales(rows);
-      const allGoals = (goalsRes.data as SellerGoal[]) || [];
-      const allComm = (commRes.data as CommissionRate[]) || [];
-      const allowed = new Set((allowedSellers || []).map(s => s.trim().toLowerCase()));
-      const nextGoals = canSeeAll ? allGoals : allGoals.filter(g => allowed.has((g.vendedor || "").trim().toLowerCase()));
-      const nextCommissions = canSeeAll ? allComm : allComm.filter(c => allowed.has((c.vendedor || "").trim().toLowerCase()));
-
-      setAllData(nextAllData);
-      setGoals(nextGoals);
-      setCommissions(nextCommissions);
-      paymentCacheKeyRef.current = cacheKey;
-      updateProgress(95);
-
-      try {
-        setJsonCache(cacheKey, { allData: nextAllData, goals: nextGoals, commissions: nextCommissions });
-        setCacheString(cacheTsKey, String(Date.now()));
-      } catch {
-        try { removeCacheKey(cacheKey); removeCacheKey(cacheTsKey); } catch {}
-      }
-    } catch (err) {
-      console.error(err);
-      toast({ title: "Erro ao carregar dados", variant: "destructive" });
-    } finally {
-      endSync();
     }
-  }, [selectedMonth, selectedYear, canSeeAll, allowedSellers, filterSales, startSync, updateProgress, endSync]);
+  );
+
+  useEffect(() => {
+    if (cachedPayment) {
+      setAllData(cachedPayment.allData);
+      setGoals(cachedPayment.goals);
+      setCommissions(cachedPayment.commissions);
+    }
+  }, [cachedPayment]);
+
+  const loadData = useCallback(async (force = false) => {
+    if (force) forceRefresh();
+  }, [forceRefresh]);
 
   const bgRefreshPayment = useCallback(async (cacheKey: string, cacheTsKey: string) => {
     startSync("Atualizando pagamentos");
