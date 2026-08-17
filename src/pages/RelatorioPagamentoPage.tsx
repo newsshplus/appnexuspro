@@ -8,11 +8,12 @@ import { DashboardHeader } from "@/components/DashboardHeader";
 import { supabase } from "@/integrations/supabase/client";
 import { useSalesFilter } from "@/hooks/useSalesFilter";
 import { useActivityLog } from "@/hooks/useActivityLog";
-import { FileText, Download, Eye, Loader2, Printer } from "lucide-react";
+import { FileText, Download, Eye, Loader2, Printer, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { toast } from "@/hooks/use-toast";
 import { getJsonCache, removeCacheKey, setCacheString, setJsonCache } from "@/lib/persistent-cache";
+import { cn } from "@/lib/utils";
 
 const MONTHS = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 const YEARS = [2024, 2025, 2026];
@@ -75,17 +76,13 @@ const RelatorioPagamentoPage = () => {
   const { filterSales, canSeeAll, allowedSellers } = useSalesFilter();
   const { logAction } = useActivityLog();
   const { startSync, updateProgress, endSync } = useSync();
-  const reportRef = useRef<HTMLDivElement>(null);
   const now = new Date();
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth());
   const [allData, setAllData] = useState<SalesOrder[]>([]);
   const [goals, setGoals] = useState<SellerGoal[]>([]);
   const [commissions, setCommissions] = useState<CommissionRate[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [exporting, setExporting] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
   const [previewPages, setPreviewPages] = useState<string[]>([]);
 
   useEffect(() => {
@@ -119,7 +116,7 @@ const RelatorioPagamentoPage = () => {
     const nextCommissions = canSeeAll ? allComm : allComm.filter(c => allowed.has((c.vendedor || "").trim().toLowerCase()));
 
     return { allData: nextAllData, goals: nextGoals, commissions: nextCommissions };
-  }, [selectedMonth, selectedYear, canSeeAll, allowedSellers, filterSales]);
+  }, [selectedMonth, selectedYear, canSeeAll, allowedSellers, filterSales, updateProgress]);
 
   const { data: cachedPayment, refresh: forceRefresh } = useCachedData<{
     allData: SalesOrder[];
@@ -149,47 +146,12 @@ const RelatorioPagamentoPage = () => {
     if (force) forceRefresh();
   }, [forceRefresh]);
 
-  const bgRefreshPayment = useCallback(async () => {
-    startSync("Atualizando pagamentos");
-    try {
-      const month = selectedMonth + 1;
-      const rows: SalesOrder[] = [];
-      let from = 0;
-      let bc = 0;
-      while (true) {
-        const { data, error } = await supabase.from("sales_orders").select("*").range(from, from + 999);
-        if (error) throw error;
-        if (!data || data.length === 0) break;
-        rows.push(...(data as SalesOrder[]));
-        from += 1000;
-        bc++;
-        updateProgress(Math.min(80, bc * 20), rows.length);
-        if (data.length < 1000) break;
-      }
-      const [goalsRes, commRes] = await Promise.all([
-        supabase.from("seller_goals").select("vendedor, meta_valor, meta_semanal, bonus_semanal, canal").eq("mes", month).eq("ano", selectedYear),
-        supabase.from("commission_rates").select("vendedor, canal, percentual, pct_start, pct_media, pct_top, pct_bonus, thr_mode, thr_start, thr_media, thr_top, thr_bonus"),
-      ]);
-      const nextAllData = filterSales(rows);
-      const allGoals = (goalsRes.data as SellerGoal[]) || [];
-      const allComm = (commRes.data as CommissionRate[]) || [];
-      const allowed = new Set((allowedSellers || []).map(s => s.trim().toLowerCase()));
-      const nextGoals = canSeeAll ? allGoals : allGoals.filter(g => allowed.has((g.vendedor || "").trim().toLowerCase()));
-      const nextCommissions = canSeeAll ? allComm : allComm.filter(c => allowed.has((c.vendedor || "").trim().toLowerCase()));
-      setAllData(nextAllData);
-      setGoals(nextGoals);
-      setCommissions(nextCommissions);
-    } finally {
-      endSync();
-    }
-  }, [selectedMonth, selectedYear, canSeeAll, allowedSellers, filterSales, startSync, updateProgress, endSync]);
-
   useEffect(() => { void loadData(false); }, [loadData]);
 
   // Log every time user loads/changes the report period
   useEffect(() => {
     logAction("page_access", `Consultou Pagamento — ${MONTHS[selectedMonth]}/${selectedYear}`, "/pagamento");
-  }, [selectedMonth, selectedYear]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedMonth, selectedYear, logAction]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dateFrom = useMemo(() => format(new Date(selectedYear, selectedMonth, 1), "yyyy-MM-dd"), [selectedYear, selectedMonth]);
   const dateTo = useMemo(() => format(endOfMonth(new Date(selectedYear, selectedMonth, 1)), "yyyy-MM-dd"), [selectedYear, selectedMonth]);
@@ -206,8 +168,7 @@ const RelatorioPagamentoPage = () => {
     const vendedores = [...new Set(goals.map(g => g.vendedor))];
     const today = new Date();
     const daysInMonth = getDaysInMonth(new Date(selectedYear, selectedMonth));
-    const currentDay = selectedYear === today.getFullYear() && selectedMonth === today.getMonth() ? getDate(today) : daysInMonth;
-
+    
     return vendedores.map(vendedor => {
       const vendedorGoals = goals.filter(g => g.vendedor === vendedor);
       const vendedorSales = monthData.filter(d => d.vendedora === vendedor);
@@ -230,7 +191,6 @@ const RelatorioPagamentoPage = () => {
       };
       
       const devolvidas = dedupByKey(vendedorSales.filter(d => ["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status)));
-      const canceladas = dedupByKey(vendedorSales.filter(d => d.status === "Cancelada"));
 
       const totalFaturado = faturadas.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
       const totalDevolvido = devolvidas.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
@@ -274,7 +234,6 @@ const RelatorioPagamentoPage = () => {
 
   const handleDownloadPdf = () => {
     toast({ title: "Iniciando download do PDF..." });
-    // PDF download logic placeholder
   };
 
   const handlePrintPreview = () => {
@@ -294,7 +253,7 @@ const RelatorioPagamentoPage = () => {
           <div className="space-y-6">
             <DashboardHeader 
               title="Relatório de Pagamento" 
-              description="Cálculo de comissões e metas mensais"
+              subtitle="Cálculo de comissões e metas mensais"
             />
             
             <AnimatedCard>
