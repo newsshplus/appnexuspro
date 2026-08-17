@@ -227,10 +227,29 @@ const WarRoomPage = () => {
   const loadData = useCallback(async (force = false) => {
     if (force) forceRefresh();
   }, [forceRefresh]);
+  const oldLoadData = useCallback(async (_force = false) => {
+    startSync("Sincronizando vendas");
+    try {
+      const allRows: SalesOrder[] = [];
+      let from = 0;
+      const batchSize = 1000;
+      let batchCount = 0;
+      while (true) {
+        const { data, error } = await supabase.from("sales_orders").select(SALES_SELECT_FIELDS).range(from, from + batchSize - 1);
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        allRows.push(...(data as SalesOrder[]));
+        from += batchSize;
+        batchCount++;
+        updateProgress(Math.min(90, batchCount * 20));
+        if (data.length < batchSize) break;
+      }
+      const filtered = filterSales(allRows);
+      setAllData(filtered);
     } finally {
       endSync();
     }
-  }, [allowedScopeKey, filterReady, filterSales, startSync, updateProgress, endSync]);
+  }, [filterSales, startSync, updateProgress, endSync]);
 
   const backgroundRefresh = useCallback(async (cacheKey: string, cacheTsKey: string) => {
     // Check if cache is fresh enough (< 5 min) to skip background refresh
