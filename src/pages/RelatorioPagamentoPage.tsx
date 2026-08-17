@@ -175,18 +175,14 @@ const RelatorioPagamentoPage = () => {
         supabase.from("commission_rates").select("vendedor, canal, percentual, pct_start, pct_media, pct_top, pct_bonus, thr_mode, thr_start, thr_media, thr_top, thr_bonus"),
       ]);
       const nextAllData = filterSales(rows);
+      const allGoals = (goalsRes.data as SellerGoal[]) || [];
+      const allComm = (commRes.data as CommissionRate[]) || [];
       const allowed = new Set((allowedSellers || []).map(s => s.trim().toLowerCase()));
-      const nextGoals = canSeeAll ? (goalsRes.data || []) as SellerGoal[] : ((goalsRes.data || []) as SellerGoal[]).filter(g => allowed.has((g.vendedor || "").trim().toLowerCase()));
-      const nextCommissions = canSeeAll ? (commRes.data || []) as CommissionRate[] : ((commRes.data || []) as CommissionRate[]).filter(c => allowed.has((c.vendedor || "").trim().toLowerCase()));
+      const nextGoals = canSeeAll ? allGoals : allGoals.filter(g => allowed.has((g.vendedor || "").trim().toLowerCase()));
+      const nextCommissions = canSeeAll ? allComm : allComm.filter(c => allowed.has((c.vendedor || "").trim().toLowerCase()));
       setAllData(nextAllData);
       setGoals(nextGoals);
       setCommissions(nextCommissions);
-      try {
-        setJsonCache(cacheKey, { allData: nextAllData, goals: nextGoals, commissions: nextCommissions });
-        setCacheString(cacheTsKey, String(Date.now()));
-      } catch {}
-    } catch (err) {
-      console.error("[bg-sync-pay]", err);
     } finally {
       endSync();
     }
