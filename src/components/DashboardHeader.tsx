@@ -49,8 +49,12 @@ const runJob = async (job: SyncJob, onUpdate: (patch: Partial<JobLog>) => void) 
   let lastData: any = null;
   try {
     for (let i = 0; i < MAX_ITERATIONS; i++) {
+      console.log(`[Sync] Invoking function: ${job.fn}`, { body });
       const { data, error } = await supabase.functions.invoke(job.fn, { body });
-      if (error) throw error;
+      if (error) {
+        console.error(`[Sync] Error invoking ${job.fn}:`, error);
+        throw error;
+      }
       lastData = data;
       onUpdate({
         status: "running",
