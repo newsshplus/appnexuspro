@@ -57,7 +57,7 @@ const ConfiguracoesPage = () => {
     promptCreditAnalysis: "",
     promptFiscalSim: "",
     promptNcmAnalysis: "",
-    aiModel: "groq/llama-3.3-70b-versatile",
+    aiModel: "groq/openai/gpt-oss-120b",
   });
 
   const [isLoading, setIsLoading] = useState(true);
@@ -377,7 +377,7 @@ const ConfiguracoesPage = () => {
                             onChange={(e) => setSettings({ ...settings, aiModel: e.target.value })}
                             className="w-full px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
                           >
-                            <option value="groq/llama-3.3-70b-versatile">Llama 3.3 70B (Groq - Recomendado)</option>
+                            <option value="groq/openai/gpt-oss-120b">GPT-OSS 120B (Groq - Recomendado)</option>
                             <option value="google/gemini-2.0-flash">Gemini 2.0 Flash</option>
                             <option value="google/gemini-pro">Gemini 1.5 Pro</option>
                             <option value="grok/grok-2-latest">Grok 2 (xAI)</option>
@@ -392,7 +392,7 @@ const ConfiguracoesPage = () => {
                           >
                             <option value="google/gemini-2.0-flash">Gemini 2.0 Flash</option>
                             <option value="google/gemini-3-flash-preview">Gemini 3 Flash</option>
-                            <option value="groq/llama-3.3-70b-versatile">Llama 3.3 70B (Groq)</option>
+                            <option value="groq/openai/gpt-oss-120b">GPT-OSS 120B (Groq)</option>
                             <option value="grok/grok-2-latest">Grok 2 (xAI)</option>
                           </select>
                         </div>

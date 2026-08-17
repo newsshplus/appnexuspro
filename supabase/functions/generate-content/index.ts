@@ -6,7 +6,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-const DEFAULT_FREE_MODEL = "groq/llama-3.3-70b-versatile";
+const DEFAULT_FREE_MODEL = "groq/openai/gpt-oss-120b";
 const DEFAULT_GATEWAY_MODEL = "google/gemini-3-flash-preview";
 const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY")!;
 

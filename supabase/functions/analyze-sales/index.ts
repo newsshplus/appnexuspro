@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-const DEFAULT_MODEL = "llama-3.3-70b-versatile";
+const DEFAULT_MODEL = "openai/gpt-oss-120b";
 
 interface AiConfig { model: string; apiUrl: string; apiKey: string }
 
@@ -161,14 +161,14 @@ Gere uma análise completa comparando os dois períodos.${nicho || siteUrl ? " I
     const aiConfig = await getAiConfig();
     if (!aiConfig.apiKey) throw new Error("API key de IA não configurada");
 
-    const response = await fetch(aiConfig.apiUrl, {
+    const callAi = (model: string) => fetch(aiConfig.apiUrl, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${aiConfig.apiKey}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: aiConfig.model,
+        model,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
@@ -177,6 +177,15 @@ Gere uma análise completa comparando os dois períodos.${nicho || siteUrl ? " I
         max_tokens: 4000,
       }),
     });
+
+    let response = await callAi(aiConfig.model);
+
+    // Modelo configurado inexistente/sem acesso -> usa o modelo padrão suportado
+    if ((response.status === 404 || response.status === 400) && aiConfig.model !== DEFAULT_MODEL) {
+      const detail = await response.text();
+      console.warn(`Modelo "${aiConfig.model}" indisponível (${response.status}): ${detail.slice(0, 200)}. Usando ${DEFAULT_MODEL}.`);
+      response = await callAi(DEFAULT_MODEL);
+    }
 
     if (!response.ok) {
       if (response.status === 429) {
