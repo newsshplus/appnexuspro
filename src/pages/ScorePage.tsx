@@ -1118,6 +1118,8 @@ const ScorePage = () => {
   }, [user]);
 
   const loadPortfolio = useCallback(async () => {
+    if (loadingPortfolio) return;
+    setLoadingPortfolio(true);
     try {
       const { data, error } = await supabase
         .from("credit_analyses" as any)
@@ -1131,8 +1133,10 @@ const ScorePage = () => {
     } catch (error: any) {
       console.error("Erro ao carregar carteira:", error);
       toast.error("Erro ao carregar carteira: " + (error.message || "Erro desconhecido"));
+    } finally {
+      setLoadingPortfolio(false);
     }
-  }, []);
+  }, [loadingPortfolio]);
 
   useEffect(() => {
     if (user) {
@@ -1916,9 +1920,14 @@ const ScorePage = () => {
                       <SelectItem value="reprovado">Reprovado</SelectItem>
                     </SelectContent>
                   </Select>
-                  <Button variant="outline" onClick={() => loadPortfolio()} className="gap-2">
-                    <RefreshCw className="w-4 h-4" />
-                    Atualizar
+                  <Button 
+                    variant="outline" 
+                    onClick={() => loadPortfolio()} 
+                    className="gap-2"
+                    disabled={loadingPortfolio}
+                  >
+                    <RefreshCw className={cn("w-4 h-4", loadingPortfolio && "animate-spin")} />
+                    {loadingPortfolio ? "Atualizando..." : "Atualizar"}
                   </Button>
                 </div>
 
