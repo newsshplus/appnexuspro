@@ -243,12 +243,14 @@ const AdvancedBIPage = () => {
         if (r.name && !reportName[k]) reportName[k] = r.name;
       });
       const invMap = new Map(inv.map((i: any) => [String(i.sku), i]));
-      // Universe = catalog do Google Feed (produtos reais ativos/cadastrados)
-      const invRows = feed.map((f: any) => {
-        const sku = String(f.product_id);
+      // Universe = catalog do Google Feed + Magento Inventory
+      const allSkus = new Set([...feed.map((f: any) => String(f.product_id)), ...inv.map((i: any) => String(i.sku))]);
+      
+      const invRows = Array.from(allSkus).map((sku) => {
+        const f: any = feed.find((item: any) => String(item.product_id) === sku) || {};
         const i: any = invMap.get(sku) || {};
         const invQty = Number(i.qty || 0);
-        const isInStock = (f.availability || "").toLowerCase().includes("stock") || i.is_in_stock === true;
+        const isInStock = (f.availability || "").toLowerCase().includes("stock") || i.is_in_stock === true || invQty > 0;
         // Magento sync de inventário está em 0 → fallback: se disponível no feed, exibe "Disponível"
         const qty = invQty > 0 ? invQty : (isInStock ? null : 0); // null = sem qty exata mas disponível
         const sold60 = sold[sku] || 0;

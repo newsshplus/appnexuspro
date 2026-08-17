@@ -136,7 +136,7 @@ const EcommerceHealth = () => {
 
       const fetchPage = async (page: number) => {
         const resp = await supabase.functions.invoke("magento-products", {
-          body: { page, pageSize: 1000 },
+          body: { page, pageSize: 1000, fetchAll: page === 1 }, // Garantindo fetch de estoque em tempo real
           headers: { Authorization: `Bearer ${session?.access_token}` },
         });
 

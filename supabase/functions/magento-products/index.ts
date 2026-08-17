@@ -231,6 +231,15 @@ serve(async (req) => {
       const { qty, isInStock } = extractStockFromProduct(p);
       stockMap[p.sku] = qty;
       stockStatusMap[p.sku] = isInStock;
+
+      // Persistência imediata no banco para o Estoque Preditivo usar dados frescos
+      await supabase.from("magento_inventory").upsert({
+        sku: p.sku,
+        qty: qty,
+        product_name: p.name,
+        is_in_stock: isInStock,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'sku' });
     }
 
     let sourceItemsApplied = 0;

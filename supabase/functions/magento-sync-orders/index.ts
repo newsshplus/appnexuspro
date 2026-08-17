@@ -134,7 +134,7 @@ serve(async (req) => {
     }
 
     // --- SYNC ORDERS (LIGHTWEIGHT) ---
-    let filterDate = requestedStartDate || new Date(Date.now() - 30 * 86400000).toISOString().split('T')[0];
+    let filterDate = requestedStartDate || new Date(Date.now() - 90 * 86400000).toISOString().split('T')[0];
     if (syncAll) filterDate = "2024-01-01";
 
     let dateFilter = `searchCriteria[filterGroups][0][filters][0][field]=created_at&searchCriteria[filterGroups][0][filters][0][value]=${filterDate}&searchCriteria[filterGroups][0][filters][0][condition_type]=gteq`;
