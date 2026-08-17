@@ -227,7 +227,7 @@ const WarRoomPage = () => {
   const loadData = useCallback(async (force = false) => {
     if (force) forceRefresh();
   }, [forceRefresh]);
-  const oldLoadData = useCallback(async (_force = false) => {
+  const backgroundRefreshWarRoom = useCallback(async () => {
     startSync("Sincronizando vendas");
     try {
       const allRows: SalesOrder[] = [];
