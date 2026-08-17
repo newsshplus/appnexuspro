@@ -69,6 +69,7 @@ interface SalesOrder {
   forma_pagto: string;
   categoria: string;
   matriz_filial: string;
+  transportadora?: string;
 }
 
 const PAGE_SIZE = 200;
@@ -99,7 +100,7 @@ const SHEETS_GID_KEY = "relatorios_sheets_gid";
 const RELATORIOS_CACHE_KEY = "relatorios_sales_cache_v4";
 const RELATORIOS_CACHE_TS_KEY = "relatorios_sales_cache_v4_ts";
 const CACHE_MAX_AGE = 12 * 60 * 60 * 1000;
-const REL_SALES_SELECT = "id,numero_pedido,data_pedido,vendedora,cliente,nome_cliente,sku,descricao,quantidade,valor_unitario,valor_total,status,empresa,canal,cidade,estado,tipo_cliente,valor_frete,valor_sem_frete,icms_uf_destino,forma_pagto,categoria,matriz_filial,requisicao_parceiro,observacoes,tipo_frete";
+const REL_SALES_SELECT = "id,numero_pedido,data_pedido,vendedora,cliente,nome_cliente,sku,descricao,quantidade,valor_unitario,valor_total,status,empresa,canal,cidade,estado,tipo_cliente,valor_frete,valor_sem_frete,icms_uf_destino,forma_pagto,categoria,matriz_filial,requisicao_parceiro,observacoes,tipo_frete,transportadora";
 
 // Date parsing utilities moved to @/lib/google-sheets
 
@@ -397,6 +398,7 @@ const RelatoriosPage = () => {
           valor_frete: r.valorFrete || 0, icms_uf_destino: r.icmsUfDestino || 0,
           forma_pagto: r.formaPagto || "", categoria: r.categoria || "", matriz_filial: r.matrizFilial || "",
           tipo_frete: r.tipoFrete || "",
+          transportadora: r.transportadora || "",
           requisicao_parceiro: (r.requisicaoParceiro || "").toString().trim().replace(/^"|"$/g, "") || null,
           nome_cliente: (r.nomeCliente || "").toString().trim() || null,
         };
@@ -724,6 +726,7 @@ const RelatoriosPage = () => {
           valor_frete: Number(r["FRETE"] || r["valor_frete"] || 0),
           valor_sem_frete: Number(r["VALOR_S_FRETE"] || r["valor_sem_frete"] || r["VALOR_TOTAL"] || 0),
           icms_uf_destino: Number(r["ICMS_UF"] || r["icms_uf_destino"] || 0),
+          transportadora: String(r["TRANSPORTADORA"] || r["transportadora"] || r["Transp"] || ""),
           observacoes: r["OBS"] ? String(r["OBS"]) : null,
         };
       }).filter((r): r is NonNullable<typeof r> => !!r).filter(r => r.numero_pedido);
