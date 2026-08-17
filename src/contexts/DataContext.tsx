@@ -48,9 +48,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setJsonCache(CLIENTS_CACHE_KEY, c);
   };
 
-  const setCampaigns = (cp: Campaign[]) => {
-    setCampaignsState(cp);
-    setJsonCache(CAMPAIGNS_CACHE_KEY, cp);
+  const setCampaigns = (cp: Campaign[] | ((prev: Campaign[]) => Campaign[])) => {
+    setCampaignsState((prev) => {
+      const next = typeof cp === "function" ? cp(prev) : cp;
+      setJsonCache(CAMPAIGNS_CACHE_KEY, next);
+      return next;
+    });
   };
 
   return (
