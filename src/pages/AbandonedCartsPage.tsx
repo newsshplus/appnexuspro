@@ -83,7 +83,8 @@ const AbandonedCartsPage = () => {
   const [activeTab, setActiveTab] = useState("registered");
   const [subTab, setSubTab] = useState("all_data"); // "all_data", "only_email", "only_phone", "ghost"
   const [expandedCarts, setExpandedCarts] = useState<Record<string, boolean>>({});
-
+  const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
+  const [syncConfig, setSyncConfig] = useState<any>(null);
 
   
   // Follow-up form state
@@ -125,6 +126,8 @@ const AbandonedCartsPage = () => {
       if (error) throw error;
       
       if (data.skipped) {
+        setSyncConfig(data.config_present || null);
+        setIsSyncModalOpen(true);
         toast.warning(data.message, { id: toastId });
       } else {
         toast.success(`Sincronização concluída: ${data.count} registros atualizados.`, { id: toastId });
@@ -866,6 +869,59 @@ const AbandonedCartsPage = () => {
               <Button onClick={handleSaveFollowUp} className="gap-2">
                 <CheckCircle2 className="w-4 h-4" />
                 Salvar Follow-up
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        
+        {/* Magento Config Alert Modal */}
+        <Dialog open={isSyncModalOpen} onOpenChange={setIsSyncModalOpen}>
+          <DialogContent className="max-w-md bg-card border-border">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-amber-500">
+                <AlertCircle className="w-5 h-5" />
+                Configuração Necessária
+              </DialogTitle>
+              <DialogDescription className="font-mono text-[11px] pt-2">
+                Para sincronizar dados reais do Magento, você precisa configurar as credenciais de API.
+              </DialogDescription>
+            </DialogHeader>
+            
+            <div className="py-4 space-y-4">
+              <div className="bg-secondary/30 border border-border rounded-lg p-4 space-y-3">
+                <p className="text-[11px] font-mono text-muted-foreground uppercase tracking-wider">Status das Configurações:</p>
+                <div className="space-y-2">
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="text-muted-foreground">Magento URL:</span>
+                    {syncConfig?.url ? <Badge variant="outline" className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20 text-[9px]">CONFIGURADO</Badge> : <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20 text-[9px]">AUSENTE</Badge>}
+                  </div>
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="text-muted-foreground">Usuário API:</span>
+                    {syncConfig?.user ? <Badge variant="outline" className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20 text-[9px]">CONFIGURADO</Badge> : <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20 text-[9px]">AUSENTE</Badge>}
+                  </div>
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="text-muted-foreground">Senha API:</span>
+                    {syncConfig?.pass ? <Badge variant="outline" className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20 text-[9px]">CONFIGURADO</Badge> : <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20 text-[9px]">AUSENTE</Badge>}
+                  </div>
+                </div>
+              </div>
+              
+              <p className="text-[10px] text-muted-foreground leading-relaxed">
+                Acesse o painel <strong>Admin &gt; E-commerce</strong> para preencher os dados de integração do Magento 2. Sem essas informações, o sistema exibe apenas dados locais ou simulados.
+              </p>
+            </div>
+            
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setIsSyncModalOpen(false)} className="font-mono text-[10px]">Fechar</Button>
+              <Button 
+                onClick={() => {
+                  setIsSyncModalOpen(false);
+                  window.location.href = "/admin?tab=ecommerce";
+                }} 
+                className="gap-2 font-mono text-[10px]"
+              >
+                Ir para Configurações
+                <ChevronRight className="w-3 h-3" />
               </Button>
             </DialogFooter>
           </DialogContent>
