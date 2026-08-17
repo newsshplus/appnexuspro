@@ -42,27 +42,39 @@ serve(async (req) => {
       )
     }
 
-    let baseUrl = config.magento_url
-    if (baseUrl.endsWith('/rest')) baseUrl = baseUrl.slice(0, -5)
-    else if (baseUrl.endsWith('/rest/')) baseUrl = baseUrl.slice(0, -6)
-    baseUrl = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl
+    const normalizeMagentoUrl = (raw?: string) => {
+      if (!raw) return "";
+      let base = raw.trim().replace(/\/+$/, "");
+      if (!/\/rest$/i.test(base)) base = `${base}/rest`;
+      return base;
+    };
+    
+    const magentoUrl = normalizeMagentoUrl(config.magento_url);
+    const adminUser = config.magento_username;
+    const adminPass = config.magento_password;
 
     let token = "";
+    
+    const fetchAdminToken = async () => {
+      const authUrl = `${magentoUrl.replace(/\/rest$/, "")}/rest/V1/integration/admin/token`;
+      console.log(`Authenticating at: ${authUrl}`);
+      const tokenResponse = await fetch(authUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: adminUser, password: adminPass })
+      })
+
+      if (!tokenResponse.ok) {
+        throw new Error('Falha na autenticação com o Magento.');
+      }
+      return await tokenResponse.json();
+    };
+
     if (config.magento_access_token) {
       token = config.magento_access_token;
       console.log("Using stored Magento integration token.");
     } else {
-      const tokenResponse = await fetch(`${baseUrl}/rest/V1/integration/admin/token`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: config.magento_username, password: config.magento_password })
-      })
-
-      if (!tokenResponse.ok) {
-        return new Response(JSON.stringify({ error: 'Falha na autenticação com o Magento.' }), { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
-      }
-
-      token = await tokenResponse.json()
+      token = await fetchAdminToken();
     }
 
 
@@ -83,7 +95,7 @@ serve(async (req) => {
       criteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][value]`, 'complete,processing');
       criteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][condition_type]`, 'in');
       
-      const response = await fetch(`${baseUrl}/rest/V1/orders?${criteria.toString()}`, {
+      const response = await fetch(`${magentoUrl}/V1/orders?${criteria.toString()}`, {
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
       });
       if (response.ok) {
@@ -101,14 +113,14 @@ serve(async (req) => {
       'searchCriteria[sortOrders][0][direction]': 'DESC',
       'searchCriteria[pageSize]': '100' 
     })
-    const quotesResponse = await fetch(`${baseUrl}/rest/V1/carts/search?${quoteCriteria.toString()}`, {
+    const quotesResponse = await fetch(`${magentoUrl}/V1/carts/search?${quoteCriteria.toString()}`, {
       headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
     })
 
-    // 2. Fetch Orders - Sorted by created_at DESC
+    // 2. Fetch Orders - Relaxed time filters
     const now = new Date();
     const twoDaysAgo = new Date(now.getTime() - (48 * 60 * 60 * 1000));
-    const thirtyDaysAgo = new Date(now.getTime() - (30 * 24 * 60 * 60 * 1000));
+    const thirtyDaysAgo = new Date(now.getTime() - (90 * 24 * 60 * 60 * 1000)); // Relaxado para 90 dias para aumentar visibilidade
     
     const orderCriteria = new URLSearchParams({
       'searchCriteria[filter_groups][0][filters][0][field]': 'status',
@@ -119,7 +131,7 @@ serve(async (req) => {
       'searchCriteria[pageSize]': '200'
     })
     
-    const ordersResponse = await fetch(`${baseUrl}/rest/V1/orders?${orderCriteria.toString()}`, {
+    const ordersResponse = await fetch(`${magentoUrl}/V1/orders?${orderCriteria.toString()}`, {
       headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
     })
 
@@ -135,7 +147,7 @@ serve(async (req) => {
         let phone = '', customerId = quote.customer_id || null, customerEmail = quote.customer_email, customerName = `${quote.customer_firstname || ''} ${quote.customer_lastname || ''}`.trim();
         
         if (customerId && customerId !== 0) {
-          const custRes = await fetch(`${baseUrl}/rest/V1/customers/${customerId}`, { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } })
+          const custRes = await fetch(`${magentoUrl}/V1/customers/${customerId}`, { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } })
           if (custRes.ok) {
             const custData = await custRes.json()
             customerName = `${custData.firstname || ''} ${custData.lastname || ''}`.trim()
@@ -146,7 +158,7 @@ serve(async (req) => {
             }
           }
         } else {
-          const addrRes = await fetch(`${baseUrl}/rest/V1/carts/${quote.id}/billing-address`, { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } })
+          const addrRes = await fetch(`${magentoUrl}/V1/carts/${quote.id}/billing-address`, { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } })
           if (addrRes.ok) {
             const addrData = await addrRes.json()
             phone = addrData.telephone || ''
@@ -190,7 +202,10 @@ serve(async (req) => {
         const isCanceled = order.status === 'canceled';
         
         // Strict Filter Rule based on User Request
-        if (isPending && (orderDate > twoDaysAgo || orderDate < thirtyDaysAgo)) continue;
+        if (isPending && (orderDate > twoDaysAgo || orderDate < thirtyDaysAgo)) {
+          console.log(`Order ${order.increment_id} skipped: pending and date out of range (${order.created_at})`);
+          continue;
+        }
         if (isCanceled && orderDate < thirtyDaysAgo) continue;
 
         let phone = order.billing_address?.telephone || order.shipping_address?.telephone || '';

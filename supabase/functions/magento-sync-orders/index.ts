@@ -226,11 +226,12 @@ serve(async (req) => {
                 
                 await supabase.from("magento_product_reports").upsert({
                   sku: item.sku,
-                  name: item.name,
+                  name: (item.name || "").trim(),
                   sold_count: stats?.sold_count || item.qty_ordered,
                   revenue: revenue,
                   profit: profit,
-                  report_date: orderDate
+                  report_date: orderDate,
+                  updated_at: new Date().toISOString()
                 }, { onConflict: 'sku, report_date' });
               } catch (e) {
                 console.warn(`Erro ao gerar relatório para produto ${item.sku}:`, e);

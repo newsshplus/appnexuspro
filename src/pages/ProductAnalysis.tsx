@@ -177,18 +177,66 @@ export default function ProductAnalysis() {
 
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <Card className="cursor-pointer" onClick={() => setStatusFilter('all')}>
-            <CardContent className="pt-4"><div className="text-xs text-muted-foreground">Total SKUs</div><div className="text-2xl font-bold">{totals.total.toLocaleString()}</div></CardContent>
+            <CardContent className="pt-4">
+              <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-1">Total SKUs</div>
+              <div className="text-2xl font-bold">{totals.total.toLocaleString()}</div>
+              <div className="mt-2 pt-2 border-t border-border/50 text-[9px] font-mono text-muted-foreground">
+                Feed: {rows?.filter((r: any) => r.inFeed).length || 0}
+              </div>
+            </CardContent>
           </Card>
           <Card className="cursor-pointer" onClick={() => setStatusFilter('active')}>
-            <CardContent className="pt-4"><div className="text-xs text-muted-foreground">Ativos</div><div className="text-2xl font-bold text-green-600">{totals.active.toLocaleString()}</div></CardContent>
+            <CardContent className="pt-4">
+              <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-1">Ativos</div>
+              <div className="text-2xl font-bold text-green-600">{totals.active.toLocaleString()}</div>
+              <div className="mt-2 pt-2 border-t border-border/50 text-[9px] font-mono text-muted-foreground">
+                Em Estoque
+              </div>
+            </CardContent>
           </Card>
           <Card className="cursor-pointer" onClick={() => setStatusFilter('inactive')}>
-            <CardContent className="pt-4"><div className="text-xs text-muted-foreground">Inativos</div><div className="text-2xl font-bold text-orange-600">{totals.inactive.toLocaleString()}</div></CardContent>
+            <CardContent className="pt-4">
+              <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-1">Inativos</div>
+              <div className="text-2xl font-bold text-orange-600">{totals.inactive.toLocaleString()}</div>
+              <div className="mt-2 pt-2 border-t border-border/50 text-[9px] font-mono text-muted-foreground">
+                Sem Estoque
+              </div>
+            </CardContent>
           </Card>
           <Card className="cursor-pointer" onClick={() => setStatusFilter('imported')}>
-            <CardContent className="pt-4"><div className="text-xs text-muted-foreground">Importados (China)</div><div className="text-2xl font-bold text-blue-600">{totals.imported.toLocaleString()}</div></CardContent>
+            <CardContent className="pt-4">
+              <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-1">Importados (China)</div>
+              <div className="text-2xl font-bold text-blue-600">{totals.imported.toLocaleString()}</div>
+              <div className="mt-2 pt-2 border-t border-border/50 text-[9px] font-mono text-muted-foreground">
+                Compras registradas
+              </div>
+            </CardContent>
           </Card>
-          <Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Exibidos</div><div className="text-2xl font-bold">{totals.shown.toLocaleString()}</div></CardContent></Card>
+          <Card>
+            <CardContent className="pt-4">
+              <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-1">Status de Dados</div>
+              <div className="space-y-1.5 mt-2">
+                <div className="flex items-center justify-between text-[9px] font-mono">
+                  <span>Fiscal:</span>
+                  <span className={rows?.some((r: any) => r.ipi > 0) ? "text-green-500" : "text-amber-500"}>
+                    {rows?.some((r: any) => r.ipi > 0) ? "OK" : "VAZIO"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[9px] font-mono">
+                  <span>Feed:</span>
+                  <span className={rows?.some((r: any) => r.inFeed) ? "text-green-500" : "text-amber-500"}>
+                    {rows?.some((r: any) => r.inFeed) ? "OK" : "VAZIO"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[9px] font-mono">
+                  <span>Vendas:</span>
+                  <span className={rows?.some((r: any) => r.qty_sold > 0) ? "text-green-500" : "text-amber-500"}>
+                    {rows?.some((r: any) => r.qty_sold > 0) ? "OK" : "VAZIO"}
+                  </span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
         </div>
 
         <Card>
