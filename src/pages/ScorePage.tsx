@@ -1916,7 +1916,10 @@ const ScorePage = () => {
                       <SelectItem value="reprovado">Reprovado</SelectItem>
                     </SelectContent>
                   </Select>
-                  <Button variant="outline" onClick={() => loadPortfolio()}>Atualizar</Button>
+                  <Button variant="outline" onClick={() => loadPortfolio()} className="gap-2">
+                    <RefreshCw className="w-4 h-4" />
+                    Atualizar
+                  </Button>
                 </div>
 
                 <div className="rounded-lg border border-border/40 overflow-hidden">
