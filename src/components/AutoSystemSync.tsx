@@ -13,8 +13,8 @@ import {
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const CLIENT_LOCK_KEY = "nexus_auto_sync_client_lock_until";
-const RELATORIOS_CACHE_KEY = "relatorios_sales_cache_v2";
-const RELATORIOS_CACHE_TS_KEY = "relatorios_sales_cache_v2_ts";
+const RELATORIOS_CACHE_KEY = "relatorios_sales_v5";
+const RELATORIOS_CACHE_TS_KEY = "relatorios_sales_v5_ts";
 const SALES_SELECT_FIELDS = "id,numero_pedido,data_pedido,vendedora,cliente,sku,descricao,quantidade,valor_unitario,valor_total,valor_sem_frete,valor_frete,status,empresa,canal,estado,cidade,forma_pagto,categoria,matriz_filial,tipo_cliente,icms_uf_destino";
 
 interface SalesOrderCacheRow {
@@ -91,14 +91,18 @@ export default function AutoSystemSync() {
 
       const filtered = filterSales(allRows);
       const nowTs = String(Date.now());
-      const warRoomCacheKey = `warroom_sales_cache_v3_${allowedScopeKey}`;
-      const warRoomCacheTsKey = `warroom_sales_cache_v3_ts_${allowedScopeKey}`;
+      const warRoomCacheKey = `warroom_v5_${allowedScopeKey}`;
+      const warRoomCacheTsKey = `warroom_v5_ts_${allowedScopeKey}`;
 
       setJsonCache(warRoomCacheKey, filtered);
       setCacheString(warRoomCacheTsKey, nowTs);
       setJsonCache(RELATORIOS_CACHE_KEY, filtered);
       setCacheString(RELATORIOS_CACHE_TS_KEY, nowTs);
       setCacheString("rel_vendedoras", JSON.stringify([...new Set(filtered.map((d) => d.vendedora).filter(Boolean))]));
+
+      // Payment, Goals, and Comission data often depend on same Sales records but usually for specific months.
+      // We don't force-refresh every possible month key here to avoid massive IO,
+      // but the general update event below will trigger individual page reloads if they are mounted.
 
       window.dispatchEvent(new CustomEvent("nexus:sales-cache-updated"));
       await queryClient.invalidateQueries();

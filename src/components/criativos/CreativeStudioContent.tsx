@@ -81,7 +81,7 @@ const CreativeStudioContent = () => {
       portalToken: crypto.randomUUID(),
     };
     await new Promise((r) => setTimeout(r, 500));
-    setCampaigns((prev) => [...prev, newCampaign]);
+    setCampaigns((prev: Campaign[]) => [...prev, newCampaign]); 
     toast({ title: t("saved") });
     setIsSaving(false);
   };

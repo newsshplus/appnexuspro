@@ -34,6 +34,8 @@ export default function ProductAnalysis() {
 
   const { data: rows, isLoading } = useQuery({
     queryKey: ['product-analysis-full'],
+    staleTime: 6 * 60 * 60 * 1000, // 6h
+    gcTime: 12 * 60 * 60 * 1000,  // 12h
     queryFn: async () => {
       const [fiscal, feed, purchases, sales] = await Promise.all([
         fetchAll('fiscal_items', 'sku,descricao,ncm,valor_vista,valor_prazo,ipi_percent'),

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
 import AppSidebar from "@/components/AppSidebar";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
@@ -106,91 +107,74 @@ const MetasPage = () => {
   const [cloning, setCloning] = useState(false);
   const currentCacheKeyRef = useRef<string | null>(null);
 
-  const loadData = useCallback(async (_force = false) => {
-    const cacheKey = `metas_cache_v1_${selectedYear}_${selectedMonth}`;
-    const cacheTsKey = `metas_cache_v1_ts_${selectedYear}_${selectedMonth}`;
-
-    if (!_force && currentCacheKeyRef.current === cacheKey) {
-      return;
+  const fetchMetasData = useCallback(async () => {
+    const allRows: SalesOrderMin[] = [];
+    let from = 0;
+    let bc = 0;
+    while (true) {
+      const { data, error } = await supabase
+        .from("sales_orders")
+        .select("vendedora, canal, data_pedido, categoria, valor_sem_frete, valor_total, status")
+        .range(from, from + 999);
+      if (error) throw error;
+      if (!data || data.length === 0) break;
+      allRows.push(...(data as SalesOrderMin[]));
+      from += 1000;
+      bc++;
+      if (typeof updateProgress === "function") updateProgress(Math.min(80, bc * 20), allRows.length);
+      if (data.length < 1000) break;
     }
+    
+    const [goalsRes, commRes, catsRes] = await Promise.all([
+      supabase.from("seller_goals").select("*").eq("mes", selectedMonth).eq("ano", selectedYear),
+      supabase.from("commission_rates").select("*"),
+      supabase.from("seller_categories").select("name"),
+    ]);
 
-    if (!_force) {
-      try {
-        const cached = await getJsonCache<{
-            allSalesData: SalesOrderMin[];
-            canais: string[];
-            goals: SellerGoal[];
-            commissions: CommissionRate[];
-          }>(cacheKey);
-        if (cached) {
-          setAllSalesData(cached.allSalesData || []);
-          setCanais(cached.canais || []);
-          setGoals(cached.goals || []);
-          setCommissions(cached.commissions || []);
-          currentCacheKeyRef.current = cacheKey;
-          return;
-        }
-      } catch {}
-    }
+    const salesCanais = [...new Set(allRows.map(d => d.categoria).filter(Boolean))];
+    const dbCanais = (catsRes.data || []).map(c => c.name);
+    const nextCanais = [...new Set([...salesCanais, ...dbCanais])].sort();
 
-    startSync("Carregando metas");
-    try {
-      const allRows: SalesOrderMin[] = [];
-      let from = 0;
-      let bc = 0;
-      while (true) {
-        const { data, error } = await supabase
-          .from("sales_orders")
-          .select("vendedora, canal, data_pedido, categoria, valor_sem_frete, valor_total, status")
-          .range(from, from + 999);
-        if (error) throw error;
-        if (!data || data.length === 0) break;
-        allRows.push(...(data as SalesOrderMin[]));
-        from += 1000;
-        bc++;
-        updateProgress(Math.min(80, bc * 20), allRows.length);
-        if (data.length < 1000) break;
+    return {
+      allSalesData: allRows,
+      canais: nextCanais,
+      goals: (goalsRes.data as SellerGoal[]) || [],
+      commissions: (commRes.data as CommissionRate[]) || [],
+    };
+  }, [selectedMonth, selectedYear]);
+
+  const { data: cachedMetas, refresh: forceRefresh } = useCachedData<{
+    allSalesData: SalesOrderMin[];
+    canais: string[];
+    goals: SellerGoal[];
+    commissions: CommissionRate[];
+  }>(
+    `metas_v5_${selectedYear}_${selectedMonth}`,
+    fetchMetasData,
+    {
+      onSuccess: (data) => {
+        setAllSalesData(data.allSalesData);
+        setCanais(data.canais);
+        setGoals(data.goals);
+        setCommissions(data.commissions);
       }
-      
-      const [goalsRes, commRes, catsRes] = await Promise.all([
-        supabase.from("seller_goals").select("*").eq("mes", selectedMonth).eq("ano", selectedYear),
-        supabase.from("commission_rates").select("*"),
-        supabase.from("seller_categories").select("name"),
-      ]);
-
-      const salesCanais = [...new Set(allRows.map(d => d.categoria).filter(Boolean))];
-      const dbCanais = (catsRes.data || []).map(c => c.name);
-      const nextCanais = [...new Set([...salesCanais, ...dbCanais])].sort();
-
-      setAllSalesData(allRows);
-      setCanais(nextCanais);
-
-      const nextGoals = (goalsRes.data as SellerGoal[]) || [];
-      const nextCommissions = (commRes.data as CommissionRate[]) || [];
-      setGoals(nextGoals);
-      setCommissions(nextCommissions);
-      currentCacheKeyRef.current = cacheKey;
-      updateProgress(95);
-
-      try {
-        setJsonCache(cacheKey, {
-          allSalesData: allRows,
-          canais: nextCanais,
-          goals: nextGoals,
-          commissions: nextCommissions,
-        });
-        setCacheString(cacheTsKey, String(Date.now()));
-      } catch {
-        try { removeCacheKey(cacheKey); removeCacheKey(cacheTsKey); } catch {}
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      endSync();
     }
-  }, [selectedMonth, selectedYear, startSync, updateProgress, endSync]);
+  );
 
-  const bgRefreshMetas = useCallback(async (cacheKey: string, cacheTsKey: string) => {
+  useEffect(() => {
+    if (cachedMetas) {
+      setAllSalesData(cachedMetas.allSalesData);
+      setCanais(cachedMetas.canais);
+      setGoals(cachedMetas.goals);
+      setCommissions(cachedMetas.commissions);
+    }
+  }, [cachedMetas]);
+
+  const loadData = useCallback(async (force = false) => {
+    if (force) forceRefresh();
+  }, [forceRefresh]);
+
+  const backgroundRefreshMetas = useCallback(async () => {
     startSync("Atualizando metas");
     try {
       const allRows: SalesOrderMin[] = [];
@@ -221,12 +205,6 @@ const MetasPage = () => {
       setCanais(nextCanais);
       setGoals((goalsRes.data as SellerGoal[]) || []);
       setCommissions((commRes.data as CommissionRate[]) || []);
-      try {
-        setJsonCache(cacheKey, { allSalesData: allRows, canais: [...new Set(allRows.map(d => d.categoria).filter(Boolean))].sort(), goals: goalsRes.data || [], commissions: commRes.data || [] });
-        setCacheString(cacheTsKey, String(Date.now()));
-      } catch {}
-    } catch (err) {
-      console.error("[bg-sync-metas]", err);
     } finally {
       endSync();
     }
