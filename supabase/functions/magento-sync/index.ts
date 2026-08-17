@@ -120,7 +120,7 @@ serve(async (req) => {
     // 2. Fetch Orders - Relaxed time filters
     const now = new Date();
     const twoDaysAgo = new Date(now.getTime() - (48 * 60 * 60 * 1000));
-    const thirtyDaysAgo = new Date(now.getTime() - (90 * 24 * 60 * 60 * 1000)); // Increased to 90 days for better coverage
+    const thirtyDaysAgo = new Date(now.getTime() - (90 * 24 * 60 * 60 * 1000)); // Relaxado para 90 dias para aumentar visibilidade
     
     const orderCriteria = new URLSearchParams({
       'searchCriteria[filter_groups][0][filters][0][field]': 'status',
