@@ -394,6 +394,7 @@ const AdminPage = () => {
           (supabase as any).from("system_settings").upsert({ key: k, value: v, updated_at: new Date().toISOString() }, { onConflict: "key" })
         ),
         (supabase as any).from("system_settings").upsert({ key: "google_feed_url", value: googleFeedUrl, updated_at: new Date().toISOString() }, { onConflict: "key" }),
+        (supabase as any).from("system_settings").upsert({ key: "google_feed_url", value: googleFeedUrl, updated_at: new Date().toISOString() }, { onConflict: "key" }),
         (supabase as any).from("system_settings").upsert({ key: "magento_url", value: magentoUrl, updated_at: new Date().toISOString() }, { onConflict: "key" }),
         (supabase as any).from("system_settings").upsert({ key: "magento_consumer_key", value: magentoConsumerKey, updated_at: new Date().toISOString() }, { onConflict: "key" }),
         (supabase as any).from("system_settings").upsert({ key: "magento_consumer_secret", value: magentoConsumerSecret, updated_at: new Date().toISOString() }, { onConflict: "key" }),
