@@ -879,10 +879,14 @@ const RelatoriosPage = () => {
         return { vendedor, canais: channels, total_realizado: vendedorSales.reduce((s, d) => s + (d.valor_sem_frete || d.valor_total || 0), 0) };
       });
 
-      const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/analyze-goals`;
-      const resp = await fetch(CHAT_URL, {
+      const session = (await supabase.auth.getSession()).data.session;
+      const resp = await fetch(`${SUPABASE_URL}/functions/v1/analyze-goals`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}` },
+        headers: { 
+          "Content-Type": "application/json", 
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          ...(session?.access_token && { "X-Client-Info": "supabase-js", "Authorization": `Bearer ${session.access_token}` })
+        },
         body: JSON.stringify({ goalsData, periodLabel }),
       });
 
@@ -938,10 +942,14 @@ const RelatoriosPage = () => {
       const { data: feedData } = await supabase.from("google_feed_products").select("title, price, sale_price, availability, product_type, brand, link").limit(200);
       if (feedData) feedProducts = feedData;
 
-      const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/analyze-seller-pace`;
-      const resp = await fetch(CHAT_URL, {
+      const session = (await supabase.auth.getSession()).data.session;
+      const resp = await fetch(`${SUPABASE_URL}/functions/v1/analyze-seller-pace`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}` },
+        headers: { 
+          "Content-Type": "application/json", 
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          ...(session?.access_token && { "X-Client-Info": "supabase-js", "Authorization": `Bearer ${session.access_token}` })
+        },
         body: JSON.stringify({ nicho: aiNicho.trim(), feedProducts: feedProducts.length > 0 ? feedProducts : undefined }),
       });
       if (!resp.ok) { const err = await resp.json().catch(() => ({ error: "Erro" })); throw new Error(err.error || `Erro ${resp.status}`); }
