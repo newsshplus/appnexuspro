@@ -1,0 +1,1 @@
+UPDATE public.system_settings SET value = 'groq/llama-3.3-70b-versatile' WHERE key IN ('ai_model','monitor_ai_model') AND value NOT IN ('groq/llama-3.3-70b-versatile','groq/llama-3.1-8b-instant','groq/gemma2-9b-it');
