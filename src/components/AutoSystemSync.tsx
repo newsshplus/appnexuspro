@@ -91,8 +91,8 @@ export default function AutoSystemSync() {
 
       const filtered = filterSales(allRows);
       const nowTs = String(Date.now());
-      const warRoomCacheKey = `warroom_sales_cache_v3_${allowedScopeKey}`;
-      const warRoomCacheTsKey = `warroom_sales_cache_v3_ts_${allowedScopeKey}`;
+      const warRoomCacheKey = `warroom_v5_${allowedScopeKey}`;
+      const warRoomCacheTsKey = `warroom_v5_ts_${allowedScopeKey}`;
 
       setJsonCache(warRoomCacheKey, filtered);
       setCacheString(warRoomCacheTsKey, nowTs);
