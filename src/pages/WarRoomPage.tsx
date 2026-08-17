@@ -2322,8 +2322,23 @@ const WarRoomPage = () => {
                                             <span>Falta: <span className={cn("font-bold text-sm", ch.falta > 0 ? "text-destructive" : "text-emerald-500")}>{formatCurrency(ch.falta)}</span></span>
                                             <span>Projeção: <span className="text-foreground text-sm">{formatCurrency(ch.projected)}</span></span>
                                           </div>
+                                          </div>
+                                          {ch.weekMeta > 0 && (
+                                            <div className="flex flex-col gap-1 mt-2 border-t border-border/20 pt-2">
+                                              <span className="text-[10px] text-primary/70 uppercase">Meta Semanal</span>
+                                              <div className="flex justify-between items-center">
+                                                <span>Realizado Sem.: <span className="text-foreground font-bold">{formatCurrency(ch.weekReal)}</span></span>
+                                                <span className="text-primary font-bold">{ch.weekPct}%</span>
+                                              </div>
+                                              <div className="flex justify-between items-center">
+                                                <span>Meta Sem.: <span className="text-foreground">{formatCurrency(ch.weekMeta)}</span></span>
+                                                <span>Falta: <span className={cn("font-bold", (ch.weekMeta - ch.weekReal) > 0 ? "text-destructive" : "text-emerald-500")}>
+                                                  {formatCurrency(Math.max(0, ch.weekMeta - ch.weekReal))}
+                                                </span></span>
+                                              </div>
+                                            </div>
+                                          )}
                                         </div>
-                                      </div>
                                     );
                                   })}
                                 </div>
