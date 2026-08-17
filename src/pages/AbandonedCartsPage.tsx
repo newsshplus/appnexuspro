@@ -124,7 +124,11 @@ const AbandonedCartsPage = () => {
       const { data, error } = await supabase.functions.invoke("magento-sync");
       if (error) throw error;
       
-      toast.success(`Sincronização concluída: ${data.count} registros atualizados.`, { id: toastId });
+      if (data.skipped) {
+        toast.warning(data.message, { id: toastId });
+      } else {
+        toast.success(`Sincronização concluída: ${data.count} registros atualizados.`, { id: toastId });
+      }
       loadCarts();
     } catch (err: any) {
       toast.error("Erro na sincronização: " + err.message, { id: toastId });
