@@ -785,14 +785,28 @@ const RelatoriosPage = () => {
         if (feedData) feedProducts = feedData;
       }
 
-      const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/analyze-sales`;
-      const resp = await fetch(CHAT_URL, {
+      const { data, error } = await supabase.functions.invoke("analyze-sales", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}` },
+        body: { currentPeriod, previousPeriod, periodLabel, nicho: aiNicho.trim(), siteUrl: aiSiteUrl.trim(), feedProducts: feedProducts.length > 0 ? feedProducts : undefined },
+      });
+      if (error) throw error;
+      const resp = data; // In case of standard invoke, it might return the response body directly or an error.
+      // However, supabase.functions.invoke doesn't support streaming easily like fetch does.
+      // If the function is intended to stream, we might need to keep fetch but use the correct URL and headers.
+      // Let's re-evaluate if we can use fetch with the dynamically injected values.
+      
+      const session = (await supabase.auth.getSession()).data.session;
+      const response = await fetch(`${SUPABASE_URL}/functions/v1/analyze-sales`, {
+        method: "POST",
+        headers: { 
+          "Content-Type": "application/json", 
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          ...(session?.access_token && { "X-Client-Info": "supabase-js", "Authorization": `Bearer ${session.access_token}` })
+        },
         body: JSON.stringify({ currentPeriod, previousPeriod, periodLabel, nicho: aiNicho.trim(), siteUrl: aiSiteUrl.trim(), feedProducts: feedProducts.length > 0 ? feedProducts : undefined }),
       });
-      if (!resp.ok) { const err = await resp.json().catch(() => ({ error: "Erro" })); throw new Error(err.error || `Erro ${resp.status}`); }
-      const reader = resp.body?.getReader();
+      if (!response.ok) { const err = await response.json().catch(() => ({ error: "Erro" })); throw new Error(err.error || `Erro ${response.status}`); }
+      const reader = response.body?.getReader();
       if (!reader) throw new Error("Stream indisponível");
       const decoder = new TextDecoder();
       let textBuffer = "", fullText = "";
