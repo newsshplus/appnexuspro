@@ -31,6 +31,8 @@ export default function InventoryDashboard() {
 
   const { data: products, isLoading } = useQuery({
     queryKey: ['inventory-google-feed'],
+    staleTime: 24 * 60 * 60 * 1000, // 24h
+    gcTime: 48 * 60 * 60 * 1000,   // 48h
     queryFn: async () => {
       const rows = await fetchAll('google_feed_products', 'product_id,title,price,sale_price,availability,brand,product_type,image_link,link,gtin');
       return (rows as any[]).map((r) => {

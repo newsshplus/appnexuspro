@@ -219,7 +219,16 @@ const AdminPage = () => {
     setCategories(data || []);
   }, []);
 
-  const loadUsers = useCallback(async () => {
+  const loadUsers = useCallback(async (force = false) => {
+    const cacheKey = "admin_users_list_v2";
+    if (!force) {
+      const cached = await getJsonCache<UserRow[]>(cacheKey);
+      if (cached?.length) {
+        setUsers(cached);
+        setLoading(false);
+        return;
+      }
+    }
     setLoading(true);
     try {
       const [{ data: profiles }, { data: roles }, { data: perms }, { data: assignments }] = await Promise.all([
