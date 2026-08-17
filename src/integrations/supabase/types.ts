@@ -1677,6 +1677,7 @@ export type Database = {
           status: string
           tipo_cliente: string | null
           tipo_frete: string | null
+          transportadora: string | null
           valor_frete: number | null
           valor_sem_frete: number | null
           valor_total: number
@@ -1706,6 +1707,7 @@ export type Database = {
           status?: string
           tipo_cliente?: string | null
           tipo_frete?: string | null
+          transportadora?: string | null
           valor_frete?: number | null
           valor_sem_frete?: number | null
           valor_total?: number
@@ -1735,6 +1737,7 @@ export type Database = {
           status?: string
           tipo_cliente?: string | null
           tipo_frete?: string | null
+          transportadora?: string | null
           valor_frete?: number | null
           valor_sem_frete?: number | null
           valor_total?: number
