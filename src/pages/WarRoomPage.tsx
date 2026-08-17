@@ -1101,10 +1101,14 @@ const WarRoomPage = () => {
           };
         });
 
-      const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/analyze-ceo-team`;
-      const resp = await fetch(CHAT_URL, {
+      const session = (await supabase.auth.getSession()).data.session;
+      const resp = await fetch(`${SUPABASE_URL}/functions/v1/analyze-ceo-team`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}` },
+        headers: { 
+          "Content-Type": "application/json", 
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          ...(session?.access_token && { "X-Client-Info": "supabase-js", "Authorization": `Bearer ${session.access_token}` })
+        },
         body: JSON.stringify({ sellers, periodLabel: rankingPeriodLabel, freightProfit: { receita: freightProfit.receita, custo: freightProfit.custo, lucro: freightProfit.receita - freightProfit.custo } }),
       });
 
