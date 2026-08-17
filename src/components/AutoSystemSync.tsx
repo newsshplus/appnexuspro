@@ -13,8 +13,8 @@ import {
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const CLIENT_LOCK_KEY = "nexus_auto_sync_client_lock_until";
-const RELATORIOS_CACHE_KEY = "relatorios_sales_cache_v2";
-const RELATORIOS_CACHE_TS_KEY = "relatorios_sales_cache_v2_ts";
+const RELATORIOS_CACHE_KEY = "sales_v5_relatorios";
+const RELATORIOS_CACHE_TS_KEY = "sales_v5_relatorios_ts";
 const SALES_SELECT_FIELDS = "id,numero_pedido,data_pedido,vendedora,cliente,sku,descricao,quantidade,valor_unitario,valor_total,valor_sem_frete,valor_frete,status,empresa,canal,estado,cidade,forma_pagto,categoria,matriz_filial,tipo_cliente,icms_uf_destino";
 
 interface SalesOrderCacheRow {
