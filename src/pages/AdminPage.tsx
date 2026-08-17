@@ -823,7 +823,7 @@ const AdminPage = () => {
                     <Users className="w-4 h-4 text-foreground" />
                     <span className="text-xs font-mono font-bold text-foreground">Vendedor</span>
                   </div>
-                  <p className="text-[10px] text-muted-foreground">Vê apenas suas vendas e as vendas do seu setor.</p>
+                  <p className="text-[10px] text-muted-foreground">Vê apenas suas vendas e as vendas do seu setor (Canais de venda como Mercado Livre HF, Site, Tele Vendas, etc.).</p>
                 </div>
               </div>
             </AnimatedCard>
