@@ -75,8 +75,8 @@ serve(async (req) => {
 
     if (!magentoUrl || !consumerKey || !consumerSecret || !adminUser || !adminPass) {
       return new Response(
-        JSON.stringify({ error: "Credenciais do Magento não configuradas. Acesse o Admin > E-commerce para configurar." }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        JSON.stringify({ success: true, skipped: true, message: "Integração Magento não configurada. Acesse o Admin > E-commerce para configurar." }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
