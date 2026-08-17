@@ -19,9 +19,11 @@ serve(async (req) => {
     const groqKey = settings?.value;
 
     if (!groqKey) {
-      return new Response(JSON.stringify({ error: "Groq API key not configured" }), {
-        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" }
-      });
+      return new Response(JSON.stringify({
+        success: true,
+        skipped: true,
+        message: "Chave da Groq não configurada. Sincronização de modelos ignorada.",
+      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
     const response = await fetch("https://api.groq.com/openai/v1/models", {
