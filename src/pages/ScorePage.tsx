@@ -13,7 +13,7 @@ import {
   Search, Trash2, TrendingUp, Building2, Upload,
   User, Brain, ImagePlus, X, Paperclip, Shield, BanknoteIcon, Loader2,
   Copy, Eye, MapPin, Phone, Mail, FileText, ChevronDown, CheckCircle2, AlertCircle,
-  MessageCircle
+  MessageCircle, RefreshCw
 } from "lucide-react";
 import ScoreGauge from "@/components/ScoreGauge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
