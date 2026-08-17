@@ -42,27 +42,39 @@ serve(async (req) => {
       )
     }
 
-    let baseUrl = config.magento_url
-    if (baseUrl.endsWith('/rest')) baseUrl = baseUrl.slice(0, -5)
-    else if (baseUrl.endsWith('/rest/')) baseUrl = baseUrl.slice(0, -6)
-    baseUrl = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl
+    const normalizeMagentoUrl = (raw?: string) => {
+      if (!raw) return "";
+      let base = raw.trim().replace(/\/+$/, "");
+      if (!/\/rest$/i.test(base)) base = `${base}/rest`;
+      return base;
+    };
+    
+    const magentoUrl = normalizeMagentoUrl(config.magento_url);
+    const adminUser = config.magento_username;
+    const adminPass = config.magento_password;
 
     let token = "";
+    
+    const fetchAdminToken = async () => {
+      const authUrl = `${magentoUrl.replace(/\/rest$/, "")}/rest/V1/integration/admin/token`;
+      console.log(`Authenticating at: ${authUrl}`);
+      const tokenResponse = await fetch(authUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: adminUser, password: adminPass })
+      })
+
+      if (!tokenResponse.ok) {
+        throw new Error('Falha na autenticação com o Magento.');
+      }
+      return await tokenResponse.json();
+    };
+
     if (config.magento_access_token) {
       token = config.magento_access_token;
       console.log("Using stored Magento integration token.");
     } else {
-      const tokenResponse = await fetch(`${baseUrl}/rest/V1/integration/admin/token`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: config.magento_username, password: config.magento_password })
-      })
-
-      if (!tokenResponse.ok) {
-        return new Response(JSON.stringify({ error: 'Falha na autenticação com o Magento.' }), { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
-      }
-
-      token = await tokenResponse.json()
+      token = await fetchAdminToken();
     }
 
 
