@@ -85,6 +85,7 @@ const AbandonedCartsPage = () => {
   const [expandedCarts, setExpandedCarts] = useState<Record<string, boolean>>({});
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
   const [syncConfig, setSyncConfig] = useState<any>(null);
+  const [isDiagnosticVisible, setIsDiagnosticVisible] = useState(false);
 
   
   // Follow-up form state
