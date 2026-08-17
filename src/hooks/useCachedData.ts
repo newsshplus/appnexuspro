@@ -1,6 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { 
+  getJsonCache, 
+  setJsonCache, 
+  getCacheString, 
+  setCacheString 
+} from "@/lib/persistent-cache";
 
-const CACHE_PREFIX = "nexus_cache_";
+const CACHE_PREFIX = "nexus_cache_v5_";
+const CACHE_TS_PREFIX = "nexus_cache_v5_ts_";
 
 interface CacheEntry<T> {
   data: T;
@@ -8,83 +15,103 @@ interface CacheEntry<T> {
 }
 
 /**
- * Stale-while-revalidate hook.
- * Shows cached data immediately, fetches fresh data in background,
- * and seamlessly replaces without loading indicators.
+ * Stale-while-revalidate hook with persistent storage (IndexedDB + localStorage).
+ * Shows cached data immediately, fetches fresh data in background if stale,
+ * and seamlessly replaces without loading indicators if data exists.
  */
 export function useCachedData<T>(
   key: string,
   fetcher: () => Promise<T>,
-  options?: { maxAgeMs?: number }
+  options?: { 
+    maxAgeMs?: number; 
+    enabled?: boolean;
+    onSuccess?: (data: T) => void;
+  }
 ) {
+  const { maxAgeMs = 12 * 60 * 60 * 1000, enabled = true, onSuccess } = options || {};
+  
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
+  const onSuccessRef = useRef(onSuccess);
+  onSuccessRef.current = onSuccess;
 
-  const getCached = (): T | null => {
-    try {
-      const raw = localStorage.getItem(CACHE_PREFIX + key);
-      if (raw) {
-        const entry: CacheEntry<T> = JSON.parse(raw);
-        return entry.data;
-      }
-    } catch { /* ignore */ }
-    return null;
-  };
-
-  const initialCache = useRef(getCached());
-  const [data, setData] = useState<T | null>(initialCache.current);
-  const [loading, setLoading] = useState(initialCache.current === null);
+  const [data, setData] = useState<T | null>(null);
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
 
-  const saveCache = useCallback((d: T) => {
-    try {
-      const entry: CacheEntry<T> = { data: d, timestamp: Date.now() };
-      localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(entry));
-    } catch { /* quota exceeded — ignore */ }
-  }, [key]);
+  const fullKey = CACHE_PREFIX + key;
+  const tsKey = CACHE_TS_PREFIX + key;
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = false) => {
+    if (!enabled) return;
+    
     setRefreshing(true);
     try {
       const fresh = await fetcherRef.current();
       setData(fresh);
-      saveCache(fresh);
-    } catch (err) {
-      console.error(`[cache:${key}] refresh error`, err);
+      setError(null);
+      
+      // Save to persistent cache
+      setJsonCache(fullKey, fresh);
+      setCacheString(tsKey, String(Date.now()));
+      
+      onSuccessRef.current?.(fresh);
+    } catch (err: any) {
+      console.error(`[useCachedData:${key}] refresh error`, err);
+      setError(err instanceof Error ? err : new Error(String(err)));
     } finally {
       setRefreshing(false);
       setLoading(false);
     }
-  }, [key, saveCache]);
+  }, [key, fullKey, tsKey, enabled]);
 
-  // Only fetch if no cache exists — skip background refresh on mount
+  // Initial load
   useEffect(() => {
-    if (initialCache.current !== null) {
+    if (!enabled) {
       setLoading(false);
       return;
     }
-    let cancelled = false;
-    const run = async () => {
+
+    let isMounted = true;
+
+    const init = async () => {
       setLoading(true);
+      
       try {
-        const fresh = await fetcherRef.current();
-        if (!cancelled) {
-          setData(fresh);
-          saveCache(fresh);
+        // 1. Try to get from persistent cache
+        const cached = await getJsonCache<T>(fullKey);
+        const timestamp = Number(await getCacheString(tsKey) || 0);
+        
+        if (isMounted && cached) {
+          setData(cached);
+          setLoading(false);
+        }
+
+        // 2. Decide if we need to fetch fresh data
+        const isStale = !timestamp || (Date.now() - timestamp > maxAgeMs);
+        
+        if (isStale || !cached) {
+          await refresh();
         }
       } catch (err) {
-        console.error(`[cache:${key}] fetch error`, err);
+        console.error(`[useCachedData:${key}] init error`, err);
+        if (isMounted) await refresh();
       } finally {
-        if (!cancelled) {
-          setLoading(false);
-          setRefreshing(false);
-        }
+        if (isMounted) setLoading(false);
       }
     };
-    run();
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
 
-  return { data, loading, refreshing, refresh };
+    init();
+
+    return () => { isMounted = false; };
+  }, [key, fullKey, tsKey, enabled, maxAgeMs, refresh]);
+
+  return { 
+    data, 
+    loading, 
+    refreshing, 
+    error,
+    refresh: () => refresh(true) 
+  };
 }
