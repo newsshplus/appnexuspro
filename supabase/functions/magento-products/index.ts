@@ -98,7 +98,10 @@ serve(async (req) => {
       .maybeSingle();
 
     const fetchAdminToken = async () => {
-      const tokenResp = await fetch(`${magentoUrl}/V1/integration/admin/token`, {
+      // Normalizing URL for auth too
+      const authUrl = `${magentoUrl.replace(/\/rest$/, "")}/rest/V1/integration/admin/token`;
+      console.log(`Authenticating at: ${authUrl}`);
+      const tokenResp = await fetch(authUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username: adminUser, password: adminPass }),
