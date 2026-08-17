@@ -288,16 +288,9 @@ const RelatoriosPage = () => {
         if (data.length < 1000) break;
       }
       const filtered = filterSales(allRows);
-      const nowTs = Date.now();
       setAllData(filtered);
       setVendedoras([...new Set(filtered.map(d => d.vendedora).filter(Boolean))] as string[]);
-      setLastUpdated(new Date(nowTs));
-      try {
-        setJsonCache(RELATORIOS_CACHE_KEY, filtered);
-        setCacheString(RELATORIOS_CACHE_TS_KEY, String(nowTs));
-      } catch {}
-    } catch (err) {
-      console.error("[bg-sync-rel]", err);
+      setLastUpdated(new Date());
     } finally {
       endSync();
     }
