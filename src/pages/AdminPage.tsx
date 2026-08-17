@@ -164,6 +164,7 @@ const AdminPage = () => {
   type AiFeatureDef = { key: string; label: string; desc: string; icon: string; value: string; setter: (v: string) => void; requiresVision?: boolean; hint?: string };
 
   const AI_MODELS: AiModelDef[] = [
+    { value: "groq/llama-3.3-70b-versatile", label: "Llama 3.3 70B (Groq) ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Excelente para texto e lógica", useCases: "Análises textuais e raciocínio", supportsVision: false, recommendedForScore: false },
     { value: "google/gemini-2.0-flash-exp", label: "Gemini 2.0 Flash ⭐", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Padrão recomendado — ultra-rápido e com visão", useCases: "Score com PDFs/imagens, análises gerais", supportsVision: true, recommendedForScore: true },
     { value: "google/gemini-2.0-pro-exp-02-05", label: "Gemini 2.0 Pro", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Mais forte para casos complexos com documentos", useCases: "Análises profundas e score detalhado", supportsVision: true, recommendedForScore: true },
     { value: "google/gemini-1.5-flash", label: "Gemini 1.5 Flash", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Ótimo equilíbrio entre velocidade e precisão", useCases: "Score com anexos, análise de vendas", supportsVision: true, recommendedForScore: true },
