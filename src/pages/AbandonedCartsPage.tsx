@@ -83,7 +83,8 @@ const AbandonedCartsPage = () => {
   const [activeTab, setActiveTab] = useState("registered");
   const [subTab, setSubTab] = useState("all_data"); // "all_data", "only_email", "only_phone", "ghost"
   const [expandedCarts, setExpandedCarts] = useState<Record<string, boolean>>({});
-
+  const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
+  const [syncConfig, setSyncConfig] = useState<any>(null);
 
   
   // Follow-up form state
