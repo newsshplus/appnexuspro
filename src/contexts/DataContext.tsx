@@ -6,7 +6,7 @@ interface DataContextType {
   clients: Client[];
   setClients: (clients: Client[]) => void;
   campaigns: Campaign[];
-  setCampaigns: (campaigns: Campaign[]) => void;
+  setCampaigns: (campaigns: Campaign[] | ((prev: Campaign[]) => Campaign[])) => void;
 }
 
 const CLIENTS_CACHE_KEY = "global_clients_v1";
