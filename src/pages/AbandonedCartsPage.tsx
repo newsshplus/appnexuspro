@@ -126,6 +126,8 @@ const AbandonedCartsPage = () => {
       if (error) throw error;
       
       if (data.skipped) {
+        setSyncConfig(data.config_present || null);
+        setIsSyncModalOpen(true);
         toast.warning(data.message, { id: toastId });
       } else {
         toast.success(`Sincronização concluída: ${data.count} registros atualizados.`, { id: toastId });
