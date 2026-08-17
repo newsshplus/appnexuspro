@@ -17,6 +17,7 @@ import ActivityLogPanel from "@/components/ActivityLogPanel";
 import RepositorioFiscal from "@/components/RepositorioFiscal";
 import ColumnMappingPanel from "@/components/ColumnMappingPanel";
 import AlertRulesManager from "@/components/AlertRulesManager";
+import { getJsonCache, setJsonCache } from "@/lib/persistent-cache";
 
 const MENU_ITEMS = [
   { key: "/", label: "Dashboard" },
