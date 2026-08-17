@@ -33,7 +33,13 @@ serve(async (req) => {
     settings?.forEach((s: any) => { cfg[s.key] = s.value; });
 
     if (!cfg.magento_url || (!cfg.magento_access_token && (!cfg.magento_username || !cfg.magento_password))) {
-      throw new Error("Credenciais do Magento não configuradas corretamente.");
+      // Not an error: integration simply not configured yet.
+      return new Response(JSON.stringify({
+        success: true,
+        skipped: true,
+        count: 0,
+        message: "Integração Magento não configurada. Configure em Admin > E-commerce.",
+      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
     // 2. Auth with Magento

@@ -27,8 +27,8 @@ serve(async (req) => {
 
     if (configError || !config.magento_url || !config.magento_username || !config.magento_password) {
       return new Response(
-        JSON.stringify({ error: 'Configuração do Magento não encontrada.' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        JSON.stringify({ success: true, skipped: true, message: 'Integração Magento não configurada. Acesse o Admin > E-commerce para configurar.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
 
