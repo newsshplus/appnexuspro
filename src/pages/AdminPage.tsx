@@ -61,6 +61,8 @@ const AdminPage = () => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [activeSellers, setActiveSellers] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [syncingSellers, setSyncingSellers] = useState(false);
+  const [syncingCategories, setSyncingCategories] = useState(false);
   const [transpCatalog, setTranspCatalog] = useState<{ id: string; nome: string }[]>([]);
   const [newTranspName, setNewTranspName] = useState("");
   const [aiTokensMap, setAiTokensMap] = useState<Record<string, { id: string; analyses_per_day: number; tokens_remaining: number; month: number; year: number }>>({});
@@ -262,16 +264,23 @@ const AdminPage = () => {
   useEffect(() => {
     loadUsers(); loadCategories(); loadTranspCatalog(); loadAiTokens(); loadCustomLinks();
     const loadSellers = async () => {
-      const all: string[] = [];
-      let from = 0;
-      while (true) {
-        const { data } = await supabase.from("sales_orders").select("vendedora").range(from, from + 999);
-        if (!data || data.length === 0) break;
-        data.forEach(d => { if (d.vendedora) all.push(d.vendedora); });
-        from += 1000;
-        if (data.length < 1000) break;
+      setSyncingSellers(true);
+      try {
+        const all: string[] = [];
+        let from = 0;
+        while (true) {
+          const { data } = await supabase.from("sales_orders").select("vendedora").range(from, from + 999);
+          if (!data || data.length === 0) break;
+          data.forEach(d => { if (d.vendedora) all.push(d.vendedora); });
+          from += 1000;
+          if (data.length < 1000) break;
+        }
+        setActiveSellers([...new Set(all)].sort());
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setSyncingSellers(false);
       }
-      setActiveSellers([...new Set(all)].sort());
     };
     loadSellers();
     const loadSettings = async () => {
@@ -479,6 +488,40 @@ const AdminPage = () => {
   const handleDeleteCategory = async (id: string) => {
     await supabase.from("seller_categories").delete().eq("id", id);
     loadCategories();
+  };
+
+  const handleSyncCategoriesFromOrders = async () => {
+    setSyncingCategories(true);
+    try {
+      const seen = new Set<string>();
+      let from = 0;
+      while (true) {
+        const { data, error } = await supabase.from("sales_orders").select("canal").range(from, from + 999);
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        data.forEach(d => { if (d.canal) seen.add(d.canal.trim()); });
+        if (data.length < 1000) break;
+        from += 1000;
+      }
+
+      const existentes = new Set(categories.map(c => c.name.trim().toLowerCase()));
+      const novas = [...seen].filter(n => !existentes.has(n.toLowerCase()));
+
+      if (novas.length === 0) {
+        toast({ title: "Tudo em dia", description: "Nenhum setor novo encontrado nos pedidos." });
+        return;
+      }
+
+      const { error: insErr } = await supabase.from("seller_categories").insert(novas.map(name => ({ name })));
+      if (insErr) throw insErr;
+
+      toast({ title: "Sincronizado", description: `${novas.length} novo(s) setor(es) importado(s).` });
+      loadCategories();
+    } catch (err: any) {
+      toast({ title: "Erro", description: err.message, variant: "destructive" });
+    } finally {
+      setSyncingCategories(false);
+    }
   };
 
   const handleCreateUser = async () => {
@@ -739,6 +782,10 @@ const AdminPage = () => {
               <div className="flex gap-2 mb-4">
                 <Input value={newCatName} onChange={e => setNewCatName(e.target.value)} placeholder="Nome do setor" className="h-9 bg-secondary/50 text-sm" />
                 <Button size="sm" onClick={handleCreateCategory} disabled={!newCatName.trim()} className="font-mono text-xs">Criar</Button>
+                <Button size="sm" variant="outline" onClick={handleSyncCategoriesFromOrders} disabled={syncingCategories} className="font-mono text-xs gap-1">
+                  {syncingCategories ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                  Importar
+                </Button>
               </div>
               <div className="space-y-2 max-h-48 overflow-y-auto">
                 {categories.map(c => (
@@ -828,8 +875,25 @@ const AdminPage = () => {
             {newRole === "user" && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4 p-4 rounded-lg bg-secondary/30 border border-border">
                 <div>
-                  <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5 flex items-center gap-1">
-                    <Link2 className="w-3 h-3" /> Nome do Vendedor (como aparece nas vendas)
+                  <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5 flex items-center justify-between">
+                    <span className="flex items-center gap-1"><Link2 className="w-3 h-3" /> Nome do Vendedor</span>
+                    <button onClick={async () => {
+                      const all: string[] = [];
+                      let from = 0;
+                      setSyncingSellers(true);
+                      while (true) {
+                        const { data } = await supabase.from("sales_orders").select("vendedora").range(from, from + 999);
+                        if (!data || data.length === 0) break;
+                        data.forEach(d => { if (d.vendedora) all.push(d.vendedora); });
+                        from += 1000;
+                        if (data.length < 1000) break;
+                      }
+                      setActiveSellers([...new Set(all)].sort());
+                      setSyncingSellers(false);
+                      toast({ title: "Lista de vendedores atualizada" });
+                    }} disabled={syncingSellers} className="text-[9px] text-primary hover:underline flex items-center gap-0.5">
+                      {syncingSellers ? <Loader2 className="w-2 h-2 animate-spin" /> : <RefreshCw className="w-2 h-2" />} Atualizar
+                    </button>
                   </label>
                   <select value={newSellerName} onChange={e => setNewSellerName(e.target.value)}
                     className="w-full h-10 px-3 bg-background border border-border rounded-lg text-sm font-mono text-foreground">
