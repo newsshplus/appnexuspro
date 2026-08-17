@@ -598,21 +598,46 @@ const AbandonedCartsPage = () => {
                   <AnimatedCard delay={0.2} className="p-12 flex flex-col items-center justify-center border border-border bg-card">
                     <ShoppingCart className="w-8 h-8 text-muted-foreground mb-4 opacity-20" />
                     <p className="font-mono text-sm text-muted-foreground mb-4">Nenhum registro encontrado para este filtro.</p>
-                    {activeTab === "magento" && (
+                    
+                    {activeTab === "orders" && (
                       <div className="flex flex-col gap-3 items-center">
-                        <div className="text-[10px] font-mono text-muted-foreground uppercase mb-2">Dica de Diagnóstico:</div>
+                        <div className="flex items-center gap-2 mb-2">
+                          <AlertCircle className="w-3.5 h-3.5 text-amber-500" />
+                          <div className="text-[10px] font-mono text-muted-foreground uppercase">Dica de Diagnóstico:</div>
+                        </div>
                         <p className="text-[11px] text-muted-foreground max-w-md italic text-center">
-                          A sincronização do Magento filtra pedidos 'Pending' entre 2 e 90 dias atrás. 
-                          Se sua loja for nova ou não tiver pedidos nesse intervalo, a lista aparecerá vazia.
+                          A sincronização de pedidos pendentes/cancelados no Magento 2 filtra por registros criados entre 2 e 90 dias atrás. 
+                          Isso evita importação de ordens muito recentes ou muito antigas.
                         </p>
                         <Button 
-                          variant="outline" 
+                          variant="ghost" 
                           size="sm"
-                          onClick={() => window.location.href = '/ecommerce-integracao'}
-                          className="mt-2 text-[10px] font-mono h-8"
+                          onClick={() => setIsDiagnosticVisible(!isDiagnosticVisible)}
+                          className="text-[10px] font-mono h-8 underline underline-offset-4"
                         >
-                          Verificar Configurações
+                          {isDiagnosticVisible ? "Ocultar detalhes" : "Por que está vazio?"}
                         </Button>
+                        
+                        {isDiagnosticVisible && (
+                          <div className="mt-4 p-4 rounded-lg bg-secondary/50 border border-border max-w-lg text-[11px] space-y-2 animate-in fade-in slide-in-from-top-2">
+                            <p className="font-bold uppercase tracking-widest text-[9px] mb-2 text-primary">Regras de Sincronização:</p>
+                            <ul className="list-disc list-inside space-y-1 text-muted-foreground">
+                              <li>Status: apenas <code className="bg-muted px-1 rounded">pending</code>, <code className="bg-muted px-1 rounded">pending_payment</code> ou <code className="bg-muted px-1 rounded">canceled</code>.</li>
+                              <li>Janela temporal: entre 48 horas e 90 dias de antiguidade.</li>
+                              <li>Magento URL: <code className="bg-muted px-1 rounded">{syncConfig?.magento_url || 'https://www.hfmultiferramentas.com.br'}</code>.</li>
+                            </ul>
+                            <p className="pt-2 text-[10px]">Se você tem pedidos nestas condições e eles não aparecem, verifique se a extensão <code className="text-primary">Mageplaza_BetterCheckout</code> está instalada ou se a API REST do Magento está acessível.</p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {(activeTab === "registered" || activeTab === "guest") && (
+                      <div className="flex flex-col gap-3 items-center">
+                         <p className="text-[11px] text-muted-foreground max-w-md italic text-center">
+                          Carrinhos abandonados são sincronizados a partir das "Quotes" ativas do Magento.
+                          Verifique se há carrinhos ativos na administração do seu e-commerce.
+                        </p>
                       </div>
                     )}
                   </AnimatedCard>
