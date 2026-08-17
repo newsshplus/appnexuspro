@@ -107,11 +107,12 @@ const EcommerceDashboard = () => {
     let hasMore = true;
 
     try {
-      while (hasMore && currentPage <= 20) { // Limit to 20 batches (100 pages) to avoid infinite loop
+      while (hasMore && currentPage <= 20) { 
         const { data, error } = await supabase.functions.invoke("magento-sync-orders", {
           body: { 
             startDate: `${filterYear}-01-01`,
-            currentPage: currentPage
+            currentPage: currentPage,
+            maxPages: 2 // Reduced per batch to avoid timeout, but the loop handles it
           }
         });
 
