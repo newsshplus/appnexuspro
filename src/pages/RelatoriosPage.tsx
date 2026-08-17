@@ -785,15 +785,6 @@ const RelatoriosPage = () => {
         if (feedData) feedProducts = feedData;
       }
 
-      const { data, error } = await supabase.functions.invoke("analyze-sales", {
-        method: "POST",
-        body: { currentPeriod, previousPeriod, periodLabel, nicho: aiNicho.trim(), siteUrl: aiSiteUrl.trim(), feedProducts: feedProducts.length > 0 ? feedProducts : undefined },
-      });
-      if (error) throw error;
-      const resp = data; // In case of standard invoke, it might return the response body directly or an error.
-      // However, supabase.functions.invoke doesn't support streaming easily like fetch does.
-      // If the function is intended to stream, we might need to keep fetch but use the correct URL and headers.
-      // Let's re-evaluate if we can use fetch with the dynamically injected values.
       
       const session = (await supabase.auth.getSession()).data.session;
       const response = await fetch(`${SUPABASE_URL}/functions/v1/analyze-sales`, {
