@@ -1,0 +1,1 @@
+UPDATE public.system_settings SET value = 'groq/openai/gpt-oss-120b' WHERE key IN ('ai_model','monitor_ai_model');
