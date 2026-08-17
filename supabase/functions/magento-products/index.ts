@@ -67,7 +67,13 @@ serve(async (req) => {
     const cfg: Record<string, string> = {};
     settings?.forEach((s: any) => { cfg[s.key] = s.value; });
 
-    const magentoUrl = cfg.magento_url;
+    const normalizeMagentoUrl = (raw?: string) => {
+      if (!raw) return "";
+      let base = raw.trim().replace(/\/+$/, "");
+      if (!/\/rest$/i.test(base)) base = `${base}/rest`;
+      return base;
+    };
+    const magentoUrl = normalizeMagentoUrl(cfg.magento_url);
     const consumerKey = cfg.magento_consumer_key;
     const consumerSecret = cfg.magento_consumer_secret;
     const adminUser = cfg.magento_username;
@@ -91,22 +97,25 @@ serve(async (req) => {
       .eq("key", "magento_access_token")
       .maybeSingle();
 
-    if (tokenSettings?.value) {
-      token = tokenSettings.value;
-      console.log("Using stored Magento integration token.");
-    } else {
+    const fetchAdminToken = async () => {
       const tokenResp = await fetch(`${magentoUrl}/V1/integration/admin/token`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username: adminUser, password: adminPass }),
       });
-
       if (!tokenResp.ok) {
         const err = await tokenResp.text();
         console.error("Magento auth failed:", err);
-        throw new Error(`Falha na autenticação Magento: ${err}`);
+        throw new Error(`Falha na autenticação Magento: ${err.slice(0, 200)}`);
       }
-      token = await tokenResp.json();
+      return await tokenResp.json();
+    };
+
+    if (tokenSettings?.value) {
+      token = tokenSettings.value;
+      console.log("Using stored Magento integration token.");
+    } else {
+      token = await fetchAdminToken();
     }
     const headers = { Authorization: `Bearer ${token}` };
     console.log("Magento token obtained successfully");
@@ -125,11 +134,24 @@ serve(async (req) => {
     const fetchProductsPage = async (page: number) => {
       const params = buildProductsParams(page);
       console.log(`Fetching products page ${page}/${pageSize}...`);
-      const resp = await fetch(`${magentoUrl}/V1/products?${params}`, { headers });
+      let resp = await fetch(`${magentoUrl}/V1/products?${params}`, { headers });
+
+      // Integration token may lack Magento_Catalog::products ACL -> retry with admin token
+      if ((resp.status === 401 || resp.status === 403) && adminUser && adminPass) {
+        const errText = await resp.text();
+        console.warn(`Token sem permissão (${resp.status}): ${errText.slice(0, 120)}. Tentando token de admin...`);
+        try {
+          const adminToken = await fetchAdminToken();
+          headers.Authorization = `Bearer ${adminToken}`;
+          resp = await fetch(`${magentoUrl}/V1/products?${params}`, { headers });
+        } catch (e) {
+          throw new Error(`Erro ao buscar produtos (página ${page}): ${errText.slice(0, 300)}`);
+        }
+      }
 
       if (!resp.ok) {
         const err = await resp.text();
-        throw new Error(`Erro ao buscar produtos (página ${page}): ${err}`);
+        throw new Error(`Erro ao buscar produtos (página ${page}): ${err.slice(0, 300)}`);
       }
 
       const data = await resp.json();
