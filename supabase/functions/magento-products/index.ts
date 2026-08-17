@@ -67,7 +67,13 @@ serve(async (req) => {
     const cfg: Record<string, string> = {};
     settings?.forEach((s: any) => { cfg[s.key] = s.value; });
 
-    const magentoUrl = cfg.magento_url;
+    const normalizeMagentoUrl = (raw?: string) => {
+      if (!raw) return "";
+      let base = raw.trim().replace(/\/+$/, "");
+      if (!/\/rest$/i.test(base)) base = `${base}/rest`;
+      return base;
+    };
+    const magentoUrl = normalizeMagentoUrl(cfg.magento_url);
     const consumerKey = cfg.magento_consumer_key;
     const consumerSecret = cfg.magento_consumer_secret;
     const adminUser = cfg.magento_username;
