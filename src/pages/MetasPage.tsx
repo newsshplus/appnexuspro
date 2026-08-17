@@ -174,7 +174,7 @@ const MetasPage = () => {
     if (force) forceRefresh();
   }, [forceRefresh]);
 
-  const bgRefreshMetas = useCallback(async (cacheKey: string, cacheTsKey: string) => {
+  const backgroundRefreshMetas = useCallback(async () => {
     startSync("Atualizando metas");
     try {
       const allRows: SalesOrderMin[] = [];
@@ -205,12 +205,6 @@ const MetasPage = () => {
       setCanais(nextCanais);
       setGoals((goalsRes.data as SellerGoal[]) || []);
       setCommissions((commRes.data as CommissionRate[]) || []);
-      try {
-        setJsonCache(cacheKey, { allSalesData: allRows, canais: [...new Set(allRows.map(d => d.categoria).filter(Boolean))].sort(), goals: goalsRes.data || [], commissions: commRes.data || [] });
-        setCacheString(cacheTsKey, String(Date.now()));
-      } catch {}
-    } catch (err) {
-      console.error("[bg-sync-metas]", err);
     } finally {
       endSync();
     }
