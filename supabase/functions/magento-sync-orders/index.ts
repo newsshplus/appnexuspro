@@ -32,6 +32,12 @@ serve(async (req) => {
     const cfg: Record<string, string> = {};
     settings?.forEach((s: any) => { cfg[s.key] = s.value; });
 
+    if (cfg.magento_url) {
+      let base = cfg.magento_url.trim().replace(/\/+$/, "");
+      if (!/\/rest$/i.test(base)) base = `${base}/rest`;
+      cfg.magento_url = base;
+    }
+
     if (!cfg.magento_url || (!cfg.magento_access_token && (!cfg.magento_username || !cfg.magento_password))) {
       console.warn("Magento orders sync skipped: Missing credentials in system_settings");
       return new Response(JSON.stringify({
