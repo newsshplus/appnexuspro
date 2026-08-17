@@ -729,7 +729,7 @@ const RelatoriosPage = () => {
       }).filter((r): r is NonNullable<typeof r> => !!r).filter(r => r.numero_pedido);
       const batchSize = 200;
       for (let i = 0; i < mapped.length; i += batchSize) {
-        const { error } = await supabase.from("sales_orders").insert(mapped.slice(i, i + batchSize));
+        const { error } = await supabase.from("sales_orders").upsert(mapped.slice(i, i + batchSize), { onConflict: "numero_pedido" });
         if (error) throw error;
       }
       toast({ title: "Upload concluído", description: `${mapped.length} registros importados.` });
