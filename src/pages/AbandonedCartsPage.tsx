@@ -121,22 +121,27 @@ const AbandonedCartsPage = () => {
 
   const handleSync = async () => {
     setSyncing(true);
-    const toastId = toast.loading("Sincronizando dados avançados do Magento (Quotes e Pedidos)...");
+    const toastId = toast.loading("Sincronizando dados avançados do Magento...");
     try {
-      console.log("Iniciando sincronização via Edge Function 'magento-sync'...");
-      const { data, error } = await supabase.functions.invoke("magento-sync");
+      const start = startDate || (dateRange !== 'all' ? format(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000), "yyyy-MM-dd") : null);
+      const end = endDate || format(new Date(), "yyyy-MM-dd");
+
+      console.log("Iniciando sincronização via Edge Function 'magento-sync'...", { start, end });
+      const { data, error } = await supabase.functions.invoke("magento-sync", {
+        body: { startDate: start, endDate: end, syncOrders: true, syncQuotes: true }
+      });
       if (error) throw error;
       
       console.log("Resposta da sincronização:", data);
       if (data.skipped) {
         setSyncConfig(data.config_present || null);
         setIsSyncModalOpen(true);
-        toast.warning(data.message || "Sincronização ignorada (configuração incompleta)", { id: toastId });
+        toast.warning(data.message || "Sincronização ignorada", { id: toastId });
       } else {
-        toast.success(`Sincronização concluída: ${data.count || 0} registros processados.`, { id: toastId });
+        toast.success(`Sincronização concluída: ${data.ordersCount || 0} pedidos e ${data.quotesCount || 0} carrinhos.`, { id: toastId });
       }
 
-      loadCarts();
+      await loadCarts();
     } catch (err: any) {
       toast.error("Erro na sincronização: " + err.message, { id: toastId });
     } finally {

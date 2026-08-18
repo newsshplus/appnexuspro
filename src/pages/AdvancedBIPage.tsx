@@ -569,11 +569,20 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
                 <Calendar initialFocus mode="range" selected={date} onSelect={setDate} numberOfMonths={2} locale={ptBR} />
               </PopoverContent>
             </Popover>
-            <Button onClick={handleSync} disabled={syncing} className="gap-2">
+            <Button onClick={handleSync} disabled={syncing} className="gap-2 bg-primary hover:bg-primary/90">
               {syncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Activity className="w-4 h-4" />}
               Sincronizar Magento
             </Button>
           </div>
+        </div>
+      )}
+
+      {embedded && (
+        <div className="flex justify-end mb-4">
+          <Button onClick={handleSync} disabled={syncing} size="sm" className="gap-2 bg-primary hover:bg-primary/90">
+            {syncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Activity className="w-4 h-4" />}
+            Sincronizar Dados Magento
+          </Button>
         </div>
       )}
 

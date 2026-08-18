@@ -14,7 +14,7 @@ import {
   Search, Trash2, TrendingUp, Building2, Upload,
   User, Brain, ImagePlus, X, Paperclip, Shield, BanknoteIcon, Loader2,
   Copy, Eye, MapPin, Phone, Mail, FileText, ChevronDown, CheckCircle2, AlertCircle,
-  MessageCircle, RefreshCw
+  MessageCircle, RefreshCw, Sparkles
 } from "lucide-react";
 import ScoreGauge from "@/components/ScoreGauge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -1551,7 +1551,37 @@ const ScorePage = () => {
   return (
     <div className="p-4 sm:p-6 lg:p-8">
       <AnimatedPage>
-        <DashboardHeader title="Score & Análise de Crédito" subtitle="Consulta CNPJ/CPF e análise de risco com IA" />
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <DashboardHeader title="Score & Análise de Crédito" subtitle="Consulta CNPJ/CPF e análise de risco com IA" />
+          <div className="flex items-center gap-2">
+            <Button 
+              variant="outline" 
+              size="sm" 
+              onClick={() => {
+                void loadPortfolio();
+                toast.success("Carteira de risco atualizada");
+              }}
+              disabled={loadingPortfolio}
+              className="gap-2"
+            >
+              <RefreshCw className={cn("w-4 h-4", loadingPortfolio && "animate-spin")} />
+              Atualizar Carteira
+            </Button>
+            {result && (
+               <Button 
+                 size="sm" 
+                 onClick={() => {
+                   setIncludeReclameAqui(true);
+                   toast.info("Iniciando varredura profunda...");
+                 }}
+                 className="gap-2 bg-primary hover:bg-primary/90"
+               >
+                 <Sparkles className="w-4 h-4" />
+                 Deep Scan
+               </Button>
+            )}
+          </div>
+        </div>
 
         <Tabs value={activeTab} onValueChange={(v: any) => setActiveTab(v)} className="w-full">
           <TabsList className="grid w-full grid-cols-3 mb-6 max-w-xl">
