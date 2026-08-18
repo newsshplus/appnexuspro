@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
-import AppSidebar from "@/components/AppSidebar";
+
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { supabase } from "@/integrations/supabase/client";
@@ -602,10 +602,8 @@ const MetasPage = () => {
 
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
-        <AnimatedPage>
+    <div className="p-3 sm:p-6 lg:p-8">
+      <AnimatedPage>
           <DashboardHeader title="Metas & Comissões" subtitle="Gerencie metas e comissões unificadas por vendedor e canal" />
 
           <div className="space-y-6">
@@ -1030,7 +1028,6 @@ const MetasPage = () => {
             )}
           </div>
         </AnimatedPage>
-      </main>
     </div>
   );
 };

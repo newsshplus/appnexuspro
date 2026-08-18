@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from "react"
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
 import { format, startOfMonth, endOfMonth } from "date-fns";
-import AppSidebar from "@/components/AppSidebar";
+
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "@/integrations/supabase/client";
@@ -1097,10 +1097,8 @@ const RelatoriosPage = () => {
 
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
-        <AnimatedPage>
+    <div className="p-3 sm:p-6 lg:p-8">
+      <AnimatedPage>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-2 gap-2">
             <DashboardHeader title="Relatórios de Vendas" subtitle="Dashboard analítico completo — dados atualizados a cada 12 horas" />
             <ExportPageButton targetId="relatorios-content" filename="relatorio-vendas" />
@@ -1794,7 +1792,6 @@ const RelatoriosPage = () => {
             )}
           </div>
         </AnimatedPage>
-      </main>
       <SaleDetailDialog sale={saleDetail as any} onClose={() => setSaleDetail(null)} />
     </div>
   );

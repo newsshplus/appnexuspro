@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Package, DollarSign, CheckCircle2, XCircle, ExternalLink } from "lucide-react";
 import { useState, useMemo } from "react";
-import AppSidebar from "@/components/AppSidebar";
+
 
 async function fetchAll(table: string, columns: string) {
   const out: any[] = [];
@@ -184,7 +184,6 @@ export default function InventoryDashboard() {
             </div>
           </CardContent>
         </Card>
-      </main>
     </div>
   );
 }
