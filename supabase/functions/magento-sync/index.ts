@@ -78,8 +78,11 @@ serve(async (req) => {
     }
 
 
+    const returningCache = new Map<string, boolean>();
     async function checkIsReturning(email: string, customerId?: string) {
       if (!email && !customerId) return false;
+      const cacheKey = email || `id:${customerId}`;
+      if (returningCache.has(cacheKey)) return returningCache.get(cacheKey)!;
       const criteria = new URLSearchParams({ 'searchCriteria[pageSize]': '1' });
       let groupIdx = 0;
       if (email) {
@@ -100,7 +103,9 @@ serve(async (req) => {
       });
       if (response.ok) {
         const data = await response.json();
-        return data.total_count > 0;
+        const result = data.total_count > 0;
+        returningCache.set(cacheKey, result);
+        return result;
       }
       return false;
     }
@@ -112,7 +117,7 @@ serve(async (req) => {
       'searchCriteria[filter_groups][0][filters][0][value]': '1',
       'searchCriteria[sortOrders][0][field]': 'updated_at',
       'searchCriteria[sortOrders][0][direction]': 'DESC',
-      'searchCriteria[pageSize]': '500' 
+      'searchCriteria[pageSize]': '120'
     })
     
     console.log(`Fetching quotes from: ${magentoUrl}/V1/carts/search?${quoteCriteria.toString()}`);
@@ -146,7 +151,7 @@ serve(async (req) => {
       'searchCriteria[filter_groups][0][filters][0][condition_type]': 'in',
       'searchCriteria[sortOrders][0][field]': 'created_at',
       'searchCriteria[sortOrders][0][direction]': 'DESC',
-      'searchCriteria[pageSize]': '300'
+      'searchCriteria[pageSize]': '120'
     })
     
     console.log(`Fetching orders from: ${magentoUrl}/V1/orders?${orderCriteria.toString()}`);
@@ -179,11 +184,23 @@ serve(async (req) => {
 
     
     const { data: sellers } = await supabase.from('user_roles').select('user_id').eq('role', 'user')
-    const syncedResults = []
+    const syncedResults: any[] = []
+
+    // Run tasks with limited concurrency to stay inside the worker resource budget
+    async function runPool<T>(items: T[], limit: number, worker: (item: T) => Promise<void>) {
+      let idx = 0;
+      const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+        while (idx < items.length) {
+          const current = items[idx++];
+          try { await worker(current); } catch (e) { console.error(e); }
+        }
+      });
+      await Promise.all(runners);
+    }
 
     // Process Quotes
-    for (const quote of (quotes || [])) {
-      try {
+    await runPool(quotes || [], 6, async (quote: any) => {
+      {
         let phone = '', customerId = quote.customer_id || null, customerEmail = quote.customer_email, customerName = `${quote.customer_firstname || ''} ${quote.customer_lastname || ''}`.trim();
         
         if (customerId && customerId !== 0) {
@@ -207,7 +224,7 @@ serve(async (req) => {
           }
         }
 
-        if (!customerEmail && !phone) continue;
+        if (!customerEmail && !phone) return;
         const isReturning = await checkIsReturning(customerEmail, customerId?.toString())
         let assignedSellerId = (sellers && sellers.length > 0) ? sellers[Math.floor(Math.random() * sellers.length)].user_id : null;
 
@@ -231,12 +248,12 @@ serve(async (req) => {
         
         const { data, error } = await supabase.from('abandoned_carts').upsert(cartData, { onConflict: 'magento_quote_id' }).select().single()
         if (!error) syncedResults.push(data)
-      } catch (e) { console.error(e); }
-    }
+      }
+    })
 
     // Process Orders
-    for (const order of (orders || [])) {
-      try {
+    await runPool(orders || [], 6, async (order: any) => {
+      {
         const orderDate = new Date(order.created_at);
         const isPending = order.status === 'pending' || order.status === 'pending_payment';
         const isCanceled = order.status === 'canceled';
@@ -244,16 +261,16 @@ serve(async (req) => {
         // Strict Filter Rule based on User Request
         if (isPending && (orderDate > twoDaysAgo || orderDate < ninetyDaysAgo)) {
           console.log(`Order ${order.increment_id} skipped: pending and date out of range (${order.created_at})`);
-          continue;
+          return;
         }
-        if (isCanceled && orderDate < ninetyDaysAgo) continue;
+        if (isCanceled && orderDate < ninetyDaysAgo) return;
 
 
         let phone = order.billing_address?.telephone || order.shipping_address?.telephone || '';
         let customerName = `${order.customer_firstname || order.billing_address?.firstname || ''} ${order.customer_lastname || order.billing_address?.lastname || ''}`.trim();
         let customerEmail = order.customer_email || order.billing_address?.email;
 
-        if (!customerEmail && !phone) continue;
+        if (!customerEmail && !phone) return;
         const isReturning = await checkIsReturning(customerEmail, order.customer_id?.toString())
         let assignedSellerId = (sellers && sellers.length > 0) ? sellers[Math.floor(Math.random() * sellers.length)].user_id : null;
 
@@ -279,8 +296,8 @@ serve(async (req) => {
 
         const { data, error } = await supabase.from('abandoned_carts').upsert(orderData, { onConflict: 'magento_quote_id' }).select().single()
         if (!error) syncedResults.push(data)
-      } catch (e) { console.error(e); }
-    }
+      }
+    })
 
     return new Response(JSON.stringify({ message: 'Sincronização concluída.', count: syncedResults.length, warning: quotesWarning }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   } catch (error) {
