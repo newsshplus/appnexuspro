@@ -82,9 +82,24 @@ const SEGMENT_DESC: Record<string, string> = {
 };
 
 const AdvancedBIPage = () => {
-  const [date, setDate] = useState<DateRange | undefined>({
-    from: startOfMonth(new Date()),
-    to: endOfMonth(new Date()),
+  const [date, setDate] = useState<DateRange | undefined>(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    const m = searchParams.get("month");
+    const y = searchParams.get("year");
+    
+    if (m !== null && y !== null) {
+      const monthIdx = parseInt(m);
+      const year = parseInt(y);
+      return {
+        from: startOfMonth(new Date(year, monthIdx, 1)),
+        to: endOfMonth(new Date(year, monthIdx, 1)),
+      };
+    }
+    
+    return {
+      from: startOfMonth(new Date()),
+      to: endOfMonth(new Date()),
+    };
   });
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
