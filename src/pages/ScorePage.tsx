@@ -2057,6 +2057,7 @@ const ScorePage = () => {
           </DialogContent>
         </Dialog>
       </AnimatedPage>
+    </div>
   );
 };
 
