@@ -382,10 +382,8 @@ const AbandonedCartsPage = () => {
 
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
-        <AnimatedPage>
+    <div className="p-3 sm:p-6 lg:p-8">
+      <AnimatedPage>
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
             <DashboardHeader 
               title="Carrinhos Abandonados" 

@@ -363,8 +363,6 @@ const RelatorioPagamentoPage = () => {
             </DialogFooter>
           </DialogContent>
         </Dialog>
-      </main>
-    </div>
   );
 };
 
