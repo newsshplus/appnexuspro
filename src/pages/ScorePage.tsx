@@ -18,7 +18,7 @@ import {
 import ScoreGauge from "@/components/ScoreGauge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import ReactMarkdown from "react-markdown";
-import AppSidebar from "@/components/AppSidebar";
+
 import DashboardHeader from "@/components/DashboardHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
@@ -2057,7 +2057,6 @@ const ScorePage = () => {
             </div>
           </DialogContent>
         </Dialog>
-      </main>
     </div>
   );
 };

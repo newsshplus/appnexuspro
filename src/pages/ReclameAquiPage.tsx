@@ -24,7 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import AppSidebar from "@/components/AppSidebar";
+
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -137,9 +137,7 @@ const ReclameAquiPage = () => {
   }, [result, tab]);
 
   return (
-    <div className="flex min-h-screen w-full bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-6 md:p-8 space-y-8 pt-20 lg:pt-8">
+    <div className="p-6 md:p-8 space-y-8">
         <DashboardHeader
           title="Monitoramento Reclame Aqui"
           subtitle="Análise em tempo real de reputação e reclamações"
@@ -355,7 +353,6 @@ const ReclameAquiPage = () => {
             </Tabs>
           </div>
         )}
-      </main>
     </div>
   );
 };

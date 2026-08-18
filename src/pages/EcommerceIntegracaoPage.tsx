@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import AppSidebar from "@/components/AppSidebar";
+
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { 
@@ -226,9 +226,7 @@ const EcommerceIntegracaoPage = () => {
   }
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
+    <div className="p-3 sm:p-6 lg:p-8">
         <AnimatedPage>
           <DashboardHeader 
             title="Estoque Inteligente" 
@@ -484,7 +482,6 @@ const EcommerceIntegracaoPage = () => {
             </div>
           </div>
         </AnimatedPage>
-      </main>
     </div>
   );
 };
