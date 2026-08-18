@@ -136,7 +136,13 @@ const EcommerceHealth = () => {
 
       const fetchPage = async (page: number) => {
         const resp = await supabase.functions.invoke("magento-products", {
-          body: { page, pageSize: 1000, fetchAll: page === 1 }, // Garantindo fetch de estoque em tempo real
+          body: { 
+            page, 
+            pageSize: 1000, 
+            fetchAll: page === 1,
+            month: filterMonth + 1,
+            year: filterYear
+          },
           headers: { Authorization: `Bearer ${session?.access_token}` },
         });
 
@@ -145,10 +151,14 @@ const EcommerceHealth = () => {
         return resp.data;
       };
 
+      const startDateStr = `${filterYear}-${String(filterMonth + 1).padStart(2, '0')}-01`;
+      const lastDay = new Date(filterYear, filterMonth + 1, 0).getDate();
+      const endDateStr = `${filterYear}-${String(filterMonth + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+
       const [firstPage, forecastsRes, reportsRes] = await Promise.all([
         fetchPage(1),
         supabase.from("ecommerce_ai_forecasts").select("*"),
-        supabase.from("magento_product_reports").select("*").order("report_date", { ascending: false })
+        supabase.from("magento_product_reports").select("*").gte("report_date", startDateStr).lte("report_date", endDateStr).order("report_date", { ascending: false })
       ]);
 
 
