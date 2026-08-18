@@ -257,6 +257,9 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
           <TabsTrigger value="health" className="gap-2">
             <TrendingUp className="w-4 h-4" /> E-commerce Health
           </TabsTrigger>
+          <TabsTrigger value="ruptura" className="gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-500" /> Auditoria Ruptura
+          </TabsTrigger>
           <TabsTrigger value="overview" className="gap-2">
             <BarChart3 className="w-4 h-4" /> Visão Geral
           </TabsTrigger>
