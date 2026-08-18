@@ -227,20 +227,33 @@ serve(async (req) => {
       return { qty: 0, isInStock: false };
     };
 
+    const inventoryRows: any[] = [];
+    const nowIso = new Date().toISOString();
     for (const p of allProducts) {
       const { qty, isInStock } = extractStockFromProduct(p);
       stockMap[p.sku] = qty;
       stockStatusMap[p.sku] = isInStock;
-
-      // Persistência imediata no banco para o Estoque Preditivo usar dados frescos
-      await supabase.from("magento_inventory").upsert({
+      inventoryRows.push({
         sku: p.sku,
-        qty: qty,
+        qty,
         product_name: p.name,
         is_in_stock: isInStock,
-        updated_at: new Date().toISOString()
-      }, { onConflict: 'sku' });
+        updated_at: nowIso,
+      });
     }
+
+    // Persistência em lotes (evita milhares de requests => WORKER_RESOURCE_LIMIT)
+    const CHUNK = 500;
+    for (let i = 0; i < inventoryRows.length; i += CHUNK) {
+      const chunk = inventoryRows.slice(i, i + CHUNK);
+      const { error: invError } = await supabase
+        .from("magento_inventory")
+        .upsert(chunk, { onConflict: "sku" });
+      if (invError) {
+        console.error(`Erro ao salvar estoque (lote ${i / CHUNK + 1}):`, invError.message);
+      }
+    }
+    console.log(`Inventory persisted: ${inventoryRows.length} SKUs em lotes de ${CHUNK}`);
 
     let sourceItemsApplied = 0;
     console.log("MSI source-items ignorado neste catálogo; usando consulta direta por SKU.");
