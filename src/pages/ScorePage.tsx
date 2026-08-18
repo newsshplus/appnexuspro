@@ -1549,6 +1549,7 @@ const ScorePage = () => {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
+      <AnimatedPage>
         <DashboardHeader title="Score & Análise de Crédito" subtitle="Consulta CNPJ/CPF e análise de risco com IA" />
 
         <Tabs value={activeTab} onValueChange={(v: any) => setActiveTab(v)} className="w-full">
@@ -2055,7 +2056,7 @@ const ScorePage = () => {
             </div>
           </DialogContent>
         </Dialog>
-    </div>
+      </AnimatedPage>
   );
 };
 
