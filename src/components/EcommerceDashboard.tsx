@@ -230,7 +230,6 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
             </select>
           </div>
         </div>
-        </div>
 
         <div className="flex flex-col sm:flex-row gap-2 mt-2 xl:mt-0">
           <Button onClick={syncMagento} disabled={syncing} variant="outline" size="sm" className="gap-2 w-full sm:w-auto justify-center">
