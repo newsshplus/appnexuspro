@@ -106,13 +106,16 @@ serve(async (req) => {
     }
 
     // 1. Fetch Active Quotes (Carts) - Sorted by updated_at DESC
+    // Aumentamos o pageSize para 500 para garantir que pegamos mais carrinhos
     const quoteCriteria = new URLSearchParams({
       'searchCriteria[filter_groups][0][filters][0][field]': 'is_active',
       'searchCriteria[filter_groups][0][filters][0][value]': '1',
       'searchCriteria[sortOrders][0][field]': 'updated_at',
       'searchCriteria[sortOrders][0][direction]': 'DESC',
-      'searchCriteria[pageSize]': '100' 
+      'searchCriteria[pageSize]': '500' 
     })
+    
+    console.log(`Fetching quotes from: ${magentoUrl}/V1/carts/search?${quoteCriteria.toString()}`);
     const quotesResponse = await fetch(`${magentoUrl}/V1/carts/search?${quoteCriteria.toString()}`, {
       headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
     })
@@ -120,7 +123,7 @@ serve(async (req) => {
     // 2. Fetch Orders - Relaxed time filters
     const now = new Date();
     const twoDaysAgo = new Date(now.getTime() - (48 * 60 * 60 * 1000));
-    const thirtyDaysAgo = new Date(now.getTime() - (90 * 24 * 60 * 60 * 1000)); // Relaxado para 90 dias para aumentar visibilidade
+    const ninetyDaysAgo = new Date(now.getTime() - (90 * 24 * 60 * 60 * 1000));
     
     const orderCriteria = new URLSearchParams({
       'searchCriteria[filter_groups][0][filters][0][field]': 'status',
@@ -128,15 +131,34 @@ serve(async (req) => {
       'searchCriteria[filter_groups][0][filters][0][condition_type]': 'in',
       'searchCriteria[sortOrders][0][field]': 'created_at',
       'searchCriteria[sortOrders][0][direction]': 'DESC',
-      'searchCriteria[pageSize]': '200'
+      'searchCriteria[pageSize]': '300'
     })
     
+    console.log(`Fetching orders from: ${magentoUrl}/V1/orders?${orderCriteria.toString()}`);
     const ordersResponse = await fetch(`${magentoUrl}/V1/orders?${orderCriteria.toString()}`, {
       headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
     })
 
-    const { items: quotes } = await quotesResponse.json()
-    const { items: orders } = await ordersResponse.json()
+    if (!quotesResponse.ok) {
+      const err = await quotesResponse.text();
+      console.error("Magento Quotes API error:", err);
+      throw new Error(`Erro ao buscar carrinhos no Magento: ${err.slice(0, 200)}`);
+    }
+
+    if (!ordersResponse.ok) {
+      const err = await ordersResponse.text();
+      console.error("Magento Orders API error:", err);
+      throw new Error(`Erro ao buscar pedidos no Magento: ${err.slice(0, 200)}`);
+    }
+
+    const quotesData = await quotesResponse.json();
+    const ordersData = await ordersResponse.json();
+    
+    const quotes = quotesData.items || [];
+    const orders = ordersData.items || [];
+    
+    console.log(`Found ${quotes.length} quotes and ${orders.length} orders in Magento.`);
+
     
     const { data: sellers } = await supabase.from('user_roles').select('user_id').eq('role', 'user')
     const syncedResults = []
@@ -202,11 +224,12 @@ serve(async (req) => {
         const isCanceled = order.status === 'canceled';
         
         // Strict Filter Rule based on User Request
-        if (isPending && (orderDate > twoDaysAgo || orderDate < thirtyDaysAgo)) {
+        if (isPending && (orderDate > twoDaysAgo || orderDate < ninetyDaysAgo)) {
           console.log(`Order ${order.increment_id} skipped: pending and date out of range (${order.created_at})`);
           continue;
         }
-        if (isCanceled && orderDate < thirtyDaysAgo) continue;
+        if (isCanceled && orderDate < ninetyDaysAgo) continue;
+
 
         let phone = order.billing_address?.telephone || order.shipping_address?.telephone || '';
         let customerName = `${order.customer_firstname || order.billing_address?.firstname || ''} ${order.customer_lastname || order.billing_address?.lastname || ''}`.trim();
