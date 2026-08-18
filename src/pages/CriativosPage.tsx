@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PenTool, Palette, Mic, Video, Film } from "lucide-react";
-import AppSidebar from "@/components/AppSidebar";
+
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { Suspense } from "react";
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
@@ -31,9 +31,7 @@ const CriativosPage = () => {
   const [activeTab, setActiveTab] = useState("conteudo");
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
+    <div className="p-3 sm:p-6 lg:p-8">
         <DashboardHeader
           title="Estúdio Criativo"
           subtitle="Hub completo de criação de conteúdo com IA"
@@ -79,7 +77,6 @@ const CriativosPage = () => {
             </Suspense>
           </TabsContent>
         </Tabs>
-      </main>
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import AppSidebar from "@/components/AppSidebar";
+
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -71,9 +71,7 @@ const TitulosViraisPage = () => {
   };
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-auto">
+    <div className="p-4 sm:p-6 lg:p-8">
         <DashboardHeader
           title="Gerador de Títulos Virais"
           subtitle="Crie frases de impacto e títulos magnéticos para suas redes sociais"
@@ -184,7 +182,6 @@ const TitulosViraisPage = () => {
             )}
           </AnimatePresence>
         </div>
-      </main>
     </div>
   );
 };
