@@ -719,10 +719,7 @@ const EcommerceHealth = () => {
       {/* Controls */}
       <div className="flex flex-col gap-3">
         <div className="flex flex-col sm:flex-row gap-3">
-          <Button onClick={fetchProducts} disabled={loading} className="gap-2 font-mono bg-gradient-to-r from-primary to-accent">
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-            {loading ? "Analisando…" : "Analisar Catálogo"}
-          </Button>
+          <div className="relative flex-1 max-w-md">
           <Button
             onClick={() => checkLinks(allFiltered)}
             disabled={checkingLinks || allFiltered.length === 0}
