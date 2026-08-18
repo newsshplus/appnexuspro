@@ -37,6 +37,7 @@ export default function EcommerceUnified() {
 
   const content = useMemo(() => {
     if (current === "auditoria") return <EcommerceDashboard initialTab="health" />;
+    if (current === "ruptura") return <EcommerceDashboard initialTab="ruptura" />;
     if (current === "visao") return <EcommerceDashboard initialTab="overview" />;
     // remaining subs are handled by AdvancedBIPage internal tabs
     return <AdvancedBIPage key={current} />;
