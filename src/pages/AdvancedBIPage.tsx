@@ -81,10 +81,32 @@ const SEGMENT_DESC: Record<string, string> = {
   "Atenção": "Métricas medianas. Estímulo a próxima compra.",
 };
 
-const AdvancedBIPage = () => {
-  const [date, setDate] = useState<DateRange | undefined>({
-    from: startOfMonth(new Date()),
-    to: endOfMonth(new Date()),
+const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbedded }: { initialTab?: string; embedded?: boolean } = {}) => {
+  const embedded = providedEmbedded ?? (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("sub"));
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    if (providedInitialTab) return providedInitialTab;
+    if (typeof window === "undefined") return "auditoria";
+    const sub = new URLSearchParams(window.location.search).get("sub");
+    return sub || "auditoria";
+  });
+  const [date, setDate] = useState<DateRange | undefined>(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    const m = searchParams.get("month");
+    const y = searchParams.get("year");
+    
+    if (m !== null && y !== null) {
+      const monthIdx = parseInt(m);
+      const year = parseInt(y);
+      return {
+        from: startOfMonth(new Date(year, monthIdx, 1)),
+        to: endOfMonth(new Date(year, monthIdx, 1)),
+      };
+    }
+    
+    return {
+      from: startOfMonth(new Date()),
+      to: endOfMonth(new Date()),
+    };
   });
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -104,12 +126,6 @@ const AdvancedBIPage = () => {
   const [competitors, setCompetitors] = useState<any[]>([]);
   const [rfmCustomers, setRfmCustomers] = useState<any[]>([]);
   const [selectedSegment, setSelectedSegment] = useState<string>("Campeões");
-  const embedded = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("sub");
-  const [activeTab, setActiveTab] = useState<string>(() => {
-    if (typeof window === "undefined") return "auditoria";
-    const sub = new URLSearchParams(window.location.search).get("sub");
-    return sub || "auditoria";
-  });
 
 
   const [highlightSku, setHighlightSku] = useState<string>("");

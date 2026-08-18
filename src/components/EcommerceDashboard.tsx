@@ -36,14 +36,15 @@ import {
   AreaChart, Area, BarChart, Bar, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell, LineChart, Line, Legend
 } from "recharts";
 import EcommerceHealth from "./EcommerceHealth";
+import AdvancedBIPage from "@/pages/AdvancedBIPage";
 import { Input } from "./ui/input";
-import { format } from "date-fns";
+import { format, startOfMonth, endOfMonth } from "date-fns";
 import { ptBR } from "date-fns/locale";
 
 const COLORS = ["#0ea5e9", "#f43f5e", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899"];
 
-const EcommerceDashboard = () => {
-  const [activeTab, setActiveTab] = useState("health");
+const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) => {
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [syncing, setSyncing] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [orders, setOrders] = useState<any[]>([]);
@@ -103,40 +104,37 @@ const EcommerceDashboard = () => {
   const syncMagento = async () => {
     setSyncing(true);
     let totalSynced = 0;
-    let currentPage = 1;
-    let hasMore = true;
-
+    
     try {
-      // Sincroniza primeiro o catálogo para ter estoque atualizado
+      const monthStr = String(filterMonth + 1).padStart(2, '0');
+      const startDate = `${filterYear}-${monthStr}-01`;
+      const lastDay = new Date(filterYear, filterMonth + 1, 0).getDate();
+      const endDate = `${filterYear}-${monthStr}-${String(lastDay).padStart(2, '0')}`;
+
+      // 1. Sincroniza catálogo/estoque
       const { data: catData, error: catError } = await supabase.functions.invoke("magento-products", {
         body: { fetchAll: true, pageSize: 1000 }
       });
       if (catError) throw catError;
 
-      while (hasMore && currentPage <= 20) { 
-        const { data, error } = await supabase.functions.invoke("magento-sync-orders", {
-          body: { 
-            startDate: `${filterYear}-01-01`,
-            currentPage: currentPage,
-            maxPages: 5 // Aumentado para 5 páginas por lote para maior velocidade
-          }
-        });
-
-        if (error) throw error;
-        
-        totalSynced += data.count;
-        hasMore = data.hasMore;
-        currentPage = data.nextPage;
-
-        if (hasMore) {
-          toast({ 
-            title: "Sincronizando...", 
-            description: `${totalSynced} pedidos processados. Buscando mais...` 
-          });
+      // 2. Sincroniza pedidos e carrinhos do período selecionado
+      const { data, error } = await supabase.functions.invoke("magento-sync", {
+        body: { 
+          startDate,
+          endDate,
+          syncOrders: true,
+          syncQuotes: true
         }
-      }
+      });
 
-      toast({ title: "Sincronização concluída", description: `${totalSynced} pedidos atualizados.` });
+      if (error) throw error;
+      totalSynced = data.ordersCount || 0;
+
+      toast({ 
+        title: "Sincronização concluída", 
+        description: `${totalSynced} pedidos e ${data.quotesCount || 0} carrinhos atualizados para o período selecionado.` 
+      });
+      
       fetchDashboardData();
     } catch (err: any) {
       toast({ title: "Erro na sincronização", description: err.message, variant: "destructive" });
@@ -206,7 +204,19 @@ const EcommerceDashboard = () => {
   return (
     <div className="space-y-6">
       <div className="flex flex-col xl:flex-row gap-4 justify-between items-stretch xl:items-center bg-card p-4 rounded-xl border border-border">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 flex-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1">Mês de Análise</label>
+            <select 
+              value={filterMonth}
+              onChange={(e) => setFilterMonth(Number(e.target.value))}
+              className="w-full px-3 py-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono focus:ring-1 focus:ring-primary outline-none transition-all"
+            >
+              {["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"].map((m, i) => (
+                <option key={i} value={i}>{m}</option>
+              ))}
+            </select>
+          </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1">Ano</label>
             <select 
@@ -214,29 +224,8 @@ const EcommerceDashboard = () => {
               onChange={(e) => setFilterYear(Number(e.target.value))}
               className="w-full px-3 py-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono focus:ring-1 focus:ring-primary outline-none transition-all"
             >
-              {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}</option>)}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1">Mês</label>
-            <select 
-              value={filterMonth}
-              onChange={(e) => setFilterMonth(Number(e.target.value))}
-              className="w-full px-3 py-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono focus:ring-1 focus:ring-primary outline-none transition-all"
-            >
-              {["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"].map((m, i) => <option key={i} value={i}>{m}</option>)}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1">Dia</label>
-            <select 
-              value={filterDay}
-              onChange={(e) => setFilterMonthDay(e.target.value)}
-              className="w-full px-3 py-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono focus:ring-1 focus:ring-primary outline-none transition-all"
-            >
-              <option value="all">Todos</option>
-              {Array.from({ length: 31 }, (_, i) => i + 1).map(d => (
-                <option key={d} value={String(d)}>{d}</option>
+              {[2024, 2025, 2026].map(y => (
+                <option key={y} value={y}>{y}</option>
               ))}
             </select>
           </div>
@@ -259,13 +248,20 @@ const EcommerceDashboard = () => {
           <TabsTrigger value="health" className="gap-2">
             <TrendingUp className="w-4 h-4" /> E-commerce Health
           </TabsTrigger>
+          <TabsTrigger value="ruptura" className="gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-500" /> Auditoria Ruptura
+          </TabsTrigger>
           <TabsTrigger value="overview" className="gap-2">
             <BarChart3 className="w-4 h-4" /> Visão Geral
           </TabsTrigger>
         </TabsList>
 
         <TabsContent value="health" className="space-y-6 animate-in fade-in duration-500">
-          <EcommerceHealth />
+          <EcommerceHealth initialMonth={filterMonth} initialYear={filterYear} />
+        </TabsContent>
+
+        <TabsContent value="ruptura" className="space-y-6 animate-in fade-in duration-500">
+           <AdvancedBIPage key={`ruptura-${filterMonth}-${filterYear}`} embedded initialTab="estoque" />
         </TabsContent>
 
         <TabsContent value="overview" className="space-y-6 animate-in fade-in duration-500">

@@ -71,7 +71,7 @@ interface Summary {
 
 const fmt = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
-const EcommerceHealth = () => {
+const EcommerceHealth = ({ initialMonth, initialYear }: { initialMonth?: number; initialYear?: number }) => {
   const { startSync, updateProgress, endSync } = useSync();
   const [loading, setLoading] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
@@ -136,7 +136,13 @@ const EcommerceHealth = () => {
 
       const fetchPage = async (page: number) => {
         const resp = await supabase.functions.invoke("magento-products", {
-          body: { page, pageSize: 1000, fetchAll: page === 1 }, // Garantindo fetch de estoque em tempo real
+          body: { 
+            page, 
+            pageSize: 1000, 
+            fetchAll: page === 1,
+            month: filterMonth + 1,
+            year: filterYear
+          },
           headers: { Authorization: `Bearer ${session?.access_token}` },
         });
 
@@ -145,10 +151,14 @@ const EcommerceHealth = () => {
         return resp.data;
       };
 
+      const startDateStr = `${filterYear}-${String(filterMonth + 1).padStart(2, '0')}-01`;
+      const lastDay = new Date(filterYear, filterMonth + 1, 0).getDate();
+      const endDateStr = `${filterYear}-${String(filterMonth + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+
       const [firstPage, forecastsRes, reportsRes] = await Promise.all([
         fetchPage(1),
         supabase.from("ecommerce_ai_forecasts").select("*"),
-        supabase.from("magento_product_reports").select("*").order("report_date", { ascending: false })
+        supabase.from("magento_product_reports").select("*").gte("report_date", startDateStr).lte("report_date", endDateStr).order("report_date", { ascending: false })
       ]);
 
 
@@ -215,6 +225,10 @@ const EcommerceHealth = () => {
     }
   };
 
+  const handleUpdate = async () => {
+    await fetchProducts();
+  };
+
   const checkLinks = async (list: Product[]) => {
     const urls = list.map(p => p.url).filter((u): u is string => !!u);
     if (urls.length === 0) {
@@ -262,7 +276,12 @@ const EcommerceHealth = () => {
 
   const clearFilters = () => {
     setSearch(""); setMinPrice(""); setMaxPrice(""); setDateFrom(""); setDateTo(""); setStatusFilter("all");
+    setFilterYear(new Date().getFullYear());
+    setFilterMonth(new Date().getMonth());
   };
+
+  const [filterYear, setFilterYear] = useState(initialYear || new Date().getFullYear());
+  const [filterMonth, setFilterMonth] = useState(initialMonth || new Date().getMonth());
 
   const hasActiveFilters = search || minPrice || maxPrice || dateFrom || dateTo || statusFilter !== "all";
 
@@ -658,6 +677,38 @@ const EcommerceHealth = () => {
     <div className="space-y-6">
       <AnalysisDialog />
 
+      <div className="flex flex-col xl:flex-row gap-4 justify-between items-stretch xl:items-center bg-card p-4 rounded-xl border border-border mb-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1">Mês de Análise</label>
+            <select 
+              value={filterMonth}
+              onChange={(e) => setFilterMonth(Number(e.target.value))}
+              className="w-full px-3 py-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono focus:ring-1 focus:ring-primary outline-none transition-all"
+            >
+              {["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"].map((m, i) => <option key={i} value={i}>{m}</option>)}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1">Ano</label>
+            <select 
+              value={filterYear}
+              onChange={(e) => setFilterYear(Number(e.target.value))}
+              className="w-full px-3 py-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono focus:ring-1 focus:ring-primary outline-none transition-all"
+            >
+              {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex gap-2">
+          <Button onClick={handleUpdate} disabled={loading} size="sm" className="gap-2 bg-primary">
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+            Atualizar Auditoria
+          </Button>
+        </div>
+      </div>
+
       {/* Dashboard Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-3">
         {cards.map(c => (
@@ -678,10 +729,10 @@ const EcommerceHealth = () => {
       {/* Controls */}
       <div className="flex flex-col gap-3">
         <div className="flex flex-col sm:flex-row gap-3">
-          <Button onClick={fetchProducts} disabled={loading} className="gap-2 font-mono bg-gradient-to-r from-primary to-accent">
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-            {loading ? "Analisando…" : "Analisar Catálogo"}
-          </Button>
+          <div className="relative flex-1 max-w-md">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar por SKU ou nome..." className="pl-10 bg-secondary/50" />
+          </div>
           <Button
             onClick={() => checkLinks(allFiltered)}
             disabled={checkingLinks || allFiltered.length === 0}
@@ -694,10 +745,6 @@ const EcommerceHealth = () => {
               ? `Verificando ${linkProgress.done}/${linkProgress.total}`
               : "Verificar Links"}
           </Button>
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar por SKU ou nome..." className="pl-10 bg-secondary/50" />
-          </div>
           <Button variant="outline" size="sm" onClick={() => setShowFilters(f => !f)} className={`gap-1.5 text-xs font-mono ${showFilters ? "border-primary text-primary" : ""}`}>
             <Filter className="w-3.5 h-3.5" />
             Filtros
