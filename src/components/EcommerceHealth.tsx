@@ -219,6 +219,10 @@ const EcommerceHealth = () => {
     await fetchProducts();
   };
 
+  const handleUpdate = async () => {
+    await fetchProducts();
+  };
+
   const checkLinks = async (list: Product[]) => {
     const urls = list.map(p => p.url).filter((u): u is string => !!u);
     if (urls.length === 0) {
@@ -666,6 +670,38 @@ const EcommerceHealth = () => {
   return (
     <div className="space-y-6">
       <AnalysisDialog />
+
+      <div className="flex flex-col xl:flex-row gap-4 justify-between items-stretch xl:items-center bg-card p-4 rounded-xl border border-border mb-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1">Mês de Análise</label>
+            <select 
+              value={filterMonth}
+              onChange={(e) => setFilterMonth(Number(e.target.value))}
+              className="w-full px-3 py-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono focus:ring-1 focus:ring-primary outline-none transition-all"
+            >
+              {["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"].map((m, i) => <option key={i} value={i}>{m}</option>)}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1">Ano</label>
+            <select 
+              value={filterYear}
+              onChange={(e) => setFilterYear(Number(e.target.value))}
+              className="w-full px-3 py-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono focus:ring-1 focus:ring-primary outline-none transition-all"
+            >
+              {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex gap-2">
+          <Button onClick={handleUpdate} disabled={loading} size="sm" className="gap-2 bg-primary">
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+            Atualizar Auditoria
+          </Button>
+        </div>
+      </div>
 
       {/* Dashboard Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-3">
