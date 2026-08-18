@@ -219,10 +219,6 @@ const EcommerceHealth = () => {
     await fetchProducts();
   };
 
-  const handleUpdate = async () => {
-    await fetchProducts();
-  };
-
   const checkLinks = async (list: Product[]) => {
     const urls = list.map(p => p.url).filter((u): u is string => !!u);
     if (urls.length === 0) {
