@@ -195,7 +195,7 @@ serve(async (req) => {
             status: order.status,
             order_date: order.created_at,
             coupon_code: order.coupon_code || null,
-            customer_note: order.customer_note || order.extension_attributes?.customer_note || null,
+            customer_note: order.customer_note || order.extension_attributes?.customer_note || order.extension_attributes?.order_comment || null,
             payment_method: paymentMethod,
             source_platform: platform
           }, { onConflict: 'magento_order_id' }).select().single();

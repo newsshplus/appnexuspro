@@ -308,6 +308,7 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
                 <Field label="Data Pedido" value={new Date(magento.order_date).toLocaleString("pt-BR")} />
                 <Field label="Método Pagamento" icon={CreditCard} value={magento.payment_method} />
                 <Field label="Cupom" icon={Tag} value={magentoNotes.totals?.coupon_code || magento.coupon_code} />
+                <Field label="Comentário/Obs" icon={MessageSquare} value={magentoNotes.customer_note || (magento as any).customer_note} />
                 <Field label="Canal / Plataforma" value={[magento.canal, magento.source_platform].filter(Boolean).join(" · ")} />
                 <Field label="Subtotal" icon={DollarSign} value={brl(magentoNotes.totals?.subtotal ?? magento.subtotal)} />
                 <Field label="Impostos" value={brl(magentoNotes.totals?.tax_amount ?? magento.tax_amount)} />
