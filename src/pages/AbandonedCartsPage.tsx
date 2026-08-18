@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import AppSidebar from "@/components/AppSidebar";
+
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { motion, AnimatePresence } from "framer-motion";
 import { DashboardHeader } from "@/components/DashboardHeader";
@@ -969,7 +969,6 @@ const AbandonedCartsPage = () => {
             </DialogFooter>
           </DialogContent>
         </Dialog>
-      </main>
     </div>
   );
 };
