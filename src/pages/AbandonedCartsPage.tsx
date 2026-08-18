@@ -815,7 +815,6 @@ const AbandonedCartsPage = () => {
               </div>
             </TabsContent>
           </Tabs>
-        </AnimatedPage>
 
         {/* Follow-up Modal */}
         <Dialog open={isFollowUpModalOpen} onOpenChange={setIsFollowUpModalOpen}>
