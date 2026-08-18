@@ -116,9 +116,24 @@ serve(async (req) => {
     })
     
     console.log(`Fetching quotes from: ${magentoUrl}/V1/carts/search?${quoteCriteria.toString()}`);
-    const quotesResponse = await fetch(`${magentoUrl}/V1/carts/search?${quoteCriteria.toString()}`, {
-      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
+    const fetchQuotes = (tk: string) => fetch(`${magentoUrl}/V1/carts/search?${quoteCriteria.toString()}`, {
+      headers: { 'Authorization': `Bearer ${tk}`, 'Content-Type': 'application/json' }
     })
+    let quotesResponse = await fetchQuotes(token)
+
+    // Integration tokens often lack Magento_Cart::manage ACL -> retry with admin token
+    if (!quotesResponse.ok && (quotesResponse.status === 401 || quotesResponse.status === 403)) {
+      try {
+        console.warn("Quotes fetch unauthorized. Retrying with admin token...");
+        const adminToken = await fetchAdminToken();
+        if (adminToken) {
+          quotesResponse = await fetchQuotes(adminToken);
+          if (quotesResponse.ok) token = adminToken;
+        }
+      } catch (e) {
+        console.error("Admin token fallback failed:", (e as Error).message);
+      }
+    }
 
     // 2. Fetch Orders - Relaxed time filters
     const now = new Date();
@@ -139,10 +154,14 @@ serve(async (req) => {
       headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
     })
 
+    let quotesWarning: string | null = null;
+    let quotesData: any = { items: [] };
     if (!quotesResponse.ok) {
       const err = await quotesResponse.text();
       console.error("Magento Quotes API error:", err);
-      throw new Error(`Erro ao buscar carrinhos no Magento: ${err.slice(0, 200)}`);
+      quotesWarning = `Carrinhos (quotes) indisponíveis: o token do Magento não possui a permissão "Magento_Cart::manage". Sincronizando apenas pedidos. Detalhe: ${err.slice(0, 160)}`;
+    } else {
+      quotesData = await quotesResponse.json();
     }
 
     if (!ordersResponse.ok) {
@@ -151,7 +170,6 @@ serve(async (req) => {
       throw new Error(`Erro ao buscar pedidos no Magento: ${err.slice(0, 200)}`);
     }
 
-    const quotesData = await quotesResponse.json();
     const ordersData = await ordersResponse.json();
     
     const quotes = quotesData.items || [];
@@ -264,7 +282,7 @@ serve(async (req) => {
       } catch (e) { console.error(e); }
     }
 
-    return new Response(JSON.stringify({ message: 'Sincronização concluída.', count: syncedResults.length }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    return new Response(JSON.stringify({ message: 'Sincronização concluída.', count: syncedResults.length, warning: quotesWarning }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   } catch (error) {
     return new Response(JSON.stringify({ error: error.message }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   }
