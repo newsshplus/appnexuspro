@@ -42,8 +42,8 @@ import { ptBR } from "date-fns/locale";
 
 const COLORS = ["#0ea5e9", "#f43f5e", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899"];
 
-const EcommerceDashboard = () => {
-  const [activeTab, setActiveTab] = useState("health");
+const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) => {
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [syncing, setSyncing] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [orders, setOrders] = useState<any[]>([]);

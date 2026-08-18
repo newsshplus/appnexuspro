@@ -215,6 +215,10 @@ const EcommerceHealth = () => {
     }
   };
 
+  const handleUpdate = async () => {
+    await fetchProducts();
+  };
+
   const checkLinks = async (list: Product[]) => {
     const urls = list.map(p => p.url).filter((u): u is string => !!u);
     if (urls.length === 0) {
@@ -262,7 +266,12 @@ const EcommerceHealth = () => {
 
   const clearFilters = () => {
     setSearch(""); setMinPrice(""); setMaxPrice(""); setDateFrom(""); setDateTo(""); setStatusFilter("all");
+    setFilterYear(new Date().getFullYear());
+    setFilterMonth(new Date().getMonth());
   };
+
+  const [filterYear, setFilterYear] = useState(new Date().getFullYear());
+  const [filterMonth, setFilterMonth] = useState(new Date().getMonth());
 
   const hasActiveFilters = search || minPrice || maxPrice || dateFrom || dateTo || statusFilter !== "all";
 

@@ -2,7 +2,8 @@ import { Suspense, useMemo } from "react";
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
 import { useSearchParams } from "react-router-dom";
 import {
-  BarChart3, ShoppingCart, Users, Package, TrendingUp, Gauge, Loader2
+  BarChart3, ShoppingCart, Users, Package, TrendingUp, Gauge, Loader2,
+  AlertTriangle
 } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
@@ -12,8 +13,9 @@ const EcommerceDashboard = lazy(() => import("@/components/EcommerceDashboard"))
 const AdvancedBIPage = lazy(() => import("@/pages/AdvancedBIPage"));
 
 const SUBS = [
-  { value: "visao",        label: "Visão Geral",        icon: Gauge },
   { value: "auditoria",    label: "Auditoria",          icon: BarChart3 },
+  { value: "ruptura",      label: "Auditoria Ruptura",  icon: AlertTriangle },
+  { value: "visao",        label: "Visão Geral",        icon: Gauge },
   { value: "checkout",     label: "Checkout Health",    icon: ShoppingCart },
   { value: "clientes",     label: "Clientes RFM",       icon: Users },
   { value: "estoque",      label: "Estoque Preditivo",  icon: Package },
@@ -24,8 +26,8 @@ type SubValue = typeof SUBS[number]["value"];
 
 export default function EcommerceUnified() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const requested = (searchParams.get("sub") as SubValue) || "visao";
-  const current: SubValue = SUBS.find(s => s.value === requested)?.value ?? "visao";
+  const requested = (searchParams.get("sub") as SubValue) || "auditoria";
+  const current: SubValue = SUBS.find(s => s.value === requested)?.value ?? "auditoria";
 
   const setSub = (value: string) => {
     const next = new URLSearchParams(searchParams);
@@ -34,7 +36,8 @@ export default function EcommerceUnified() {
   };
 
   const content = useMemo(() => {
-    if (current === "visao") return <EcommerceDashboard />;
+    if (current === "auditoria") return <EcommerceDashboard initialTab="health" />;
+    if (current === "visao") return <EcommerceDashboard initialTab="overview" />;
     // remaining subs are handled by AdvancedBIPage internal tabs
     return <AdvancedBIPage key={current} />;
   }, [current]);
