@@ -246,10 +246,8 @@ const RelatorioPagamentoPage = () => {
   };
 
   return (
-    <div className="flex min-h-screen w-full bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-auto">
-        <AnimatedPage>
+    <div className="p-3 sm:p-6 lg:p-8">
+      <AnimatedPage>
           <div className="space-y-6">
             <DashboardHeader 
               title="Relatório de Pagamento" 
@@ -363,6 +361,8 @@ const RelatorioPagamentoPage = () => {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+      </AnimatedPage>
+    </div>
   );
 };
 
