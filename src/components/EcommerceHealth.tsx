@@ -720,6 +720,9 @@ const EcommerceHealth = () => {
       <div className="flex flex-col gap-3">
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1 max-w-md">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar por SKU ou nome..." className="pl-10 bg-secondary/50" />
+          </div>
           <Button
             onClick={() => checkLinks(allFiltered)}
             disabled={checkingLinks || allFiltered.length === 0}
@@ -732,10 +735,6 @@ const EcommerceHealth = () => {
               ? `Verificando ${linkProgress.done}/${linkProgress.total}`
               : "Verificar Links"}
           </Button>
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar por SKU ou nome..." className="pl-10 bg-secondary/50" />
-          </div>
           <Button variant="outline" size="sm" onClick={() => setShowFilters(f => !f)} className={`gap-1.5 text-xs font-mono ${showFilters ? "border-primary text-primary" : ""}`}>
             <Filter className="w-3.5 h-3.5" />
             Filtros
