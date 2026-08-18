@@ -110,26 +110,35 @@ serve(async (req) => {
       return false;
     }
 
-    // 1. Fetch Active Quotes (Carts) - Sorted by updated_at DESC
-    // Aumentamos o pageSize para 500 para garantir que pegamos mais carrinhos
+    // 1. Fetch Active Quotes (Carts) - Direct API V1/carts/search
+    // Required search criteria: is_active = 1 AND items_count > 0
     const quoteCriteria = new URLSearchParams({
       'searchCriteria[filter_groups][0][filters][0][field]': 'is_active',
       'searchCriteria[filter_groups][0][filters][0][value]': '1',
+      'searchCriteria[filter_groups][0][filters][0][condition_type]': 'eq',
+      'searchCriteria[filter_groups][1][filters][0][field]': 'items_count',
+      'searchCriteria[filter_groups][1][filters][0][value]': '0',
+      'searchCriteria[filter_groups][1][filters][0][condition_type]': 'gt',
       'searchCriteria[sortOrders][0][field]': 'updated_at',
       'searchCriteria[sortOrders][0][direction]': 'DESC',
       'searchCriteria[pageSize]': '120'
     })
     
     console.log(`Fetching quotes from: ${magentoUrl}/V1/carts/search?${quoteCriteria.toString()}`);
-    const fetchQuotes = (tk: string) => fetch(`${magentoUrl}/V1/carts/search?${quoteCriteria.toString()}`, {
-      headers: { 'Authorization': `Bearer ${tk}`, 'Content-Type': 'application/json' }
-    })
+    
+    const fetchQuotes = async (tk: string) => {
+      const resp = await fetch(`${magentoUrl}/V1/carts/search?${quoteCriteria.toString()}`, {
+        headers: { 'Authorization': `Bearer ${tk}`, 'Content-Type': 'application/json' }
+      });
+      return resp;
+    }
+
     let quotesResponse = await fetchQuotes(token)
 
-    // Integration tokens often lack Magento_Cart::manage ACL -> retry with admin token
+    // Admin token fallback if initial token (integration) fails
     if (!quotesResponse.ok && (quotesResponse.status === 401 || quotesResponse.status === 403)) {
       try {
-        console.warn("Quotes fetch unauthorized. Retrying with admin token...");
+        console.warn("Quotes fetch unauthorized with integration token. Trying with fresh admin token...");
         const adminToken = await fetchAdminToken();
         if (adminToken) {
           quotesResponse = await fetchQuotes(adminToken);
@@ -203,6 +212,12 @@ serve(async (req) => {
       {
         let phone = '', customerId = quote.customer_id || null, customerEmail = quote.customer_email, customerName = `${quote.customer_firstname || ''} ${quote.customer_lastname || ''}`.trim();
         
+        // Skip quotes with no customer email as per user request
+        if (!customerEmail && !customerId) {
+          console.log(`Skipping quote ${quote.id}: No customer email or ID.`);
+          return;
+        }
+
         if (customerId && customerId !== 0) {
           const custRes = await fetch(`${magentoUrl}/V1/customers/${customerId}`, { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } })
           if (custRes.ok) {
@@ -224,7 +239,10 @@ serve(async (req) => {
           }
         }
 
-        if (!customerEmail && !phone) return;
+        if (!customerEmail) {
+          console.log(`Skipping quote ${quote.id}: customer_email still null after lookup.`);
+          return;
+        }
         const isReturning = await checkIsReturning(customerEmail, customerId?.toString())
         let assignedSellerId = (sellers && sellers.length > 0) ? sellers[Math.floor(Math.random() * sellers.length)].user_id : null;
 

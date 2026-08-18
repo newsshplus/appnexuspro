@@ -15,7 +15,8 @@ import {
   ShieldCheck,
   Terminal,
   History,
-  KeyRound
+  KeyRound,
+  Users
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -42,6 +43,8 @@ interface Integration {
   consumer_key: string;
   consumer_secret: string;
   access_token?: string;
+  magento_username?: string;
+  magento_password?: string;
   lovable_store_id: string;
   is_active: boolean;
   last_sync_at: string | null;
@@ -68,6 +71,8 @@ const EcommerceIntegracaoPage = () => {
     consumer_key: '',
     consumer_secret: '',
     access_token: '',
+    magento_username: '',
+    magento_password: '',
     lovable_store_id: '',
   });
   const [logs, setLogs] = useState<SyncLog[]>([]);
@@ -132,6 +137,7 @@ const EcommerceIntegracaoPage = () => {
 
     setIsSaving(true);
     try {
+      // 1. Save to ecommerce_integrations table
       const { data, error } = await supabase
         .from('ecommerce_integrations')
         .upsert({
@@ -145,6 +151,25 @@ const EcommerceIntegracaoPage = () => {
 
       if (error) throw error;
       setIntegration(data as unknown as Integration);
+
+      // 2. Also save to system_settings for Edge Function access
+      const settingsToSave = [
+        { key: 'magento_url', value: integration.store_url },
+        { key: 'magento_consumer_key', value: integration.consumer_key },
+        { key: 'magento_consumer_secret', value: integration.consumer_secret },
+        { key: 'magento_access_token', value: integration.access_token || '' },
+        { key: 'magento_username', value: integration.magento_username || '' },
+        { key: 'magento_password', value: integration.magento_password || '' },
+      ];
+
+      for (const s of settingsToSave) {
+        await supabase.from('system_settings').upsert({
+          key: s.key,
+          value: s.value,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'key' });
+      }
+
       toast.success("Configurações salvas com sucesso");
     } catch (err: any) {
       toast.error("Erro ao salvar: " + err.message);
@@ -319,17 +344,46 @@ const EcommerceIntegracaoPage = () => {
                   </div>
                   
                   {integration.platform === 'magento' && (
-                    <div className="space-y-2">
-                      <label className="text-xs font-mono text-muted-foreground uppercase">Access Token (Magento 2)</label>
-                      <div className="relative">
-                        <Terminal className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                        <Input 
-                          type="password"
-                          placeholder="Token de integração" 
-                          className="pl-10 bg-secondary/50 border-border" 
-                          value={integration.access_token || ''}
-                          onChange={(e) => setIntegration({...integration, access_token: e.target.value})}
-                        />
+                    <div className="space-y-4 pt-2 border-t border-border/30">
+                      <div className="space-y-2">
+                        <label className="text-xs font-mono text-muted-foreground uppercase">Usuário Admin (Magento 2)</label>
+                        <div className="relative">
+                          <Users className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                          <Input 
+                            placeholder="Usuario Admin" 
+                            className="pl-10 bg-secondary/50 border-border" 
+                            value={integration.magento_username || ''}
+                            onChange={(e) => setIntegration({...integration, magento_username: e.target.value})}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <label className="text-xs font-mono text-muted-foreground uppercase">Senha Admin (Magento 2)</label>
+                        <div className="relative">
+                          <KeyRound className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                          <Input 
+                            type="password"
+                            placeholder="Senha Admin" 
+                            className="pl-10 bg-secondary/50 border-border" 
+                            value={integration.magento_password || ''}
+                            onChange={(e) => setIntegration({...integration, magento_password: e.target.value})}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <label className="text-xs font-mono text-muted-foreground uppercase">Access Token (Opcional - Integração)</label>
+                        <div className="relative">
+                          <Terminal className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                          <Input 
+                            type="password"
+                            placeholder="Token de integração" 
+                            className="pl-10 bg-secondary/50 border-border" 
+                            value={integration.access_token || ''}
+                            onChange={(e) => setIntegration({...integration, access_token: e.target.value})}
+                          />
+                        </div>
                       </div>
                     </div>
                   )}
