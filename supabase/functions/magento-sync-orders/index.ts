@@ -105,8 +105,10 @@ serve(async (req) => {
 
     // --- SYNC ABANDONED CARTS ---
     try {
-      const cartsResp = await fetch(`${cfg.magento_url}/V1/carts/search?searchCriteria[filterGroups][0][filters][0][field]=is_active&searchCriteria[filterGroups][0][filters][0][value]=1&searchCriteria[pageSize]=50&searchCriteria[sortOrders][0][field]=updated_at&searchCriteria[sortOrders][0][direction]=DESC`, { headers });
+      console.log("Syncing abandoned carts (quotes) from Magento...");
+      const cartsResp = await fetch(`${cfg.magento_url}/V1/carts/search?searchCriteria[filterGroups][0][filters][0][field]=is_active&searchCriteria[filterGroups][0][filters][0][value]=1&searchCriteria[pageSize]=200&searchCriteria[sortOrders][0][field]=updated_at&searchCriteria[sortOrders][0][direction]=DESC`, { headers });
       if (cartsResp.ok) {
+
         const cartsData = await cartsResp.json();
         if (cartsData.items) {
           for (const cart of cartsData.items) {

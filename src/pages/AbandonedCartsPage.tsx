@@ -121,18 +121,21 @@ const AbandonedCartsPage = () => {
 
   const handleSync = async () => {
     setSyncing(true);
-    const toastId = toast.loading("Sincronizando dados reais do Magento 2 (Maio 2026)...");
+    const toastId = toast.loading("Sincronizando dados avançados do Magento (Quotes e Pedidos)...");
     try {
+      console.log("Iniciando sincronização via Edge Function 'magento-sync'...");
       const { data, error } = await supabase.functions.invoke("magento-sync");
       if (error) throw error;
       
+      console.log("Resposta da sincronização:", data);
       if (data.skipped) {
         setSyncConfig(data.config_present || null);
         setIsSyncModalOpen(true);
-        toast.warning(data.message, { id: toastId });
+        toast.warning(data.message || "Sincronização ignorada (configuração incompleta)", { id: toastId });
       } else {
-        toast.success(`Sincronização concluída: ${data.count} registros atualizados.`, { id: toastId });
+        toast.success(`Sincronização concluída: ${data.count || 0} registros processados.`, { id: toastId });
       }
+
       loadCarts();
     } catch (err: any) {
       toast.error("Erro na sincronização: " + err.message, { id: toastId });
@@ -392,7 +395,8 @@ const AbandonedCartsPage = () => {
             <Button 
               size="sm" 
               onClick={handleSync} 
-              disabled={syncing}
+              disabled={syncing || loading}
+
               className="gap-2 font-mono text-[10px] uppercase tracking-wider bg-primary hover:bg-primary/90"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
@@ -520,8 +524,9 @@ const AbandonedCartsPage = () => {
                     onClick={loadCarts}
                     className="h-9 gap-2 font-mono text-[10px] uppercase border-primary/30 text-primary hover:bg-primary/5"
                   >
-                    <RefreshCw className={cn("w-3 h-3", loading && "animate-spin")} />
+                    <RefreshCw className={cn("w-3 h-3", (loading || syncing) && "animate-spin")} />
                     Atualizar Lista
+
                   </Button>
                 </div>
 
@@ -604,8 +609,9 @@ const AbandonedCartsPage = () => {
                           <div className="text-[10px] font-mono text-muted-foreground uppercase">Dica de Diagnóstico:</div>
                         </div>
                         <p className="text-[11px] text-muted-foreground max-w-md italic text-center">
-                          A sincronização de pedidos pendentes/cancelados no Magento 2 filtra por registros criados entre 2 e 90 dias atrás. 
+                          A sincronização de pedidos pendentes/cancelados no Magento 2 filtra por registros criados entre 48h e 90 dias atrás. 
                           Isso evita importação de ordens muito recentes ou muito antigas.
+
                         </p>
                         <Button 
                           variant="ghost" 
