@@ -586,6 +586,28 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
         </div>
       )}
 
+      {embedded && (
+        <div className="flex justify-end gap-3 mb-4">
+          <Button 
+            variant="outline" 
+            size="sm" 
+            onClick={() => {
+              void fetchData();
+              toast.success("Dados locais atualizados");
+            }}
+            disabled={loading}
+            className="gap-2"
+          >
+            <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin")} />
+            Atualizar Dashboard
+          </Button>
+          <Button onClick={handleSync} disabled={syncing} size="sm" className="gap-2 bg-primary hover:bg-primary/90">
+            {syncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Activity className="w-4 h-4" />}
+            Sincronizar Magento
+          </Button>
+        </div>
+      )}
+
       {!embedded && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           <StatCard title="Faturamento Bruto" value={brl(vitals.gross)} icon={DollarSign} sub={`${vitals.orders} pedidos no período`} />
