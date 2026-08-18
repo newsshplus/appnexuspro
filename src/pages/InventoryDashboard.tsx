@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Package, DollarSign, CheckCircle2, XCircle, ExternalLink } from "lucide-react";
 import { useState, useMemo } from "react";
-import AppSidebar from "@/components/AppSidebar";
+
 
 async function fetchAll(table: string, columns: string) {
   const out: any[] = [];
@@ -80,9 +80,7 @@ export default function InventoryDashboard() {
   }, [products]);
 
   return (
-    <div className="flex min-h-screen w-full bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-6 space-y-6 overflow-auto">
+    <div className="p-3 sm:p-6 lg:p-8 space-y-6">
         <h1 className="text-3xl font-bold">Gestão de Estoque (Google Feed)</h1>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -184,7 +182,6 @@ export default function InventoryDashboard() {
             </div>
           </CardContent>
         </Card>
-      </main>
     </div>
   );
 }

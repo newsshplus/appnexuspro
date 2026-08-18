@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import AppSidebar from "@/components/AppSidebar";
+
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { supabase } from "@/integrations/supabase/client";
@@ -165,10 +165,8 @@ const CatalogoPage = () => {
   };
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
-        <AnimatedPage>
+    <div className="p-3 sm:p-6 lg:p-8">
+      <AnimatedPage>
           <DashboardHeader title="Catálogo de Produtos" subtitle="Google Feed × CDItem × TIPI NESH — Cruzamento triplo" />
 
           <div className="space-y-6">
@@ -359,7 +357,6 @@ const CatalogoPage = () => {
             </AnimatedCard>
           </div>
         </AnimatedPage>
-      </main>
     </div>
   );
 };

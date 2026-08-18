@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import AppSidebar from "@/components/AppSidebar";
+
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { 
@@ -169,10 +169,8 @@ const ConfiguracoesPage = () => {
   );
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
-        <AnimatedPage>
+    <div className="p-3 sm:p-6 lg:p-8">
+      <AnimatedPage>
           <DashboardHeader title="Configurações" subtitle="Configurações do sistema NEXUS-CORE" />
 
           <div className="flex gap-6">
@@ -556,7 +554,6 @@ const ConfiguracoesPage = () => {
             </div>
           </div>
         </AnimatedPage>
-      </main>
     </div>
   );
 };

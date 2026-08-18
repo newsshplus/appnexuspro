@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
-import AppSidebar from "@/components/AppSidebar";
+
 import { AnimatedPage } from "@/components/AnimatedComponents";
 import {
   Search,
@@ -146,9 +146,7 @@ const IntranetBuscaPage = () => {
   }, [visualizandoDetalhes, produtos]);
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1">
+    <div className="p-3 sm:p-6 lg:p-8">
         <AnimatedPage className="p-6 max-w-5xl mx-auto">
           
           {/* Cabeçalho / Barra de Busca */}
@@ -465,7 +463,6 @@ const IntranetBuscaPage = () => {
           </DialogContent>
         </Dialog>
 
-      </main>
     </div>
   );
 };

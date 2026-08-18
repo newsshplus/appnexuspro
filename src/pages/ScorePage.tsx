@@ -18,7 +18,7 @@ import {
 import ScoreGauge from "@/components/ScoreGauge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import ReactMarkdown from "react-markdown";
-import AppSidebar from "@/components/AppSidebar";
+
 import DashboardHeader from "@/components/DashboardHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
@@ -1548,9 +1548,8 @@ const ScorePage = () => {
   const scoreInfo = getScoreInfo(score);
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-auto">
+    <div className="p-4 sm:p-6 lg:p-8">
+      <AnimatedPage>
         <DashboardHeader title="Score & Análise de Crédito" subtitle="Consulta CNPJ/CPF e análise de risco com IA" />
 
         <Tabs value={activeTab} onValueChange={(v: any) => setActiveTab(v)} className="w-full">
@@ -2057,8 +2056,7 @@ const ScorePage = () => {
             </div>
           </DialogContent>
         </Dialog>
-      </main>
-    </div>
+      </AnimatedPage>
   );
 };
 

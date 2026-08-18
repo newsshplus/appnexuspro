@@ -6,7 +6,7 @@ import { Upload, FileSpreadsheet, AlertCircle, ArrowLeft } from "lucide-react";
 import { processSpreadsheet } from "@/services/spreadsheetService";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
-import AppSidebar from "@/components/AppSidebar";
+
 
 export default function ImportHub() {
   const [loading, setLoading] = useState(false);
@@ -34,10 +34,8 @@ export default function ImportHub() {
   const purchaseAccept = ".xlsx,.xls,.xlsm,.xlsb,.csv,.tsv,.ods,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv";
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-6 overflow-auto">
-        <div className="max-w-4xl mx-auto space-y-6">
+    <div className="p-3 sm:p-6 lg:p-8">
+      <div className="max-w-4xl mx-auto space-y-6">
           <div className="flex items-center gap-3">
             <Button variant="outline" size="sm" onClick={() => navigate(-1)}>
               <ArrowLeft className="w-4 h-4 mr-2" /> Voltar
@@ -100,7 +98,6 @@ export default function ImportHub() {
             </div>
           </div>
         </div>
-      </main>
     </div>
   );
 }

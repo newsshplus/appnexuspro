@@ -1,5 +1,5 @@
 import { useState } from "react";
-import AppSidebar from "@/components/AppSidebar";
+
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -87,9 +87,7 @@ const BlogVendasPage = () => {
   ];
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-auto">
+    <div className="p-4 sm:p-6 lg:p-8">
         <DashboardHeader
           title="Conteúdo de Vendas"
           subtitle="Blog posts e materiais ricos otimizados para conversão"
@@ -258,7 +256,6 @@ const BlogVendasPage = () => {
             </motion.div>
           )}
         </div>
-      </main>
     </div>
   );
 };

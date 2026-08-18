@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { useState, useMemo } from "react";
 import { ArrowLeft, Package } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import AppSidebar from "@/components/AppSidebar";
+
 
 async function fetchAll(table: string, columns: string) {
   const out: any[] = [];
@@ -158,9 +158,7 @@ export default function ProductAnalysis() {
   }, [rows, filtered]);
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-6 space-y-6 overflow-auto">
+    <div className="p-3 sm:p-6 lg:p-8 space-y-6">
         <div className="flex justify-between items-center flex-wrap gap-3">
           <div className="flex items-center gap-3">
             <Button variant="outline" size="sm" onClick={() => navigate(-1)}>
@@ -311,7 +309,6 @@ export default function ProductAnalysis() {
             </div>
           </CardContent>
         </Card>
-      </main>
     </div>
   );
 }
