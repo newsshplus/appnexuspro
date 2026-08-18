@@ -71,7 +71,7 @@ interface Summary {
 
 const fmt = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
-const EcommerceHealth = () => {
+const EcommerceHealth = ({ initialMonth, initialYear }: { initialMonth?: number; initialYear?: number }) => {
   const { startSync, updateProgress, endSync } = useSync();
   const [loading, setLoading] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
@@ -280,8 +280,8 @@ const EcommerceHealth = () => {
     setFilterMonth(new Date().getMonth());
   };
 
-  const [filterYear, setFilterYear] = useState(new Date().getFullYear());
-  const [filterMonth, setFilterMonth] = useState(new Date().getMonth());
+  const [filterYear, setFilterYear] = useState(initialYear || new Date().getFullYear());
+  const [filterMonth, setFilterMonth] = useState(initialMonth || new Date().getMonth());
 
   const hasActiveFilters = search || minPrice || maxPrice || dateFrom || dateTo || statusFilter !== "all";
 

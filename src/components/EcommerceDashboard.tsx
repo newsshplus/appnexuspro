@@ -33,11 +33,13 @@ import {
   Monitor
 } from "lucide-react";
 import {
+import {
   AreaChart, Area, BarChart, Bar, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell, LineChart, Line, Legend
 } from "recharts";
 import EcommerceHealth from "./EcommerceHealth";
+import AdvancedBIPage from "@/pages/AdvancedBIPage";
 import { Input } from "./ui/input";
-import { format } from "date-fns";
+import { format, startOfMonth, endOfMonth } from "date-fns";
 import { ptBR } from "date-fns/locale";
 
 const COLORS = ["#0ea5e9", "#f43f5e", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899"];
@@ -103,40 +105,37 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
   const syncMagento = async () => {
     setSyncing(true);
     let totalSynced = 0;
-    let currentPage = 1;
-    let hasMore = true;
-
+    
     try {
-      // Sincroniza primeiro o catálogo para ter estoque atualizado
+      const monthStr = String(filterMonth + 1).padStart(2, '0');
+      const startDate = `${filterYear}-${monthStr}-01`;
+      const lastDay = new Date(filterYear, filterMonth + 1, 0).getDate();
+      const endDate = `${filterYear}-${monthStr}-${String(lastDay).padStart(2, '0')}`;
+
+      // 1. Sincroniza catálogo/estoque
       const { data: catData, error: catError } = await supabase.functions.invoke("magento-products", {
         body: { fetchAll: true, pageSize: 1000 }
       });
       if (catError) throw catError;
 
-      while (hasMore && currentPage <= 20) { 
-        const { data, error } = await supabase.functions.invoke("magento-sync-orders", {
-          body: { 
-            startDate: `${filterYear}-01-01`,
-            currentPage: currentPage,
-            maxPages: 5 // Aumentado para 5 páginas por lote para maior velocidade
-          }
-        });
-
-        if (error) throw error;
-        
-        totalSynced += data.count;
-        hasMore = data.hasMore;
-        currentPage = data.nextPage;
-
-        if (hasMore) {
-          toast({ 
-            title: "Sincronizando...", 
-            description: `${totalSynced} pedidos processados. Buscando mais...` 
-          });
+      // 2. Sincroniza pedidos e carrinhos do período selecionado
+      const { data, error } = await supabase.functions.invoke("magento-sync", {
+        body: { 
+          startDate,
+          endDate,
+          syncOrders: true,
+          syncQuotes: true
         }
-      }
+      });
 
-      toast({ title: "Sincronização concluída", description: `${totalSynced} pedidos atualizados.` });
+      if (error) throw error;
+      totalSynced = data.ordersCount || 0;
+
+      toast({ 
+        title: "Sincronização concluída", 
+        description: `${totalSynced} pedidos e ${data.quotesCount || 0} carrinhos atualizados para o período selecionado.` 
+      });
+      
       fetchDashboardData();
     } catch (err: any) {
       toast({ title: "Erro na sincronização", description: err.message, variant: "destructive" });
@@ -265,7 +264,11 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
         </TabsList>
 
         <TabsContent value="health" className="space-y-6 animate-in fade-in duration-500">
-          <EcommerceHealth />
+          <EcommerceHealth initialMonth={filterMonth} initialYear={filterYear} />
+        </TabsContent>
+
+        <TabsContent value="ruptura" className="space-y-6 animate-in fade-in duration-500">
+           <AdvancedBIPage key={`ruptura-${filterMonth}-${filterYear}`} embedded initialTab="estoque" />
         </TabsContent>
 
         <TabsContent value="overview" className="space-y-6 animate-in fade-in duration-500">
