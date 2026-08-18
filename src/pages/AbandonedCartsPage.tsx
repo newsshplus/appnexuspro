@@ -967,6 +967,7 @@ const AbandonedCartsPage = () => {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+      </AnimatedPage>
     </div>
   );
 };

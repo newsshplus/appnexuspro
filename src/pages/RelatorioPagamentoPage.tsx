@@ -166,7 +166,6 @@ const RelatorioPagamentoPage = () => {
   // Build report per seller
   const reportData = useMemo(() => {
     const vendedores = [...new Set(goals.map(g => g.vendedor))];
-    const today = new Date();
     const daysInMonth = getDaysInMonth(new Date(selectedYear, selectedMonth));
     
     return vendedores.map(vendedor => {
@@ -248,120 +247,119 @@ const RelatorioPagamentoPage = () => {
   return (
     <div className="p-3 sm:p-6 lg:p-8">
       <AnimatedPage>
-          <div className="space-y-6">
-            <DashboardHeader 
-              title="Relatório de Pagamento" 
-              subtitle="Cálculo de comissões e metas mensais"
-            />
-            
-            <AnimatedCard>
-              <div className="flex flex-wrap gap-4 items-end mb-6">
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Ano</label>
-                  <select 
-                    value={selectedYear} 
-                    onChange={e => setSelectedYear(Number(e.target.value))}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  >
-                    {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
-                  </select>
-                </div>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Mês</label>
-                  <select 
-                    value={selectedMonth} 
-                    onChange={e => setSelectedMonth(Number(e.target.value))}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  >
-                    {MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}
-                  </select>
-                </div>
-                <Button onClick={() => forceRefresh()} className="gap-2">
-                  <RefreshCw className="w-4 h-4" /> Atualizar
-                </Button>
+        <div className="space-y-6">
+          <DashboardHeader 
+            title="Relatório de Pagamento" 
+            subtitle="Cálculo de comissões e metas mensais"
+          />
+          
+          <AnimatedCard>
+            <div className="flex flex-wrap gap-4 items-end mb-6">
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Ano</label>
+                <select 
+                  value={selectedYear} 
+                  onChange={e => setSelectedYear(Number(e.target.value))}
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+                </select>
               </div>
-
-              <div className="overflow-x-auto rounded-md border">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-muted/50 border-b">
-                      <th className="p-3 text-left">Vendedor</th>
-                      <th className="p-3 text-right">Faturado</th>
-                      <th className="p-3 text-right">Devolvido</th>
-                      <th className="p-3 text-right">Líquido</th>
-                      <th className="p-3 text-right">Meta</th>
-                      <th className="p-3 text-right">% Meta</th>
-                      <th className="p-3 text-right">Comissão</th>
-                      <th className="p-3 text-right">Bônus</th>
-                      <th className="p-3 text-right font-bold">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {reportData.map((row) => (
-                      <tr key={row.vendedor} className="border-b hover:bg-muted/30 transition-colors">
-                        <td className="p-3 font-medium">{row.vendedor}</td>
-                        <td className="p-3 text-right">{fmt(row.totalFaturado)}</td>
-                        <td className="p-3 text-right text-red-500">{fmt(row.totalDevolvido)}</td>
-                        <td className="p-3 text-right font-semibold">{fmt(row.totalLiquido)}</td>
-                        <td className="p-3 text-right">{fmt(row.totalMeta)}</td>
-                        <td className="p-3 text-right">
-                          <span className={cn(
-                            "px-2 py-0.5 rounded-full text-[10px] font-bold",
-                            row.pctAtingido >= 100 ? "bg-green-100 text-green-700" : 
-                            row.pctAtingido >= 80 ? "bg-blue-100 text-blue-700" : "bg-orange-100 text-orange-700"
-                          )}>
-                            {row.pctAtingido.toFixed(1)}%
-                          </span>
-                        </td>
-                        <td className="p-3 text-right">{fmt(row.comissaoValor)}</td>
-                        <td className="p-3 text-right">{fmt(row.bonusSemanas)}</td>
-                        <td className="p-3 text-right font-bold text-primary">{fmt(row.totalReceber)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Mês</label>
+                <select 
+                  value={selectedMonth} 
+                  onChange={e => setSelectedMonth(Number(e.target.value))}
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  {MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}
+                </select>
               </div>
-            </AnimatedCard>
-          </div>
-        </AnimatedPage>
-
-        <Dialog open={!!previewUrl} onOpenChange={(open) => { if (!open) closePreview(); }}>
-          <DialogContent className="max-w-4xl h-[85vh] flex flex-col">
-            <DialogHeader>
-              <DialogTitle>Pré-visualização do PDF</DialogTitle>
-            </DialogHeader>
-            <div className="flex-1 min-h-0 overflow-y-auto rounded-md border border-border bg-muted/20 p-4">
-              {previewPages.length > 0 ? (
-                <div className="mx-auto flex max-w-3xl flex-col gap-6">
-                  {previewPages.map((page, index) => (
-                    <div key={`${index}-${page.length}`} className="overflow-hidden rounded-md border border-border bg-background shadow-sm">
-                      <img
-                        src={page}
-                        alt={`Prévia da página ${index + 1} do PDF`}
-                        className="w-full h-auto"
-                        loading="lazy"
-                      />
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                  Nenhuma página disponível para pré-visualização.
-                </div>
-              )}
+              <Button onClick={() => forceRefresh()} className="gap-2">
+                <RefreshCw className="w-4 h-4" /> Atualizar
+              </Button>
             </div>
-            <DialogFooter className="gap-2">
-              <Button variant="outline" onClick={closePreview}>Cancelar</Button>
-              <Button variant="outline" onClick={handlePrintPreview} className="gap-2">
-                <Printer className="w-4 h-4" /> Imprimir
-              </Button>
-              <Button onClick={handleDownloadPdf} className="gap-2">
-                <Download className="w-4 h-4" /> Baixar PDF
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+
+            <div className="overflow-x-auto rounded-md border">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-muted/50 border-b">
+                    <th className="p-3 text-left">Vendedor</th>
+                    <th className="p-3 text-right">Faturado</th>
+                    <th className="p-3 text-right">Devolvido</th>
+                    <th className="p-3 text-right">Líquido</th>
+                    <th className="p-3 text-right">Meta</th>
+                    <th className="p-3 text-right">% Meta</th>
+                    <th className="p-3 text-right">Comissão</th>
+                    <th className="p-3 text-right">Bônus</th>
+                    <th className="p-3 text-right font-bold">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reportData.map((row) => (
+                    <tr key={row.vendedor} className="border-b hover:bg-muted/30 transition-colors">
+                      <td className="p-3 font-medium">{row.vendedor}</td>
+                      <td className="p-3 text-right">{fmt(row.totalFaturado)}</td>
+                      <td className="p-3 text-right text-red-500">{fmt(row.totalDevolvido)}</td>
+                      <td className="p-3 text-right font-semibold">{fmt(row.totalLiquido)}</td>
+                      <td className="p-3 text-right">{fmt(row.totalMeta)}</td>
+                      <td className="p-3 text-right">
+                        <span className={cn(
+                          "px-2 py-0.5 rounded-full text-[10px] font-bold",
+                          row.pctAtingido >= 100 ? "bg-green-100 text-green-700" : 
+                          row.pctAtingido >= 80 ? "bg-blue-100 text-blue-700" : "bg-orange-100 text-orange-700"
+                        )}>
+                          {row.pctAtingido.toFixed(1)}%
+                        </span>
+                      </td>
+                      <td className="p-3 text-right">{fmt(row.comissaoValor)}</td>
+                      <td className="p-3 text-right">{fmt(row.bonusSemanas)}</td>
+                      <td className="p-3 text-right font-bold text-primary">{fmt(row.totalReceber)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </AnimatedCard>
+        </div>
       </AnimatedPage>
+
+      <Dialog open={!!previewUrl} onOpenChange={(open) => { if (!open) closePreview(); }}>
+        <DialogContent className="max-w-4xl h-[85vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle>Pré-visualização do PDF</DialogTitle>
+          </DialogHeader>
+          <div className="flex-1 min-h-0 overflow-y-auto rounded-md border border-border bg-muted/20 p-4">
+            {previewPages.length > 0 ? (
+              <div className="mx-auto flex max-w-3xl flex-col gap-6">
+                {previewPages.map((page, index) => (
+                  <div key={`${index}-${page.length}`} className="overflow-hidden rounded-md border border-border bg-background shadow-sm">
+                    <img
+                      src={page}
+                      alt={`Prévia da página ${index + 1} do PDF`}
+                      className="w-full h-auto"
+                      loading="lazy"
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                Nenhuma página disponível para pré-visualização.
+              </div>
+            )}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={closePreview}>Cancelar</Button>
+            <Button variant="outline" onClick={handlePrintPreview} className="gap-2">
+              <Printer className="w-4 h-4" /> Imprimir
+            </Button>
+            <Button onClick={handleDownloadPdf} className="gap-2">
+              <Download className="w-4 h-4" /> Baixar PDF
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
