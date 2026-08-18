@@ -149,24 +149,44 @@ serve(async (req) => {
       }
     }
 
-    // 2. Fetch Orders - Relaxed time filters
-    const now = new Date();
-    const twoDaysAgo = new Date(now.getTime() - (48 * 60 * 60 * 1000));
-    const ninetyDaysAgo = new Date(now.getTime() - (90 * 24 * 60 * 60 * 1000));
+    // 2. Fetch Orders - Period support
+    const { startDate, endDate, syncOrders } = await req.json().catch(() => ({}));
     
-    const orderCriteria = new URLSearchParams({
-      'searchCriteria[filter_groups][0][filters][0][field]': 'status',
-      'searchCriteria[filter_groups][0][filters][0][value]': 'canceled,pending,pending_payment',
-      'searchCriteria[filter_groups][0][filters][0][condition_type]': 'in',
-      'searchCriteria[sortOrders][0][field]': 'created_at',
-      'searchCriteria[sortOrders][0][direction]': 'DESC',
-      'searchCriteria[pageSize]': '120'
-    })
-    
-    console.log(`Fetching orders from: ${magentoUrl}/V1/orders?${orderCriteria.toString()}`);
-    const ordersResponse = await fetch(`${magentoUrl}/V1/orders?${orderCriteria.toString()}`, {
-      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
-    })
+    let orders: any[] = [];
+    if (syncOrders !== false) {
+      const orderCriteria = new URLSearchParams({
+        'searchCriteria[sortOrders][0][field]': 'created_at',
+        'searchCriteria[sortOrders][0][direction]': 'DESC',
+        'searchCriteria[pageSize]': '200'
+      });
+
+      let groupIdx = 0;
+      if (startDate) {
+        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][field]`, 'created_at');
+        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][value]`, startDate);
+        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][condition_type]`, 'gteq');
+        groupIdx++;
+      }
+      if (endDate) {
+        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][field]`, 'created_at');
+        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][value]`, endDate);
+        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][condition_type]`, 'lteq');
+        groupIdx++;
+      }
+      
+      console.log(`Fetching orders from: ${magentoUrl}/V1/orders?${orderCriteria.toString()}`);
+      const ordersResponse = await fetch(`${magentoUrl}/V1/orders?${orderCriteria.toString()}`, {
+        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
+      });
+
+      if (ordersResponse.ok) {
+        const ordersData = await ordersResponse.json();
+        orders = ordersData.items || [];
+      } else {
+        const err = await ordersResponse.text();
+        console.error("Magento Orders API error:", err);
+      }
+    }
 
     let quotesWarning: string | null = null;
     let quotesData: any = { items: [] };
@@ -178,16 +198,7 @@ serve(async (req) => {
       quotesData = await quotesResponse.json();
     }
 
-    if (!ordersResponse.ok) {
-      const err = await ordersResponse.text();
-      console.error("Magento Orders API error:", err);
-      throw new Error(`Erro ao buscar pedidos no Magento: ${err.slice(0, 200)}`);
-    }
-
-    const ordersData = await ordersResponse.json();
-    
     const quotes = quotesData.items || [];
-    const orders = ordersData.items || [];
     
     console.log(`Found ${quotes.length} quotes and ${orders.length} orders in Magento.`);
 
@@ -272,16 +283,14 @@ serve(async (req) => {
     // Process Orders
     await runPool(orders || [], 6, async (order: any) => {
       {
-        const orderDate = new Date(order.created_at);
         const isPending = order.status === 'pending' || order.status === 'pending_payment';
         const isCanceled = order.status === 'canceled';
+        const isComplete = order.status === 'complete' || order.status === 'processing';
         
-        // Strict Filter Rule based on User Request
-        if (isPending && (orderDate > twoDaysAgo || orderDate < ninetyDaysAgo)) {
-          console.log(`Order ${order.increment_id} skipped: pending and date out of range (${order.created_at})`);
-          return;
-        }
-        if (isCanceled && orderDate < ninetyDaysAgo) return;
+        // If it's a period sync, we might want to store complete orders as well for BI
+        // but the table abandoned_carts is specifically for abandoned/pending.
+        // Let's keep it focused on non-complete for now unless it's a full BI sync.
+        if (isComplete) return;
 
 
         let phone = order.billing_address?.telephone || order.shipping_address?.telephone || '';
@@ -317,7 +326,12 @@ serve(async (req) => {
       }
     })
 
-    return new Response(JSON.stringify({ message: 'Sincronização concluída.', count: syncedResults.length, warning: quotesWarning }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    return new Response(JSON.stringify({ 
+      message: 'Sincronização concluída.', 
+      ordersCount: orders.length, 
+      quotesCount: quotes.length,
+      warning: quotesWarning 
+    }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   } catch (error) {
     return new Response(JSON.stringify({ error: error.message }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   }
