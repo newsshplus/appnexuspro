@@ -17,6 +17,7 @@ import ActivityLogPanel from "@/components/ActivityLogPanel";
 import RepositorioFiscal from "@/components/RepositorioFiscal";
 import ColumnMappingPanel from "@/components/ColumnMappingPanel";
 import AlertRulesManager from "@/components/AlertRulesManager";
+import HealthCheck from "@/components/HealthCheck";
 import { getJsonCache, setJsonCache } from "@/lib/persistent-cache";
 
 const MENU_ITEMS = [
@@ -754,12 +755,19 @@ const AdminPage = () => {
               <TabsTrigger value="alertas" className="gap-1.5 text-xs font-mono">
                 <BellRing className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Alertas</span>
               </TabsTrigger>
+              <TabsTrigger value="health" className="gap-1.5 text-xs font-mono">
+                <Activity className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Diagnóstico</span>
+              </TabsTrigger>
             </TabsList>
 
             <TabsContent value="alertas">
               <AnimatedCard delay={0.02} className="rounded-xl border border-border bg-card p-6">
                 <AlertRulesManager />
               </AnimatedCard>
+            </TabsContent>
+
+            <TabsContent value="health">
+              <HealthCheck />
             </TabsContent>
 
             <TabsContent value="users">
