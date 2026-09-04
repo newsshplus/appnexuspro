@@ -229,12 +229,26 @@ const MetasPage = () => {
     }
   }, [selectedMonth, selectedYear, startSync, updateProgress, endSync]);
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // Anti-loop: flag para evitar múltiplas chamadas simultâneas
+  const isLoadingRef = useRef(false);
+
   useEffect(() => {
-    if (selectedMonth && selectedYear) {
-      currentCacheKeyRef.current = null;
-      void loadData(true);
-    }
+    if (!selectedMonth || !selectedYear) return;
+    if (isLoadingRef.current) return;
+
+    isLoadingRef.current = true;
+    currentCacheKeyRef.current = null;
+
+    const timeout = setTimeout(() => {
+      void loadData(true).finally(() => {
+        isLoadingRef.current = false;
+      });
+    }, 100); // Debounce de 100ms para evitar spam de requisições
+
+    return () => {
+      clearTimeout(timeout);
+      isLoadingRef.current = false;
+    };
   }, [selectedMonth, selectedYear, loadData]);
 
   const vendedoresDoMes = useMemo(() => {
