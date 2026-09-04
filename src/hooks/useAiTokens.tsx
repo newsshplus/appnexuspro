@@ -21,23 +21,27 @@ export function useAiTokens() {
     if (!user) return;
     setLoading(true);
     try {
-      // Call refresh function to auto-reset if new month
-      await supabase.rpc("refresh_ai_tokens", { p_user_id: user.id });
+      // Call refresh function to auto-reset if new month (ignore if function doesn't exist)
+      try {
+        await supabase.rpc("refresh_ai_tokens", { p_user_id: user.id });
+      } catch (rpcErr: any) {
+        // Function may not exist or fail with 403 - log but don't block token loading
+        if (rpcErr?.message && !rpcErr.message.includes("403")) {
+          console.warn("[useAiTokens] refresh_ai_tokens failed:", rpcErr.message);
+        }
+      }
 
-      // Then read the record
+      // Then read the record (this works even if refresh failed)
       const { data, error } = await (supabase as any)
         .from("ai_tokens")
         .select("*")
         .eq("user_id", user.id)
         .single();
 
-      if (error) throw error;
+      // Don't treat "no rows" as fatal - it means user has no token record yet
+      if (error && error.code !== "PGRST116") throw error;
 
-      if (data) {
-        setTokenData(data as AiTokenData);
-      } else {
-        setTokenData(null);
-      }
+      setTokenData((data || null) as AiTokenData | null);
     } catch (err) {
       console.error("Error loading tokens:", err);
       setTokenData(null);
@@ -66,7 +70,7 @@ export function useAiTokens() {
     settingsRes.data?.forEach(r => { settings[r.key] = r.value; });
 
     const currentModel = settings.score_ai_model || settings.ai_model || "";
-    const isUsingExternalProvider = currentModel.startsWith("groq/") || currentModel.startsWith("grok/") || currentModel.includes("/"); 
+    const isUsingExternalProvider = currentModel.startsWith("groq/") || currentModel.startsWith("grok/") || currentModel.includes("/");
 
     // Se for administrador OU estiver usando um provedor externo (Groq/Grok/etc), não consome tokens Lovable
     if (isAdmin || isUsingExternalProvider || isForcedExternalCheck) {
@@ -85,8 +89,14 @@ export function useAiTokens() {
       return false;
     }
 
-    // Refresh first
-    await supabase.rpc("refresh_ai_tokens", { p_user_id: user.id });
+    // Refresh first (ignore errors - table may be fine even if RPC fails)
+    try {
+      await supabase.rpc("refresh_ai_tokens", { p_user_id: user.id });
+    } catch (rpcErr: any) {
+      if (rpcErr?.message && !rpcErr.message.includes("403")) {
+        console.warn("[useAiTokens] refresh_ai_tokens failed:", rpcErr.message);
+      }
+    }
 
     // Re-read current value
     const { data: current } = await (supabase as any)
@@ -103,7 +113,6 @@ export function useAiTokens() {
       });
       return false;
     }
-
 
     const { error } = await (supabase as any)
       .from("ai_tokens")
