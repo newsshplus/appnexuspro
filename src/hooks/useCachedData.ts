@@ -1,18 +1,17 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { 
-  getJsonCache, 
-  setJsonCache, 
-  getCacheString, 
-  setCacheString 
+import {
+  getJsonCache,
+  setJsonCache,
+  getCacheString,
+  setCacheString
 } from "@/lib/persistent-cache";
 
 const CACHE_PREFIX = "nexus_cache_v5_";
 const CACHE_TS_PREFIX = "nexus_cache_v5_ts_";
 
-interface CacheEntry<T> {
-  data: T;
-  timestamp: number;
-}
+// Module-level debounce tracker to prevent same-key fetches racing each other
+const lastFetchTimestamps: Record<string, number> = {};
+const MIN_FETCH_INTERVAL = 500;
 
 /**
  * Stale-while-revalidate hook with persistent storage (IndexedDB + localStorage).
@@ -22,14 +21,14 @@ interface CacheEntry<T> {
 export function useCachedData<T>(
   key: string,
   fetcher: () => Promise<T>,
-  options?: { 
-    maxAgeMs?: number; 
+  options?: {
+    maxAgeMs?: number;
     enabled?: boolean;
     onSuccess?: (data: T) => void;
   }
 ) {
   const { maxAgeMs = 12 * 60 * 60 * 1000, enabled = true, onSuccess } = options || {};
-  
+
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
   const onSuccessRef = useRef(onSuccess);
@@ -43,19 +42,29 @@ export function useCachedData<T>(
   const fullKey = CACHE_PREFIX + key;
   const tsKey = CACHE_TS_PREFIX + key;
 
-  const refresh = useCallback(async (force = false) => {
+  const refresh = useCallback(async (force = false, skipDebounce = false) => {
     if (!enabled) return;
-    
+
+    // Debounce: avoid rapid successive fetches for the same key
+    const now = Date.now();
+    if (!skipDebounce) {
+      const lastTs = lastFetchTimestamps[key] || 0;
+      if (now - lastTs < MIN_FETCH_INTERVAL && !force) {
+        return;
+      }
+    }
+    lastFetchTimestamps[key] = now;
+
     setRefreshing(true);
     try {
       const fresh = await fetcherRef.current();
       setData(fresh);
       setError(null);
-      
+
       // Save to persistent cache
       await setJsonCache(fullKey, fresh);
       await setCacheString(tsKey, String(Date.now()));
-      
+
       onSuccessRef.current?.(fresh);
     } catch (err: any) {
       console.error(`[useCachedData:${key}] refresh error`, err);
@@ -66,7 +75,7 @@ export function useCachedData<T>(
     }
   }, [key, fullKey, tsKey, enabled]);
 
-  // Initial load
+  // Initial load - only run once on mount
   useEffect(() => {
     if (!enabled) {
       setLoading(false);
@@ -74,44 +83,56 @@ export function useCachedData<T>(
     }
 
     let isMounted = true;
+    let cancelled = false;
 
     const init = async () => {
       setLoading(true);
-      
+
       try {
         // 1. Try to get from persistent cache
         const cached = await getJsonCache<T>(fullKey);
         const timestamp = Number(await getCacheString(tsKey) || 0);
-        
-        if (isMounted && cached) {
+
+        if (isMounted && !cancelled && cached) {
           setData(cached);
           setLoading(false);
         }
 
         // 2. Decide if we need to fetch fresh data
         const isStale = !timestamp || (Date.now() - timestamp > maxAgeMs);
-        
-        if (isStale || !cached) {
+
+        if (!cancelled && (isStale || !cached)) {
+          // Use debounce skip=false but only if not already fetching
           await refresh();
         }
       } catch (err) {
         console.error(`[useCachedData:${key}] init error`, err);
-        if (isMounted) await refresh();
+        if (isMounted && !cancelled) await refresh();
       } finally {
-        if (isMounted) setLoading(false);
+        if (isMounted && !cancelled) setLoading(false);
       }
     };
 
     init();
 
-    return () => { isMounted = false; };
-  }, [key, fullKey, tsKey, enabled, maxAgeMs, refresh]);
+    return () => {
+      cancelled = true;
+      isMounted = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fullKey, tsKey, enabled, maxAgeMs]);
 
-  return { 
-    data, 
-    loading, 
-    refreshing, 
+  // Stable refresh reference that won't change between renders
+  const refreshRef = useRef(refresh);
+  useEffect(() => {
+    refreshRef.current = refresh;
+  });
+
+  return {
+    data,
+    loading,
+    refreshing,
     error,
-    refresh: () => refresh(true) 
+    refresh: useCallback(() => refreshRef.current(true), []),
   };
 }
