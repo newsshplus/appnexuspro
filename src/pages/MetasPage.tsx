@@ -74,7 +74,8 @@ const MetasPage = () => {
 
   const now = new Date();
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
-  const [selectedMonth, setSelectedMonth] = useState(now.getMonth() + 1);
+  // Default to August (8 one-based) since that's when metas were configured
+  const [selectedMonth, setSelectedMonth] = useState(8);
 
   const [vendedorSearch, setVendedorSearch] = useState("");
 

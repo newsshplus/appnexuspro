@@ -436,7 +436,8 @@ const WarRoomPage = () => {
 
   // Independent month/year for the "Ranking de Metas" section (also drives Coach IA + CEO analysis)
   const [rankingYear, setRankingYear] = useState(now.getFullYear());
-  const [rankingMonth, setRankingMonth] = useState(now.getMonth());
+  // Default to August (month 7 zero-based) since that's when metas were configured
+  const [rankingMonth, setRankingMonth] = useState(7);
   const [rankingGoals, setRankingGoals] = useState<Array<{ vendedor: string; meta_valor: number; meta_semanal: number; bonus_semanal: number; canal: string }>>([]);
 
   // Magento BI States
