@@ -30,6 +30,7 @@ import ContaHub from "./pages/hubs/ContaHub";
 const FiscalPage = lazy(() => import("./pages/FiscalPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 const CustomLinkPage = lazy(() => import("./pages/CustomLinkPage"));
+const CatalogAIPage = lazy(() => import("./pages/CatalogAIPage"));
 
 // Dev-only preview (revisão visual isolada)
 const ModuleCardPreview = lazy(() => import("./pages/dev/ModuleCardPreview"));

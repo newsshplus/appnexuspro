@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { Input } from "@/components/ui/input";
@@ -82,10 +82,58 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
   const [history, setHistory] = useState<any[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [histQuery, setHistQuery] = useState("");
-  const [magentoNotes, setMagentoNotes] = useState<{ customer_note: string | null; comments: any[]; totals: any | null }>({ customer_note: null, comments: [], totals: null });
+  const [magentoNotes, setMagentoNotes] = useState<{
+    customer_note: string | null;
+    comments: any[];
+    totals: any | null;
+    payment?: any | null;
+    tracking?: any | null;
+    source?: any | null;
+  }>({ customer_note: null, comments: [], totals: null, payment: null, tracking: null, source: null });
   const [pushing, setPushing] = useState(false);
   const [nfeKey, setNfeKey] = useState("");
   const [trackingUrl, setTrackingUrl] = useState("");
+
+  const incrementId = magento?.increment_id || (sale as any)?.requisicao_parceiro || null;
+
+  const fetchMagento = useCallback(async () => {
+    if (!incrementId) return;
+    setLoading(true);
+    try {
+      const { data } = await supabase.functions.invoke("magento-order-details", {
+        body: { incrementId },
+      });
+      if (data) {
+        setMagentoNotes({
+          customer_note: data.customer_note || null,
+          comments: data.comments || [],
+          totals: data.totals || null,
+          payment: data.payment || null,
+          tracking: data.tracking || null,
+          source: data.source || null,
+        });
+      }
+    } catch (e) {
+      console.warn("[sale-detail] fetchMagento:", e);
+    } finally {
+      setLoading(false);
+    }
+  }, [incrementId]);
+
+  const pushToMagento = useCallback(async () => {
+    if (!incrementId) return;
+    setPushing(true);
+    try {
+      await supabase.functions.invoke("magento-order-details", {
+        body: { incrementId, action: "push", nfeKey, trackingUrl },
+      });
+      await fetchMagento();
+    } catch (e) {
+      console.warn("[sale-detail] pushToMagento:", e);
+    } finally {
+      setPushing(false);
+    }
+  }, [incrementId, nfeKey, trackingUrl, fetchMagento]);
 
   useEffect(() => {
     if (!sale) {
@@ -408,14 +456,15 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
                       <p className="text-muted-foreground">Total Magento</p>
                     </div>
                     <div className="p-2 bg-primary/10 rounded">
-                      <p className="font-mono text-primary">{brl(magento.valor_total)}</p>
+                      <p className="font-mono text-primary">{brl((magento as any).valor_total)}</p>
                       <p className="text-muted-foreground">Total NEXUS (NF)</p>
                     </div>
                   </div>
-                  {(Math.abs((magentoNotes.totals?.grand_total ?? magento.total_amount ?? 0) - (magento.valor_total ?? 0)) > 0.01) && (
-                    <p className="text-xs text-destructive mt-2">⚠️ Divergência de {brl(Math.abs((magentoNotes.totals?.grand_total ?? magento.total_amount ?? 0) - (magento.valor_total ?? 0)))} detectada!</p>
+                  {(Math.abs((magentoNotes.totals?.grand_total ?? magento.total_amount ?? 0) - ((magento as any).valor_total ?? 0)) > 0.01) && (
+                    <p className="text-xs text-destructive mt-2">⚠️ Divergência de {brl(Math.abs((magentoNotes.totals?.grand_total ?? magento.total_amount ?? 0) - ((magento as any).valor_total ?? 0)))} detectada!</p>
                   )}
-                </div>}
+                </div>
+              )}
 
               {/* Sincronização Inversa: Enviar NF + Rastreio para Magento */}
               {magento && magentoNotes.totals && (
