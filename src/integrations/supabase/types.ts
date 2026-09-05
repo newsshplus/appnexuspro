@@ -2051,25 +2051,7 @@ export type Database = {
         }
         Returns: boolean
       }
-      refresh_ai_tokens: {
-        Args: { p_user_id: string }
-        Returns: {
-          analyses_per_day: number
-          created_at: string
-          id: string
-          month: number
-          tokens_remaining: number
-          updated_at: string
-          user_id: string
-          year: number
-        }
-        SetofOptions: {
-          from: "*"
-          to: "ai_tokens"
-          isOneToOne: true
-          isSetofReturn: false
-        }
-      }
+      refresh_ai_tokens: { Args: { p_user_id: string }; Returns: undefined }
     }
     Enums: {
       app_role: "admin" | "user" | "financeiro"
