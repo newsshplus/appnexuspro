@@ -115,6 +115,29 @@ export const removeCacheKey = (key: string) => {
   void idbRemove(key);
 };
 
+export const clearAllCaches = async () => {
+  MEMORY_CACHE.clear();
+
+  if (canUseStorage()) {
+    try {
+      window.localStorage.clear();
+    } catch {
+      // IndexedDB is still cleared when localStorage is unavailable.
+    }
+  }
+
+  const db = await openCacheDb();
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    tx.objectStore(STORE_NAME).clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+    tx.onabort = () => resolve();
+  });
+};
+
 export const getJsonCacheSync = <T,>(key: string): T | null => {
   const raw = getCacheStringSync(key);
   if (!raw) return null;

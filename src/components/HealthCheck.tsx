@@ -52,7 +52,7 @@ export function HealthCheck() {
     for (const table of CRITICAL_TABLES) {
       const start = Date.now();
       try {
-        const { data, error } = await supabase.from(table).select("*").limit(1);
+        const { data, error } = await (supabase as any).from(table).select("*").limit(1);
         const duration = Date.now() - start;
 
         if (error) {

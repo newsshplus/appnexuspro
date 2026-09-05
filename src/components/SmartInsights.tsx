@@ -64,7 +64,8 @@ export function SmartInsights({ salesData = [], goals = [], className }: SmartIn
         return acc;
       }, {});
 
-      const topCanal = Object.entries(byCanal).sort((a, b) => b[1] - a[1])[0];
+      const channelEntries = Object.entries(byCanal) as Array<[string, number]>;
+      const topCanal = channelEntries.sort((a, b) => b[1] - a[1])[0];
       if (topCanal) {
         const pct = (topCanal[1] / total) * 100;
         if (pct > 40) {
