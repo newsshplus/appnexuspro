@@ -298,7 +298,7 @@ export default function BusinessHealthCard() {
   }, [items]);
 
   return (
-    <Card className="border-border/60 bg-card/80 backdrop-blur">
+    <Card className="border-border/60 bg-card/80 backdrop-blur shadow-medium animate-fade-in">
       <CardHeader className="pb-4">
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
           <div className="space-y-1">
@@ -316,7 +316,7 @@ export default function BusinessHealthCard() {
               {updatedAt && ` · atualizado ${updatedAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}
             </p>
           </div>
-          <Button variant="outline" size="sm" onClick={() => load()} disabled={loading} className="h-8 gap-1.5 text-xs">
+          <Button variant="outline" size="sm" onClick={() => load()} disabled={loading} className="h-8 gap-1.5 text-xs hover-lift">
             {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
             Atualizar
           </Button>
@@ -346,9 +346,9 @@ export default function BusinessHealthCard() {
                   {it.score == null ? "—" : `${pct}%`}
                 </span>
               </div>
-              <div className="h-2 rounded-full bg-muted overflow-hidden">
+              <div className="h-2 rounded-full bg-muted overflow-hidden shadow-inner">
                 <div
-                  className={cn("h-full transition-all duration-500", bandColor(it.score))}
+                  className={cn("h-full transition-all duration-1000 ease-out shadow-sm", bandColor(it.score))}
                   style={{ width: `${pct}%` }}
                 />
               </div>
