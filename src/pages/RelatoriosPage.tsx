@@ -20,6 +20,7 @@ import {
   PieChart, Pie, Cell, Legend, AreaChart, Area
 } from "recharts";
 import { toast } from "@/hooks/use-toast";
+import SmartInsights from "@/components/SmartInsights";
 import { GoalGaugeBar } from "@/components/GoalGauge";
 import { 
   sheetUrlToCsv, 
@@ -1105,6 +1106,13 @@ const RelatoriosPage = () => {
           </div>
 
           <div id="relatorios-content" className="space-y-6">
+              {/* Insights Inteligentes */}
+              <SmartInsights salesData={allData} goals={sellerGoals.map(g => ({
+                vendedor: g.vendedor,
+                meta_valor: g.meta_valor,
+                realizado: allData.filter((d: any) => d.vendedora === g.vendedor && d.status === "Faturada")
+                  .reduce((acc: number, d: any) => acc + (d.valor_sem_frete || d.valor_total || 0), 0)
+              }))} />
 
             {/* Filters — only Sync + Manual Upload */}
             <GlowCard delay={0.05}>
