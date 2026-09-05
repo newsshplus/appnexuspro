@@ -65,6 +65,7 @@ const LoginPage = () => {
               <div className="relative group">
                 <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground group-focus-within:text-primary transition-colors" />
                 <Input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••"
+                  autoComplete="current-password"
                   className="pl-12 h-14 bg-secondary/30 border-border rounded-xl focus:bg-background transition-all" required />
               </div>
             </div>

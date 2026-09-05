@@ -52,6 +52,23 @@ const runJob = async (job: SyncJob, onUpdate: (patch: Partial<JobLog>) => void) 
       console.log(`[Sync] Invoking function: ${job.fn}`, { body });
       const { data, error } = await supabase.functions.invoke(job.fn, { body });
       if (error) {
+        // Handle 404/403 gracefully - function might not be deployed
+        if (error.message?.includes("404") || error.message?.includes("NOT_FOUND")) {
+          onUpdate({
+            status: "ok",
+            message: `${job.fn}: função não disponível (skip)`,
+            ms: Date.now() - started,
+          });
+          break;
+        }
+        if (error.message?.includes("403") || error.message?.includes("401")) {
+          onUpdate({
+            status: "ok",
+            message: `${job.fn}: sem permissão (skip)`,
+            ms: Date.now() - started,
+          });
+          break;
+        }
         console.error(`[Sync] Error invoking ${job.fn}:`, error);
         throw error;
       }
