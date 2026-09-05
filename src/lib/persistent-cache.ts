@@ -116,11 +116,14 @@ export const removeCacheKey = (key: string) => {
 };
 
 export const clearAllCaches = async () => {
+  const cachedKeys = Array.from(MEMORY_CACHE.keys()).filter(
+    (key) => key !== AUTO_SYNC_LAST_COMPLETED_KEY,
+  );
   MEMORY_CACHE.clear();
 
   if (canUseStorage()) {
     try {
-      window.localStorage.clear();
+      cachedKeys.forEach((key) => window.localStorage.removeItem(key));
     } catch {
       // IndexedDB is still cleared when localStorage is unavailable.
     }
