@@ -476,8 +476,6 @@ const WarRoomPage = () => {
   }, [rankingMonth, rankingYear]);
 
   const rankingPeriodLabel = `${MONTHS[rankingMonth]} ${rankingYear}`;
-
-  const rankingPeriodLabel = `${MONTHS[rankingMonth]} ${rankingYear}`;
   const rankingDateFromStr = format(new Date(rankingYear, rankingMonth, 1), "yyyy-MM-dd");
   const rankingDateToStr = format(endOfMonth(new Date(rankingYear, rankingMonth, 1)), "yyyy-MM-dd");
 
