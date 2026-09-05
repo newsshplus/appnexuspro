@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { Input } from "@/components/ui/input";
-import { Loader2, Package, Tag, MessageSquare, CreditCard, Truck, User, MapPin, Building2, Calendar, DollarSign, Search, History } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Loader2, Package, Tag, MessageSquare, CreditCard, Truck, User, MapPin, Building2, Calendar, DollarSign, Search, History, RefreshCw, AlertTriangle, Hash, FileText } from "lucide-react";
+import { toast } from "@/hooks/use-toast";
 
 interface SaleLike {
   id: string;
@@ -375,11 +377,30 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
               )}
             </>
           ) : (
-            <p className="text-xs text-muted-foreground italic py-2">
-              {sale.requisicao_parceiro
-                ? `Requisição parceiro #${sale.requisicao_parceiro} não localizada na base do Magento (pode não ter sido sincronizada ainda).`
-                : "Pedido sem Requisição Parceiro — origem direta com o cliente (não veio do Magento)."}
-            </p>
+            <div className="space-y-3">
+              <div className="bg-amber-500/15 border-l-4 border-amber-400 p-3 rounded-r text-amber-800 dark:text-amber-300 text-sm flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>
+                    {sale.requisicao_parceiro
+                      ? <>Requisição parceiro <b>#{sale.requisicao_parceiro}</b> ainda não foi validada no Magento.</>
+                      : "Pedido sem Requisição Parceiro — origem direta com o cliente (não veio do Magento)."}
+                  </span>
+                </div>
+                {sale.requisicao_parceiro && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={fetchMagento}
+                    disabled={loading}
+                    className="h-7 gap-1.5 text-xs shrink-0 border-amber-400/50 hover:bg-amber-500/10"
+                  >
+                    {loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                    Buscar agora
+                  </Button>
+                )}
+              </div>
+            </div>
           )}
         </div>
 
