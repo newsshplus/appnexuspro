@@ -6,6 +6,11 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+// ──────────────────────────────────────────────────────────
+// PART 3: Sincronização Inversa (Nexus → Magento)
+// POST /magento-order-details { action: "push-status", incrementId, status, nfeKey?, trackingUrl? }
+// ──────────────────────────────────────────────────────────
+
 const COMMENT_KEY_RE = /(order[_\s-]?comment|checkout[_\s-]?comment|customer[_\s-]?(note|comment)|coment[aá]rio|observa[cç][aã]o|observacoes|observações|obs|comment|note)/i;
 const IGNORE_COMMENT_KEY_RE = /(notify|notified|email_sent|customer_note_notify)/i;
 const SYSTEM_COMMENT_RE = /^(PGM\s*-|Pagarme|Webhook|Invoice criada|Pedido pago|Pedido pendente|Pagamento recebido)/i;
@@ -77,11 +82,150 @@ const pickOrderComment = (order: any, allComments: any[]): string | null => {
   return firstCandidate || null;
 };
 
+// ──────────────────────────────────────────────────────────
+// Helper: autentica Magento em 3 modos
+// ──────────────────────────────────────────────────────────
+async function getMagentoAuth(cfg: any) {
+  const url = cfg.magento_url.trim().replace(/\/+$/, "") + "/rest";
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+
+  // MODO 1: Integration Token (Bearer)
+  if (cfg.magento_access_token) {
+    headers["Authorization"] = `Bearer ${cfg.magento_access_token}`;
+    return { url, headers, mode: "integration_token" };
+  }
+
+  // MODO 2: OAuth 1.0a (Consumer + Access Token Secret)
+  if (cfg.magento_consumer_key && cfg.magento_consumer_secret && cfg.magento_access_token_secret) {
+    const credentials = `${cfg.magento_consumer_key}:${cfg.magento_consumer_secret}`;
+    headers["Authorization"] = `Bearer ${btoa(credentials)}`;
+    return { url, headers, mode: "oauth1" };
+  }
+
+  // MODO 3: Admin User/Pass (fallback)
+  if (cfg.magento_username && cfg.magento_password) {
+    const tokenResp = await fetch(`${url}/V1/integration/admin/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: cfg.magento_username, password: cfg.magento_password }),
+    });
+    if (!tokenResp.ok) {
+      const err = await tokenResp.text();
+      throw new Error(`Falha na autenticação admin: ${err}`);
+    }
+    const token = await tokenResp.json();
+    headers["Authorization"] = `Bearer ${token}`;
+    return { url, headers, mode: "admin_token" };
+  }
+
+  throw new Error("Nenhuma credencial Magento válida configurada");
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const { incrementId } = await req.json().catch(() => ({} as any));
+    const payload = await req.json().catch(() => ({} as any));
+    const { incrementId, action } = payload;
+
+    // ──────────────────────────────────────────────────────────
+    // PART 3: Push Status (Nexus → Magento)
+    // ──────────────────────────────────────────────────────────
+    if (action === "push-status" && incrementId) {
+      const supabase = createClient(
+        Deno.env.get("SUPABASE_URL")!,
+        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+      );
+
+      const { data: settings } = await supabase
+        .from("system_settings")
+        .select("key, value")
+        .in("key", [
+          "magento_url",
+          "magento_username",
+          "magento_password",
+          "magento_access_token",
+          "magento_consumer_key",
+          "magento_consumer_secret",
+          "magento_access_token_secret",
+        ]);
+      const cfg: Record<string, string> = {};
+      settings?.forEach((s: any) => { cfg[s.key] = s.value; });
+      if (!cfg.magento_url) throw new Error("Magento URL não configurada");
+
+      // Idempotência: bloquear push duplo do mesmo pedido
+      const { data: existing } = await supabase
+        .from("magento_orders")
+        .select("status, updated_at, nfe_key, tracking_url")
+        .eq("increment_id", incrementId)
+        .maybeSingle();
+      if (existing?.nfe_key && existing.nfe_key === (payload.nfeKey || null)) {
+        return new Response(JSON.stringify({
+          success: false,
+          error: "Pedido já faturado (NFe registrada)",
+          locked: true,
+        }), { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+
+      const { url, headers } = await getMagentoAuth(cfg);
+
+      // 1. Buscar entity_id do pedido
+      const searchResp = await fetch(
+        `${url}/V1/orders?searchCriteria[filterGroups][0][filters][0][field]=increment_id&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(incrementId)}`,
+        { headers }
+      );
+      const searchData = await searchResp.json();
+      const order = searchData.items?.[0];
+      if (!order) throw new Error(`Pedido ${incrementId} não encontrado no Magento`);
+
+      const entityId = order.entity_id;
+      const pushStatus = payload.status || "processing";
+      const nfeKey = payload.nfeKey || null;
+      const trackingUrl = payload.trackingUrl || null;
+
+      // 2. Adicionar comment no Magento
+      const commentParts: string[] = [];
+      if (nfeKey) commentParts.push(`Chave NFe: ${nfeKey}`);
+      if (trackingUrl) commentParts.push(`Rastreio: ${trackingUrl}`);
+      if (payload.comment) commentParts.push(payload.comment);
+
+      if (commentParts.length > 0) {
+        await fetch(`${url}/V1/orders/${entityId}/comments`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            statusHistory: {
+              comment: commentParts.join(" | "),
+              is_visible_on_front: true,
+              is_customer_notified: 0,
+            },
+            status: pushStatus,
+          }),
+        });
+      }
+
+      // 3. Atualizar registro local
+      await supabase.from("magento_orders").update({
+        status: pushStatus,
+        nfe_key: nfeKey,
+        tracking_url: trackingUrl,
+        updated_at: new Date().toISOString(),
+      }).eq("increment_id", incrementId);
+
+      return new Response(JSON.stringify({
+        success: true,
+        incrementId,
+        entityId,
+        pushStatus,
+        message: "Status enviado para o Magento com sucesso",
+      }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // ──────────────────────────────────────────────────────────
+    // GET: Buscar dados do Magento (comportamento original)
+    // ──────────────────────────────────────────────────────────
     if (!incrementId) throw new Error("incrementId obrigatório");
 
     const supabase = createClient(
@@ -92,28 +236,23 @@ serve(async (req) => {
     const { data: settings } = await supabase
       .from("system_settings")
       .select("key, value")
-      .in("key", ["magento_url", "magento_username", "magento_password", "magento_access_token"]);
+      .in("key", [
+        "magento_url",
+        "magento_username",
+        "magento_password",
+        "magento_access_token",
+        "magento_consumer_key",
+        "magento_consumer_secret",
+        "magento_access_token_secret",
+      ]);
     const cfg: Record<string, string> = {};
     settings?.forEach((s: any) => { cfg[s.key] = s.value; });
     if (!cfg.magento_url) throw new Error("Magento URL não configurada");
-    {
-      let base = cfg.magento_url.trim().replace(/\/+$/, "");
-      if (!/\/rest$/i.test(base)) base = `${base}/rest`;
-      cfg.magento_url = base;
-    }
 
-    let token = cfg.magento_access_token || "";
-    if (!token) {
-      const t = await fetch(`${cfg.magento_url}/V1/integration/admin/token`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: cfg.magento_username, password: cfg.magento_password }),
-      });
-      token = await t.json();
-    }
-    const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+    // Nova autenticação unificada
+    const { url, headers } = await getMagentoAuth(cfg);
 
-    const searchUrl = `${cfg.magento_url}/V1/orders?searchCriteria[filterGroups][0][filters][0][field]=increment_id&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(incrementId)}`;
+    const searchUrl = `${url}/V1/orders?searchCriteria[filterGroups][0][filters][0][field]=increment_id&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(incrementId)}`;
     const oResp = await fetch(searchUrl, { headers });
     if (!oResp.ok) throw new Error(`Magento orders ${oResp.status}: ${await oResp.text()}`);
     const oData = await oResp.json();
@@ -132,6 +271,52 @@ serve(async (req) => {
       discount_description: order.discount_description || null,
       shipping_description: order.shipping_description || null,
     };
+
+    // ── ENRIQUECIMENTO 1: Pagamento detalhado ──
+    const payment = order.payment || {};
+    const paymentDetails = {
+      method: payment.method || null,
+      title: payment.title || null,
+      po_number: payment.po_number || null,
+      last_four: payment.cc_last4 || null,
+      cc_type: payment.cc_type || null,
+      pix_qr_code: payment.additional_information?.find?.((i: string) => i?.includes?.("qrcode")) || null,
+    };
+
+    // ── ENRIQUECIMENTO 2: Frete e Rastreio ──
+    let trackingNumbers: string[] = [];
+    let trackingCarrier = order.shipping_description || null;
+    try {
+      const tResp = await fetch(`${cfg.magento_url}/V1/track/${order.entity_id}`, { headers });
+      if (tResp.ok) {
+        const tData = await tResp.json();
+        if (tData?.items) {
+          trackingNumbers = tData.items.map((t: any) => t.track_number).filter(Boolean);
+          if (tData.items[0]?.carrier_code) trackingCarrier = tData.items[0].carrier_code;
+        }
+      }
+    } catch (_) { /* ignore */ }
+
+    // ── ENRIQUECIMENTO 3: Itens do pedido ──
+    const items = (order.items || []).map((it: any) => ({
+      sku: it.sku || null,
+      name: it.name || null,
+      qty_ordered: it.qty_ordered || 0,
+      price: it.price || 0,
+      row_total: it.row_total || 0,
+      product_type: it.product_type || null,
+    }));
+
+    // ── ENRIQUECIMENTO 4: Origem Marketplace ──
+    const extAttrs = order.extension_attributes || {};
+    const sourcePlatform = order.source_platform
+      || extAttrs?.meli_order_id ? "Mercado Livre"
+      : extAttrs?.amazon_order_id ? "Amazon"
+      : extAttrs?.magalu_order_id ? "Magazine Luiza"
+      : extAttrs?.marketplace_source || null;
+
+    // ── ENRIQUECIMENTO 5: Origem Hub/Canal ──
+    const hubOrigin = order.channel_code || extAttrs?.channel_code || extAttrs?.store_code || null;
 
     let comments: any[] = [];
     try {
@@ -162,6 +347,9 @@ serve(async (req) => {
         subtotal: totals.subtotal,
         tax_amount: totals.tax_amount,
         shipping_amount: totals.shipping_amount,
+        discount_amount: totals.discount_amount,
+        coupon_code: totals.coupon_code,
+        source_platform: sourcePlatform,
       }).eq("increment_id", incrementId);
     } catch (_) { /* ignore */ }
 
@@ -170,6 +358,20 @@ serve(async (req) => {
       orderComment,
       comments: allComments,
       totals,
+      payment: paymentDetails,
+      tracking: {
+        carrier: trackingCarrier,
+        numbers: trackingNumbers,
+        shipping_description: order.shipping_description || null,
+      },
+      items,
+      source: {
+        platform: sourcePlatform,
+        hub: hubOrigin,
+        channel_code: extAttrs?.channel_code || null,
+        market_place_order_id:
+          extAttrs?.meli_order_id || extAttrs?.amazon_order_id || extAttrs?.magalu_order_id || null,
+      },
     }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
