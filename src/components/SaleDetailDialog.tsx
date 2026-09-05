@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { Input } from "@/components/ui/input";
@@ -456,12 +456,12 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
                       <p className="text-muted-foreground">Total Magento</p>
                     </div>
                     <div className="p-2 bg-primary/10 rounded">
-                      <p className="font-mono text-primary">{brl(magento.valor_total)}</p>
+                      <p className="font-mono text-primary">{brl((magento as any).valor_total)}</p>
                       <p className="text-muted-foreground">Total NEXUS (NF)</p>
                     </div>
                   </div>
-                  {(Math.abs((magentoNotes.totals?.grand_total ?? magento.total_amount ?? 0) - (magento.valor_total ?? 0)) > 0.01) && (
-                    <p className="text-xs text-destructive mt-2">⚠️ Divergência de {brl(Math.abs((magentoNotes.totals?.grand_total ?? magento.total_amount ?? 0) - (magento.valor_total ?? 0)))} detectada!</p>
+                  {(Math.abs((magentoNotes.totals?.grand_total ?? magento.total_amount ?? 0) - ((magento as any).valor_total ?? 0)) > 0.01) && (
+                    <p className="text-xs text-destructive mt-2">⚠️ Divergência de {brl(Math.abs((magentoNotes.totals?.grand_total ?? magento.total_amount ?? 0) - ((magento as any).valor_total ?? 0)))} detectada!</p>
                   )}
                 </div>
               )}
