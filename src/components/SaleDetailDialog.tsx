@@ -415,7 +415,8 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
                   {(Math.abs((magentoNotes.totals?.grand_total ?? magento.total_amount ?? 0) - (magento.valor_total ?? 0)) > 0.01) && (
                     <p className="text-xs text-destructive mt-2">⚠️ Divergência de {brl(Math.abs((magentoNotes.totals?.grand_total ?? magento.total_amount ?? 0) - (magento.valor_total ?? 0)))} detectada!</p>
                   )}
-                </div>}
+                </div>
+              )}
 
               {/* Sincronização Inversa: Enviar NF + Rastreio para Magento */}
               {magento && magentoNotes.totals && (
