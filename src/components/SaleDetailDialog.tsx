@@ -136,7 +136,6 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
   }, [incrementId, nfeKey, trackingUrl, fetchMagento]);
 
   useEffect(() => {
-    if (!sale) {
       setMagento(null);
       setItems([]);
       setMagentoNotes({ customer_note: null, comments: [], totals: null });
