@@ -9,11 +9,11 @@ interface GoalGaugeProps {
 }
 
 const TIERS = [
-  { min: 0, max: 59, label: "Em busca", emoji: "🏃", color: "text-destructive", bg: "bg-destructive", message: "Foco total! Cada venda conta!" },
-  { min: 60, max: 79, label: "Start", emoji: "🔥", color: "text-orange-500 dark:text-orange-400", bg: "bg-orange-500", message: "Bom ritmo! Continue assim!" },
-  { min: 80, max: 99, label: "Média", emoji: "⚡", color: "text-primary", bg: "bg-primary", message: "Quase lá! Sprint final!" },
-  { min: 100, max: 119, label: "Top", emoji: "🏆", color: "text-accent", bg: "bg-accent", message: "META BATIDA! Você é fera!" },
-  { min: 120, max: Infinity, label: "UltraMega Top", emoji: "🚀", color: "text-accent", bg: "bg-accent", message: "EXTRAORDINÁRIO! Lenda viva!" },
+  { min: 0, max: 59, label: "Em busca", emoji: "🏃", color: "text-destructive", bg: "bg-destructive", message: "Foco total! Cada venda conta!", shadow: "shadow-red-500/20" },
+  { min: 60, max: 79, label: "Start", emoji: "🔥", color: "text-orange-500 dark:text-orange-400", bg: "bg-orange-500", message: "Bom ritmo! Continue assim!", shadow: "shadow-orange-500/20" },
+  { min: 80, max: 99, label: "Média", emoji: "⚡", color: "text-primary", bg: "bg-primary", message: "Quase lá! Sprint final!", shadow: "shadow-primary/20" },
+  { min: 100, max: 119, label: "Top", emoji: "🏆", color: "text-accent", bg: "bg-accent", message: "META BATIDA! Você é fera!", shadow: "shadow-accent/20" },
+  { min: 120, max: Infinity, label: "UltraMega Top", emoji: "🚀", color: "text-accent", bg: "bg-accent", message: "EXTRAORDINÁRIO! Lenda viva!", shadow: "shadow-accent/30" },
 ];
 
 function getTier(pct: number) {
@@ -59,8 +59,8 @@ export const GoalGaugeCard = ({ vendedor, realizado, meta, comissao, compact }: 
   const falta = Math.max(0, meta - realizado);
 
   return (
-    <div className={`rounded-xl border border-border bg-card p-4 transition-all hover:shadow-md ${
-      pct >= 100 ? "ring-1 ring-accent/30" : ""
+    <div className={`rounded-xl border border-border bg-card p-4 transition-all duration-300 hover:shadow-xl hover:scale-[1.02] hover-lift animate-fade-in-up ${
+      pct >= 100 ? "ring-1 ring-accent/30 shadow-accent/20 animate-pulse-glow" : tier.shadow
     }`}>
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
