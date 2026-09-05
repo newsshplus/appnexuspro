@@ -187,11 +187,11 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
           <button
             onClick={onRefresh}
             disabled={refreshing}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-medium tracking-tight hover:bg-primary/90 disabled:opacity-60"
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-medium tracking-tight hover:bg-primary/90 disabled:opacity-60 transition-all duration-200 hover-lift ${refreshing ? "animate-pulse-glow" : ""}`}
             title="Sincroniza todos os módulos do sistema"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
-            <span className="hidden sm:inline">Atualizar Tudo</span>
+            <span className="hidden sm:inline">{refreshing ? "Sincronizando..." : "Atualizar Tudo"}</span>
           </button>
           {logs.length > 0 && (
             <button
