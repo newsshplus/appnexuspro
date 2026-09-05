@@ -102,43 +102,41 @@ const AppRoutes = () => (
         <Route path="/dev/module-card-preview" element={<ProtectedRoute><ModuleCardPreview /></ProtectedRoute>} />
         <Route path="/dev/ecommerce-nav-preview" element={<ProtectedRoute><EcommerceNavPreview /></ProtectedRoute>} />
 
-        {/* Legacy redirects → Hubs */}
+        {/* Legacy redirects → VendasHub */}
         <Route path="/relatorios"          element={<Navigate to="/vendas?tab=relatorios" replace />} />
         <Route path="/metas"               element={<Navigate to="/vendas?tab=metas" replace />} />
         <Route path="/pagamento"           element={<Navigate to="/vendas?tab=pagamento" replace />} />
         <Route path="/abandoned-carts"     element={<Navigate to="/vendas?tab=carrinhos" replace />} />
         <Route path="/clientes"            element={<Navigate to="/vendas?tab=clientes" replace />} />
 
+        {/* Legacy redirects → OperacoesHub */}
         <Route path="/inventory"           element={<Navigate to="/operacoes?tab=estoque" replace />} />
         <Route path="/import"              element={<Navigate to="/operacoes?tab=importar" replace />} />
         <Route path="/analysis"            element={<Navigate to="/operacoes?tab=analise" replace />} />
         <Route path="/transportadoras"     element={<Navigate to="/operacoes?tab=transportadoras" replace />} />
         <Route path="/ecommerce-health"    element={<Navigate to="/operacoes?tab=ecommerce&sub=visao" replace />} />
         <Route path="/magento-bi"          element={<Navigate to="/operacoes?tab=ecommerce&sub=auditoria" replace />} />
-        <Route path="/magento-relatorios"  element={<Navigate to="/operacoes?tab=ecommerce&sub=visao" replace />} />
-
         <Route path="/intranet-busca"      element={<Navigate to="/operacoes?tab=intranet" replace />} />
 
+        {/* Legacy redirects → IAHub (deduplicados) */}
         <Route path="/estudio-criativo"    element={<Navigate to="/ia?tab=estudio" replace />} />
         <Route path="/titulos-virais"      element={<Navigate to="/ia?tab=titulos" replace />} />
         <Route path="/blog-vendas"         element={<Navigate to="/ia?tab=blog" replace />} />
-        <Route path="/criativos"           element={<Navigate to="/ia?tab=conteudo" replace />} />
         <Route path="/conteudo"            element={<Navigate to="/ia?tab=conteudo" replace />} />
-        <Route path="/estudio"             element={<Navigate to="/ia?tab=estudio" replace />} />
-        <Route path="/estudio-copy"        element={<Navigate to="/ia?tab=estudio" replace />} />
-        <Route path="/estudio-viral"       element={<Navigate to="/ia?tab=titulos" replace />} />
-        <Route path="/fabrica-videos"      element={<Navigate to="/ia?tab=estudio" replace />} />
         <Route path="/score"               element={<Navigate to="/ia?tab=score" replace />} />
         <Route path="/reclame-aqui"        element={<Navigate to="/ia?tab=reclame" replace />} />
 
+        {/* Legacy redirects → ContaHub */}
         <Route path="/configuracoes"       element={<Navigate to="/conta?tab=configuracoes" replace />} />
         <Route path="/ecommerce-integracao" element={<Navigate to="/conta?tab=integracao" replace />} />
 
+        {/* Legacy redirects → FiscalPage */}
         <Route path="/repositorio"         element={<Navigate to="/fiscal" replace />} />
         <Route path="/ncm-auditor"         element={<Navigate to="/fiscal" replace />} />
         <Route path="/simulador"           element={<Navigate to="/fiscal" replace />} />
         <Route path="/classificador"       element={<Navigate to="/fiscal" replace />} />
-        <Route path="/compliance"          element={<Navigate to="/conta?tab=configuracoes" replace />} />
+
+        {/* Legacy redirects → WarRoom */}
         <Route path="/analytics"           element={<Navigate to="/" replace />} />
 
 
