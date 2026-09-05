@@ -6,7 +6,7 @@ import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useSync } from "@/contexts/SyncContext";
 import { useQueryClient } from "@tanstack/react-query";
-import { AUTO_SYNC_LAST_COMPLETED_KEY, setCacheString } from "@/lib/persistent-cache";
+import { AUTO_SYNC_LAST_COMPLETED_KEY, clearAllCaches, setCacheString } from "@/lib/persistent-cache";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 type JobStatus = "pending" | "running" | "ok" | "error";
@@ -141,15 +141,27 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
       await Promise.allSettled(tasks);
       const completedAt = new Date().toISOString();
       setCacheString(AUTO_SYNC_LAST_COMPLETED_KEY, completedAt);
+
+      // 1. Clear ALL persistent cache (IndexedDB + localStorage)
+      await clearAllCaches();
+
+      // 2. Invalidate all React Query caches
       queryClient.invalidateQueries();
-      
-      // Force individual invalidation for critical dashboard queries
+      queryClient.removeQueries();
+
+      // 3. Force individual invalidation for critical dashboard queries
       queryClient.invalidateQueries({ queryKey: ["magento-orders"] });
       queryClient.invalidateQueries({ queryKey: ["seller-goals"] });
       queryClient.invalidateQueries({ queryKey: ["freight-records"] });
       queryClient.invalidateQueries({ queryKey: ["abandoned-carts"] });
-      
+      queryClient.invalidateQueries({ queryKey: ["commission-rates"] });
+      queryClient.invalidateQueries({ queryKey: ["sales-orders"] });
+
+      // 4. Dispatch events to all pages
       window.dispatchEvent(new CustomEvent("nexus:system-sync-completed"));
+      window.dispatchEvent(new CustomEvent("nexus:sales-cache-updated"));
+      window.dispatchEvent(new CustomEvent("nexus:clear-all-caches"));
+      window.dispatchEvent(new CustomEvent("nexus:force-refresh-all"));
       // Ler estado final para toast (setLogs é assíncrono; usamos updater p/ ler último valor)
       setLogs((prev) => {
         const failed = prev.filter((l) => l.status === "error").length;
