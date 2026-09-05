@@ -93,6 +93,7 @@ const AppRoutes = () => (
         <Route path="/fiscal" element={<ProtectedRoute><FiscalPage /></ProtectedRoute>} />
         <Route path="/operacoes" element={<ProtectedRoute><OperacoesHub /></ProtectedRoute>} />
         <Route path="/ia" element={<ProtectedRoute><IAHub /></ProtectedRoute>} />
+        <Route path="/catalog-ai" element={<ProtectedRoute><CatalogAIPage /></ProtectedRoute>} />
         <Route path="/conta" element={<ProtectedRoute><ContaHub /></ProtectedRoute>} />
 
         <Route path="/admin" element={<ProtectedRoute><AdminPage /></ProtectedRoute>} />

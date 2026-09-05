@@ -83,6 +83,9 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
   const [historyLoading, setHistoryLoading] = useState(false);
   const [histQuery, setHistQuery] = useState("");
   const [magentoNotes, setMagentoNotes] = useState<{ customer_note: string | null; comments: any[]; totals: any | null }>({ customer_note: null, comments: [], totals: null });
+  const [pushing, setPushing] = useState(false);
+  const [nfeKey, setNfeKey] = useState("");
+  const [trackingUrl, setTrackingUrl] = useState("");
 
   useEffect(() => {
     if (!sale) {
@@ -373,6 +376,76 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
                       ))}
                     </tbody>
                   </table>
+                </div>
+              )}
+
+              {/* Enriquecimento: Pagamento, Frete, Rastreio, Cupom */}
+              {magento && (
+                <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-lg bg-muted/30 border border-border/50">
+                  <Field label="Cupom" icon={Tag} value={magentoNotes.totals?.coupon_code || magento.coupon_code} />
+                  <Field label="Desconto" icon={DollarSign} value={magentoNotes.totals?.discount_amount ? brl(magentoNotes.totals.discount_amount) : brl(magento.discount_amount || 0)} />
+                  <Field label="Frete" icon={Truck} value={magentoNotes.totals?.shipping_amount ? brl(magentoNotes.totals.shipping_amount) : brl(magento.shipping_amount)} />
+                  <Field label="Pagamento" icon={CreditCard} value={magentoNotes.payment?.title || magento.payment_method} />
+                  <Field label="Método" value={magentoNotes.payment?.method} />
+                  <Field label="Meio" value={magentoNotes.payment?.po_number ? `PIX/Boleto (${magentoNotes.payment.po_number})` : magentoNotes.payment?.cc_type ? `Cartão ${magentoNotes.payment.cc_type} •••• ${magentoNotes.payment.last_four}` : undefined} />
+                  <Field label="Rastreio" icon={Truck} value={magentoNotes.tracking?.numbers?.join(", ") || magentoNotes.tracking?.shipping_description} />
+                  <Field label="Transportadora" value={magentoNotes.tracking?.carrier} />
+                  <Field label="Canal/Marketplace" value={magentoNotes.source?.platform} />
+                  <Field label="Origem/HUB" value={magentoNotes.source?.hub} />
+                </div>
+              )}
+
+              {/* Alerta de Divergência de Valores */}
+              {magento && magentoNotes.totals && (
+                <div className="mt-3 p-3 rounded-md bg-destructive/10 border border-destructive/30">
+                  <div className="flex items-center gap-2 mb-1">
+                    <AlertTriangle className="w-4 h-4 text-destructive" />
+                    <span className="text-sm font-semibold text-destructive">⚠ Divergência Detectada</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="p-2 bg-destructive/10 rounded">
+                      <p className="font-mono text-destructive">Magento: {brl(magentoNotes.totals?.grand_total ?? magento.total_amount)}</p>
+                      <p className="text-muted-foreground">Total Magento</p>
+                    </div>
+                    <div className="p-2 bg-primary/10 rounded">
+                      <p className="font-mono text-primary">{brl(magento.valor_total)}</p>
+                      <p className="text-muted-foreground">Total NEXUS (NF)</p>
+                    </div>
+                  </div>
+                  {(Math.abs((magentoNotes.totals?.grand_total ?? magento.total_amount ?? 0) - (magento.valor_total ?? 0)) > 0.01) && (
+                    <p className="text-xs text-destructive mt-2">⚠️ Divergência de {brl(Math.abs((magentoNotes.totals?.grand_total ?? magento.total_amount ?? 0) - (magento.valor_total ?? 0)))} detectada!</p>
+                  )}
+                </div>}
+
+              {/* Sincronização Inversa: Enviar NF + Rastreio para Magento */}
+              {magento && magentoNotes.totals && (
+                <div className="mt-3 pt-3 border-t border-border">
+                  <p className="text-xs font-mono uppercase text-muted-foreground mb-2 flex items-center gap-1.5">
+                    <FileText className="w-3 h-3" /> Sincronização Inversa (NEXUS → Magento)
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      placeholder="Chave NFe (44 dígitos)"
+                      className="text-xs"
+                      onChange={(e) => setNfeKey(e.target.value)}
+                      value={nfeKey}
+                    />
+                    <Input
+                      placeholder="Link Rastreio / Código"
+                      className="text-xs"
+                      onChange={(e) => setTrackingUrl(e.target.value)}
+                      value={trackingUrl}
+                    />
+                  </div>
+                  <Button
+                    size="sm"
+                    className="w-full mt-2 bg-primary hover:bg-primary/90"
+                    onClick={pushToMagento}
+                    disabled={pushing}
+                  >
+                    {pushing ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <FileText className="w-3 h-3 mr-1" />}
+                    Enviar NF + Rastreio para Magento
+                  </Button>
                 </div>
               )}
             </>
