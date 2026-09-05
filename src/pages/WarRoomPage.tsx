@@ -469,11 +469,13 @@ const WarRoomPage = () => {
         if (error) throw error;
         setRankingGoals((data as any[]) || []);
       } catch (err) {
-        console.error("Error loading ranking goals:", err);
+        // Silently handle error - ranking goals non-critical for page load
       }
     };
     load();
   }, [rankingMonth, rankingYear]);
+
+  const rankingPeriodLabel = `${MONTHS[rankingMonth]} ${rankingYear}`;
 
   const rankingPeriodLabel = `${MONTHS[rankingMonth]} ${rankingYear}`;
   const rankingDateFromStr = format(new Date(rankingYear, rankingMonth, 1), "yyyy-MM-dd");

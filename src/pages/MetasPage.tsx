@@ -109,21 +109,11 @@ const MetasPage = () => {
   const currentCacheKeyRef = useRef<string | null>(null);
 
   const fetchMetasData = useCallback(async () => {
-    console.log("[MetasPage] fetchMetasData iniciado", { selectedMonth, selectedYear });
-
+    // Test connection first to catch RLS/auth issues early
     const [goalsTestRes, commTestRes] = await Promise.all([
       supabase.from("seller_goals").select("*").eq("mes", selectedMonth).eq("ano", selectedYear).limit(1),
       supabase.from("commission_rates").select("*").limit(1),
     ]);
-
-    console.log("[MetasPage] Teste de conexão seller_goals:", {
-      data: goalsTestRes.data,
-      error: goalsTestRes.error?.message || null
-    });
-    console.log("[MetasPage] Teste de conexão commission_rates:", {
-      data: commTestRes.data,
-      error: commTestRes.error?.message || null
-    });
 
     if (goalsTestRes.error) throw goalsTestRes.error;
     if (commTestRes.error) throw commTestRes.error;
