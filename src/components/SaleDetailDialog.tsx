@@ -136,12 +136,11 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
   }, [incrementId, nfeKey, trackingUrl, fetchMagento]);
 
   useEffect(() => {
-      setMagento(null);
-      setItems([]);
-      setMagentoNotes({ customer_note: null, comments: [], totals: null });
-      return;
-    }
     let cancel = false;
+    setMagento(null);
+    setItems([]);
+    setMagentoNotes({ customer_note: null, comments: [], totals: null });
+
     const run = async () => {
       setLoading(true);
       try {

@@ -1,0 +1,401 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
+const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const sb = createClient(supabaseUrl, serviceRoleKey);
+
+async function getMagentoAuth(cfg: any) {
+  const url = cfg.magento_url.trim().replace(/\/+$/, "") + "/rest";
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+
+  if (cfg.magento_access_token) {
+    headers["Authorization"] = `Bearer ${cfg.magento_access_token}`;
+    return { url, headers, mode: "integration_token" };
+  }
+  if (cfg.magento_consumer_key && cfg.magento_consumer_secret && cfg.magento_access_token_secret) {
+    const credentials = `${cfg.magento_consumer_key}:${cfg.magento_consumer_secret}`;
+    headers["Authorization"] = `Bearer ${btoa(credentials)}`;
+    return { url, headers, mode: "oauth1" };
+  }
+  if (cfg.magento_username && cfg.magento_password) {
+    const tokenResp = await fetch(`${url}/V1/integration/admin/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: cfg.magento_username, password: cfg.magento_password }),
+    });
+    if (!tokenResp.ok) {
+      const err = await tokenResp.text();
+      throw new Error(`Falha na autenticação admin: ${err}`);
+    }
+    const token = await tokenResp.json();
+    headers["Authorization"] = `Bearer ${token}`;
+    return { url, headers, mode: "admin_token" };
+  }
+  throw new Error("Nenhuma credencial Magento válida configurada");
+}
+
+async function getConfig() {
+  const { data: settings } = await sb
+    .from("system_settings")
+    .select("key, value")
+    .in("key", [
+      "magento_url",
+      "magento_username",
+      "magento_password",
+      "magento_access_token",
+      "magento_consumer_key",
+      "magento_consumer_secret",
+      "magento_access_token_secret",
+    ]);
+  const cfg: Record<string, string> = {};
+  settings?.forEach((s: any) => { cfg[s.key] = s.value; });
+  if (!cfg.magento_url) throw new Error("Magento URL não configurada");
+  return cfg;
+}
+
+// ──────────────────────────────────────────────────────────────
+// 1. GERADOR DE LINK DE PAGAMENTO (CRIA QUOTE + LINK CHECKOUT)
+// ──────────────────────────────────────────────────────────────
+async function createCheckoutLink(body: any) {
+  const { items, customer, seller_id } = body;
+  if (!items?.length || !customer?.name || (!customer.email && !customer.phone)) {
+    throw new Error("Itens e dados do cliente (nome + email/phone) são obrigatórios");
+  }
+
+  const cfg = await getConfig();
+  const { url, headers } = await getMagentoAuth(cfg);
+
+  // 1. Criar carrinho (quote) para guest
+  const cartResp = await fetch(`${url}/V1/carts/mine`, {
+    method: "POST",
+    headers,
+  });
+  if (!cartResp.ok) throw new Error("Falha ao criar carrinho no Magento");
+  const quoteId = await cartResp.json();
+
+  // 2. Adicionar itens ao carrinho
+  for (const item of items) {
+    const addResp = await fetch(`${url}/V1/carts/mine/items`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        cart_item: {
+          sku: item.sku,
+          qty: item.quantity,
+          quote_id: quoteId,
+        },
+      }),
+    });
+    if (!addResp.ok) {
+      const err = await addResp.text();
+      throw new Error(`Falha ao adicionar ${item.sku}: ${err}`);
+    }
+  }
+
+  // 3. Se tiver email, tentar vincular cliente ou criar guest
+  if (customer.email) {
+    // Buscar cliente existente
+    const custResp = await fetch(
+      `${url}/V1/customers/search?searchCriteria[filterGroups][0][filters][0][field]=email&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(customer.email)}`,
+      { headers }
+    );
+    if (custResp.ok) {
+      const custData = await custResp.json();
+      if (custData.items?.length) {
+        const custId = custData.items[0].id;
+        // Atribuir cliente ao carrinho
+        await fetch(`${url}/V1/carts/mine`, {
+          method: "PUT",
+          headers,
+          body: JSON.stringify({ cart: { customer_id: custId } }),
+        });
+      }
+    }
+  }
+
+  // 4. Coletar totais
+  const totalsResp = await fetch(`${url}/V1/carts/mine/totals`, { headers });
+  const totals = await totalsResp.json();
+
+  // 5. Gerar link de checkout do Magento (guest cart)
+  const baseUrl = cfg.magento_url.replace("/rest", "");
+  const checkoutUrl = `${baseUrl}/checkout/cart/?quote_id=${quoteId}`;
+
+  // 6. Salvar PDV order local (se tabela existir)
+  try {
+    await sb.from("pdv_orders").insert({
+      organization_id: body.organization_id || null,
+      seller_id,
+      customer_name: customer.name,
+      customer_email: customer.email,
+      customer_phone: customer.phone,
+      quote_id: quoteId,
+      items,
+      total_value: totals.grand_total || 0,
+      status: "awaiting_payment",
+      payment_link: checkoutUrl,
+    });
+  } catch (_) {
+    // Tabela pode não existir ainda, ignora
+  }
+
+  return {
+    ok: true,
+    quote_id: quoteId,
+    checkout_url: checkoutUrl,
+    total_value: totals.grand_total || 0,
+    whatsapp_msg: `Olá ${customer.name}, segue o link para pagamento do seu pedido (R$ ${Number(totals.grand_total || 0).toFixed(2)}): ${checkoutUrl}`,
+  };
+}
+
+// ──────────────────────────────────────────────────────────────
+// 2. CARRINHOS ABANDONADOS (já existe, mas adicionamos busca ativa)
+// ──────────────────────────────────────────────────────────────
+async function getAbandonedCarts(body: any) {
+  const { hours = 48 } = body;
+  const cfg = await getConfig();
+  const { url, headers } = await getMagentoAuth(cfg);
+
+  const since = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString().replace("T", " ").slice(0, 19);
+  const endpoint = `${url}/V1/carts/search?searchCriteria[filterGroups][0][filters][0][field]=updated_at&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(since)}&searchCriteria[filterGroups][0][filters][0][conditionType]=gteq&searchCriteria[pageSize]=100`;
+
+  const res = await fetch(endpoint, { method: "GET", headers });
+  if (!res.ok) throw new Error(`Erro ao buscar carrinhos: ${res.status}`);
+
+  const data = await res.json();
+  const quotes = data.items || [];
+
+  const carts = [];
+  for (const q of quotes) {
+    const itemsRes = await fetch(`${url}/V1/carts/mine/items?quote_id=${q.id}`, { headers });
+    const itemsData = await itemsRes.json();
+    const items = itemsData.items || [];
+
+    let totalValue = 0;
+    for (const item of items) totalValue += (item.price * item.qty);
+
+    const customerEmail = q.billing_address?.email || q.shipping_address?.[0]?.email || "";
+    const customerName = `${q.billing_address?.firstname || ""} ${q.billing_address?.lastname || ""}`.trim();
+
+    carts.push({
+      quote_id: q.id,
+      customer_email: customerEmail,
+      customer_name: customerName,
+      customer_phone: q.billing_address?.telephone || q.shipping_address?.[0]?.telephone || "",
+      items_count: items.length,
+      total_value: totalValue,
+      updated_at: q.updated_at,
+      items: items.map((i: any) => ({ sku: i.sku, name: i.name, qty: i.qty, price: i.price })),
+    });
+  }
+
+  return { ok: true, carts };
+}
+
+// ──────────────────────────────────────────────────────────────
+// 3. CALCULADORA DE MARGEM (local no frontend, mas endpoint para custo)
+// ──────────────────────────────────────────────────────────────
+async function getProductCost(body: any) {
+  const { sku } = body;
+  if (!sku) throw new Error("SKU obrigatório");
+
+  const cfg = await getConfig();
+  const { url, headers } = await getMagentoAuth(cfg);
+
+  // Buscar preço de custo (custom_attribute "cost")
+  const res = await fetch(`${url}/V1/products/${encodeURIComponent(sku)}`, { headers });
+  if (!res.ok) return { ok: true, cost: 0 };
+
+  const product = await res.json();
+  const attrs = product.custom_attributes || [];
+  const costAttr = attrs.find((a: any) => a.attribute_code === "cost");
+  const cost = costAttr ? parseFloat(costAttr.value) : 0;
+
+  return { ok: true, cost: isNaN(cost) ? 0 : cost };
+}
+
+// ──────────────────────────────────────────────────────────────
+// 4. ANTIFRAUDE / SCORE DE RISCO
+// ──────────────────────────────────────────────────────────────
+async function riskScore(body: any) {
+  const { quote_id, shipping_address, billing_address, total_value, customer_email } = body;
+
+  const cfg = await getConfig();
+  const { url, headers } = await getMagentoAuth(cfg);
+
+  let avgOrderValue = 0, orderCount = 0;
+  if (customer_email) {
+    const ordersRes = await fetch(
+      `${url}/V1/orders?searchCriteria[filterGroups][0][filters][0][field]=customer_email&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(customer_email)}`,
+      { headers }
+    );
+    if (ordersRes.ok) {
+      const ordersData = await ordersRes.json();
+      const orders = ordersData.items || [];
+      orderCount = orders.length;
+      avgOrderValue = orders.length > 0
+        ? orders.reduce((sum: number, o: any) => sum + Number(o.base_grand_total || 0), 0) / orders.length
+        : 0;
+    }
+  }
+
+  const alerts: Array<{ type: "yellow" | "red"; message: string }> = [];
+
+  // 1. Endereço entrega != faturamento
+  if (shipping_address && billing_address) {
+    const ship = shipping_address;
+    const bill = billing_address;
+    if (ship.postcode !== bill.postcode || ship.street?.[0] !== bill.street?.[0] || ship.city !== bill.city) {
+      alerts.push({ type: "yellow", message: "Endereço de entrega diferente do endereço de faturamento" });
+    }
+  }
+
+  // 2. Valor muito acima do histórico
+  if (orderCount > 0 && total_value > avgOrderValue * 3) {
+    alerts.push({ type: "red", message: `Valor ${(total_value / avgOrderValue).toFixed(1)}x acima da média histórica (R$ ${avgOrderValue.toFixed(2)})` });
+  } else if (orderCount > 0 && total_value > avgOrderValue * 2) {
+    alerts.push({ type: "yellow", message: `Valor ${(total_value / avgOrderValue).toFixed(1)}x acima da média histórica` });
+  }
+
+  // 3. Email inconsistente (múltiplos clientes com mesmo email)
+  if (customer_email) {
+    const customersRes = await fetch(
+      `${url}/V1/customers/search?searchCriteria[filterGroups][0][filters][0][field]=email&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(customer_email)}`,
+      { headers }
+    );
+    if (customersRes.ok) {
+      const customersData = await customersRes.json();
+      if ((customersData.items?.length || 0) > 1) {
+        alerts.push({ type: "yellow", message: "E-mail associado a múltiplos cadastros" });
+      }
+    }
+  }
+
+  const riskScore = alerts.filter(a => a.type === "red").length * 50 + alerts.filter(a => a.type === "yellow").length * 20;
+  const riskLevel = riskScore >= 50 ? "high" : riskScore >= 20 ? "medium" : "low";
+
+  return { ok: true, risk_level: riskLevel, risk_score: Math.min(100, riskScore), alerts, avg_order_value: avgOrderValue, order_count: orderCount };
+}
+
+// ──────────────────────────────────────────────────────────────
+// 5. HISTÓRICO DO CLIENTE + UPSELL (RELATED PRODUCTS)
+// ──────────────────────────────────────────────────────────────
+async function customerHistory(body: any) {
+  const { customer_email, customer_id } = body;
+  if (!customer_email && !customer_id) throw new Error("customer_email ou customer_id obrigatório");
+
+  const cfg = await getConfig();
+  const { url, headers } = await getMagentoAuth(cfg);
+
+  let customer = null;
+  if (customer_id) {
+    const res = await fetch(`${url}/V1/customers/${customer_id}`, { headers });
+    if (res.ok) customer = await res.json();
+  } else {
+    const res = await fetch(`${url}/V1/customers/search?searchCriteria[filterGroups][0][filters][0][field]=email&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(customer_email)}`, { headers });
+    const data = await res.json();
+    customer = data.items?.[0] || null;
+  }
+  if (!customer) return { ok: true, customer: null, orders: [], top_products: [] };
+
+  // Pedidos do cliente
+  const ordersRes = await fetch(`${url}/V1/orders?searchCriteria[filterGroups][0][filters][0][field]=customer_email&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(customer.email)}&searchCriteria[pageSize]=50`, { headers });
+  const ordersData = await ordersRes.json();
+  const orders = ordersData.items || [];
+
+  // Top produtos
+  const productCount: Record<string, { sku: string; name: string; count: number }> = {};
+  for (const order of orders) {
+    const itemsRes = await fetch(`${url}/V1/orders/${order.entity_id}/items`, { headers });
+    const items = await itemsRes.json();
+    for (const item of items) {
+      const key = item.sku;
+      if (!productCount[key]) productCount[key] = { sku: item.sku, name: item.name, count: 0 };
+      productCount[key].count += item.qty_ordered;
+    }
+  }
+
+  const topProducts = Object.values(productCount).sort((a, b) => b.count - a.count).slice(0, 10);
+
+  return {
+    ok: true,
+    customer: { id: customer.entity_id, email: customer.email, firstname: customer.firstname, lastname: customer.lastname },
+    orders: orders.map((o: any) => ({ id: o.entity_id, status: o.status, total: o.base_grand_total, created_at: o.created_at })),
+    top_products: topProducts,
+  };
+}
+
+async function relatedProducts(body: any) {
+  const { sku } = body;
+  if (!sku) throw new Error("SKU obrigatório");
+
+  const cfg = await getConfig();
+  const { url, headers } = await getMagentoAuth(cfg);
+
+  const res = await fetch(`${url}/V1/products/${encodeURIComponent(sku)}/links/related`, { headers });
+  if (!res.ok) return { ok: true, products: [] };
+
+  const data = await res.json();
+  const relatedSkus = data.filter((l: any) => l.link_type === "related").map((l: any) => l.linked_product_sku);
+  const upsellSkus = data.filter((l: any) => l.link_type === "upsell").map((l: any) => l.linked_product_sku);
+  const crosssellSkus = data.filter((l: any) => l.link_type === "crosssell").map((l: any) => l.linked_product_sku);
+
+  const allSkus = [...new Set([...relatedSkus, ...upsellSkus, ...crosssellSkus])].slice(0, 20);
+  const products = [];
+  for (const relatedSku of allSkus) {
+    const pRes = await fetch(`${url}/V1/products/${encodeURIComponent(relatedSku)}`, { headers });
+    if (pRes.ok) {
+      const p = await pRes.json();
+      const attrs = p.custom_attributes || [];
+      const imgAttr = attrs.find((a: any) => a.attribute_code === "image");
+      const baseUrl = cfg.magento_url.replace("/rest", "");
+      products.push({
+        sku: p.sku,
+        name: p.name,
+        price: p.price,
+        image_url: imgAttr ? `${baseUrl}/media/catalog/product${imgAttr.value}` : null,
+        link_type: relatedSkus.includes(p.sku) ? "related" : upsellSkus.includes(p.sku) ? "upsell" : "crosssell",
+      });
+    }
+  }
+
+  return { ok: true, products };
+}
+
+// ──────────────────────────────────────────────────────────────
+// ROUTER
+// ──────────────────────────────────────────────────────────────
+serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+
+  try {
+    const body = await req.json().catch(() => ({}));
+    const action = body?.action;
+
+    switch (action) {
+      case "create_checkout_link":
+        return new Response(JSON.stringify(await createCheckoutLink(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      case "get_abandoned_carts":
+        return new Response(JSON.stringify(await getAbandonedCarts(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      case "get_product_cost":
+        return new Response(JSON.stringify(await getProductCost(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      case "risk_score":
+        return new Response(JSON.stringify(await riskScore(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      case "customer_history":
+        return new Response(JSON.stringify(await customerHistory(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      case "related_products":
+        return new Response(JSON.stringify(await relatedProducts(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      default:
+        return new Response(JSON.stringify({ error: `Ação desconhecida: ${action}` }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+  } catch (err: any) {
+    console.error("[magento-pdv]", err);
+    return new Response(JSON.stringify({ error: err.message }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+  }
+});
