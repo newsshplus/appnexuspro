@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "amber-400",
+        "createdAt": "2026-09-06T22:53:23.600Z",
+        "reason": "user confirmed: estado de validacao pendente do Magento requer destaque visual proposital (alerta sonoro de validacao explicito, nao decoracao gerada por IA)"
+      }
+    ]
+  }
+}
