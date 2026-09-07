@@ -6,7 +6,6 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
-import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 interface Product {
@@ -64,7 +63,6 @@ interface PDVTabProps {
   formatCurrency: (val: number | null) => string;
   parseLocalizedNumber: (value: unknown) => number | null;
   applyVistaDiscount: (prazo: number) => number;
-  fiscalMap: Map<string, FiscalItem>;
   toast: any;
 }
 
@@ -229,11 +227,6 @@ export function PDVTab({
 
   const waLink = (phone: string, msg: string) => `https://api.whatsapp.com/send?phone=${phone.replace(/\D/g, '')}&text=${encodeURIComponent(msg)}`;
 
-  const marginBlocked = cart.some((item) => {
-    // simplified check - would need cost per item
-    return false;
-  });
-
   return (
     <div className="p-3 sm:p-6 lg:p-8">
       <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
@@ -283,7 +276,7 @@ export function PDVTab({
                       <div>
                         <p className="text-sm font-black text-destructive">{p.sale_price ? `R$ ${Number(p.sale_price).toFixed(2)}` : '—'}</p>
                       </div>
-                      <Button size="sm" onClick={() => addToCart(product)} className="h-8 gap-1 shrink-0"><Plus size={14} /> Adicionar</Button>
+                      <Button size="sm" onClick={() => addToCart(p)} className="h-8 gap-1 shrink-0"><Plus size={14} /> Adicionar</Button>
                     </div>
                   </Card>
                 ))}
