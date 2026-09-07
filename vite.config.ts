@@ -59,4 +59,35 @@ export default defineConfig(({ mode }) => ({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          // Heavy vendor libs - split from main index chunk
+          'vendor-charts': ['recharts', 'recharts-scale'],
+          'vendor-pdf': ['jspdf', 'jspdf-autotable', 'pdfjs-dist'],
+          'vendor-xlsx': ['xlsx'],
+          'vendor-animation': ['framer-motion', 'embla-carousel-react'],
+          'vendor-ui': ['@radix-ui/react-dialog', '@radix-ui/react-select', '@radix-ui/react-tabs', '@radix-ui/react-dropdown-menu'],
+          'vendor-query': ['@tanstack/react-query', '@tanstack/react-virtual'],
+          // Heavy pages - isolate them from index
+          'score-page': ['src/pages/ScorePage.tsx'],
+          'relatorios-page': ['src/pages/RelatoriosPage.tsx'],
+          'fiscal-page': ['src/pages/FiscalPage.tsx'],
+          'admin-page': ['src/pages/AdminPage.tsx'],
+          'transportadoras-page': ['src/pages/TransportadorasPage.tsx'],
+          'metas-page': ['src/pages/MetasPage.tsx'],
+          'advanced-bi-page': ['src/pages/AdvancedBIPage.tsx'],
+          'catalogo-page': ['src/pages/CatalogoPage.tsx'],
+          'ecommerce-dashboard': ['src/components/EcommerceDashboard.tsx'],
+          'ecommerce-unified': ['src/pages/ecommerce/EcommerceUnified.tsx'],
+          'ia-hub': ['src/pages/hubs/IAHub.tsx'],
+          'vendas-hub': ['src/pages/hubs/VendasHub.tsx'],
+          'operacoes-hub': ['src/pages/hubs/OperacoesHub.tsx'],
+          'conta-hub': ['src/pages/hubs/ContaHub.tsx'],
+        },
+      },
+    },
+    chunkSizeWarningLimit: 1000,
+  },
 }));
