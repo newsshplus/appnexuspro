@@ -60,7 +60,7 @@ async function loadAllBatched(table: string, columns: string): Promise<any[]> {
 const PAGE_OPTIONS = [50, 100, 200, 500];
 
 // Sub-components for each tab
-function PDVTabContent({ products, fiscalMap, formatCurrency, parseLocalizedNumber, applyVistaDiscount, fiscalMap: _fiscalMap, supabase, toast }: any) {
+function PDVTabContent({ products, fiscalMap, formatCurrency, parseLocalizedNumber, applyVistaDiscount, supabase, toast }: any) {
   return (
     <div className="p-3 sm:p-6 lg:p-8">
       <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
@@ -343,7 +343,7 @@ const CatalogoPage = () => {
             </AnimatedCard>
           </TabsContent>
 
-          <TabsContent value="pdv" className="mt-4"><PDVTabContent products={filtered} fiscalMap={fiscalMap} formatCurrency={formatCurrency} parseLocalizedNumber={parseLocalizedNumber} applyVistaDiscount={applyVistaDiscount} fiscalMap={fiscalMap} supabase={supabase} toast={toast} /></TabsContent>
+          <TabsContent value="pdv" className="mt-4"><PDVTabContent products={filtered} fiscalMap={fiscalMap} formatCurrency={formatCurrency} parseLocalizedNumber={parseLocalizedNumber} applyVistaDiscount={applyVistaDiscount} supabase={supabase} toast={toast} /></TabsContent>
           <TabsContent value="abandonados" className="mt-4"><AbandonadosTabContent supabase={supabase} toast={toast} /></TabsContent>
           <TabsContent value="historico" className="mt-4"><HistoricoTabContent supabase={supabase} toast={toast} /></TabsContent>
         </Tabs>
