@@ -12,6 +12,7 @@ import {
 } from "@/lib/persistent-cache";
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
+const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
 const CLIENT_LOCK_KEY = "nexus_auto_sync_client_lock_until";
 const RELATORIOS_CACHE_KEY = "relatorios_sales_v5";
 const RELATORIOS_CACHE_TS_KEY = "relatorios_sales_v5_ts";
@@ -128,7 +129,7 @@ export default function AutoSystemSync() {
 
       const backendSyncTime = backendLastSync ? Date.parse(backendLastSync) : 0;
       const localSyncTime = Date.parse(getCacheStringSync(AUTO_SYNC_LAST_COMPLETED_KEY) || "");
-      const needsBackendSync = !backendSyncTime || now - backendSyncTime >= ONE_HOUR_MS;
+      const needsBackendSync = !backendSyncTime || now - backendSyncTime >= FOUR_HOURS_MS;
 
       if (needsBackendSync) {
         startSync("Sincronização automática do sistema", 4);
@@ -161,7 +162,7 @@ export default function AutoSystemSync() {
     if (!user || !accessReady || !filterReady) return;
 
     const initialTimer = window.setTimeout(() => void runAutoSync(), 10_000);
-    const interval = window.setInterval(() => void runAutoSync(), ONE_HOUR_MS);
+    const interval = window.setInterval(() => void runAutoSync(), FOUR_HOURS_MS);
     const refreshAfterManualSync = () => void refreshSalesCaches();
     window.addEventListener("nexus:system-sync-completed", refreshAfterManualSync);
 
