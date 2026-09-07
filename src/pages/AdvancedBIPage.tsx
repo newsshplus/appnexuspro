@@ -177,45 +177,37 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
     allowedCoupons: isAdmin ? null : (sellerCoupons.length > 0 ? sellerCoupons : null),
   });
 
-  const fetchData = useCallback(async () => {
+  const fetchAuditoria = useCallback(async () => {
     if (!date?.from || !date?.to) return;
     setLoading(true);
     try {
       const fromStr = startOfDay(date.from).toISOString();
       const toStr = endOfDay(date.to).toISOString();
-
-      // --- orders in period ---
       const orders = await fetchAll(() =>
         supabase.from("magento_orders").select("*").gte("order_date", fromStr).lte("order_date", toStr)
       );
-
-      // abandoned carts vêm do hook useAbandonedCartsPeriod (fora do fetchData)
-
-      // --- vitals ---
       const gross = orders.reduce((a, o: any) => a + Number(o.total_amount || 0), 0);
       const discounts = orders.reduce((a, o: any) => a + Number(o.discount_amount || 0), 0);
       const net = gross - discounts;
       const totalOrders = orders.length;
-      // abandonRate é derivado no render usando abandonedCartsCount + totalOrders
-      setVitals({
-        gross,
-        net,
-        ticket: totalOrders > 0 ? net / totalOrders : 0,
-        orders: totalOrders,
-        abandonRate: 0,
-      });
-
-      // --- chart ---
+      setVitals({ gross, net, ticket: totalOrders > 0 ? net / totalOrders : 0, orders: totalOrders, abandonRate: 0 });
       const daily: Record<string, number> = {};
       orders.forEach((o: any) => {
         const d = format(parseISO(o.order_date), "dd/MM");
         daily[d] = (daily[d] || 0) + Number(o.total_amount || 0);
       });
       setChartData(Object.entries(daily).map(([name, value]) => ({ name, value })));
+    } catch (error: any) {
+      console.error(error);
+      toast.error("Erro ao carregar dados do BI: " + error.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [date]);
 
-      // cupons vêm do hook useCouponPerformance (fora do fetchData)
-
-      // --- RFM (use last 12 months for fair recency) ---
+  const fetchRFM = useCallback(async () => {
+    setLoading(true);
+    try {
       const refDate = new Date();
       const since = subDays(refDate, 365).toISOString();
       const allOrders = await fetchAll(() =>
@@ -236,21 +228,30 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
       const mons = customers.map((c) => c.total).sort((a, b) => a - b);
       const scored = customers.map((c) => {
         const recDays = differenceInDays(refDate, new Date(c.last));
-        const R = 6 - quintile(recencies, recDays); // less recency days = higher score
+        const R = 6 - quintile(recencies, recDays);
         const F = quintile(freqs, c.count);
         const M = quintile(mons, c.total);
         return { ...c, R, F, M, segment: segmentFromRFM(R, F, M), recencyDays: recDays };
       });
       setRfmCustomers(scored);
+    } catch (error: any) {
+      console.error(error);
+      toast.error("Erro ao carregar RFM: " + error.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-      // --- inventory + real velocity (uses magento_product_reports as source of truth for sales) ---
+  const fetchEstoque = useCallback(async () => {
+    setLoading(true);
+    try {
+      const refDate = new Date();
       const since60Date = subDays(refDate, 60).toISOString().split("T")[0];
       const [feed, inv, reports] = await Promise.all([
         fetchAll(() => supabase.from("google_feed_products").select("product_id,title,price,availability,image_link,link,description")),
         fetchAll(() => supabase.from("magento_inventory").select("sku,qty,product_name,is_in_stock")),
         fetchAll(() => supabase.from("magento_product_reports").select("sku,name,sold_count,revenue,report_date").gte("report_date", since60Date)),
       ]);
-      // Aggregate sold by SKU from product reports (real Magento data)
       const sold: Record<string, number> = {};
       const reportName: Record<string, string> = {};
       reports.forEach((r: any) => {
@@ -259,19 +260,16 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
         if (r.name && !reportName[k]) reportName[k] = r.name;
       });
       const invMap = new Map(inv.map((i: any) => [String(i.sku), i]));
-      // Universe = catalog do Google Feed + Magento Inventory
       const allSkus = new Set([...feed.map((f: any) => String(f.product_id)), ...inv.map((i: any) => String(i.sku))]);
-      
       const invRows = Array.from(allSkus).map((sku) => {
         const f: any = feed.find((item: any) => String(item.product_id) === sku) || {};
         const i: any = invMap.get(sku) || {};
         const invQty = Number(i.qty || 0);
         const isInStock = (f.availability || "").toLowerCase().includes("stock") || i.is_in_stock === true || invQty > 0;
-        // Magento sync de inventário está em 0 → fallback: se disponível no feed, exibe "Disponível"
-        const qty = invQty > 0 ? invQty : (isInStock ? null : 0); // null = sem qty exata mas disponível
+        const qty = invQty > 0 ? invQty : (isInStock ? null : 0);
         const sold60 = sold[sku] || 0;
         const velocity = sold60 / 60;
-        const effectiveQty = invQty > 0 ? invQty : (isInStock ? 30 : 0); // estimativa para dias restantes
+        const effectiveQty = invQty > 0 ? invQty : (isInStock ? 30 : 0);
         const daysLeft = velocity > 0 ? effectiveQty / velocity : 0;
         return {
           sku,
@@ -289,19 +287,37 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
         };
       });
       setInventory(invRows);
+    } catch (error: any) {
+      console.error(error);
+      toast.error("Erro ao carregar estoque: " + error.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-      // --- competitors ---
+  const fetchConcorrentes = useCallback(async () => {
+    setLoading(true);
+    try {
       const comp = await fetchAll(() =>
         supabase.from("magento_competitor_prices").select("*").order("competitor_price", { ascending: true })
       );
       setCompetitors(comp);
     } catch (error: any) {
       console.error(error);
-      toast.error("Erro ao carregar dados do BI: " + error.message);
+      toast.error("Erro ao carregar concorrentes: " + error.message);
     } finally {
       setLoading(false);
     }
-  }, [date, sellerCoupons, isAdmin]);
+  }, []);
+
+  const fetchData = useCallback(async () => {
+    if (activeTab === "auditoria") return fetchAuditoria();
+    if (activeTab === "clientes") return fetchRFM();
+    if (activeTab === "estoque") return fetchEstoque();
+    if (activeTab === "concorrentes") return fetchConcorrentes();
+    // checkout usa hook externo; cobre fallback para tabs futuras
+    return fetchAuditoria();
+  }, [activeTab, fetchAuditoria, fetchRFM, fetchEstoque, fetchConcorrentes]);
 
   useEffect(() => {
     fetchData();
