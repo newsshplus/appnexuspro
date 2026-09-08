@@ -113,6 +113,16 @@ const navGroups: NavGroup[] = [
     icon: Settings,
     items: [{ icon: Settings, label: "Conta & Sistema", path: "/conta" }],
   },
+  {
+    key: "integracoes",
+    label: "Integrações",
+    icon: MessageSquare,
+    items: [
+      { icon: Brain, label: "AI Insights", path: "/ai-insights" },
+      { icon: MessageSquare, label: "WhatsApp", path: "/whatsapp-inbox" },
+      { icon: BarChart3, label: "Audit Tools", path: "/audit-tools" },
+    ],
+  },
 ];
 
 
@@ -148,6 +158,7 @@ const useNavHelpers = () => {
     if (path === "/relatorios") return location.pathname === "/relatorios";
     if (path === "/metas") return location.pathname === "/metas";
     if (path === "/fiscal") return ["/fiscal", "/repositorio", "/ncm-auditor", "/simulador", "/classificador"].includes(location.pathname);
+    if (path === "/whatsapp-inbox") return ["/whatsapp", "/whatsapp-inbox"].includes(location.pathname);
     return location.pathname.startsWith(path);
   };
 
