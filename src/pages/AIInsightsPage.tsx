@@ -127,7 +127,7 @@ const AIInsightsPage = () => {
           <h3 className="text-lg font-bold">Recomendações IA</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {recommendations.map((rec, idx) => (
-              <AnimatedCard key={idx} className={`p-4 border-l-4 ${rec.type === "up" ? "border-l-green-500/30" : rec.type === "down" ? "border-l-red-500/30" : "border-l-gray-500/30"}`}>
+              <AnimatedCard key={idx} className={`p-4 bg-secondary/20 shadow-sm border border-border`}>
                 <div className="flex items-center justify-between mb-2">
                   <CardTitle className="text-sm">{rec.title}</CardTitle>
                   <Badge>{rec.confidence}% confiança</Badge>
