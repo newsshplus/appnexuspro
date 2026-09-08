@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
+import { BrowserRouter, Route, Routes, Navigate, Outlet } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -18,6 +18,8 @@ import LoginPage from "./pages/LoginPage";
 import NotFound from "./pages/NotFound";
 import { Loader2 } from "lucide-react";
 import { useActivityLog } from "@/hooks/useActivityLog";
+import AppSidebar from "@/components/AppSidebar";
+import ProtectedLayout from "@/components/LayoutWithSidebar";
 import { WebViewManager } from "@/components/WebViewManager";
 import { HelpFab } from "@/components/help/HelpFab";
 import { ChunkErrorBoundary } from "@/components/ChunkErrorBoundary";
@@ -103,10 +105,12 @@ const AppRoutes = () => (
 
         <Route path="/admin" element={<ProtectedRoute><AdminPage /></ProtectedRoute>} />
         <Route path="/link/:linkId" element={<ProtectedRoute><CustomLinkPage /></ProtectedRoute>} />
-        <Route path="/ai-insights" element={<ProtectedRoute><AIInsightsPage /></ProtectedRoute>} />
-        <Route path="/whatsapp" element={<ProtectedRoute><WhatsAppPage /></ProtectedRoute>} />
-        <Route path="/whatsapp-inbox" element={<ProtectedRoute><WhatsAppInboxPage /></ProtectedRoute>} />
-        <Route path="/audit-tools" element={<ProtectedRoute><AuditToolsPage /></ProtectedRoute>} />
+        <Route element={<ProtectedLayout />}>
+          <Route path="/ai-insights" element={<AIInsightsPage />} />
+          <Route path="/whatsapp" element={<WhatsAppPage />} />
+          <Route path="/whatsapp-inbox" element={<WhatsAppInboxPage />} />
+          <Route path="/audit-tools" element={<AuditToolsPage />} />
+        </Route>
 
         {/* Dev-only: preview isolado de componentes */}
         <Route path="/dev/module-card-preview" element={<ProtectedRoute><ModuleCardPreview /></ProtectedRoute>} />

@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/use-toast";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { UserPlus, Shield, Users, Loader2, FolderTree, Link2, DollarSign, FileSpreadsheet, Save, Pencil, X, Check, KeyRound, Bell, BellRing, Activity, Truck, Plus, Trash2, Brain, Zap, HardDrive, Globe, RefreshCw, ShoppingBag, Euro, ExternalLink, Image, Layers } from "lucide-react";
+import { UserPlus, Shield, Users, Loader2, FolderTree, Link2, DollarSign, FileSpreadsheet, Save, Pencil, X, Check, KeyRound, Bell, BellRing, Activity, Truck, Plus, Trash2, Brain, Zap, HardDrive, Globe, RefreshCw, ShoppingBag, Euro, ExternalLink, Image, Layers, MessageSquare } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import AdminNotifications from "@/components/AdminNotifications";
 import ActivityLogPanel from "@/components/ActivityLogPanel";
@@ -18,6 +18,7 @@ import RepositorioFiscal from "@/components/RepositorioFiscal";
 import ColumnMappingPanel from "@/components/ColumnMappingPanel";
 import AlertRulesManager from "@/components/AlertRulesManager";
 import HealthCheck from "@/components/HealthCheck";
+import WhatsAppInboxesManager from "@/components/WhatsAppInboxesManager";
 import { getJsonCache, setJsonCache } from "@/lib/persistent-cache";
 
 const MENU_ITEMS = [
@@ -748,6 +749,9 @@ const AdminPage = () => {
               </TabsTrigger>
               <TabsTrigger value="cambio" className="gap-1.5 text-xs font-mono">
                 <Euro className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Câmbio</span>
+              </TabsTrigger>
+              <TabsTrigger value="whatsapp" className="gap-1.5 text-xs font-mono">
+                <MessageSquare className="w-3.5 h-3.5" /> <span className="hidden sm:inline">WhatsApp</span>
               </TabsTrigger>
               <TabsTrigger value="colunas" className="gap-1.5 text-xs font-mono">
                 <FileSpreadsheet className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Colunas</span>
@@ -1718,6 +1722,9 @@ const AdminPage = () => {
               </AnimatedCard>
             </TabsContent>
 
+            <TabsContent value="whatsapp">
+              <WhatsAppInboxesManager />
+            </TabsContent>
             <TabsContent value="colunas">
               <ColumnMappingPanel />
             </TabsContent>
