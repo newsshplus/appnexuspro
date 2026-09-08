@@ -37,6 +37,9 @@ const MENU_ITEMS = [
   { key: "/titulos-virais", label: "Títulos Virais" },
   { key: "/blog-vendas", label: "Blog & eBook" },
   { key: "/criativos", label: "Hub de Conteúdo" },
+  { key: "/ai-insights", label: "AI Insights" },
+  { key: "/whatsapp", label: "WhatsApp" },
+  { key: "/audit-tools", label: "Audit Tools" },
   { key: "/configuracoes", label: "Configurações" },
   { key: "can_upload", label: "📤 Upload/Importação" },
 ];

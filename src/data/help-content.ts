@@ -718,4 +718,71 @@ export const HELP_TOPICS: HelpTopic[] = [
     supportTip:
       "Sync automático é horário; se acabou de faturar, o botão 'Atualizar Tudo' força imediatamente.",
   },
+
+  // ─────────────────── NOVAS FUNCIONALIDADES (Feature Flags) ───────────────────
+  {
+    id: "feature-flags-ai-insights",
+    category: "IA & Conteúdo",
+    title: "AI Insights",
+    purpose:
+      "Painel avançado de IA que gera KPIs, diagnósticos e recomendações automáticas baseadas em seus dados de vendas e marketing.",
+    howTo:
+      "Admin → Configurações → Feature Flags → Ative 'AI Insights'. O painel aparece no menu principal.",
+    supportTip:
+      "Requer: Tokens de IA ativos. Dados sincronizados (planilha + Magento).",
+    steps: [
+      "Admin → Configurações → Feature Flags.",
+      "Ative o toggle 'AI Insights'.",
+      "Os tokens de IA devem estar renovados (Admin → Tokens de IA).",
+      "O painel aparece na sidebar como 'AI Insights'.",
+      "Use os filtros de período e KPI para explorar.",
+    ],
+    filters: ["Período (7/30/60 dias)", "KPI específico", "Vendedor"],
+    updates: "Recalculado a cada 1h + ao clicar em 'Atualizar Tudo'.",
+    routes: ["/ai-insights"],
+  },
+  {
+    id: "feature-flags-whatsapp",
+    category: "Alertas & Automação",
+    title: "WhatsApp Integration",
+    purpose:
+      "Canal de mensagens centralizado: recebimento via webhook, envio automático de notificações (pedidos, carrinhos abandonados) e bot de atendimento.",
+    howTo:
+      "Admin → Configurações → Feature Flags → Ative 'WhatsApp Integration'. Configure Evolution API em Conta → Integrações.",
+    supportTip:
+      "Para receber mensagens: webhook registrado no Evolution API. Para enviar: URL da API + token + instância (system_settings).",
+    steps: [
+      "Admin → Configurações → Feature Flags → Ative 'WhatsApp Integration'.",
+      "Admin → Integrações → Evolution API (URL, token, instância).",
+      "Webhook do Evolution aponta para: `/api/whatsapp-inbox?inbox={id}&secret={secret}`.",
+      "Mensagens chegam e são salvas em `whatsapp_conversations` + `whatsapp_messages`.",
+      "Notificações automáticas usam `send-whatsapp-cambio` e funções similares.",
+    ],
+    updates: "Webhook em tempo real. Notificações disparadas via edge functions.",
+    troubleshooting: [
+      { problem: "Não recebo mensagens no WhatsApp", solution: "Verifique webhook registrado no Evolution API. Confirme URL base + caminho `/api/whatsapp-inbox`." },
+      { problem: "Não consigo enviar mensagens", solution: "Confirme evolution_api_url, evolution_api_key e evolution_instance em system_settings." },
+    ],
+    routes: ["/whatsapp", "/conta?tab=integracao"],
+  },
+  {
+    id: "feature-flags-audit-tools",
+    category: "Alertas & Automação",
+    title: "Audit Tools",
+    purpose:
+      "Ferramentas de auditoria: logs de performance, histórico de chamadas de API, rastreamento de erros e diagnóstico de sincronização.",
+    howTo:
+      "Admin → Configurações → Feature Flags → Ative 'Audit Tools'. Acesse Admin → Audit Tools.",
+    supportTip:
+      "Use para investigar problemas: 'Por que não sincronizou?' 'Qual erro interrompeu o sync?'.",
+    steps: [
+      "Admin → Configurações → Feature Flags → Ative 'Audit Tools'.",
+      "Admin → Audit Tools → veja logs de sincronização, erros, chamadas de API.",
+      "Use filtros por período, usuário ou ação.",
+      "Exporte logs em CSV para análise externa.",
+    ],
+    filters: ["Período", "Tipo de evento (sync/error/api)", "Usuário", "Status (success/failed)"],
+    updates: "Logs gravados em tempo real. Retenção configurável via system_settings.",
+    routes: ["/admin?tab=audit"],
+  },
 ];
