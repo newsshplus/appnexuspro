@@ -48,6 +48,9 @@ const ConfiguracoesPage = () => {
     creativeMasterPrompt: "",
     creativeDefaultLanguage: "Português do Brasil",
     contentAiModel: "google/gemini-3-flash-preview",
+    enableAiInsights: false,
+    enableWhatsappIntegration: false,
+    enableAuditTools: false,
     promptSocialConsultant: "",
     promptIdeaToContent: "",
     promptDetailedGeneration: "",
@@ -81,6 +84,9 @@ const ConfiguracoesPage = () => {
           if (item.key === "prompt_credit_analysis") s.promptCreditAnalysis = item.value;
           if (item.key === "prompt_fiscal_sim") s.promptFiscalSim = item.value;
           if (item.key === "prompt_ncm_analysis") s.promptNcmAnalysis = item.value;
+          if (item.key === "enable_ai_insights") s.enableAiInsights = item.value === "true";
+          if (item.key === "enable_whatsapp_integration") s.enableWhatsappIntegration = item.value === "true";
+          if (item.key === "enable_audit_tools") s.enableAuditTools = item.value === "true";
         });
         setSettings(s);
       }
@@ -105,6 +111,9 @@ const ConfiguracoesPage = () => {
         { key: "prompt_credit_analysis", value: settings.promptCreditAnalysis },
         { key: "prompt_fiscal_sim", value: settings.promptFiscalSim },
         { key: "prompt_ncm_analysis", value: settings.promptNcmAnalysis },
+        { key: "enable_ai_insights", value: settings.enableAiInsights.toString() },
+        { key: "enable_whatsapp_integration", value: settings.enableWhatsappIntegration.toString() },
+        { key: "enable_audit_tools", value: settings.enableAuditTools.toString() },
       ];
 
       for (const s of settingsToSave) {
@@ -155,6 +164,7 @@ const ConfiguracoesPage = () => {
     { key: "geral", label: "Geral", icon: <Settings className="w-4 h-4" /> },
     { key: "seguranca", label: "Segurança", icon: <KeyRound className="w-4 h-4" /> },
     { key: "integracoes", label: "Integrações", icon: <Database className="w-4 h-4" /> },
+    { key: "feature-flags", label: "Feature Flags", icon: <BrainCircuit className="w-4 h-4" /> },
     { key: "notificacoes", label: "Notificações", icon: <Bell className="w-4 h-4" /> },
     { key: "fiscal", label: "Fiscal", icon: <Shield className="w-4 h-4" /> },
     { key: "aparencia", label: "Aparência", icon: <Palette className="w-4 h-4" /> },
@@ -298,6 +308,37 @@ const ConfiguracoesPage = () => {
                         <Toggle checked={settings[item.key]} onChange={(v) => setSettings({ ...settings, [item.key]: v })} />
                       </div>
                     ))}
+                  </div>
+                </AnimatedCard>
+              )}
+
+              {activeTab === "feature-flags" && (
+                <AnimatedCard delay={0.1} hover={false} className="rounded-lg border border-border bg-card p-6">
+                  <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-6 flex items-center gap-2">
+                    <BrainCircuit className="w-4 h-4 text-primary" /> Feature Flags
+                  </h3>
+                  <div className="space-y-4 max-w-lg">
+                    <div className="flex items-center justify-between p-4 rounded-lg bg-secondary/50 border border-border">
+                      <div>
+                        <p className="text-sm font-bold text-foreground">AI Insights</p>
+                        <p className="text-[10px] text-muted-foreground">Habilita o painel avançado de IA, KPIs e recomendações automáticas</p>
+                      </div>
+                      <Toggle checked={settings.enableAiInsights} onChange={(v) => setSettings({ ...settings, enableAiInsights: v })} />
+                    </div>
+                    <div className="flex items-center justify-between p-4 rounded-lg bg-secondary/50 border border-border">
+                      <div>
+                        <p className="text-sm font-bold text-foreground">WhatsApp Integration</p>
+                        <p className="text-[10px] text-muted-foreground">Ativa canais de mensagens, notificações e automação via WhatsApp</p>
+                      </div>
+                      <Toggle checked={settings.enableWhatsappIntegration} onChange={(v) => setSettings({ ...settings, enableWhatsappIntegration: v })} />
+                    </div>
+                    <div className="flex items-center justify-between p-4 rounded-lg bg-secondary/50 border border-border">
+                      <div>
+                        <p className="text-sm font-bold text-foreground">Audit Tools</p>
+                        <p className="text-[10px] text-muted-foreground">Habilita ferramentas de auditoria e logs de performance</p>
+                      </div>
+                      <Toggle checked={settings.enableAuditTools} onChange={(v) => setSettings({ ...settings, enableAuditTools: v })} />
+                    </div>
                   </div>
                 </AnimatedCard>
               )}

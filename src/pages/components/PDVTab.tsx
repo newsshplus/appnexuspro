@@ -53,9 +53,9 @@ interface PDVTabProps {
   marginThreshold: number;
   setMarginThreshold: (v: number) => void;
   costBySku: Record<string, number>;
-  setCostBySku: (v: Record<string, number>) => void;
+  setCostBySku: (v: Record<string, number> | ((prev: Record<string, number>) => Record<string, number>)) => void;
   loadingCost: Record<string, boolean>;
-  setLoadingCost: (v: Record<string, boolean>) => void;
+  setLoadingCost: (v: Record<string, boolean> | ((prev: Record<string, boolean>) => Record<string, boolean>)) => void;
   checkoutLoading: boolean;
   setCheckoutLoading: (v: boolean) => void;
   checkoutResult: { checkout_url?: string; total_value?: number } | null;
@@ -90,7 +90,6 @@ export function PDVTab({
   formatCurrency,
   parseLocalizedNumber,
   applyVistaDiscount,
-  fiscalMap,
   toast,
 }: PDVTabProps) {
   const [searchTerm, setSearchTerm] = useState("");
@@ -248,8 +247,8 @@ export function PDVTab({
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
                 <Input
                   placeholder="Buscar por Nome ou SKU..."
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && searchProducts(e.target.value)}
+                  onChange={(e) => setSearchTerm((e.target as HTMLInputElement).value)}
+                  onKeyDown={(e) => e.key === 'Enter' && searchProducts((e.target as HTMLInputElement).value)}
                   disabled={loadingSearch}
                   className="pl-9"
                 />
@@ -348,7 +347,8 @@ export function PDVTab({
                         </div>
                       </div>
                     );
-                  })}
+                  })
+                )}
               </div>
             </div>
 

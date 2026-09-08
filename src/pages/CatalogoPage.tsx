@@ -261,7 +261,7 @@ const CatalogoPage = () => {
       <AnimatedPage>
         <DashboardHeader title="Catálogo & PDV Tools" subtitle="Google Feed × CDItem × TIPI NESH — Cruzamento triplo + 5 Ferramentas PDV Gratuitas" />
 
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full">
           <TabsList className="grid w-full grid-cols-4">
             <TabsTrigger value="catalogo"><Package className="w-4 h-4 mr-1.5" /> Catálogo</TabsTrigger>
             <TabsTrigger value="pdv"><Send className="w-4 h-4 mr-1.5" /> PDV / Venda</TabsTrigger>
