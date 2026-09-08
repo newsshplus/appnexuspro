@@ -31,6 +31,10 @@ const FiscalPage = lazy(() => import("./pages/FiscalPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 const CustomLinkPage = lazy(() => import("./pages/CustomLinkPage"));
 const CatalogAIPage = lazy(() => import("./pages/CatalogAIPage"));
+const AIInsightsPage = lazy(() => import("./pages/AIInsightsPage"));
+const WhatsAppPage = lazy(() => import("./pages/WhatsAppPage"));
+const WhatsAppInboxPage = lazy(() => import("./pages/WhatsAppInboxPage"));
+const AuditToolsPage = lazy(() => import("./pages/AuditToolsPage"));
 
 // Dev-only preview (revisão visual isolada)
 const ModuleCardPreview = lazy(() => import("./pages/dev/ModuleCardPreview"));
@@ -99,6 +103,10 @@ const AppRoutes = () => (
 
         <Route path="/admin" element={<ProtectedRoute><AdminPage /></ProtectedRoute>} />
         <Route path="/link/:linkId" element={<ProtectedRoute><CustomLinkPage /></ProtectedRoute>} />
+        <Route path="/ai-insights" element={<ProtectedRoute><AIInsightsPage /></ProtectedRoute>} />
+        <Route path="/whatsapp" element={<ProtectedRoute><WhatsAppPage /></ProtectedRoute>} />
+        <Route path="/whatsapp-inbox" element={<ProtectedRoute><WhatsAppInboxPage /></ProtectedRoute>} />
+        <Route path="/audit-tools" element={<ProtectedRoute><AuditToolsPage /></ProtectedRoute>} />
 
         {/* Dev-only: preview isolado de componentes */}
         <Route path="/dev/module-card-preview" element={<ProtectedRoute><ModuleCardPreview /></ProtectedRoute>} />

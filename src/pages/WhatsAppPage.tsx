@@ -135,9 +135,9 @@ const WhatsAppPage = () => {
               <MessageSquare className="w-6 h-6" />
               <span>Enviar Notificação</span>
             </Button>
-            <Button variant="outline" className="h-20 flex flex-col items-center justify-center gap-2">
+            <Button variant="outline" className="h-20 flex flex-col items-center justify-center gap-2" onClick={() => window.location.href = "/whatsapp-inbox"}>
               <CheckCircle className="w-6 h-6" />
-              <span>Ver Mensagens</span>
+              <span>Abrir Caixa de Entrada</span>
             </Button>
           </div>
         </div>
