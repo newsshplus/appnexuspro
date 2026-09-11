@@ -707,12 +707,12 @@ const MetasPage = () => {
         const weekMeta = goal.meta_semanal || 0;
         const weekPct = weekMeta > 0 ? Math.round((weekReal / weekMeta) * 100) : 0;
 
-        const commissionMatch = commissionRates.find(
+        const commissionMatch = commissions.find(
           (comm) =>
             comm.vendedor === goal.vendedor &&
             (comm.canal || "").trim().toLowerCase() === normalizedCanal,
         );
-        const defaultCommission = commissionRates.find(
+        const defaultCommission = commissions.find(
           (comm) => comm.vendedor === goal.vendedor && !(comm.canal || "").trim()
         );
         const comm = commissionMatch || defaultCommission || null;
@@ -735,7 +735,7 @@ const MetasPage = () => {
         };
       })
       .sort((a, b) => b.pct - a.pct);
-  }, [filteredRankingGoals, rankingVendasFiltered, commissionRates, rankingYear, rankingMonth]);
+  }, [filteredRankingGoals, rankingVendasFiltered, commissions, rankingYear, rankingMonth]);
 
   return (
     <div className="p-3 sm:p-6 lg:p-8">
@@ -1120,12 +1120,13 @@ const MetasPage = () => {
               {isAdmin && !bulkEditing && (
                 <AnimatedCard delay={0.15} hover={false} className="rounded-xl border border-border bg-card p-6">
                   <CollectiveGoals 
-                    goals={goals} 
-                    commissions={commissions} 
+                    mes={selectedMonth}
+                    ano={selectedYear}
+                    canais={canais}
+                    vendedores={vendedoresDoMes}
+                    isAdmin={isAdmin}
                     realizadoPorVendedor={realizadoPorVendedor} 
                     realizadoPorVendedorCanal={realizadoPorVendedorCanal}
-                    selectedMonth={selectedMonth} 
-                    selectedYear={selectedYear} 
                   />
                 </AnimatedCard>
               )}
