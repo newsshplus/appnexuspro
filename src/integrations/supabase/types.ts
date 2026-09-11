@@ -2329,7 +2329,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      has_role: { Args: { role_name: string }; Returns: boolean }
     }
     Enums: {
       app_role: "admin" | "seller" | "user"
