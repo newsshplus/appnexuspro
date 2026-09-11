@@ -45,7 +45,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (rolesError) throw rolesError;
 
       const admin = roles?.some(r => r.role === "admin") || false;
-      const financeiro = roles?.some(r => r.role === "financeiro") || false;
+      const financeiro = roles?.some(r => (r.role as string) === "financeiro") || false;
       setIsAdmin(admin);
       setIsFinanceiro(financeiro);
 
