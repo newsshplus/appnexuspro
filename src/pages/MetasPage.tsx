@@ -1120,12 +1120,13 @@ const MetasPage = () => {
               {isAdmin && !bulkEditing && (
                 <AnimatedCard delay={0.15} hover={false} className="rounded-xl border border-border bg-card p-6">
                   <CollectiveGoals 
-                    goals={goals} 
-                    commissions={commissions} 
+                    mes={selectedMonth}
+                    ano={selectedYear}
+                    canais={canais}
+                    vendedores={vendedoresDoMes}
+                    isAdmin={isAdmin}
                     realizadoPorVendedor={realizadoPorVendedor} 
                     realizadoPorVendedorCanal={realizadoPorVendedorCanal}
-                    selectedMonth={selectedMonth} 
-                    selectedYear={selectedYear} 
                   />
                 </AnimatedCard>
               )}
