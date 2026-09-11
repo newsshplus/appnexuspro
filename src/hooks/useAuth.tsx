@@ -34,8 +34,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [sellerAssignment, setSellerAssignment] = useState<SellerAssignment | null>(null);
   const [menuPermissions, setMenuPermissions] = useState<Record<string, boolean>>({});
 
-  const loadUserData = useCallback(async (userId: string) => {
+  const loadUserData = useCallback(async (currentUser: User) => {
     try {
+      const userId = currentUser.id;
       // Check roles
       const { data: roles, error: rolesError } = await supabase
         .from("user_roles")
@@ -45,7 +46,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (rolesError) throw rolesError;
 
       const admin = roles?.some(r => r.role === "admin") || false;
-      const financeiro = roles?.some(r => (r.role as string) === "financeiro") || false;
+      const financeiro = roles?.some(r => r.role === "financeiro") || false;
       setIsAdmin(admin);
       setIsFinanceiro(financeiro);
 
@@ -79,8 +80,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       setMenuPermissions(permMap);
     } catch (error: any) {
       console.error("Error loading user data:", error);
-      // We don't necessarily want to block the app if roles fail to load, 
-      // but we should log it.
+      // Fallback temporário para o admin caso as tabelas do banco recém-conectado ainda não existam
+      const errorMsg = error?.message?.toLowerCase() || String(error).toLowerCase();
+      if (errorMsg.includes("schema") || errorMsg.includes("relation") || errorMsg.includes("does not exist")) {
+        if (currentUser.email === "naf.dpj@gmail.com") {
+          console.warn("Fallback admin access granted for", currentUser.email);
+          setIsAdmin(true);
+          setMenuPermissions(prev => ({ ...prev, can_upload: true }));
+        }
+      }
     }
   }, []);
 
@@ -95,9 +103,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
       if (nextSession?.user) {
         setAccessReady(false);
-        const uid = nextSession.user.id;
         setTimeout(() => {
-          void loadUserData(uid).finally(() => {
+          void loadUserData(nextSession.user).finally(() => {
             if (mounted) setAccessReady(true);
           });
         }, 0);

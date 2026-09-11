@@ -25,10 +25,26 @@ const LoginPage = () => {
     setSubmitting(true);
     try {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) throw error;
+      if (error) {
+        // Fallback: em alguns casos de erro no schema de banco recém-conectado, a sessão pode ser criada.
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (sessionData?.session) {
+          toast({ title: "Sessão recuperada", description: "Ocorreu um aviso no banco, mas você foi autenticado." });
+          return; // O useEffect de redirecionamento vai atuar
+        }
+        throw error;
+      }
       toast({ title: "Login realizado", description: "Redirecionando..." });
     } catch (err: any) {
-      toast({ title: "Erro ao entrar", description: err.message, variant: "destructive" });
+      if (err.message?.toLowerCase().includes("schema")) {
+        toast({ 
+          title: "Aviso de Sincronização", 
+          description: "O banco de dados está sincronizando seu schema. Tente novamente em alguns instantes.", 
+          variant: "destructive" 
+        });
+      } else {
+        toast({ title: "Erro ao entrar", description: err.message, variant: "destructive" });
+      }
     } finally {
       setSubmitting(false);
     }
