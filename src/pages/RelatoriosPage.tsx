@@ -5,7 +5,10 @@ import { format, startOfMonth, endOfMonth } from "date-fns";
 
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
-import { supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "@/integrations/supabase/client";
+import { supabase } from "@/integrations/supabase/client";
+
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 import { useSalesFilter } from "@/hooks/useSalesFilter";
 import { useAuth } from "@/hooks/useAuth";
 import { useAiTokens } from "@/hooks/useAiTokens";
