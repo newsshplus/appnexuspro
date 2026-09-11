@@ -1,8 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 
-export const SUPABASE_URL = "https://gonjjnkolsqudazdnqvz.supabase.co";
-export const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_cWLMdsbysxMg-ObAVvAOeg_yF9ue1GL";
-
+const supabaseUrl = "https://gonjjnkolsqudazdnqvz.supabase.co";
+const supabasePublishableKey = "sb_publishable_cWLMdsbysxMg-ObAVvAOeg_yF9ue1GL";
 const memory = new Map<string, string>();
 const resilientStorage = {
   getItem(key: string) {
@@ -16,7 +15,7 @@ const resilientStorage = {
   },
 };
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
   auth: {
     storage: resilientStorage,
     persistSession: true,
