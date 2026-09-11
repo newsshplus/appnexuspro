@@ -252,7 +252,7 @@ const AdminPage = () => {
         const permMap: Record<string, boolean> = {};
         userPerms.forEach(up => { permMap[up.menu_key] = up.allowed; });
         const role = userRoles.find(r => r.role === "admin") ? "admin"
-          : userRoles.find(r => r.role === "financeiro") ? "financeiro" : "user";
+          : userRoles.find(r => (r.role as string) === "financeiro") ? "financeiro" : "user";
         return {
           id: p.id,
           email: p.email || "",

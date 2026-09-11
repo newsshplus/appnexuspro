@@ -23,7 +23,7 @@ export function useAiTokens() {
     try {
       // Call refresh function to auto-reset if new month (ignore if function doesn't exist)
       try {
-        await supabase.rpc("refresh_ai_tokens", { p_user_id: user.id });
+        await (supabase.rpc as any)("refresh_ai_tokens", { p_user_id: user.id });
       } catch (rpcErr: any) {
         // Function may not exist or fail with 403 - log but don't block token loading
         if (rpcErr?.message && !rpcErr.message.includes("403")) {
@@ -91,7 +91,7 @@ export function useAiTokens() {
 
     // Refresh first (ignore errors - table may be fine even if RPC fails)
     try {
-      await supabase.rpc("refresh_ai_tokens", { p_user_id: user.id });
+      await (supabase.rpc as any)("refresh_ai_tokens", { p_user_id: user.id });
     } catch (rpcErr: any) {
       if (rpcErr?.message && !rpcErr.message.includes("403")) {
         console.warn("[useAiTokens] refresh_ai_tokens failed:", rpcErr.message);
