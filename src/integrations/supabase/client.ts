@@ -1,24 +1,26 @@
-import { createClient } from '@supabase/supabase-js';
-import type { Database } from './types';
-import { brokeredPreviewStorage } from './previewAuthStorage';
+import { createClient } from "@supabase/supabase-js";
 
-// These environment variables are automatically provided by the Lovable platform
-// to point to the Supabase instance connected to this project.
-const url = import.meta.env.VITE_SUPABASE_URL;
-const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+export const SUPABASE_URL = "https://gonjjnkolsqudazdnqvz.supabase.co";
+export const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_cWLMdsbysxMg-ObAVvAOeg_yF9ue1GL";
 
-if (!url || !key) {
-  console.error("Supabase credentials missing. Check environment variables.");
-}
+const memory = new Map<string, string>();
+const resilientStorage = {
+  getItem(key: string) {
+    try { return window.localStorage.getItem(key); } catch { return memory.get(key) ?? null; }
+  },
+  setItem(key: string, value: string) {
+    try { window.localStorage.setItem(key, value); } catch { memory.set(key, value); }
+  },
+  removeItem(key: string) {
+    try { window.localStorage.removeItem(key); } catch { memory.delete(key); }
+  },
+};
 
-export const SUPABASE_URL = url || "";
-export const SUPABASE_PUBLISHABLE_KEY = key || "";
-
-// Standard Supabase client instance
-export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: {
-    storage: brokeredPreviewStorage(),
+    storage: resilientStorage,
     persistSession: true,
     autoRefreshToken: true,
-  }
+    detectSessionInUrl: true,
+  },
 });
