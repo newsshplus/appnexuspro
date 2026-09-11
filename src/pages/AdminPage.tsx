@@ -397,26 +397,33 @@ const AdminPage = () => {
   const handleSaveSettings = async () => {
     setSavingSettings(true);
     try {
-      await Promise.all([
-        (supabase as any).from("system_settings").upsert({ key: "sheets_url", value: sheetsUrl, updated_at: new Date().toISOString() }, { onConflict: "key" }),
-        (supabase as any).from("system_settings").upsert({ key: "sheets_gid", value: sheetsGid, updated_at: new Date().toISOString() }, { onConflict: "key" }),
-        (supabase as any).from("system_settings").upsert({ key: "ai_model", value: aiModel, updated_at: new Date().toISOString() }, { onConflict: "key" }),
-        (supabase as any).from("system_settings").upsert({ key: "ai_image_model", value: aiImageModel, updated_at: new Date().toISOString() }, { onConflict: "key" }),
-        (supabase as any).from("system_settings").upsert({ key: "score_ai_model", value: scoreAiModel, updated_at: new Date().toISOString() }, { onConflict: "key" }),
-        (supabase as any).from("system_settings").upsert({ key: "content_ai_model", value: contentAiModel, updated_at: new Date().toISOString() }, { onConflict: "key" }),
-        (supabase as any).from("system_settings").upsert({ key: "monitor_ai_model", value: monitorAiModel, updated_at: new Date().toISOString() }, { onConflict: "key" }),
-        ...Object.entries(aiKeys).map(([k, v]) =>
-          (supabase as any).from("system_settings").upsert({ key: k, value: v, updated_at: new Date().toISOString() }, { onConflict: "key" })
-        ),
-        (supabase as any).from("system_settings").upsert({ key: "google_feed_url", value: googleFeedUrl, updated_at: new Date().toISOString() }, { onConflict: "key" }),
-        (supabase as any).from("system_settings").upsert({ key: "google_feed_url", value: googleFeedUrl, updated_at: new Date().toISOString() }, { onConflict: "key" }),
-        (supabase as any).from("system_settings").upsert({ key: "magento_url", value: magentoUrl, updated_at: new Date().toISOString() }, { onConflict: "key" }),
-        (supabase as any).from("system_settings").upsert({ key: "magento_consumer_key", value: magentoConsumerKey, updated_at: new Date().toISOString() }, { onConflict: "key" }),
-        (supabase as any).from("system_settings").upsert({ key: "magento_consumer_secret", value: magentoConsumerSecret, updated_at: new Date().toISOString() }, { onConflict: "key" }),
-        (supabase as any).from("system_settings").upsert({ key: "magento_access_token", value: magentoAccessToken, updated_at: new Date().toISOString() }, { onConflict: "key" }),
-        (supabase as any).from("system_settings").upsert({ key: "magento_username", value: magentoUsername, updated_at: new Date().toISOString() }, { onConflict: "key" }),
-        (supabase as any).from("system_settings").upsert({ key: "magento_password", value: magentoPassword, updated_at: new Date().toISOString() }, { onConflict: "key" }),
-      ]);
+      localStorage.setItem("relatorios_sheets_url", sheetsUrl);
+      localStorage.setItem("relatorios_sheets_gid", sheetsGid);
+
+      const updates = [
+        { key: "sheets_url", value: sheetsUrl, updated_at: new Date().toISOString() },
+        { key: "sheets_gid", value: sheetsGid, updated_at: new Date().toISOString() },
+        { key: "ai_model", value: aiModel, updated_at: new Date().toISOString() },
+        { key: "ai_image_model", value: aiImageModel, updated_at: new Date().toISOString() },
+        { key: "score_ai_model", value: scoreAiModel, updated_at: new Date().toISOString() },
+        { key: "content_ai_model", value: contentAiModel, updated_at: new Date().toISOString() },
+        { key: "monitor_ai_model", value: monitorAiModel, updated_at: new Date().toISOString() },
+        { key: "google_feed_url", value: googleFeedUrl, updated_at: new Date().toISOString() },
+        { key: "magento_url", value: magentoUrl, updated_at: new Date().toISOString() },
+        { key: "magento_consumer_key", value: magentoConsumerKey, updated_at: new Date().toISOString() },
+        { key: "magento_consumer_secret", value: magentoConsumerSecret, updated_at: new Date().toISOString() },
+        { key: "magento_access_token", value: magentoAccessToken, updated_at: new Date().toISOString() },
+        { key: "magento_username", value: magentoUsername, updated_at: new Date().toISOString() },
+        { key: "magento_password", value: magentoPassword, updated_at: new Date().toISOString() },
+      ];
+      
+      Object.entries(aiKeys).forEach(([k, v]) => {
+        updates.push({ key: k, value: v, updated_at: new Date().toISOString() });
+      });
+
+      const { error } = await (supabase as any).from("system_settings").upsert(updates, { onConflict: "key" });
+      if (error) throw error;
+      
       toast({ title: "Configuração salva", description: "Configurações atualizadas." });
     } catch (err: any) {
       toast({ title: "Erro", description: err.message, variant: "destructive" });

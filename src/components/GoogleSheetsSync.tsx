@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { AnimatedCard } from "./AnimatedComponents";
 import { Link2, Loader2, CheckCircle, AlertCircle, FileSpreadsheet } from "lucide-react";
 import { sheetUrlToCsv, fetchSheetData, type SalesRow } from "@/lib/google-sheets";
@@ -16,7 +16,17 @@ const GoogleSheetsSync = ({ onDataLoaded }: GoogleSheetsSyncProps) => {
   const [errorMsg, setErrorMsg] = useState("");
   const [mappedCols, setMappedCols] = useState<string[]>([]);
 
+  useEffect(() => {
+    const savedUrl = localStorage.getItem("relatorios_sheets_url");
+    const savedGid = localStorage.getItem("relatorios_sheets_gid");
+    if (savedUrl) setUrl(savedUrl);
+    if (savedGid) setGid(savedGid);
+  }, []);
+
   const handleSync = async () => {
+    localStorage.setItem("relatorios_sheets_url", url);
+    localStorage.setItem("relatorios_sheets_gid", gid);
+
     const csvUrl = sheetUrlToCsv(url, gid);
     if (!csvUrl) {
       setStatus("error");
