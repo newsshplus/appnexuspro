@@ -37,7 +37,7 @@ export type Database = {
           assigned_seller_id?: string | null
           customer_email?: string | null
           customer_name?: string | null
-          id: string
+          id?: string
           is_returning?: boolean | null
           items?: Json | null
           items_count?: number | null
@@ -82,9 +82,9 @@ export type Database = {
         }
         Insert: {
           action: string
-          created_at: string
+          created_at?: string
           details?: string | null
-          id: string
+          id?: string
           page?: string | null
           user_id: string
         }
@@ -114,7 +114,7 @@ export type Database = {
           category?: string | null
           context_window?: number | null
           display_name?: string | null
-          id: string
+          id?: string
           is_active?: boolean | null
           is_free?: boolean | null
           last_verified_at?: string | null
@@ -147,11 +147,11 @@ export type Database = {
         }
         Insert: {
           analyses_per_day: number
-          created_at: string
-          id: string
+          created_at?: string
+          id?: string
           month: number
           tokens_remaining: number
-          updated_at: string
+          updated_at?: string
           user_id: string
           year: number
         }
@@ -184,15 +184,15 @@ export type Database = {
         Insert: {
           ativo: boolean
           configurado_por?: string | null
-          created_at: string
+          created_at?: string
           descricao?: string | null
           destinatario?: string | null
-          id: string
+          id?: string
           last_run_at?: string | null
           nome: string
           state: Json
           tipo: string
-          updated_at: string
+          updated_at?: string
         }
         Update: {
           ativo?: boolean
@@ -253,8 +253,8 @@ export type Database = {
         Insert: {
           ano: number
           canal: string
-          created_at: string
-          id: string
+          created_at?: string
+          id?: string
           membros: string[]
           mes: number
           meta_valor: number
@@ -264,7 +264,7 @@ export type Database = {
           tier_mode: string
           tier_start: number
           tier_top: number
-          updated_at: string
+          updated_at?: string
         }
         Update: {
           ano?: number
@@ -304,8 +304,8 @@ export type Database = {
         }
         Insert: {
           canal: string
-          created_at: string
-          id: string
+          created_at?: string
+          id?: string
           pct_bonus: number
           pct_media: number
           pct_start: number
@@ -360,17 +360,17 @@ export type Database = {
           ai_analysis?: string | null
           capital_social?: number | null
           company_name?: string | null
-          created_at: string
+          created_at?: string
           created_by: string
           document_number: string
           document_type: string
-          id: string
+          id?: string
           reclame_aqui_nota?: number | null
           reclame_aqui_total?: number | null
           score?: number | null
           situacao_cadastral?: string | null
           snapshot: Json
-          updated_at: string
+          updated_at?: string
           verdict: string
         }
         Update: {
@@ -416,17 +416,17 @@ export type Database = {
           attachments?: Json | null
           cnpj_data?: Json | null
           company_name?: string | null
-          created_at: string
+          created_at?: string
           document_number: string
           document_type: string
           entry_percentage?: number | null
-          id: string
+          id?: string
           installments?: number | null
           payment_method?: string | null
           requested_amount?: number | null
           risk_level?: string | null
           score?: number | null
-          updated_at: string
+          updated_at?: string
           user_id: string
         }
         Update: {
@@ -459,9 +459,9 @@ export type Database = {
           url: string
         }
         Insert: {
-          created_at: string
+          created_at?: string
           icon?: string | null
-          id: string
+          id?: string
           label: string
           sort_order?: number | null
           url: string
@@ -490,7 +490,7 @@ export type Database = {
         Insert: {
           accuracy_metric?: number | null
           estimated_out_of_stock_date?: string | null
-          id: string
+          id?: string
           last_analysis_at?: string | null
           lead_time_days?: number | null
           predicted_demand_next_30d?: number | null
@@ -528,14 +528,14 @@ export type Database = {
           access_token?: string | null
           consumer_key?: string | null
           consumer_secret?: string | null
-          created_at: string
-          id: string
+          created_at?: string
+          id?: string
           is_active?: boolean | null
           last_sync_at?: string | null
           lovable_store_id?: string | null
           platform: string
           store_url: string
-          updated_at: string
+          updated_at?: string
           user_id: string
         }
         Update: {
@@ -571,7 +571,7 @@ export type Database = {
         Insert: {
           created_at?: string | null
           forecast_days?: number | null
-          id: string
+          id?: string
           magento_api_password?: string | null
           magento_api_url?: string | null
           magento_api_username?: string | null
@@ -608,9 +608,9 @@ export type Database = {
           status: string
         }
         Insert: {
-          created_at: string
+          created_at?: string
           details?: Json | null
-          id: string
+          id?: string
           integration_id: string
           message?: string | null
           products_synced?: number | null
@@ -652,9 +652,9 @@ export type Database = {
           valor_vista: number | null
         }
         Insert: {
-          created_at: string
+          created_at?: string
           descricao: string
-          id: string
+          id?: string
           ipi_percent?: number | null
           ncm?: string | null
           sku: string
@@ -693,7 +693,7 @@ export type Database = {
         Insert: {
           cart_id?: string | null
           contacted?: boolean | null
-          id: string
+          id?: string
           reason?: string | null
           salesperson?: string | null
           status?: string | null
@@ -732,10 +732,10 @@ export type Database = {
           user_id: string
         }
         Insert: {
-          created_at: string
+          created_at?: string
           field_name: string
           freight_record_id: string
-          id: string
+          id?: string
           new_value?: string | null
           old_value?: string | null
           user_email: string
@@ -789,10 +789,10 @@ export type Database = {
           auditado_em?: string | null
           auditado_por?: string | null
           canal: string
-          created_at: string
+          created_at?: string
           data_emissao: string
           empresa: string
-          id: string
+          id?: string
           numero_conhecimento?: string | null
           numero_nf: string
           numero_pedido: string
@@ -800,7 +800,7 @@ export type Database = {
           peso_embalagem?: number | null
           tipo_frete?: string | null
           transportadora: string
-          updated_at: string
+          updated_at?: string
           valor_cotacao?: number | null
           valor_frete_cliente: number
           valor_pago_transportadora?: number | null
@@ -851,10 +851,10 @@ export type Database = {
         Insert: {
           availability?: string | null
           brand?: string | null
-          created_at: string
+          created_at?: string
           description?: string | null
           gtin?: string | null
-          id: string
+          id?: string
           image_link?: string | null
           link?: string | null
           price?: number | null
@@ -905,9 +905,9 @@ export type Database = {
         Insert: {
           batch_id: string
           cost_delta_brl: number
-          created_at: string
+          created_at?: string
           current_rate: number
-          id: string
+          id?: string
           last_sale_price_brl?: number | null
           margin_delta_pct?: number | null
           new_cost_brl: number
@@ -946,7 +946,7 @@ export type Database = {
         }
         Insert: {
           default_profit_margin_pct?: number | null
-          id: string
+          id?: string
           updated_at?: string | null
         }
         Update: {
@@ -979,7 +979,7 @@ export type Database = {
           customer_email?: string | null
           customer_name?: string | null
           customer_phone?: string | null
-          id: string
+          id?: string
           items: Json
           quote_id: string
           recovered_at?: string | null
@@ -1026,7 +1026,7 @@ export type Database = {
           competitor_price?: number | null
           competitor_url?: string | null
           created_at?: string | null
-          id: string
+          id?: string
           last_check_at?: string | null
           our_price?: number | null
           product_name?: string | null
@@ -1063,7 +1063,7 @@ export type Database = {
           coupon_code: string
           created_at?: string | null
           discount_amount?: number | null
-          id: string
+          id?: string
           last_used_at?: string | null
           report_date?: string | null
           uses_count?: number | null
@@ -1089,7 +1089,7 @@ export type Database = {
           updated_at: string | null
         }
         Insert: {
-          id: string
+          id?: string
           is_in_stock?: boolean | null
           product_name?: string | null
           qty?: number | null
@@ -1114,7 +1114,7 @@ export type Database = {
           stock_qty: number
         }
         Insert: {
-          id: string
+          id?: string
           recorded_at?: string | null
           sku: string
           stock_qty: number
@@ -1143,7 +1143,7 @@ export type Database = {
         Insert: {
           base_cost?: number | null
           created_at?: string | null
-          id: string
+          id?: string
           magento_item_id: string
           name: string
           order_id?: string | null
@@ -1206,7 +1206,7 @@ export type Database = {
           customer_name?: string | null
           customer_note?: string | null
           discount_amount?: number | null
-          id: string
+          id?: string
           increment_id: string
           magento_order_id: string
           order_date: string
@@ -1257,7 +1257,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string | null
-          id: string
+          id?: string
           name?: string | null
           profit?: number | null
           report_date: string
@@ -1292,7 +1292,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string | null
-          id: string
+          id?: string
           last_search_at?: string | null
           report_date?: string | null
           results_count?: number | null
@@ -1351,11 +1351,11 @@ export type Database = {
         Insert: {
           ano_ato?: string | null
           codigo: string
-          created_at: string
+          created_at?: string
           data_fim?: string | null
           data_inicio?: string | null
           descricao: string
-          id: string
+          id?: string
           numero_ato?: string | null
           tipo_ato?: string | null
         }
@@ -1380,7 +1380,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
-          id: string
+          id?: string
           notification_id: string
           read_at: string
           user_id: string
@@ -1408,7 +1408,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
-          id: string
+          id?: string
           notification_id: string
           user_id: string
         }
@@ -1437,8 +1437,8 @@ export type Database = {
           title: string
         }
         Insert: {
-          created_at: string
-          id: string
+          created_at?: string
+          id?: string
           message: string
           sender_id: string
           target_type: string
@@ -1626,11 +1626,11 @@ export type Database = {
           updated_at: string
         }
         Insert: {
-          created_at: string
+          created_at?: string
           display_name?: string | null
           email?: string | null
           full_name?: string | null
-          id: string
+          id?: string
           updated_at?: string
         }
         Update: {
@@ -1663,7 +1663,7 @@ export type Database = {
         Insert: {
           created_at?: string | null
           exchange_rate_brl?: number | null
-          id: string
+          id?: string
           product_name?: string | null
           purchase_date: string
           quantity_bought: number
@@ -1713,9 +1713,9 @@ export type Database = {
           company_query: string
           company_slug?: string | null
           complaints?: Json | null
-          created_at: string
+          created_at?: string
           fetched_at: string
-          id: string
+          id?: string
           raw_meta?: Json | null
           source: string
           stats?: Json | null
@@ -1749,7 +1749,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string | null
-          id: string
+          id?: string
           product_name?: string | null
           quantity_sold: number
           sale_date: string
@@ -1805,14 +1805,14 @@ export type Database = {
           categoria?: string | null
           cidade?: string | null
           cliente: string
-          created_at: string
+          created_at?: string
           data_pedido: string
           descricao: string
           empresa?: string | null
           estado?: string | null
           forma_pagto?: string | null
           icms_uf_destino?: number | null
-          id: string
+          id?: string
           matriz_filial?: string | null
           nome_cliente?: string | null
           numero_pedido: string
@@ -1873,7 +1873,7 @@ export type Database = {
           validated_by_name: string | null
         }
         Insert: {
-          id: string
+          id?: string
           note?: string | null
           numero_pedido: string
           validated_at: string
@@ -1902,8 +1902,8 @@ export type Database = {
         }
         Insert: {
           category_id?: string | null
-          created_at: string
-          id: string
+          created_at?: string
+          id?: string
           seller_name: string
           user_id: string
         }
@@ -1931,8 +1931,8 @@ export type Database = {
           name: string
         }
         Insert: {
-          created_at: string
-          id: string
+          created_at?: string
+          id?: string
           name: string
         }
         Update: {
@@ -1951,8 +1951,8 @@ export type Database = {
         }
         Insert: {
           coupon_code: string
-          created_at: string
-          id: string
+          created_at?: string
+          id?: string
           seller_name: string
         }
         Update: {
@@ -1979,8 +1979,8 @@ export type Database = {
           ano: number
           bonus_semanal: number
           canal: string
-          created_at: string
-          id: string
+          created_at?: string
+          id?: string
           mes: number
           meta_semanal: number
           meta_valor: number
@@ -2007,7 +2007,7 @@ export type Database = {
         }
         Insert: {
           key: string
-          updated_at: string
+          updated_at?: string
           value: string
         }
         Update: {
@@ -2029,11 +2029,11 @@ export type Database = {
           old_aliquota: string | null
         }
         Insert: {
-          created_at: string
+          created_at?: string
           descricao?: string | null
           detected_at: string
           ex?: string | null
-          id: string
+          id?: string
           ncm: string
           new_aliquota: string
           old_aliquota?: string | null
@@ -2061,10 +2061,10 @@ export type Database = {
         }
         Insert: {
           aliquota?: string | null
-          created_at: string
+          created_at?: string
           descricao: string
           ex?: string | null
-          id: string
+          id?: string
           ncm: string
         }
         Update: {
@@ -2084,8 +2084,8 @@ export type Database = {
           nome: string
         }
         Insert: {
-          created_at: string
-          id: string
+          created_at?: string
+          id?: string
           nome: string
         }
         Update: {
@@ -2104,7 +2104,7 @@ export type Database = {
         }
         Insert: {
           allowed: boolean
-          id: string
+          id?: string
           menu_key: string
           user_id: string
         }
@@ -2124,8 +2124,8 @@ export type Database = {
           user_id: string
         }
         Insert: {
-          created_at: string
-          id: string
+          created_at?: string
+          id?: string
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
@@ -2157,7 +2157,7 @@ export type Database = {
           contact_name?: string | null
           contact_phone: string
           created_at?: string | null
-          id: string
+          id?: string
           inbox_id: string
           last_message_at?: string | null
           last_message_preview?: string | null
@@ -2201,7 +2201,7 @@ export type Database = {
         Insert: {
           can_read?: boolean | null
           can_send?: boolean | null
-          id: string
+          id?: string
           inbox_id: string
           user_id: string
         }
@@ -2241,7 +2241,7 @@ export type Database = {
           created_at?: string | null
           evolution_api_key: string
           evolution_api_url: string
-          id: string
+          id?: string
           instance_name: string
           name: string
           organization_id: string
@@ -2287,7 +2287,7 @@ export type Database = {
           created_at?: string | null
           direction: string
           external_message_id?: string | null
-          id: string
+          id?: string
           inbox_id: string
           media_type?: string | null
           media_url?: string | null
