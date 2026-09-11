@@ -1,10 +1,1 @@
-project_id = "gonjjnkolsqudazdnqvz"
-
-[functions.analyze-sales]
-verify_jwt = false
-
-[functions.magento-products]
-verify_jwt = false
-
-[functions.fetch-google-feed]
-verify_jwt = false
+project_id = "sgkzuwlzgzzvgrdrfbap"
