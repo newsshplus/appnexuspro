@@ -4,7 +4,7 @@ import { Link2, Loader2, CheckCircle, AlertCircle, FileSpreadsheet } from "lucid
 import { sheetUrlToCsv, fetchSheetData, type SalesRow } from "@/lib/google-sheets";
 
 interface GoogleSheetsSyncProps {
-  onDataLoaded: (data: SalesRow[]) => void;
+  onDataLoaded: (data: SalesRow[]) => Promise<void> | void;
 }
 
 const GoogleSheetsSync = ({ onDataLoaded }: GoogleSheetsSyncProps) => {
@@ -38,6 +38,10 @@ const GoogleSheetsSync = ({ onDataLoaded }: GoogleSheetsSyncProps) => {
     setErrorMsg("");
     try {
       const data = await fetchSheetData(csvUrl);
+      
+      // Aguarda o processamento real (salvamento no banco) antes de dar sucesso
+      await Promise.resolve(onDataLoaded(data));
+
       setRowCount(data.length);
       // Determine which columns were mapped
       const cols: string[] = [];
@@ -51,10 +55,9 @@ const GoogleSheetsSync = ({ onDataLoaded }: GoogleSheetsSyncProps) => {
       if (data[0]?.ncm) cols.push("NCM");
       setMappedCols(cols);
       setStatus("success");
-      onDataLoaded(data);
     } catch (e: any) {
       setStatus("error");
-      setErrorMsg(e.message || "Erro ao buscar dados da planilha.");
+      setErrorMsg(e.message || "Erro ao processar dados da planilha.");
     } finally {
       setLoading(false);
     }
@@ -106,7 +109,7 @@ const GoogleSheetsSync = ({ onDataLoaded }: GoogleSheetsSyncProps) => {
           <CheckCircle className="w-5 h-5 text-chart-up flex-shrink-0" />
           <div>
             <p className="text-sm text-foreground font-mono">
-              <span className="font-bold text-chart-up">{rowCount}</span> registros importados
+              <span className="font-bold text-chart-up">{rowCount}</span> registros processados
             </p>
             <p className="text-xs text-muted-foreground mt-0.5">
               Colunas mapeadas: {mappedCols.join(", ") || "Nenhuma"}
