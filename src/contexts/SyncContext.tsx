@@ -46,14 +46,19 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const updateProgress = useCallback((pct: number, processed = 0) => {
-    setSync(prev => ({ ...prev, progress: Math.min(99, pct), itemsProcessed: processed || prev.itemsProcessed }));
+    setSync(prev => ({
+      ...prev,
+      progress: Math.min(99, Math.max(prev.progress, pct)),
+      itemsProcessed: processed || prev.itemsProcessed,
+    }));
   }, []);
 
   const endSync = useCallback((_message?: string) => {
     setSync(prev => ({ ...prev, progress: 100 }));
+    // Increased timeout to 3s to avoid premature reset while data is still being written
     timerRef.current = setTimeout(() => {
       setSync(prev => ({ ...defaultSync, refreshKey: prev.refreshKey }));
-    }, 1500);
+    }, 3000);
   }, []);
 
   return (
