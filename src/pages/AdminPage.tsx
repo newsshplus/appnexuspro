@@ -61,6 +61,9 @@ interface Category {
   name: string;
 }
 
+type AiModelDef = { value: string; label: string; desc: string; provider: string; providerId: string; free: boolean; cost: string; useCases: string; supportsVision: boolean; recommendedForScore: boolean };
+type AiFeatureDef = { key: string; label: string; desc: string; icon: string; value: string; setter: (v: string) => void; requiresVision?: boolean; hint?: string };
+
 const AdminPage = () => {
   const { isAdmin } = useAuth();
   const [users, setUsers] = useState<UserRow[]>([]);
@@ -148,6 +151,7 @@ const AdminPage = () => {
 
   const [exchangeRates, setExchangeRates] = useState<any>(null);
   const [loadingRates, setLoadingRates] = useState(false);
+  const [dynamicModels, setDynamicModels] = useState<AiModelDef[]>([]);
 
   const fetchExchangeRates = useCallback(async () => {
     setLoadingRates(true);
@@ -165,6 +169,35 @@ const AdminPage = () => {
   useEffect(() => {
     fetchExchangeRates();
   }, [fetchExchangeRates]);
+
+  const loadGroqModels = useCallback(async (key: string) => {
+    if (!key) return;
+    try {
+      const res = await fetch("https://api.groq.com/openai/v1/models", {
+        headers: { Authorization: `Bearer ${key}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.data) {
+          const models: AiModelDef[] = data.data.map((m: any) => ({
+            value: `groq/${m.id}`,
+            label: `${m.id} (Groq API) ⚡`,
+            provider: "Groq",
+            providerId: "groq",
+            free: true,
+            cost: "Gratuito (API)",
+            desc: "Modelo dinâmico retornado pela API Groq",
+            useCases: "Geral",
+            supportsVision: m.id.toLowerCase().includes("vision"),
+            recommendedForScore: m.id.toLowerCase().includes("vision")
+          }));
+          setDynamicModels(models);
+        }
+      }
+    } catch (err) {
+      console.error("Erro ao buscar modelos da Groq API:", err);
+    }
+  }, []);
 
   const handleTestMagento = async () => {
     setTestingMagento(true);
@@ -198,10 +231,7 @@ const AdminPage = () => {
     { id: "a plataforma", name: "Google a plataforma (direto)", keyField: "gemini_api_key", icon: "💎", desc: "Acesso direto à API Google AI Studio", url: "https://aistudio.google.com/apikey" },
   ];
 
-  type AiModelDef = { value: string; label: string; desc: string; provider: string; providerId: string; free: boolean; cost: string; useCases: string; supportsVision: boolean; recommendedForScore: boolean };
-  type AiFeatureDef = { key: string; label: string; desc: string; icon: string; value: string; setter: (v: string) => void; requiresVision?: boolean; hint?: string };
-
-  const AI_MODELS: AiModelDef[] = [
+  const STATIC_AI_MODELS: AiModelDef[] = [
     { value: "groq/a plataforma/a plataformaoss-120b", label: "a plataformaOSS 120B (Groq) ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Excelente para texto e lógica", useCases: "Análises textuais e raciocínio", supportsVision: false, recommendedForScore: false },
     { value: "google/a plataforma-2.0-flash-exp", label: "a plataforma 2.0 Flash ⭐", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Padrão recomendado — ultra-rápido e com visão", useCases: "Score com PDFs/imagens, análises gerais", supportsVision: true, recommendedForScore: true },
     { value: "google/a plataforma-2.0-pro-exp-02-05", label: "a plataforma 2.0 Pro", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Mais forte para casos complexos com documentos", useCases: "Análises profundas e score detalhado", supportsVision: true, recommendedForScore: true },
@@ -225,6 +255,13 @@ const AdminPage = () => {
     { value: "x-ai/a plataforma-2-1212", label: "a plataforma 2", provider: "a plataforma", providerId: "a plataforma", free: false, cost: "Pago", desc: "Modelo premium com visão", useCases: "Análises complexas", supportsVision: true, recommendedForScore: true },
     { value: "x-ai/a plataforma-2-mini-1212", label: "a plataforma 2 Mini", provider: "a plataforma", providerId: "a plataforma", free: false, cost: "Pago", desc: "Versão compacta com visão", useCases: "Análises rápidas com imagens", supportsVision: true, recommendedForScore: true },
   ];
+
+  const AI_MODELS: AiModelDef[] = [...STATIC_AI_MODELS];
+  dynamicModels.forEach(dm => {
+    if (!AI_MODELS.find(sm => sm.value === dm.value)) {
+      AI_MODELS.push(dm);
+    }
+  });
 
   const AI_IMAGE_MODELS = [
     { value: "google/a plataforma-2.0-flash-exp", label: "a plataforma 2.0 Flash Image ⚡", provider: "Lovable Cloud", free: true, cost: "Gratuito", desc: "Rápido com qualidade pro — ideal para conteúdo" },
@@ -342,6 +379,7 @@ const AdminPage = () => {
       ]);
       if (data) {
         const keys: Record<string, string> = { groq_api_key: "", grok_api_key: "", openai_api_key: "", gemini_api_key: "", pexels_api_key: "", unsplash_api_key: "", pixabay_api_key: "", stability_api_key: "", scraper_api_key: "" };
+        let loadedGroqKey = "";
         data.forEach((s: any) => {
           if (s.key === "sheets_url") setSheetsUrl(s.value || "");
           if (s.key === "sheets_gid") setSheetsGid(s.value || "0");
@@ -350,8 +388,14 @@ const AdminPage = () => {
           if (s.key === "score_ai_model") setScoreAiModel(s.value || "groq/meta-a plataforma/a plataforma-4-maverick-17b-128e-instruct");
           if (s.key === "content_ai_model") setContentAiModel(s.value || "");
           if (s.key === "monitor_ai_model") setMonitorAiModel(s.value || "groq/a plataforma/a plataformaoss-120b");
-          if (["groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key", "pexels_api_key", "unsplash_api_key", "pixabay_api_key", "stability_api_key", "scraper_api_key"].includes(s.key)) keys[s.key] = s.value || "";
-          if (s.key === "groq_api_key_1") setGroqApiKey1(s.value || "");
+          if (["groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key", "pexels_api_key", "unsplash_api_key", "pixabay_api_key", "stability_api_key", "scraper_api_key"].includes(s.key)) {
+            keys[s.key] = s.value || "";
+            if (s.key === "groq_api_key" && s.value) loadedGroqKey = s.value;
+          }
+          if (s.key === "groq_api_key_1") {
+            setGroqApiKey1(s.value || "");
+            if (!loadedGroqKey && s.value) loadedGroqKey = s.value;
+          }
           if (s.key === "groq_api_key_2") setGroqApiKey2(s.value || "");
           if (s.key === "groq_api_key_3") setGroqApiKey3(s.value || "");
           if (s.key === "google_feed_url") setGoogleFeedUrl(s.value || "");
@@ -367,10 +411,13 @@ const AdminPage = () => {
           if (s.key === "cambio_currencies") setCambioCurrencies(s.value || "USD,EUR,CHF,GBP");
         });
         setAiKeys(keys);
+        if (loadedGroqKey) {
+          loadGroqModels(loadedGroqKey);
+        }
       }
     };
     loadSettings();
-  }, [loadUsers, loadCategories, loadAiTokens, loadCustomLinks]);
+  }, [loadUsers, loadCategories, loadAiTokens, loadCustomLinks, loadGroqModels]);
 
   const loadTranspCatalog = async () => {
     const { data } = await (supabase as any).from("transportadoras_catalog").select("id, nome").order("nome");
@@ -531,6 +578,11 @@ const AdminPage = () => {
       }
       
       toast({ title: "Configuração salva", description: "Configurações atualizadas." });
+
+      const activeGroqKey = groqApiKey1 || aiKeys.groq_api_key;
+      if (activeGroqKey) {
+        await loadGroqModels(activeGroqKey);
+      }
     } catch (err: any) {
       toast({ title: "Erro", description: err.message, variant: "destructive" });
     } finally {
@@ -1044,165 +1096,237 @@ const AdminPage = () => {
                     {syncingTransp ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <RefreshCw className="w-4 h-4 mr-2" />} Sincronizar
                   </Button>
                </div>
+               <div className="space-y-2 max-h-64 overflow-y-auto">
+                 {transpCatalog.map(t => (
+                    <div key={t.id} className="flex justify-between items-center p-2 bg-secondary/50 rounded">
+                      <span className="text-sm font-mono">{t.nome}</span>
+                      <Button variant="ghost" size="sm" onClick={() => handleDeleteTransp(t.id)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
+                    </div>
+                 ))}
+               </div>
              </AnimatedCard>
           </TabsContent>
+          
           <TabsContent value="ia">
              <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-                <h3 className="text-sm font-mono font-bold mb-4">Configurações de IA</h3>
-                
-                <div className="space-y-4 mb-6">
-                  {AI_FEATURES.map(f => (
-                    <div key={f.key} className="p-4 border border-border rounded-lg bg-secondary/10">
-                      <h4 className="font-bold text-sm flex items-center gap-2 mb-1">
-                         <span className="mr-1">{f.icon}</span> {f.label}
-                      </h4>
-                      <p className="text-xs text-muted-foreground mb-3">{f.desc}</p>
-                      <Select value={f.value} onValueChange={f.setter}>
-                        <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
+                <h3 className="text-sm font-mono font-bold mb-4 flex items-center gap-2"><Brain className="w-4 h-4 text-primary" /> Modelos e Funcionalidades (IA)</h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+                  <div className="space-y-4">
+                    <h4 className="font-bold text-sm">Modelos Principais</h4>
+                    <div>
+                      <label className="text-xs font-mono text-muted-foreground block mb-1">Modelo Padrão (Texto)</label>
+                      <Select value={aiModel} onValueChange={setAiModel}>
+                        <SelectTrigger><SelectValue/></SelectTrigger>
                         <SelectContent>
-                          {AI_MODELS.map(m => (
-                            <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
-                          ))}
+                          {AI_MODELS.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
                         </SelectContent>
                       </Select>
                     </div>
-                  ))}
-                </div>
-
-                <div className="space-y-4 mb-6 mt-6 border-t border-border pt-6">
-                  <h4 className="font-bold text-sm flex items-center gap-2">
-                    <span>🔑</span> Integrações Groq (Chaves de API)
-                  </h4>
-                  <p className="text-xs text-muted-foreground mb-3">
-                    Cadastre até 3 chaves da Groq para garantir disponibilidade na geração de imagens, análises de documentos e relatórios em todos os sistemas.
-                  </p>
-                  
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] font-mono uppercase text-muted-foreground">Groq API Key 1</label>
-                      <Input type="password" value={groqApiKey1} onChange={e => setGroqApiKey1(e.target.value)} placeholder="gsk_..." className="bg-secondary/50" />
+                    <div>
+                      <label className="text-xs font-mono text-muted-foreground block mb-1">Modelo de Imagem</label>
+                      <Select value={aiImageModel} onValueChange={setAiImageModel}>
+                        <SelectTrigger><SelectValue/></SelectTrigger>
+                        <SelectContent>
+                          {AI_IMAGE_MODELS.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
                     </div>
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] font-mono uppercase text-muted-foreground">Groq API Key 2</label>
-                      <Input type="password" value={groqApiKey2} onChange={e => setGroqApiKey2(e.target.value)} placeholder="gsk_..." className="bg-secondary/50" />
-                    </div>
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] font-mono uppercase text-muted-foreground">Groq API Key 3</label>
-                      <Input type="password" value={groqApiKey3} onChange={e => setGroqApiKey3(e.target.value)} placeholder="gsk_..." className="bg-secondary/50" />
-                    </div>
+                  </div>
+                  <div className="space-y-4">
+                    <h4 className="font-bold text-sm">Modelos Específicos</h4>
+                    {AI_FEATURES.map(f => (
+                      <div key={f.key}>
+                        <label className="text-xs font-mono text-muted-foreground block mb-1">{f.label}</label>
+                        <Select value={f.value} onValueChange={f.setter}>
+                          <SelectTrigger><SelectValue/></SelectTrigger>
+                          <SelectContent>
+                            {AI_MODELS.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-[10px] text-muted-foreground mt-0.5">{f.hint}</p>
+                      </div>
+                    ))}
                   </div>
                 </div>
 
-                <Button onClick={handleSaveSettings} disabled={savingSettings}>
-                  {savingSettings ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />} Salvar Configurações de IA
-                </Button>
+                <h3 className="text-sm font-mono font-bold mb-4 flex items-center gap-2"><KeyRound className="w-4 h-4 text-primary" /> Chaves de API (Providers)</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+                  {AI_PROVIDERS.filter(p => p.keyField).map(p => (
+                    <div key={p.id}>
+                      <label className="text-xs font-mono text-muted-foreground block mb-1 flex justify-between">
+                        <span>{p.icon} {p.name}</span>
+                        {p.url && <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Obter chave</a>}
+                      </label>
+                      <Input type="password" value={aiKeys[p.keyField!]} onChange={e => setAiKeys({...aiKeys, [p.keyField!]: e.target.value})} placeholder="sk-..." className="h-9 bg-secondary/50 font-mono text-xs" />
+                      <p className="text-[10px] text-muted-foreground mt-0.5">{p.desc}</p>
+                    </div>
+                  ))}
+                  {/* Groq Keys Extras */}
+                  <div>
+                     <label className="text-xs font-mono text-muted-foreground block mb-1">Groq API Key 1</label>
+                     <Input type="password" value={groqApiKey1} onChange={e => setGroqApiKey1(e.target.value)} className="h-9 bg-secondary/50 font-mono text-xs" />
+                  </div>
+                  <div>
+                     <label className="text-xs font-mono text-muted-foreground block mb-1">Groq API Key 2</label>
+                     <Input type="password" value={groqApiKey2} onChange={e => setGroqApiKey2(e.target.value)} className="h-9 bg-secondary/50 font-mono text-xs" />
+                  </div>
+                  <div>
+                     <label className="text-xs font-mono text-muted-foreground block mb-1">Groq API Key 3</label>
+                     <Input type="password" value={groqApiKey3} onChange={e => setGroqApiKey3(e.target.value)} className="h-9 bg-secondary/50 font-mono text-xs" />
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                   <Button onClick={handleSaveSettings} disabled={savingSettings}>
+                      {savingSettings ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
+                      Salvar Configurações
+                   </Button>
+                </div>
              </AnimatedCard>
           </TabsContent>
+
           <TabsContent value="repositorio">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><RepositorioFiscal /></AnimatedCard>
-          </TabsContent>
-          <TabsContent value="colunas">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><ColumnMappingPanel /></AnimatedCard>
-          </TabsContent>
-          <TabsContent value="whatsapp">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><WhatsAppInboxesManager /></AnimatedCard>
-          </TabsContent>
-          <TabsContent value="links">
              <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-               <h3 className="text-sm font-mono font-bold mb-4">Links Customizados</h3>
+                <RepositorioFiscal />
              </AnimatedCard>
           </TabsContent>
           <TabsContent value="ecommerce">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-                <h3 className="text-sm font-mono font-bold mb-4">E-commerce e Catálogo</h3>
-                
-                <div className="space-y-4 mb-8">
-                  <h4 className="text-sm font-bold">Google Feed (Shopping)</h4>
-                  <div className="flex gap-2">
-                    <Input value={googleFeedUrl} onChange={e => setGoogleFeedUrl(e.target.value)} placeholder="URL do XML do Google Feed" className="flex-1" />
-                    <Button variant="outline" onClick={handleSyncGoogleFeed} disabled={syncingFeed}>
-                      {syncingFeed ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <RefreshCw className="w-4 h-4 mr-2" />} Sincronizar
-                    </Button>
-                  </div>
-                </div>
-
-                <h4 className="text-sm font-bold mb-4 border-t pt-4">Magento API</h4>
-                <div className="space-y-4">
-                  <Input value={magentoUrl} onChange={e => setMagentoUrl(e.target.value)} placeholder="URL do Magento" />
-                  <Input type="password" value={magentoAccessToken} onChange={e => setMagentoAccessToken(e.target.value)} placeholder="Access Token" />
-                  <Input value={magentoConsumerKey} onChange={e => setMagentoConsumerKey(e.target.value)} placeholder="Consumer Key" />
-                  <Input type="password" value={magentoConsumerSecret} onChange={e => setMagentoConsumerSecret(e.target.value)} placeholder="Consumer Secret" />
-                  <Input value={magentoUsername} onChange={e => setMagentoUsername(e.target.value)} placeholder="Username" />
-                  <Input type="password" value={magentoPassword} onChange={e => setMagentoPassword(e.target.value)} placeholder="Password" />
-                  <div className="flex gap-2">
-                    <Button onClick={handleTestMagento} disabled={testingMagento} variant="outline">
-                      {testingMagento ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Link2 className="w-4 h-4 mr-2" />} Testar Conexão
-                    </Button>
-                    <Button onClick={handleSaveSettings} disabled={savingSettings}>
-                      {savingSettings ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />} Salvar E-commerce
-                    </Button>
-                  </div>
-                  {magentoTestResult && (
-                    <div className={cn("p-4 rounded-lg border", magentoTestResult.ok ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-500" : "bg-red-500/10 border-red-500/20 text-red-500")}>
-                      <p className="text-sm font-mono font-bold">{magentoTestResult.message}</p>
-                    </div>
-                  )}
-                </div>
-             </AnimatedCard>
+            <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+              <h3 className="text-sm font-mono font-bold mb-4 flex items-center gap-2"><ShoppingBag className="w-4 h-4 text-primary" /> E-commerce Sync</h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                 <div>
+                   <label className="text-xs font-mono text-muted-foreground block mb-1">Magento URL</label>
+                   <Input value={magentoUrl} onChange={e => setMagentoUrl(e.target.value)} className="bg-secondary/50" />
+                 </div>
+                 <div>
+                   <label className="text-xs font-mono text-muted-foreground block mb-1">Access Token</label>
+                   <Input value={magentoAccessToken} onChange={e => setMagentoAccessToken(e.target.value)} type="password" className="bg-secondary/50" />
+                 </div>
+                 <div>
+                   <label className="text-xs font-mono text-muted-foreground block mb-1">Consumer Key</label>
+                   <Input value={magentoConsumerKey} onChange={e => setMagentoConsumerKey(e.target.value)} className="bg-secondary/50" />
+                 </div>
+                 <div>
+                   <label className="text-xs font-mono text-muted-foreground block mb-1">Consumer Secret</label>
+                   <Input value={magentoConsumerSecret} onChange={e => setMagentoConsumerSecret(e.target.value)} type="password" className="bg-secondary/50" />
+                 </div>
+                 <div>
+                   <label className="text-xs font-mono text-muted-foreground block mb-1">Username (Admin)</label>
+                   <Input value={magentoUsername} onChange={e => setMagentoUsername(e.target.value)} className="bg-secondary/50" />
+                 </div>
+                 <div>
+                   <label className="text-xs font-mono text-muted-foreground block mb-1">Password (Admin)</label>
+                   <Input value={magentoPassword} onChange={e => setMagentoPassword(e.target.value)} type="password" className="bg-secondary/50" />
+                 </div>
+                 <div className="md:col-span-2">
+                   <label className="text-xs font-mono text-muted-foreground block mb-1">Google Shopping Feed (XML)</label>
+                   <div className="flex gap-2">
+                     <Input value={googleFeedUrl} onChange={e => setGoogleFeedUrl(e.target.value)} className="bg-secondary/50" />
+                     <Button variant="outline" onClick={handleSyncGoogleFeed} disabled={syncingFeed}>
+                       {syncingFeed ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                     </Button>
+                   </div>
+                 </div>
+              </div>
+              <div className="flex justify-between items-center">
+                 {magentoTestResult && (
+                   <span className={cn("text-xs font-bold", magentoTestResult.ok ? "text-emerald-500" : "text-destructive")}>
+                     {magentoTestResult.message}
+                   </span>
+                 )}
+                 <div className="flex gap-2 ml-auto">
+                   <Button variant="outline" onClick={handleTestMagento} disabled={testingMagento}>
+                      {testingMagento ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Zap className="w-4 h-4 mr-2" />} Testar Conexão
+                   </Button>
+                   <Button onClick={handleSaveSettings} disabled={savingSettings}>
+                      {savingSettings ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />} Salvar
+                   </Button>
+                 </div>
+              </div>
+            </AnimatedCard>
           </TabsContent>
           <TabsContent value="cambio">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-                <h3 className="text-sm font-mono font-bold mb-4">Monitoramento de Câmbio</h3>
-                <div className="space-y-4">
-                  <div>
-                    <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1">Moedas (Vírgula)</label>
-                    <Input value={cambioCurrencies} onChange={e => setCambioCurrencies(e.target.value)} placeholder="Ex: USD,EUR,CHF,GBP" />
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1">Taxa Alvo de Queda</label>
-                      <Input value={cambioTargetRate} onChange={e => setCambioTargetRate(e.target.value)} placeholder="Ex: 5.00" />
-                    </div>
-                    <div>
-                      <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1">Variação % de Alerta</label>
-                      <Input value={cambioVariation} onChange={e => setCambioVariation(e.target.value)} placeholder="Ex: 0.03" />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1">Modo de Alerta</label>
-                    <Select value={cambioAlertMode} onValueChange={(v: any) => setCambioAlertMode(v)}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="both">Ambos (Alvo ou Variação)</SelectItem>
-                        <SelectItem value="target">Apenas se atingir Alvo</SelectItem>
-                        <SelectItem value="variation">Apenas na Variação</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  
-                  {exchangeRates && (
-                    <div className="mt-4 p-4 bg-secondary/30 rounded-lg border border-border">
-                      <h4 className="text-xs font-bold mb-2">Cotações Atuais:</h4>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        {Object.keys(exchangeRates).map(k => (
-                          <div key={k} className="p-2 bg-background rounded border border-border/50 text-center">
-                            <span className="block text-[10px] text-muted-foreground font-mono">{k}</span>
-                            <span className="font-bold text-sm">R$ {parseFloat(exchangeRates[k].bid).toFixed(4)}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <Button onClick={handleSaveSettings} disabled={savingSettings} className="w-full">
-                    {savingSettings ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />} Salvar Câmbio
-                  </Button>
+            <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+              <h3 className="text-sm font-mono font-bold mb-4 flex items-center gap-2"><Euro className="w-4 h-4 text-primary" /> Alertas de Câmbio</h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                <div>
+                  <label className="text-xs font-mono text-muted-foreground block mb-1">Moedas (Vírgula)</label>
+                  <Input value={cambioCurrencies} onChange={e => setCambioCurrencies(e.target.value)} className="bg-secondary/50" />
                 </div>
+                <div>
+                  <label className="text-xs font-mono text-muted-foreground block mb-1">Taxa Alvo (Opcional)</label>
+                  <Input value={cambioTargetRate} onChange={e => setCambioTargetRate(e.target.value)} placeholder="Ex: 5.00" className="bg-secondary/50" />
+                </div>
+                <div>
+                  <label className="text-xs font-mono text-muted-foreground block mb-1">Variação (%)</label>
+                  <Input value={cambioVariation} onChange={e => setCambioVariation(e.target.value)} placeholder="Ex: 0.03 (3%)" className="bg-secondary/50" />
+                </div>
+                <div>
+                   <label className="text-xs font-mono text-muted-foreground block mb-1">Modo de Alerta</label>
+                   <Select value={cambioAlertMode} onValueChange={(v: any) => setCambioAlertMode(v)}>
+                      <SelectTrigger className="bg-secondary/50"><SelectValue/></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="both">Ambos (Subida/Descida)</SelectItem>
+                        <SelectItem value="up">Apenas Subida</SelectItem>
+                        <SelectItem value="down">Apenas Descida</SelectItem>
+                      </SelectContent>
+                   </Select>
+                </div>
+              </div>
+              <div className="flex justify-end">
+                 <Button onClick={handleSaveSettings} disabled={savingSettings}>
+                    {savingSettings ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />} Salvar
+                 </Button>
+              </div>
+            </AnimatedCard>
+          </TabsContent>
+          <TabsContent value="whatsapp">
+             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+                <WhatsAppInboxesManager />
              </AnimatedCard>
           </TabsContent>
+          <TabsContent value="colunas">
+             <ColumnMappingPanel />
+          </TabsContent>
+          <TabsContent value="links">
+            <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+               <h3 className="text-sm font-mono font-bold mb-4">Links Personalizados</h3>
+               <p className="text-xs text-muted-foreground">Em breve: gerenciamento dinâmico de iframes de PowerBI/DataStudio e dashboards customizados.</p>
+            </AnimatedCard>
+          </TabsContent>
+
           </Tabs>
         </AnimatedPage>
       </main>
+
+      {/* Edit User Dialog */}
+      <Dialog open={editingUserId !== null} onOpenChange={(o) => { if(!o) cancelEditing(); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Editar Usuário</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+               <label className="text-xs font-mono text-muted-foreground block mb-1">Nome</label>
+               <Input value={editName} onChange={e => setEditName(e.target.value)} />
+            </div>
+            <div>
+               <label className="text-xs font-mono text-muted-foreground block mb-1">Email</label>
+               <Input value={editEmail} onChange={e => setEditEmail(e.target.value)} />
+            </div>
+            <div>
+               <label className="text-xs font-mono text-muted-foreground block mb-1">Nova Senha (opcional)</label>
+               <Input type="password" value={editPassword} onChange={e => setEditPassword(e.target.value)} />
+            </div>
+            <div className="flex justify-end gap-2">
+               <Button variant="outline" onClick={cancelEditing}>Cancelar</Button>
+               <Button onClick={() => handleSaveUser(editingUserId!)} disabled={savingUser}>
+                 {savingUser ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />} Salvar
+               </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
