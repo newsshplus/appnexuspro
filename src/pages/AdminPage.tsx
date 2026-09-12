@@ -12,6 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UserPlus, Shield, Users, Loader2, FolderTree, Link2, DollarSign, FileSpreadsheet, Save, Pencil, X, Check, KeyRound, Bell, BellRing, Activity, Truck, Plus, Trash2, Brain, Zap, HardDrive, Globe, RefreshCw, ShoppingBag, Euro, ExternalLink, Image, Layers, MessageSquare } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import AdminNotifications from "@/components/AdminNotifications";
 import ActivityLogPanel from "@/components/ActivityLogPanel";
 import RepositorioFiscal from "@/components/RepositorioFiscal";
@@ -1106,227 +1107,226 @@ const AdminPage = () => {
                </div>
              </AnimatedCard>
           </TabsContent>
-          
+
           <TabsContent value="ia">
              <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-                <h3 className="text-sm font-mono font-bold mb-4 flex items-center gap-2"><Brain className="w-4 h-4 text-primary" /> Modelos e Funcionalidades (IA)</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-                  <div className="space-y-4">
-                    <h4 className="font-bold text-sm">Modelos Principais</h4>
-                    <div>
-                      <label className="text-xs font-mono text-muted-foreground block mb-1">Modelo Padrão (Texto)</label>
-                      <Select value={aiModel} onValueChange={setAiModel}>
-                        <SelectTrigger><SelectValue/></SelectTrigger>
-                        <SelectContent>
-                          {AI_MODELS.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div>
-                      <label className="text-xs font-mono text-muted-foreground block mb-1">Modelo de Imagem</label>
-                      <Select value={aiImageModel} onValueChange={setAiImageModel}>
-                        <SelectTrigger><SelectValue/></SelectTrigger>
-                        <SelectContent>
-                          {AI_IMAGE_MODELS.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                  <div className="space-y-4">
-                    <h4 className="font-bold text-sm">Modelos Específicos</h4>
-                    {AI_FEATURES.map(f => (
-                      <div key={f.key}>
-                        <label className="text-xs font-mono text-muted-foreground block mb-1">{f.label}</label>
-                        <Select value={f.value} onValueChange={f.setter}>
-                          <SelectTrigger><SelectValue/></SelectTrigger>
+               <h3 className="text-sm font-mono font-bold mb-4">Configuração de IA</h3>
+               
+               <Tabs value={iaSubTab} onValueChange={(v: any) => setIaSubTab(v)}>
+                 <TabsList className="mb-4">
+                   <TabsTrigger value="texto">Modelos de Texto</TabsTrigger>
+                   <TabsTrigger value="imagem">Modelos de Imagem</TabsTrigger>
+                   <TabsTrigger value="apis">Chaves de API</TabsTrigger>
+                 </TabsList>
+                 
+                 <TabsContent value="apis" className="space-y-4">
+                   <div className="space-y-4">
+                     {AI_PROVIDERS.map(p => (
+                       <div key={p.id} className="p-4 border rounded-lg bg-secondary/20">
+                         <div className="flex items-center gap-2 mb-2">
+                           <span className="text-lg">{p.icon}</span>
+                           <h4 className="font-bold text-sm">{p.name}</h4>
+                           {p.url && <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline ml-auto">Obter chave</a>}
+                         </div>
+                         <p className="text-xs text-muted-foreground mb-3">{p.desc}</p>
+                         {p.keyField && (
+                           <Input 
+                             type="password" 
+                             value={aiKeys[p.keyField] || ""} 
+                             onChange={e => setAiKeys(prev => ({ ...prev, [p.keyField!]: e.target.value }))}
+                             placeholder={`Chave API (${p.name})`}
+                             className="font-mono text-xs"
+                           />
+                         )}
+                         {p.id === "groq" && (
+                            <div className="mt-3 space-y-2 border-t border-border/50 pt-3">
+                               <p className="text-xs font-bold text-muted-foreground">Chaves Dedicadas (Groq)</p>
+                               <Input type="password" value={groqApiKey1} onChange={e => setGroqApiKey1(e.target.value)} placeholder="Groq API Key 1" className="font-mono text-xs" />
+                               <Input type="password" value={groqApiKey2} onChange={e => setGroqApiKey2(e.target.value)} placeholder="Groq API Key 2" className="font-mono text-xs" />
+                               <Input type="password" value={groqApiKey3} onChange={e => setGroqApiKey3(e.target.value)} placeholder="Groq API Key 3" className="font-mono text-xs" />
+                            </div>
+                         )}
+                       </div>
+                     ))}
+                     <Button onClick={handleSaveSettings} disabled={savingSettings}>
+                       {savingSettings ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
+                       Salvar Chaves
+                     </Button>
+                   </div>
+                 </TabsContent>
+                 
+                 <TabsContent value="texto" className="space-y-6">
+                   {AI_FEATURES.map(feat => (
+                     <div key={feat.key} className="p-4 border rounded-lg bg-secondary/10">
+                       <div className="flex items-center gap-2 mb-1">
+                         <span>{feat.icon}</span>
+                         <h4 className="font-bold text-sm">{feat.label}</h4>
+                       </div>
+                       <p className="text-xs text-muted-foreground mb-3">{feat.desc}</p>
+                       <Select value={feat.value} onValueChange={feat.setter}>
+                         <SelectTrigger><SelectValue /></SelectTrigger>
+                         <SelectContent>
+                           {AI_MODELS.filter(m => !feat.requiresVision || m.supportsVision).map(m => (
+                             <SelectItem key={m.value} value={m.value}>
+                               {m.label} - {m.cost}
+                             </SelectItem>
+                           ))}
+                         </SelectContent>
+                       </Select>
+                       {feat.hint && <p className="text-[10px] text-muted-foreground mt-2">{feat.hint}</p>}
+                     </div>
+                   ))}
+                   
+                   <div className="p-4 border rounded-lg bg-secondary/10">
+                      <h4 className="font-bold text-sm mb-2">Modelos de IA Disponíveis</h4>
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-64 overflow-y-auto pr-2">
+                         {AI_MODELS.map(m => (
+                            <div key={m.value} className="p-3 border rounded-lg bg-card flex flex-col gap-1.5 shadow-sm">
+                               <div className="flex justify-between items-start gap-2">
+                                  <span className="font-bold text-xs leading-tight">{m.label}</span>
+                                  <Badge variant={m.free ? "outline" : "secondary"} className="text-[8px] whitespace-nowrap shrink-0">{m.cost}</Badge>
+                               </div>
+                               <span className="text-[10px] text-muted-foreground leading-tight">{m.desc}</span>
+                            </div>
+                         ))}
+                      </div>
+                   </div>
+ 
+                   <Button onClick={handleSaveSettings} disabled={savingSettings}>
+                     {savingSettings ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
+                     Salvar Modelos
+                   </Button>
+                 </TabsContent>
+                 
+                 <TabsContent value="imagem" className="space-y-4">
+                      <div className="p-4 border rounded-lg bg-secondary/10">
+                        <h4 className="font-bold text-sm mb-2">Modelo Padrão de Imagem</h4>
+                        <Select value={aiImageModel} onValueChange={setAiImageModel}>
+                          <SelectTrigger><SelectValue /></SelectTrigger>
                           <SelectContent>
-                            {AI_MODELS.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
+                            {AI_IMAGE_MODELS.map(m => (
+                              <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
-                        <p className="text-[10px] text-muted-foreground mt-0.5">{f.hint}</p>
                       </div>
-                    ))}
-                  </div>
-                </div>
-
-                <h3 className="text-sm font-mono font-bold mb-4 flex items-center gap-2"><KeyRound className="w-4 h-4 text-primary" /> Chaves de API (Providers)</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-                  {AI_PROVIDERS.filter(p => p.keyField).map(p => (
-                    <div key={p.id}>
-                      <label className="text-xs font-mono text-muted-foreground block mb-1 flex justify-between">
-                        <span>{p.icon} {p.name}</span>
-                        {p.url && <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Obter chave</a>}
-                      </label>
-                      <Input type="password" value={aiKeys[p.keyField!]} onChange={e => setAiKeys({...aiKeys, [p.keyField!]: e.target.value})} placeholder="sk-..." className="h-9 bg-secondary/50 font-mono text-xs" />
-                      <p className="text-[10px] text-muted-foreground mt-0.5">{p.desc}</p>
-                    </div>
-                  ))}
-                  {/* Groq Keys Extras */}
-                  <div>
-                     <label className="text-xs font-mono text-muted-foreground block mb-1">Groq API Key 1</label>
-                     <Input type="password" value={groqApiKey1} onChange={e => setGroqApiKey1(e.target.value)} className="h-9 bg-secondary/50 font-mono text-xs" />
-                  </div>
-                  <div>
-                     <label className="text-xs font-mono text-muted-foreground block mb-1">Groq API Key 2</label>
-                     <Input type="password" value={groqApiKey2} onChange={e => setGroqApiKey2(e.target.value)} className="h-9 bg-secondary/50 font-mono text-xs" />
-                  </div>
-                  <div>
-                     <label className="text-xs font-mono text-muted-foreground block mb-1">Groq API Key 3</label>
-                     <Input type="password" value={groqApiKey3} onChange={e => setGroqApiKey3(e.target.value)} className="h-9 bg-secondary/50 font-mono text-xs" />
-                  </div>
-                </div>
-
-                <div className="flex justify-end">
-                   <Button onClick={handleSaveSettings} disabled={savingSettings}>
-                      {savingSettings ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
-                      Salvar Configurações
-                   </Button>
-                </div>
+                      <Button onClick={handleSaveSettings} disabled={savingSettings}>
+                       {savingSettings ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
+                       Salvar Modelos
+                     </Button>
+                 </TabsContent>
+               </Tabs>
              </AnimatedCard>
           </TabsContent>
 
           <TabsContent value="repositorio">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-                <RepositorioFiscal />
-             </AnimatedCard>
+             <RepositorioFiscal />
           </TabsContent>
-          <TabsContent value="ecommerce">
-            <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-              <h3 className="text-sm font-mono font-bold mb-4 flex items-center gap-2"><ShoppingBag className="w-4 h-4 text-primary" /> E-commerce Sync</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                 <div>
-                   <label className="text-xs font-mono text-muted-foreground block mb-1">Magento URL</label>
-                   <Input value={magentoUrl} onChange={e => setMagentoUrl(e.target.value)} className="bg-secondary/50" />
-                 </div>
-                 <div>
-                   <label className="text-xs font-mono text-muted-foreground block mb-1">Access Token</label>
-                   <Input value={magentoAccessToken} onChange={e => setMagentoAccessToken(e.target.value)} type="password" className="bg-secondary/50" />
-                 </div>
-                 <div>
-                   <label className="text-xs font-mono text-muted-foreground block mb-1">Consumer Key</label>
-                   <Input value={magentoConsumerKey} onChange={e => setMagentoConsumerKey(e.target.value)} className="bg-secondary/50" />
-                 </div>
-                 <div>
-                   <label className="text-xs font-mono text-muted-foreground block mb-1">Consumer Secret</label>
-                   <Input value={magentoConsumerSecret} onChange={e => setMagentoConsumerSecret(e.target.value)} type="password" className="bg-secondary/50" />
-                 </div>
-                 <div>
-                   <label className="text-xs font-mono text-muted-foreground block mb-1">Username (Admin)</label>
-                   <Input value={magentoUsername} onChange={e => setMagentoUsername(e.target.value)} className="bg-secondary/50" />
-                 </div>
-                 <div>
-                   <label className="text-xs font-mono text-muted-foreground block mb-1">Password (Admin)</label>
-                   <Input value={magentoPassword} onChange={e => setMagentoPassword(e.target.value)} type="password" className="bg-secondary/50" />
-                 </div>
-                 <div className="md:col-span-2">
-                   <label className="text-xs font-mono text-muted-foreground block mb-1">Google Shopping Feed (XML)</label>
-                   <div className="flex gap-2">
-                     <Input value={googleFeedUrl} onChange={e => setGoogleFeedUrl(e.target.value)} className="bg-secondary/50" />
-                     <Button variant="outline" onClick={handleSyncGoogleFeed} disabled={syncingFeed}>
-                       {syncingFeed ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-                     </Button>
-                   </div>
-                 </div>
-              </div>
-              <div className="flex justify-between items-center">
-                 {magentoTestResult && (
-                   <span className={cn("text-xs font-bold", magentoTestResult.ok ? "text-emerald-500" : "text-destructive")}>
-                     {magentoTestResult.message}
-                   </span>
-                 )}
-                 <div className="flex gap-2 ml-auto">
-                   <Button variant="outline" onClick={handleTestMagento} disabled={testingMagento}>
-                      {testingMagento ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Zap className="w-4 h-4 mr-2" />} Testar Conexão
-                   </Button>
-                   <Button onClick={handleSaveSettings} disabled={savingSettings}>
-                      {savingSettings ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />} Salvar
-                   </Button>
-                 </div>
-              </div>
-            </AnimatedCard>
-          </TabsContent>
-          <TabsContent value="cambio">
-            <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-              <h3 className="text-sm font-mono font-bold mb-4 flex items-center gap-2"><Euro className="w-4 h-4 text-primary" /> Alertas de Câmbio</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                <div>
-                  <label className="text-xs font-mono text-muted-foreground block mb-1">Moedas (Vírgula)</label>
-                  <Input value={cambioCurrencies} onChange={e => setCambioCurrencies(e.target.value)} className="bg-secondary/50" />
-                </div>
-                <div>
-                  <label className="text-xs font-mono text-muted-foreground block mb-1">Taxa Alvo (Opcional)</label>
-                  <Input value={cambioTargetRate} onChange={e => setCambioTargetRate(e.target.value)} placeholder="Ex: 5.00" className="bg-secondary/50" />
-                </div>
-                <div>
-                  <label className="text-xs font-mono text-muted-foreground block mb-1">Variação (%)</label>
-                  <Input value={cambioVariation} onChange={e => setCambioVariation(e.target.value)} placeholder="Ex: 0.03 (3%)" className="bg-secondary/50" />
-                </div>
-                <div>
-                   <label className="text-xs font-mono text-muted-foreground block mb-1">Modo de Alerta</label>
-                   <Select value={cambioAlertMode} onValueChange={(v: any) => setCambioAlertMode(v)}>
-                      <SelectTrigger className="bg-secondary/50"><SelectValue/></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="both">Ambos (Subida/Descida)</SelectItem>
-                        <SelectItem value="up">Apenas Subida</SelectItem>
-                        <SelectItem value="down">Apenas Descida</SelectItem>
-                      </SelectContent>
-                   </Select>
-                </div>
-              </div>
-              <div className="flex justify-end">
-                 <Button onClick={handleSaveSettings} disabled={savingSettings}>
-                    {savingSettings ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />} Salvar
-                 </Button>
-              </div>
-            </AnimatedCard>
-          </TabsContent>
-          <TabsContent value="whatsapp">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-                <WhatsAppInboxesManager />
-             </AnimatedCard>
-          </TabsContent>
+          
           <TabsContent value="colunas">
              <ColumnMappingPanel />
           </TabsContent>
+
           <TabsContent value="links">
+             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+                <h3 className="text-sm font-mono font-bold mb-4">Links Personalizados (Sidebar)</h3>
+                <p className="text-xs text-muted-foreground mb-4">Adicione links externos que aparecerão no menu lateral.</p>
+                <div className="space-y-2">
+                  {customLinks.map(link => (
+                    <div key={link.id} className="flex justify-between items-center p-2 bg-secondary/50 rounded">
+                      <span className="text-sm font-mono">{link.label}</span>
+                    </div>
+                  ))}
+                  {customLinks.length === 0 && <p className="text-xs text-muted-foreground">Nenhum link configurado.</p>}
+                </div>
+             </AnimatedCard>
+          </TabsContent>
+
+          <TabsContent value="ecommerce">
+             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+               <h3 className="text-sm font-mono font-bold mb-4">E-commerce e Magento</h3>
+               <div className="space-y-4 max-w-lg">
+                 <Input value={magentoUrl} onChange={e => setMagentoUrl(e.target.value)} placeholder="URL do Magento" />
+                 <Input value={magentoConsumerKey} onChange={e => setMagentoConsumerKey(e.target.value)} placeholder="Consumer Key" />
+                 <Input type="password" value={magentoConsumerSecret} onChange={e => setMagentoConsumerSecret(e.target.value)} placeholder="Consumer Secret" />
+                 <Input type="password" value={magentoAccessToken} onChange={e => setMagentoAccessToken(e.target.value)} placeholder="Access Token" />
+                 <div className="flex gap-2">
+                   <Button onClick={handleTestMagento} disabled={testingMagento} variant="outline">
+                     {testingMagento ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : "Testar Conexão"}
+                   </Button>
+                   <Button onClick={handleSaveSettings} disabled={savingSettings}>
+                     {savingSettings ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : "Salvar"}
+                   </Button>
+                 </div>
+                 {magentoTestResult && (
+                   <div className={`p-3 rounded text-sm ${magentoTestResult.ok ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
+                     {magentoTestResult.message}
+                   </div>
+                 )}
+               </div>
+             </AnimatedCard>
+          </TabsContent>
+
+          <TabsContent value="cambio">
+             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+               <h3 className="text-sm font-mono font-bold mb-4">Monitoramento de Câmbio</h3>
+               <div className="space-y-4 max-w-lg">
+                 <div>
+                   <label className="text-xs block mb-1">Moedas (Vírgula)</label>
+                   <Input value={cambioCurrencies} onChange={e => setCambioCurrencies(e.target.value)} />
+                 </div>
+                 <div>
+                   <label className="text-xs block mb-1">Alvo Dólar (R$)</label>
+                   <Input value={cambioTargetRate} onChange={e => setCambioTargetRate(e.target.value)} />
+                 </div>
+                 <div>
+                   <label className="text-xs block mb-1">Variação Mínima Alerta (%)</label>
+                   <Input value={cambioVariation} onChange={e => setCambioVariation(e.target.value)} />
+                 </div>
+                 <div>
+                   <label className="text-xs block mb-1">Modo de Alerta</label>
+                   <Select value={cambioAlertMode} onValueChange={(v: any) => setCambioAlertMode(v)}>
+                     <SelectTrigger><SelectValue /></SelectTrigger>
+                     <SelectContent>
+                       <SelectItem value="both">Ambos (Alvo e Variação)</SelectItem>
+                       <SelectItem value="target_only">Apenas Alvo</SelectItem>
+                       <SelectItem value="variation_only">Apenas Variação</SelectItem>
+                     </SelectContent>
+                   </Select>
+                 </div>
+                 <Button onClick={handleSaveSettings} disabled={savingSettings}>
+                   {savingSettings ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : "Salvar Configurações"}
+                 </Button>
+               </div>
+             </AnimatedCard>
+          </TabsContent>
+
+          <TabsContent value="whatsapp">
             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-               <h3 className="text-sm font-mono font-bold mb-4">Links Personalizados</h3>
-               <p className="text-xs text-muted-foreground">Em breve: gerenciamento dinâmico de iframes de PowerBI/DataStudio e dashboards customizados.</p>
+              <WhatsAppInboxesManager />
             </AnimatedCard>
           </TabsContent>
 
           </Tabs>
+
+          <Dialog open={!!editingUserId} onOpenChange={(open) => !open && cancelEditing()}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Editar Usuário</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-4">
+                <Input value={editName} onChange={e => setEditName(e.target.value)} placeholder="Nome" />
+                <Input value={editEmail} onChange={e => setEditEmail(e.target.value)} placeholder="Email" />
+                <Input type="password" value={editPassword} onChange={e => setEditPassword(e.target.value)} placeholder="Nova senha (opcional)" />
+                <Button onClick={() => editingUserId && handleSaveUser(editingUserId)} disabled={savingUser}>
+                  {savingUser ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : "Salvar"}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+
         </AnimatedPage>
       </main>
-
-      {/* Edit User Dialog */}
-      <Dialog open={editingUserId !== null} onOpenChange={(o) => { if(!o) cancelEditing(); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Editar Usuário</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div>
-               <label className="text-xs font-mono text-muted-foreground block mb-1">Nome</label>
-               <Input value={editName} onChange={e => setEditName(e.target.value)} />
-            </div>
-            <div>
-               <label className="text-xs font-mono text-muted-foreground block mb-1">Email</label>
-               <Input value={editEmail} onChange={e => setEditEmail(e.target.value)} />
-            </div>
-            <div>
-               <label className="text-xs font-mono text-muted-foreground block mb-1">Nova Senha (opcional)</label>
-               <Input type="password" value={editPassword} onChange={e => setEditPassword(e.target.value)} />
-            </div>
-            <div className="flex justify-end gap-2">
-               <Button variant="outline" onClick={cancelEditing}>Cancelar</Button>
-               <Button onClick={() => handleSaveUser(editingUserId!)} disabled={savingUser}>
-                 {savingUser ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />} Salvar
-               </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 };
