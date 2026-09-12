@@ -411,10 +411,10 @@ const AdminPage = () => {
         const { data: existing } = await (supabase as any).from("system_settings").select("key").eq("key", item.key).maybeSingle();
         let error;
         if (existing) {
-          const res = await (supabase as any).from("system_settings").update({ value: item.value, updated_at: new Date().toISOString() }).eq("key", item.key);
+          const res = await (supabase as any).from("system_settings").update({ value: item.value }).eq("key", item.key);
           error = res.error;
         } else {
-          const res = await (supabase as any).from("system_settings").insert({ key: item.key, value: item.value, updated_at: new Date().toISOString() });
+          const res = await (supabase as any).from("system_settings").insert({ key: item.key, value: item.value });
           error = res.error;
         }
         if (error) {
@@ -463,10 +463,10 @@ const AdminPage = () => {
         const { data: existing } = await (supabase as any).from("system_settings").select("key").eq("key", item.key).maybeSingle();
         let error;
         if (existing) {
-          const res = await (supabase as any).from("system_settings").update({ value: item.value, updated_at: new Date().toISOString() }).eq("key", item.key);
+          const res = await (supabase as any).from("system_settings").update({ value: item.value }).eq("key", item.key);
           error = res.error;
         } else {
-          const res = await (supabase as any).from("system_settings").insert({ key: item.key, value: item.value, updated_at: new Date().toISOString() });
+          const res = await (supabase as any).from("system_settings").insert({ key: item.key, value: item.value });
           error = res.error;
         }
 
