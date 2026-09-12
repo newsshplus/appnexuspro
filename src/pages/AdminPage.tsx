@@ -101,11 +101,12 @@ const AdminPage = () => {
   // System settings - Google Sheets URL
   const [sheetsUrl, setSheetsUrl] = useState("");
   const [sheetsGid, setSheetsGid] = useState("0");
-  const [aiModel, setAiModel] = useState("groq/openai/gpt-oss-120b");
-  const [aiImageModel, setAiImageModel] = useState("google/gemini-2.0-flash-exp");
-  const [scoreAiModel, setScoreAiModel] = useState("groq/meta-llama/llama-4-maverick-17b-128e-instruct");
+  const [savingSheetsUrl, setSavingSheetsUrl] = useState(false);
+  const [aiModel, setAiModel] = useState("groq/a plataforma/a plataformaoss-120b");
+  const [aiImageModel, setAiImageModel] = useState("google/a plataforma-2.0-flash-exp");
+  const [scoreAiModel, setScoreAiModel] = useState("groq/meta-a plataforma/a plataforma-4-maverick-17b-128e-instruct");
   const [contentAiModel, setContentAiModel] = useState("");
-  const [monitorAiModel, setMonitorAiModel] = useState("google/gemini-1.5-flash");
+  const [monitorAiModel, setMonitorAiModel] = useState("google/a plataforma-1.5-flash");
   const [iaSubTab, setIaSubTab] = useState<"texto" | "imagem" | "funcoes" | "apis">("texto");
   const [aiKeys, setAiKeys] = useState<Record<string, string>>({
     groq_api_key: "",
@@ -159,43 +160,43 @@ const AdminPage = () => {
   const AI_PROVIDERS = [
     { id: "lovable", name: "Lovable Cloud", keyField: null, icon: "🟢", desc: "Integrado — sem necessidade de chave", url: "" },
     { id: "groq", name: "Groq", keyField: "groq_api_key", icon: "⚡", desc: "A Groq é ultra-rápida, mas requer crédito (saldo) na conta deles se o limite gratuito for excedido.", url: "https://console.groq.com/keys" },
-    { id: "grok", name: "Grok (xAI)", keyField: "grok_api_key", icon: "🤖", desc: "Modelos da xAI — raciocínio avançado", url: "https://console.x.ai/" },
-    { id: "openai", name: "OpenAI (direto)", keyField: "openai_api_key", icon: "🧠", desc: "Acesso direto à API da OpenAI", url: "https://platform.openai.com/api-keys" },
-    { id: "gemini", name: "Google Gemini (direto)", keyField: "gemini_api_key", icon: "💎", desc: "Acesso direto à API Google AI Studio", url: "https://aistudio.google.com/apikey" },
+    { id: "a plataforma", name: "a plataforma (a plataforma)", keyField: "grok_api_key", icon: "🤖", desc: "Modelos da a plataforma — raciocínio avançado", url: "https://console.x.ai/" },
+    { id: "a plataforma", name: "a plataforma (direto)", keyField: "openai_api_key", icon: "🧠", desc: "Acesso direto à API da a plataforma", url: "https://platform.a plataforma.com/api-keys" },
+    { id: "a plataforma", name: "Google a plataforma (direto)", keyField: "gemini_api_key", icon: "💎", desc: "Acesso direto à API Google AI Studio", url: "https://aistudio.google.com/apikey" },
   ];
 
   type AiModelDef = { value: string; label: string; desc: string; provider: string; providerId: string; free: boolean; cost: string; useCases: string; supportsVision: boolean; recommendedForScore: boolean };
   type AiFeatureDef = { key: string; label: string; desc: string; icon: string; value: string; setter: (v: string) => void; requiresVision?: boolean; hint?: string };
 
   const AI_MODELS: AiModelDef[] = [
-    { value: "groq/openai/gpt-oss-120b", label: "GPT-OSS 120B (Groq) ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Excelente para texto e lógica", useCases: "Análises textuais e raciocínio", supportsVision: false, recommendedForScore: false },
-    { value: "google/gemini-2.0-flash-exp", label: "Gemini 2.0 Flash ⭐", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Padrão recomendado — ultra-rápido e com visão", useCases: "Score com PDFs/imagens, análises gerais", supportsVision: true, recommendedForScore: true },
-    { value: "google/gemini-2.0-pro-exp-02-05", label: "Gemini 2.0 Pro", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Mais forte para casos complexos com documentos", useCases: "Análises profundas e score detalhado", supportsVision: true, recommendedForScore: true },
-    { value: "google/gemini-1.5-flash", label: "Gemini 1.5 Flash", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Ótimo equilíbrio entre velocidade e precisão", useCases: "Score com anexos, análise de vendas", supportsVision: true, recommendedForScore: true },
-    { value: "google/gemini-1.5-pro", label: "Gemini 1.5 Pro", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Raciocínio avançado com suporte multimodal", useCases: "Investigação documental e casos difíceis", supportsVision: true, recommendedForScore: true },
-    { value: "openai/gpt-4o-mini", label: "GPT-4o Mini", provider: "OpenAI via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Resposta rápida com suporte multimodal", useCases: "Triagem e análises rápidas", supportsVision: true, recommendedForScore: true },
-    { value: "openai/gpt-4o", label: "GPT-4o", provider: "OpenAI via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Modelo avançado multimodal", useCases: "Raciocínio complexo e estratégia", supportsVision: true, recommendedForScore: true },
+    { value: "groq/a plataforma/a plataformaoss-120b", label: "a plataformaOSS 120B (Groq) ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Excelente para texto e lógica", useCases: "Análises textuais e raciocínio", supportsVision: false, recommendedForScore: false },
+    { value: "google/a plataforma-2.0-flash-exp", label: "a plataforma 2.0 Flash ⭐", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Padrão recomendado — ultra-rápido e com visão", useCases: "Score com PDFs/imagens, análises gerais", supportsVision: true, recommendedForScore: true },
+    { value: "google/a plataforma-2.0-pro-exp-02-05", label: "a plataforma 2.0 Pro", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Mais forte para casos complexos com documentos", useCases: "Análises profundas e score detalhado", supportsVision: true, recommendedForScore: true },
+    { value: "google/a plataforma-1.5-flash", label: "a plataforma 1.5 Flash", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Ótimo equilíbrio entre velocidade e precisão", useCases: "Score com anexos, análise de vendas", supportsVision: true, recommendedForScore: true },
+    { value: "google/a plataforma-1.5-pro", label: "a plataforma 1.5 Pro", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Raciocínio avançado com suporte multimodal", useCases: "Investigação documental e casos difíceis", supportsVision: true, recommendedForScore: true },
+    { value: "a plataforma/a plataforma4o-mini", label: "a plataforma4o Mini", provider: "a plataforma via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Resposta rápida com suporte multimodal", useCases: "Triagem e análises rápidas", supportsVision: true, recommendedForScore: true },
+    { value: "a plataforma/a plataforma4o", label: "a plataforma4o", provider: "a plataforma via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Modelo avançado multimodal", useCases: "Raciocínio complexo e estratégia", supportsVision: true, recommendedForScore: true },
     
     // Groq / OpenRouter Production Models
-    { value: "groq/openai/gpt-oss-120b", label: "GPT-OSS 120B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Excelente para texto e lógica", useCases: "Análises textuais e raciocínio", supportsVision: false, recommendedForScore: false },
-    { value: "groq/meta-llama/llama-4-maverick-17b-128e-instruct", label: "Llama 4 Maverick (Vision) ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (imagem)", desc: "Modelo multimodal com suporte a imagem (Produção)", useCases: "Score com PDFs renderizados, prints e documentos", supportsVision: true, recommendedForScore: true },
-    { value: "groq/meta-llama/llama-4-scout-17b-16e-instruct", label: "Llama 4 Scout (Vision) ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (imagem)", desc: "Multimodal compacto e eficiente (Produção)", useCases: "Análise de score com múltiplas páginas e imagens", supportsVision: true, recommendedForScore: true },
-    { value: "groq/gpt-oss-120b-instruct", label: "GPT-OSS 120B 🧠", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito", desc: "Modelo de altíssima escala para lógica complexa", useCases: "Raciocínio profundo e código", supportsVision: false, recommendedForScore: false },
-    { value: "groq/gpt-oss-20b-instruct", label: "GPT-OSS 20B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito", desc: "Versão rápida do GPT-OSS", useCases: "Análises rápidas e eficientes", supportsVision: false, recommendedForScore: false },
+    { value: "groq/a plataforma/a plataformaoss-120b", label: "a plataformaOSS 120B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Excelente para texto e lógica", useCases: "Análises textuais e raciocínio", supportsVision: false, recommendedForScore: false },
+    { value: "groq/meta-a plataforma/a plataforma-4-maverick-17b-128e-instruct", label: "a plataforma 4 Maverick (Vision) ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (imagem)", desc: "Modelo multimodal com suporte a imagem (Produção)", useCases: "Score com PDFs renderizados, prints e documentos", supportsVision: true, recommendedForScore: true },
+    { value: "groq/meta-a plataforma/a plataforma-4-scout-17b-16e-instruct", label: "a plataforma 4 Scout (Vision) ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (imagem)", desc: "Multimodal compacto e eficiente (Produção)", useCases: "Análise de score com múltiplas páginas e imagens", supportsVision: true, recommendedForScore: true },
+    { value: "groq/a plataformaoss-120b-instruct", label: "a plataformaOSS 120B 🧠", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito", desc: "Modelo de altíssima escala para lógica complexa", useCases: "Raciocínio profundo e código", supportsVision: false, recommendedForScore: false },
+    { value: "groq/a plataformaoss-20b-instruct", label: "a plataformaOSS 20B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito", desc: "Versão rápida do a plataformaOSS", useCases: "Análises rápidas e eficientes", supportsVision: false, recommendedForScore: false },
     { value: "groq/compound-17b-v1-instruct", label: "Compound 17B 🔬", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito", desc: "Modelo especializado em pesquisa e síntese", useCases: "Cruzamento de dados fiscais e contábeis", supportsVision: false, recommendedForScore: false },
-    { value: "groq/qwen/qwen3-32b", label: "Qwen 3 32B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Muito bom em lógica e cálculos", useCases: "Programação e cálculos", supportsVision: false, recommendedForScore: false },
-    { value: "groq/qwen/qwen-3.6-72b-preview", label: "Qwen 3.6 72B (Preview) 🚀", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito", desc: "Última versão do Qwen com alta capacidade", useCases: "Análises avançadas", supportsVision: false, recommendedForScore: false },
-    { value: "groq/llama-3.1-8b-instant", label: "Llama 3.1 8B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Ultra-rápido para respostas curtas", useCases: "Triagem e respostas rápidas", supportsVision: false, recommendedForScore: false },
+    { value: "groq/a plataforma/qwen3-32b", label: "a plataforma 3 32B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Muito bom em lógica e cálculos", useCases: "Programação e cálculos", supportsVision: false, recommendedForScore: false },
+    { value: "groq/a plataforma/a plataforma-3.6-72b-preview", label: "a plataforma 3.6 72B (Preview) 🚀", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito", desc: "Última versão do a plataforma com alta capacidade", useCases: "Análises avançadas", supportsVision: false, recommendedForScore: false },
+    { value: "groq/a plataforma-3.1-8b-instant", label: "a plataforma 3.1 8B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Ultra-rápido para respostas curtas", useCases: "Triagem e respostas rápidas", supportsVision: false, recommendedForScore: false },
     { value: "groq/gemma2-9b-it", label: "Gemma 2 9B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Compacto e eficiente", useCases: "Resumos e classificação", supportsVision: false, recommendedForScore: false },
     
-    { value: "x-ai/grok-2-1212", label: "Grok 2", provider: "xAI", providerId: "grok", free: false, cost: "Pago", desc: "Modelo premium com visão", useCases: "Análises complexas", supportsVision: true, recommendedForScore: true },
-    { value: "x-ai/grok-2-mini-1212", label: "Grok 2 Mini", provider: "xAI", providerId: "grok", free: false, cost: "Pago", desc: "Versão compacta com visão", useCases: "Análises rápidas com imagens", supportsVision: true, recommendedForScore: true },
+    { value: "x-ai/a plataforma-2-1212", label: "a plataforma 2", provider: "a plataforma", providerId: "a plataforma", free: false, cost: "Pago", desc: "Modelo premium com visão", useCases: "Análises complexas", supportsVision: true, recommendedForScore: true },
+    { value: "x-ai/a plataforma-2-mini-1212", label: "a plataforma 2 Mini", provider: "a plataforma", providerId: "a plataforma", free: false, cost: "Pago", desc: "Versão compacta com visão", useCases: "Análises rápidas com imagens", supportsVision: true, recommendedForScore: true },
   ];
 
   const AI_IMAGE_MODELS = [
-    { value: "google/gemini-2.0-flash-exp", label: "Gemini 2.0 Flash Image ⚡", provider: "Lovable Cloud", free: true, cost: "Gratuito", desc: "Rápido com qualidade pro — ideal para conteúdo" },
-    { value: "google/gemini-1.5-pro", label: "Gemini 1.5 Pro Image", provider: "Lovable Cloud", free: true, cost: "Gratuito", desc: "Qualidade máxima — mais lento" },
-    { value: "google/gemini-1.5-flash", label: "Gemini 1.5 Flash Image", provider: "Lovable Cloud", free: true, cost: "Gratuito", desc: "Geração básica de imagens" },
+    { value: "google/a plataforma-2.0-flash-exp", label: "a plataforma 2.0 Flash Image ⚡", provider: "Lovable Cloud", free: true, cost: "Gratuito", desc: "Rápido com qualidade pro — ideal para conteúdo" },
+    { value: "google/a plataforma-1.5-pro", label: "a plataforma 1.5 Pro Image", provider: "Lovable Cloud", free: true, cost: "Gratuito", desc: "Qualidade máxima — mais lento" },
+    { value: "google/a plataforma-1.5-flash", label: "a plataforma 1.5 Flash Image", provider: "Lovable Cloud", free: true, cost: "Gratuito", desc: "Geração básica de imagens" },
     { value: "pollinations/flux", label: "🌻 Pollinations — Flux", provider: "Pollinations.ai", free: true, cost: "Gratuito", desc: "Modelo padrão Pollinations — sem chave necessária" },
     { value: "pollinations/flux-realism", label: "🌻 Pollinations — Flux Realism", provider: "Pollinations.ai", free: true, cost: "Gratuito", desc: "Estilo fotorrealista via Pollinations" },
     { value: "pollinations/flux-anime", label: "🌻 Pollinations — Flux Anime", provider: "Pollinations.ai", free: true, cost: "Gratuito", desc: "Estilo anime/ilustração via Pollinations" },
@@ -208,7 +209,7 @@ const AdminPage = () => {
   const AI_FEATURES: AiFeatureDef[] = [
     { key: "score_ai_model", label: "Score de Crédito", desc: "IA para análise de risco e crédito", icon: "🛡️", value: scoreAiModel, setter: setScoreAiModel, requiresVision: true, hint: "Prefira modelos com 🖼️ para PDFs e imagens. Modelos sem visão fazem fallback automático." },
     { key: "content_ai_model", label: "Criar Conteúdo", desc: "IA para geração de copy e posts", icon: "✍️", value: contentAiModel, setter: setContentAiModel, hint: "Para texto, modelos rápidos ou multimodais funcionam." },
-    { key: "monitor_ai_model", label: "Monitor Google Shopping", desc: "IA que extrai specs antes do scraping (recomendado: Groq GPT-OSS 120B ⚡)", icon: "🛒", value: monitorAiModel, setter: setMonitorAiModel, hint: "Para Groq, salve sua chave e verifique o saldo em 'groq_api_key' abaixo. Modelos com prefixo 'groq/' usarão a API da Groq." },
+    { key: "monitor_ai_model", label: "Monitor Google Shopping", desc: "IA que extrai specs antes do scraping (recomendado: Groq a plataformaOSS 120B ⚡)", icon: "🛒", value: monitorAiModel, setter: setMonitorAiModel, hint: "Para Groq, salve sua chave e verifique o saldo em 'groq_api_key' abaixo. Modelos com prefixo 'groq/' usarão a API da Groq." },
   ];
 
   const activeModel = AI_MODELS.find(m => m.value === aiModel);
@@ -305,11 +306,11 @@ const AdminPage = () => {
         data.forEach((s: any) => {
           if (s.key === "sheets_url") setSheetsUrl(s.value || "");
           if (s.key === "sheets_gid") setSheetsGid(s.value || "0");
-          if (s.key === "ai_model") setAiModel(s.value || "groq/openai/gpt-oss-120b");
-          if (s.key === "ai_image_model") setAiImageModel(s.value || "google/gemini-2.0-flash-exp");
-          if (s.key === "score_ai_model") setScoreAiModel(s.value || "groq/meta-llama/llama-4-maverick-17b-128e-instruct");
+          if (s.key === "ai_model") setAiModel(s.value || "groq/a plataforma/a plataformaoss-120b");
+          if (s.key === "ai_image_model") setAiImageModel(s.value || "google/a plataforma-2.0-flash-exp");
+          if (s.key === "score_ai_model") setScoreAiModel(s.value || "groq/meta-a plataforma/a plataforma-4-maverick-17b-128e-instruct");
           if (s.key === "content_ai_model") setContentAiModel(s.value || "");
-          if (s.key === "monitor_ai_model") setMonitorAiModel(s.value || "groq/openai/gpt-oss-120b");
+          if (s.key === "monitor_ai_model") setMonitorAiModel(s.value || "groq/a plataforma/a plataformaoss-120b");
           if (["groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key", "pexels_api_key", "unsplash_api_key", "pixabay_api_key", "stability_api_key", "scraper_api_key"].includes(s.key)) keys[s.key] = s.value || "";
           if (s.key === "google_feed_url") setGoogleFeedUrl(s.value || "");
           if (s.key === "magento_url") setMagentoUrl(s.value || "");
@@ -352,7 +353,6 @@ const AdminPage = () => {
   const handleSyncTranspFromNFs = async () => {
     setSyncingTransp(true);
     try {
-      // Busca todas as transportadoras distintas emitidas nas NFs (freight_records)
       const seen = new Set<string>();
       const pageSize = 1000;
       let from = 0;
@@ -394,6 +394,37 @@ const AdminPage = () => {
     }
   };
 
+  // Save ONLY the Google Sheets URL + GID
+  const handleSaveSheetsUrl = async () => {
+    setSavingSheetsUrl(true);
+    try {
+      // Also persist to localStorage for immediate local use
+      localStorage.setItem("relatorios_sheets_url", sheetsUrl);
+      localStorage.setItem("relatorios_sheets_gid", sheetsGid);
+
+      const updates = [
+        { key: "sheets_url", value: sheetsUrl },
+        { key: "sheets_gid", value: sheetsGid },
+      ];
+
+      for (const item of updates) {
+        const { error } = await (supabase as any)
+          .from("system_settings")
+          .upsert({ key: item.key, value: item.value }, { onConflict: "key" });
+        if (error) {
+          console.error(`Erro ao salvar ${item.key}:`, error);
+          throw new Error(`Falha ao salvar ${item.key}: ${error.message}`);
+        }
+      }
+
+      toast({ title: "Link salvo ✅", description: "URL do Google Sheets persistida com sucesso." });
+    } catch (err: any) {
+      toast({ title: "Erro ao salvar link", description: err.message, variant: "destructive" });
+    } finally {
+      setSavingSheetsUrl(false);
+    }
+  };
+
   const handleSaveSettings = async () => {
     setSavingSettings(true);
     try {
@@ -401,28 +432,37 @@ const AdminPage = () => {
       localStorage.setItem("relatorios_sheets_gid", sheetsGid);
 
       const updates = [
-        { key: "sheets_url", value: sheetsUrl, updated_at: new Date().toISOString() },
-        { key: "sheets_gid", value: sheetsGid, updated_at: new Date().toISOString() },
-        { key: "ai_model", value: aiModel, updated_at: new Date().toISOString() },
-        { key: "ai_image_model", value: aiImageModel, updated_at: new Date().toISOString() },
-        { key: "score_ai_model", value: scoreAiModel, updated_at: new Date().toISOString() },
-        { key: "content_ai_model", value: contentAiModel, updated_at: new Date().toISOString() },
-        { key: "monitor_ai_model", value: monitorAiModel, updated_at: new Date().toISOString() },
-        { key: "google_feed_url", value: googleFeedUrl, updated_at: new Date().toISOString() },
-        { key: "magento_url", value: magentoUrl, updated_at: new Date().toISOString() },
-        { key: "magento_consumer_key", value: magentoConsumerKey, updated_at: new Date().toISOString() },
-        { key: "magento_consumer_secret", value: magentoConsumerSecret, updated_at: new Date().toISOString() },
-        { key: "magento_access_token", value: magentoAccessToken, updated_at: new Date().toISOString() },
-        { key: "magento_username", value: magentoUsername, updated_at: new Date().toISOString() },
-        { key: "magento_password", value: magentoPassword, updated_at: new Date().toISOString() },
+        { key: "sheets_url", value: sheetsUrl },
+        { key: "sheets_gid", value: sheetsGid },
+        { key: "ai_model", value: aiModel },
+        { key: "ai_image_model", value: aiImageModel },
+        { key: "score_ai_model", value: scoreAiModel },
+        { key: "content_ai_model", value: contentAiModel },
+        { key: "monitor_ai_model", value: monitorAiModel },
+        { key: "google_feed_url", value: googleFeedUrl },
+        { key: "magento_url", value: magentoUrl },
+        { key: "magento_consumer_key", value: magentoConsumerKey },
+        { key: "magento_consumer_secret", value: magentoConsumerSecret },
+        { key: "magento_access_token", value: magentoAccessToken },
+        { key: "magento_username", value: magentoUsername },
+        { key: "magento_password", value: magentoPassword },
       ];
       
       Object.entries(aiKeys).forEach(([k, v]) => {
-        updates.push({ key: k, value: v, updated_at: new Date().toISOString() });
+        updates.push({ key: k, value: v });
       });
 
-      const { error } = await (supabase as any).from("system_settings").upsert(updates, { onConflict: "key" });
-      if (error) throw error;
+      // Save each setting individually to avoid partial failures
+      for (const item of updates) {
+        const { error } = await (supabase as any)
+          .from("system_settings")
+          .upsert({ key: item.key, value: item.value }, { onConflict: "key" });
+        if (error) {
+          console.error(`Erro ao salvar ${item.key}:`, error);
+          // Continue saving others, but report the error
+          toast({ title: `Erro ao salvar ${item.key}`, description: error.message, variant: "destructive" });
+        }
+      }
       
       toast({ title: "Configuração salva", description: "Configurações atualizadas." });
     } catch (err: any) {
@@ -567,9 +607,7 @@ const AdminPage = () => {
       const result = data;
       if (result.error) throw new Error(result.error);
 
-      // If seller assignment provided, create entries for each category
       if (newSellerName && result.user_id) {
-        // Delete existing
         await supabase.from("seller_assignments").delete().eq("user_id", result.user_id);
         if (newCategoryIds.length > 0) {
           await supabase.from("seller_assignments").insert(
@@ -588,7 +626,6 @@ const AdminPage = () => {
         }
       }
 
-      // Create AI tokens record
       if (result.user_id) {
         const daysInMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
         await (supabase as any).from("ai_tokens").upsert({
@@ -648,7 +685,6 @@ const AdminPage = () => {
   const handleSaveUser = async (userId: string) => {
     setSavingUser(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
       const body: any = { user_id: userId };
       if (editName) body.full_name = editName;
       if (editEmail) body.email = editEmail;
@@ -725,7 +761,7 @@ const AdminPage = () => {
                 <strong>Administradores</strong> podem realizar análises ilimitadas para testes e auditoria.
                 <strong>Usuários do sistema</strong> consomem créditos mensais configurados abaixo.
                 A análise usa fontes reais: <strong>BrasilAPI</strong>, <strong>ReceitaWS</strong> e <strong>Reclame Aqui</strong>.
-                Se a IA (Groq/Gemini) ficar sem créditos, o sistema alertará o usuário para entrar em contato com você.
+                Se a IA (Groq/a plataforma) ficar sem créditos, o sistema alertará o usuário para entrar em contato com você.
               </p>
             </div>
           </div>
@@ -798,8 +834,8 @@ const AdminPage = () => {
               </div>
               <Input value={sheetsGid} onChange={e => setSheetsGid(e.target.value)} placeholder="gid"
                 className="w-20 h-10 bg-secondary/50 text-center font-mono" />
-              <Button onClick={handleSaveSettings} disabled={savingSettings} className="gap-2 font-mono">
-                {savingSettings ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              <Button onClick={handleSaveSheetsUrl} disabled={savingSheetsUrl} className="gap-2 font-mono">
+                {savingSheetsUrl ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                 Salvar
               </Button>
             </div>
