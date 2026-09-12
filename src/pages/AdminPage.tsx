@@ -408,9 +408,15 @@ const AdminPage = () => {
       ];
 
       for (const item of updates) {
-        const { error } = await (supabase as any)
-          .from("system_settings")
-          .upsert({ key: item.key, value: item.value, updated_at: new Date().toISOString() }, { onConflict: "key" });
+        const { data: existing } = await (supabase as any).from("system_settings").select("key").eq("key", item.key).maybeSingle();
+        let error;
+        if (existing) {
+          const res = await (supabase as any).from("system_settings").update({ value: item.value, updated_at: new Date().toISOString() }).eq("key", item.key);
+          error = res.error;
+        } else {
+          const res = await (supabase as any).from("system_settings").insert({ key: item.key, value: item.value, updated_at: new Date().toISOString() });
+          error = res.error;
+        }
         if (error) {
           console.error(`Erro ao salvar ${item.key}:`, error);
           throw new Error(`Falha ao salvar ${item.key}: ${error.message}`);
@@ -454,9 +460,16 @@ const AdminPage = () => {
 
       // Save each setting individually to avoid partial failures
       for (const item of updates) {
-        const { error } = await (supabase as any)
-          .from("system_settings")
-          .upsert({ key: item.key, value: item.value, updated_at: new Date().toISOString() }, { onConflict: "key" });
+        const { data: existing } = await (supabase as any).from("system_settings").select("key").eq("key", item.key).maybeSingle();
+        let error;
+        if (existing) {
+          const res = await (supabase as any).from("system_settings").update({ value: item.value, updated_at: new Date().toISOString() }).eq("key", item.key);
+          error = res.error;
+        } else {
+          const res = await (supabase as any).from("system_settings").insert({ key: item.key, value: item.value, updated_at: new Date().toISOString() });
+          error = res.error;
+        }
+
         if (error) {
           console.error(`Erro ao salvar ${item.key}:`, error);
           // Continue saving others, but report the error
