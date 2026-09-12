@@ -410,7 +410,7 @@ const AdminPage = () => {
       for (const item of updates) {
         const { error } = await (supabase as any)
           .from("system_settings")
-          .upsert({ key: item.key, value: item.value }, { onConflict: "key" });
+          .upsert({ key: item.key, value: item.value, updated_at: new Date().toISOString() }, { onConflict: "key" });
         if (error) {
           console.error(`Erro ao salvar ${item.key}:`, error);
           throw new Error(`Falha ao salvar ${item.key}: ${error.message}`);
@@ -456,7 +456,7 @@ const AdminPage = () => {
       for (const item of updates) {
         const { error } = await (supabase as any)
           .from("system_settings")
-          .upsert({ key: item.key, value: item.value }, { onConflict: "key" });
+          .upsert({ key: item.key, value: item.value, updated_at: new Date().toISOString() }, { onConflict: "key" });
         if (error) {
           console.error(`Erro ao salvar ${item.key}:`, error);
           // Continue saving others, but report the error
