@@ -20,6 +20,7 @@ import AlertRulesManager from "@/components/AlertRulesManager";
 import HealthCheck from "@/components/HealthCheck";
 import WhatsAppInboxesManager from "@/components/WhatsAppInboxesManager";
 import { getJsonCache, setJsonCache } from "@/lib/persistent-cache";
+import { DEFAULT_CAMBIO_TARGET_RATE, DEFAULT_CAMBIO_VARIATION_THRESHOLD, DEFAULT_CAMBIO_ALERT_MODE, CambioAlertMode } from "@/lib/cambio-alerts";
 
 const MENU_ITEMS = [
   { key: "/", label: "Dashboard" },
@@ -132,6 +133,32 @@ const AdminPage = () => {
   const [magentoPassword, setMagentoPassword] = useState("");
   const [testingMagento, setTestingMagento] = useState(false);
   const [magentoTestResult, setMagentoTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  // Cambio settings
+  const [cambioTargetRate, setCambioTargetRate] = useState(DEFAULT_CAMBIO_TARGET_RATE);
+  const [cambioVariation, setCambioVariation] = useState(DEFAULT_CAMBIO_VARIATION_THRESHOLD);
+  const [cambioAlertMode, setCambioAlertMode] = useState<CambioAlertMode>(DEFAULT_CAMBIO_ALERT_MODE);
+  const [cambioCurrencies, setCambioCurrencies] = useState("USD,EUR,CHF,GBP");
+
+  const [exchangeRates, setExchangeRates] = useState<any>(null);
+  const [loadingRates, setLoadingRates] = useState(false);
+
+  const fetchExchangeRates = useCallback(async () => {
+    setLoadingRates(true);
+    try {
+      const res = await fetch("https://economia.awesomeapi.com.br/last/USD-BRL,EUR-BRL,CHF-BRL,GBP-BRL");
+      const data = await res.json();
+      setExchangeRates(data);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoadingRates(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchExchangeRates();
+  }, [fetchExchangeRates]);
 
   const handleTestMagento = async () => {
     setTestingMagento(true);
@@ -300,7 +327,12 @@ const AdminPage = () => {
     };
     loadSellers();
     const loadSettings = async () => {
-      const { data } = await (supabase as any).from("system_settings").select("key, value").in("key", ["sheets_url", "sheets_gid", "ai_model", "ai_image_model", "score_ai_model", "content_ai_model", "monitor_ai_model", "groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key", "pexels_api_key", "unsplash_api_key", "pixabay_api_key", "stability_api_key", "scraper_api_key", "google_feed_url", "magento_url", "magento_consumer_key", "magento_consumer_secret", "magento_access_token", "magento_username", "magento_password"]);
+      const { data } = await (supabase as any).from("system_settings").select("key, value").in("key", [
+        "sheets_url", "sheets_gid", "ai_model", "ai_image_model", "score_ai_model", "content_ai_model", "monitor_ai_model", 
+        "groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key", "pexels_api_key", "unsplash_api_key", "pixabay_api_key", "stability_api_key", "scraper_api_key", 
+        "google_feed_url", "magento_url", "magento_consumer_key", "magento_consumer_secret", "magento_access_token", "magento_username", "magento_password",
+        "cambio_target_rate", "cambio_variation_threshold", "cambio_alert_mode", "cambio_currencies"
+      ]);
       if (data) {
         const keys: Record<string, string> = { groq_api_key: "", grok_api_key: "", openai_api_key: "", gemini_api_key: "", pexels_api_key: "", unsplash_api_key: "", pixabay_api_key: "", stability_api_key: "", scraper_api_key: "" };
         data.forEach((s: any) => {
@@ -319,6 +351,10 @@ const AdminPage = () => {
           if (s.key === "magento_access_token") setMagentoAccessToken(s.value || "");
           if (s.key === "magento_username") setMagentoUsername(s.value || "");
           if (s.key === "magento_password") setMagentoPassword(s.value || "");
+          if (s.key === "cambio_target_rate") setCambioTargetRate(s.value || "");
+          if (s.key === "cambio_variation_threshold") setCambioVariation(s.value || "0.03");
+          if (s.key === "cambio_alert_mode") setCambioAlertMode((s.value as CambioAlertMode) || "both");
+          if (s.key === "cambio_currencies") setCambioCurrencies(s.value || "USD,EUR,CHF,GBP");
         });
         setAiKeys(keys);
       }
@@ -452,6 +488,10 @@ const AdminPage = () => {
         { key: "magento_access_token", value: magentoAccessToken },
         { key: "magento_username", value: magentoUsername },
         { key: "magento_password", value: magentoPassword },
+        { key: "cambio_target_rate", value: cambioTargetRate },
+        { key: "cambio_variation_threshold", value: cambioVariation },
+        { key: "cambio_alert_mode", value: cambioAlertMode },
+        { key: "cambio_currencies", value: cambioCurrencies },
       ];
       
       Object.entries(aiKeys).forEach(([k, v]) => {
@@ -1048,7 +1088,107 @@ const AdminPage = () => {
           </TabsContent>
           <TabsContent value="cambio">
              <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-               <h3 className="text-sm font-mono font-bold mb-4">Câmbio</h3>
+               <h3 className="text-sm font-mono font-bold mb-4 flex items-center gap-2">
+                 <Euro className="w-4 h-4 text-primary" /> Configurações de Câmbio e Notificações
+               </h3>
+               
+               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                 {/* Formulário de Configuração */}
+                 <div className="space-y-4">
+                   <div className="space-y-2">
+                     <label className="text-xs font-mono text-muted-foreground uppercase">Moedas Monitoradas</label>
+                     <Input 
+                       value={cambioCurrencies} 
+                       onChange={e => setCambioCurrencies(e.target.value)} 
+                       placeholder="Ex: USD,EUR,CHF,GBP" 
+                       className="bg-secondary/50 font-mono text-sm"
+                     />
+                     <p className="text-[10px] text-muted-foreground">Códigos separados por vírgula (Ex: USD para Dólar, EUR para Euro).</p>
+                   </div>
+                   
+                   <div className="space-y-2">
+                     <label className="text-xs font-mono text-muted-foreground uppercase">Modo de Alerta</label>
+                     <Select value={cambioAlertMode} onValueChange={(v: CambioAlertMode) => setCambioAlertMode(v)}>
+                       <SelectTrigger className="bg-secondary/50">
+                         <SelectValue />
+                       </SelectTrigger>
+                       <SelectContent>
+                         <SelectItem value="target">Apenas Valor Alvo (Absoluto)</SelectItem>
+                         <SelectItem value="variation">Apenas Variação (%)</SelectItem>
+                         <SelectItem value="both">Ambos (Alvo e Variação)</SelectItem>
+                       </SelectContent>
+                     </Select>
+                   </div>
+
+                   {(cambioAlertMode === "target" || cambioAlertMode === "both") && (
+                     <div className="space-y-2">
+                       <label className="text-xs font-mono text-muted-foreground uppercase">Valor Alvo Desejado (R$)</label>
+                       <Input 
+                         type="number"
+                         step="0.01"
+                         value={cambioTargetRate} 
+                         onChange={e => setCambioTargetRate(e.target.value)} 
+                         placeholder="Ex: 5.00" 
+                         className="bg-secondary/50 font-mono text-sm"
+                       />
+                       <p className="text-[10px] text-muted-foreground">Alerta quando a moeda cair abaixo deste valor.</p>
+                     </div>
+                   )}
+
+                   {(cambioAlertMode === "variation" || cambioAlertMode === "both") && (
+                     <div className="space-y-2">
+                       <label className="text-xs font-mono text-muted-foreground uppercase">Margem de Variação (%)</label>
+                       <Input 
+                         type="number"
+                         step="0.01"
+                         value={cambioVariation} 
+                         onChange={e => setCambioVariation(e.target.value)} 
+                         placeholder="Ex: 0.03 para 3%" 
+                         className="bg-secondary/50 font-mono text-sm"
+                       />
+                       <p className="text-[10px] text-muted-foreground">Alerta quando a moeda subir ou descer acima desta margem.</p>
+                     </div>
+                   )}
+
+                   <Button onClick={handleSaveSettings} disabled={savingSettings} className="mt-4 gap-2">
+                     {savingSettings ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Salvar Configurações
+                   </Button>
+                 </div>
+
+                 {/* Cotação Atual */}
+                 <div className="space-y-4">
+                   <div className="flex items-center justify-between">
+                     <h4 className="text-xs font-mono font-bold text-muted-foreground uppercase">Cotação Atual (AwesomeAPI)</h4>
+                     <Button variant="outline" size="sm" onClick={fetchExchangeRates} disabled={loadingRates} className="h-8 w-8 p-0">
+                       <RefreshCw className={cn("w-4 h-4", loadingRates && "animate-spin")} />
+                     </Button>
+                   </div>
+                   
+                   <div className="grid grid-cols-2 gap-4">
+                     {loadingRates && !exchangeRates ? (
+                       <div className="col-span-2 flex justify-center py-8"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>
+                     ) : exchangeRates ? (
+                       ["USDBRL", "EURBRL", "CHFBRL", "GBPBRL"].map(pair => {
+                         const rate = exchangeRates[pair];
+                         if (!rate) return null;
+                         const pctChange = parseFloat(rate.pctChange);
+                         const isPositive = pctChange >= 0;
+                         return (
+                           <div key={pair} className="p-4 rounded-xl border border-border bg-secondary/20 flex flex-col gap-1">
+                             <div className="text-xs font-mono text-muted-foreground">{rate.name.split("/")[0]}</div>
+                             <div className="text-xl font-bold text-foreground">R$ {parseFloat(rate.bid).toFixed(4)}</div>
+                             <div className={cn("text-[10px] font-bold flex items-center gap-1", isPositive ? "text-emerald-500" : "text-red-500")}>
+                               {isPositive ? "↑" : "↓"} {Math.abs(pctChange)}%
+                             </div>
+                           </div>
+                         );
+                       })
+                     ) : (
+                       <div className="col-span-2 text-sm text-muted-foreground py-8 text-center border rounded-xl border-dashed">Nenhuma cotação disponível.</div>
+                     )}
+                   </div>
+                 </div>
+               </div>
              </AnimatedCard>
           </TabsContent>
           </Tabs>
