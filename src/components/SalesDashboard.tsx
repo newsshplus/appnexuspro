@@ -33,15 +33,15 @@ const SalesDashboard = ({ data }: SalesDashboardProps) => {
   // Filter data by selected day
   const filteredData = useMemo(() => {
     if (!selectedDay) return data;
-    return data.filter((row) => row.data?.slice(0, 10) === selectedDay);
+    return data.filter((row: any) => (row.data || row.data_pedido)?.slice(0, 10) === selectedDay);
   }, [data, selectedDay]);
 
   // Build daily chart from ALL data (unfiltered) so the chart always shows all days
   const dailySales = useMemo(() => {
     const byDay: Record<string, number> = {};
-    data.forEach((row) => {
-      const val = row.valorSemFrete ?? row.valorItens ?? 0;
-      const day = row.data?.slice(0, 10) || "Sem data";
+    data.forEach((row: any) => {
+      const val = row.valorSemFrete ?? row.valorItens ?? row.valor_sem_frete ?? row.valor_total ?? 0;
+      const day = (row.data || row.data_pedido)?.slice(0, 10) || "Sem data";
       byDay[day] = (byDay[day] || 0) + val;
     });
     return Object.entries(byDay)
@@ -51,24 +51,28 @@ const SalesDashboard = ({ data }: SalesDashboardProps) => {
   }, [data]);
 
   // Build KPIs and other charts from filtered data
-  const { monthlySales, paymentDist, sellerRanking, totalRevenue } = useMemo(() => {
+  const { monthlySales, paymentDist, sellerRanking, originDist, totalRevenue } = useMemo(() => {
     const byMonth: Record<string, number> = {};
     const byPayment: Record<string, number> = {};
     const bySeller: Record<string, number> = {};
+    const byOrigin: Record<string, number> = {};
     let total = 0;
 
-    filteredData.forEach((row) => {
-      const val = row.valorSemFrete ?? row.valorItens ?? 0;
+    filteredData.forEach((row: any) => {
+      const val = row.valorSemFrete ?? row.valorItens ?? row.valor_sem_frete ?? row.valor_total ?? 0;
       total += val;
 
-      const month = row.data?.slice(0, 7) || "Sem mês";
+      const month = (row.data || row.data_pedido)?.slice(0, 7) || "Sem mês";
       byMonth[month] = (byMonth[month] || 0) + val;
 
-      const pay = row.formaPagto || "Não informado";
+      const pay = row.formaPagto || row.forma_pagto || "Não informado";
       byPayment[pay] = (byPayment[pay] || 0) + val;
 
-      const seller = row.representante || "Não informado";
+      const seller = row.representante || row.vendedora || "Não informado";
       bySeller[seller] = (bySeller[seller] || 0) + val;
+
+      const origin = row.canal || row.categoria || (String(row.numero_pedido || row.nota || "").startsWith("SHEET-") ? "Planilha / Sheets" : "Magento / Site");
+      byOrigin[origin] = (byOrigin[origin] || 0) + val;
     });
 
     const monthlySales = Object.entries(byMonth)
@@ -85,12 +89,22 @@ const SalesDashboard = ({ data }: SalesDashboardProps) => {
         color: COLORS[i % COLORS.length],
       }));
 
+    const originTotal = Object.values(byOrigin).reduce((a, b) => a + b, 0);
+    const originDist = Object.entries(byOrigin)
+      .sort(([, a], [, b]) => b - a)
+      .slice(0, 6)
+      .map(([name, value], i) => ({
+        name,
+        value: Math.round((value / (originTotal || 1)) * 100),
+        color: COLORS[(i + 2) % COLORS.length],
+      }));
+
     const sellerRanking = Object.entries(bySeller)
       .sort(([, a], [, b]) => b - a)
       .slice(0, 8)
       .map(([name, value]) => ({ name, value }));
 
-    return { monthlySales, paymentDist, sellerRanking, totalRevenue: total };
+    return { monthlySales, paymentDist, sellerRanking, originDist, totalRevenue: total };
   }, [filteredData]);
 
   const handleDayClick = useCallback((chartData: any) => {
@@ -187,9 +201,35 @@ const SalesDashboard = ({ data }: SalesDashboardProps) => {
         </AnimatedCard>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        {/* Origin Distribution */}
+        <AnimatedCard delay={0.20} hover={false} className="rounded-lg border border-border bg-card p-5">
+          <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Distribuição por Origem (Canal)</h3>
+          <div className="flex items-center">
+            <ResponsiveContainer width="50%" height={200}>
+              <PieChart>
+                <Pie data={originDist} cx="50%" cy="50%" innerRadius={50} outerRadius={80} dataKey="value" strokeWidth={2} stroke="hsl(220 18% 13%)">
+                  {originDist.map((entry, i) => (
+                    <Cell key={i} fill={entry.color} />
+                  ))}
+                </Pie>
+                <Tooltip contentStyle={tooltipStyle} />
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="space-y-2">
+              {originDist.map((m) => (
+                <div key={m.name} className="flex items-center gap-2 text-xs">
+                  <span className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ backgroundColor: m.color }} />
+                  <span className="text-muted-foreground truncate max-w-[120px]">{m.name}</span>
+                  <span className="font-mono text-foreground font-bold">{m.value}%</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </AnimatedCard>
+
         {/* Monthly Trend */}
-        <AnimatedCard delay={0.2} hover={false} className="xl:col-span-2 rounded-lg border border-border bg-card p-5">
+        <AnimatedCard delay={0.25} hover={false} className="rounded-lg border border-border bg-card p-5">
           <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Tendência Mensal</h3>
           <ResponsiveContainer width="100%" height={240}>
             <BarChart data={monthlySales} barGap={4}>
@@ -201,32 +241,32 @@ const SalesDashboard = ({ data }: SalesDashboardProps) => {
             </BarChart>
           </ResponsiveContainer>
         </AnimatedCard>
-
-        {/* Seller Ranking */}
-        <AnimatedCard delay={0.25} hover={false} className="rounded-lg border border-border bg-card p-5">
-          <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Ranking de Vendedores</h3>
-          <div className="space-y-3">
-            {sellerRanking.map((s, i) => {
-              const maxVal = sellerRanking[0]?.value || 1;
-              const pct = Math.round((s.value / maxVal) * 100);
-              return (
-                <div key={s.name}>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-foreground truncate max-w-[140px]">{s.name}</span>
-                    <span className="font-mono text-muted-foreground">{formatCurrency(s.value)}</span>
-                  </div>
-                  <div className="h-2 rounded-full bg-secondary overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-primary transition-all"
-                      style={{ width: `${pct}%`, opacity: 1 - i * 0.08 }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </AnimatedCard>
       </div>
+
+      {/* Seller Ranking */}
+      <AnimatedCard delay={0.30} hover={false} className="rounded-lg border border-border bg-card p-5">
+        <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Ranking de Vendedores</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-4">
+          {sellerRanking.map((s, i) => {
+            const maxVal = sellerRanking[0]?.value || 1;
+            const pct = Math.round((s.value / maxVal) * 100);
+            return (
+              <div key={s.name}>
+                <div className="flex justify-between text-xs mb-1">
+                  <span className="text-foreground truncate max-w-[140px]">{s.name}</span>
+                  <span className="font-mono text-muted-foreground">{formatCurrency(s.value)}</span>
+                </div>
+                <div className="h-2 rounded-full bg-secondary overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all"
+                    style={{ width: `${pct}%`, opacity: 1 - i * 0.08 }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </AnimatedCard>
     </div>
   );
 };

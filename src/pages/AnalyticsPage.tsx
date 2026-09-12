@@ -17,7 +17,7 @@ const tooltipStyle = {
 };
 
 const AnalyticsPage = () => {
-  const [stats, setStats] = useState({ totalProducts: 0, avgPrice: 0, totalBrands: 0, inStock: 0, matched: 0, unmatched: 0 });
+  const [stats, setStats] = useState({ totalProducts: 0, avgPrice: 0, totalBrands: 0, inStock: 0, matched: 0, unmatched: 0, sheetsSales: 0 });
   const [priceDistribution, setPriceDistribution] = useState<any[]>([]);
   const [brandData, setBrandData] = useState<any[]>([]);
   const [ipiDistribution, setIpiDistribution] = useState<any[]>([]);
@@ -64,6 +64,9 @@ const AnalyticsPage = () => {
 
         const fiscalSkuSet = new Set(allFiscal.map(f => f.sku.trim().toLowerCase()));
 
+        const { data: salesData } = await supabase.from("sales_orders").select("numero_pedido, canal").limit(10000);
+        const sheetsSales = salesData ? salesData.filter(s => String(s.numero_pedido).startsWith("SHEET-") || String(s.canal).toLowerCase() === "google sheets" || String(s.canal).toLowerCase().includes("planilha")).length : 0;
+
         if (products) {
           const totalProducts = products.length;
           const prices = products.filter(p => p.price && p.price > 0).map(p => p.price!);
@@ -72,7 +75,7 @@ const AnalyticsPage = () => {
           const inStock = products.filter(p => p.availability === "in_stock" || p.availability === "in stock").length;
           const matched = products.filter(p => fiscalSkuSet.has(p.product_id.trim().toLowerCase())).length;
 
-          const newStats = { totalProducts, avgPrice, totalBrands: brands.size, inStock, matched, unmatched: totalProducts - matched };
+          const newStats = { totalProducts, avgPrice, totalBrands: brands.size, inStock, matched, unmatched: totalProducts - matched, sheetsSales };
           setStats(newStats);
 
           const buckets = [
@@ -135,7 +138,7 @@ const AnalyticsPage = () => {
     { title: "Total Produtos", value: stats.totalProducts.toLocaleString("pt-BR"), icon: <Package className="w-4 h-4" />, color: "text-primary" },
     { title: "Preço Médio", value: `R$ ${stats.avgPrice.toFixed(2)}`, icon: <DollarSign className="w-4 h-4" />, color: "text-accent" },
     { title: "Em Estoque", value: stats.inStock.toLocaleString("pt-BR"), icon: <ShoppingCart className="w-4 h-4" />, color: "text-primary" },
-    { title: "Marcas", value: stats.totalBrands.toString(), icon: <Layers className="w-4 h-4" />, color: "text-muted-foreground" },
+    { title: "Vendas de Planilha", value: stats.sheetsSales.toLocaleString("pt-BR"), icon: <Layers className="w-4 h-4" />, color: "text-accent" },
     { title: "Cruzados c/ IPI", value: stats.matched.toLocaleString("pt-BR"), icon: <CheckCircle className="w-4 h-4" />, color: "text-accent" },
     { title: "Sem IPI", value: stats.unmatched.toLocaleString("pt-BR"), icon: <AlertTriangle className="w-4 h-4" />, color: "text-destructive" },
   ];

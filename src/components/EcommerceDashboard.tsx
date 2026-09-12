@@ -78,17 +78,38 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
         endDateStr = `${filterYear}-${month}-${day}`;
       }
 
-      const [ordersRes, forecastsRes, searchRes, prodRes] = await Promise.all([
+      const [ordersRes, forecastsRes, searchRes, prodRes, salesRes] = await Promise.all([
         supabase.from("magento_orders").select("*").gte("order_date", `${startDateStr}T00:00:00`).lte("order_date", `${endDateStr}T23:59:59`).order("order_date", { ascending: false }),
         supabase.from("ecommerce_ai_forecasts").select("*"),
         supabase.from("magento_search_terms").select("*").gte("report_date", startDateStr).lte("report_date", endDateStr).order("uses_count", { ascending: false }).limit(20),
         supabase.from("magento_product_reports").select("*").gte("report_date", startDateStr).lte("report_date", endDateStr),
+        supabase.from("sales_orders").select("*").gte("data_pedido", startDateStr).lte("data_pedido", endDateStr)
       ]);
 
-      if (ordersRes.data) setOrders(ordersRes.data);
+      if (ordersRes.data) {
+        let combined = [...ordersRes.data];
+        if (salesRes.data) {
+          const sheetsSales = salesRes.data.filter(s => 
+            String(s.numero_pedido).startsWith("SHEET-") || 
+            String(s.canal).toLowerCase().includes("sheet") ||
+            String(s.categoria).toLowerCase().includes("planilha")
+          ).map(s => ({
+            id: s.id,
+            increment_id: s.numero_pedido,
+            customer_name: s.cliente || "Cliente Sheets",
+            total_amount: s.valor_total || s.valor_sem_frete || 0,
+            status: s.status || "complete",
+            order_date: s.data_pedido,
+            source_platform: "Google Sheets",
+            payment_method: s.forma_pagto || "N/A"
+          }));
+          combined = [...combined, ...sheetsSales].sort((a,b) => new Date(b.order_date).getTime() - new Date(a.order_date).getTime());
+        }
+        setOrders(combined);
+      }
+      
       if (forecastsRes.data) setForecasts(forecastsRes.data);
       if (searchRes.data) setSearchTerms(searchRes.data);
-
       if (prodRes.data) setProductReports(prodRes.data);
     } catch (err: any) {
       toast({ title: "Erro ao carregar dados", description: err.message, variant: "destructive" });

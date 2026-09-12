@@ -1,5 +1,6 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "@supabase/supabase-js";
+
+declare const Deno: any;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -121,7 +122,7 @@ async function getMagentoAuth(cfg: any) {
   throw new Error("Nenhuma credencial Magento válida configurada");
 }
 
-serve(async (req) => {
+Deno.serve(async (req: any) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
@@ -134,7 +135,7 @@ serve(async (req) => {
     if (action === "push-status" && incrementId) {
       const supabase = createClient(
         Deno.env.get("SUPABASE_URL")!,
-        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
       );
 
       const { data: settings } = await supabase
@@ -174,6 +175,13 @@ serve(async (req) => {
         `${url}/V1/orders?searchCriteria[filterGroups][0][filters][0][field]=increment_id&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(incrementId)}`,
         { headers }
       );
+      if (!searchResp.ok) {
+        const errText = await searchResp.text();
+        if (errText.includes("<html") || searchResp.status === 403 || searchResp.status === 401) {
+          throw new Error(`Acesso negado pelo Magento (Erro ${searchResp.status}). Verifique bloqueios de firewall ou permissões do token.`);
+        }
+        throw new Error(`Magento erro: ${errText}`);
+      }
       const searchData = await searchResp.json();
       const order = searchData.items?.[0];
       if (!order) throw new Error(`Pedido ${incrementId} não encontrado no Magento`);
@@ -228,12 +236,12 @@ serve(async (req) => {
     // ──────────────────────────────────────────────────────────
     if (!incrementId) throw new Error("incrementId obrigatório");
 
-    const supabase = createClient(
+    const supabaseClient = createClient(
       Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
     );
 
-    const { data: settings } = await supabase
+    const { data: settings } = await supabaseClient
       .from("system_settings")
       .select("key, value")
       .in("key", [
@@ -254,7 +262,14 @@ serve(async (req) => {
 
     const searchUrl = `${url}/V1/orders?searchCriteria[filterGroups][0][filters][0][field]=increment_id&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(incrementId)}`;
     const oResp = await fetch(searchUrl, { headers });
-    if (!oResp.ok) throw new Error(`Magento orders ${oResp.status}: ${await oResp.text()}`);
+    if (!oResp.ok) {
+      const errText = await oResp.text();
+      let errMsg = `Magento orders ${oResp.status}: ${errText}`;
+      if (errText.includes("<html") || oResp.status === 403 || oResp.status === 401) {
+        errMsg = `Falha na comunicação com o Magento (Erro ${oResp.status}). Retorno HTML ou Acesso Negado. Verifique firewall e permissões.`;
+      }
+      throw new Error(errMsg);
+    }
     const oData = await oResp.json();
     const order = oData.items?.[0];
     if (!order) return new Response(JSON.stringify({ customer_note: null, orderComment: null, comments: [], totals: null }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -342,7 +357,7 @@ serve(async (req) => {
     const customerNote = orderComment;
 
     try {
-      await supabase.from("magento_orders").update({
+      await supabaseClient.from("magento_orders").update({
         customer_note: customerNote,
         subtotal: totals.subtotal,
         tax_amount: totals.tax_amount,
