@@ -1,216 +1,215 @@
-import React, { useState } from "react";
-import { useMagentoCoupons } from "@/hooks/useMagentoCoupons";
+import React, { useState, useMemo, useEffect } from "react";
+import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Loader2, Ticket, DollarSign, RefreshCw, ShoppingCart, TrendingDown } from "lucide-react";
-import { format, parseISO } from "date-fns";
+import { Loader2, DollarSign, Tag, ShoppingCart, Percent, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { toast } from "sonner";
+import { format } from "date-fns";
+import { ptBR } from "date-fns/locale";
 
-const MONTHS = [
-  "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
-  "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
-];
-const YEARS = [2024, 2025, 2026];
-
-const brl = (n: number) =>
-  (Number(n) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const brl = (n: number) => (Number(n) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 export default function CouponReportPanel() {
-  const now = new Date();
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const [year, setYear] = useState(now.getFullYear());
-  const [page, setPage] = useState(1);
+  const [month, setMonth] = useState<string>(String(new Date().getMonth() + 1));
+  const [year, setYear] = useState<string>(String(new Date().getFullYear()));
+  const [data, setData] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
 
-  const { data, loading, error, summary, refetch } = useMagentoCoupons(month, year);
+  const fetchData = async () => {
+    setLoading(true);
+    try {
+      const { data: result, error } = await supabase.functions.invoke("magento-coupons-report", {
+        body: { month: parseInt(month), year: parseInt(year) }
+      });
+      
+      if (error) throw error;
+      if (result && Array.isArray(result)) {
+        setData(result);
+      } else {
+        setData([]);
+      }
+      setCurrentPage(1);
+      toast.success("Relatório de cupons atualizado");
+    } catch (error: any) {
+      console.error(error);
+      toast.error("Erro ao carregar relatório: " + error.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Load initially
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  const summary = useMemo(() => {
+    return data.reduce((acc, curr) => ({
+      uses: acc.uses + curr.uses,
+      subtotal: acc.subtotal + curr.subtotal,
+      discount: acc.discount + curr.discount_amount,
+      total: acc.total + curr.grand_total,
+    }), { uses: 0, subtotal: 0, discount: 0, total: 0 });
+  }, [data]);
 
   const totalPages = Math.ceil(data.length / itemsPerPage);
-  const paginatedData = data.slice((page - 1) * itemsPerPage, page * itemsPerPage);
+  const paginatedData = data.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader className="flex flex-col md:flex-row items-start md:items-center justify-between space-y-2 md:space-y-0 pb-4">
-          <div>
-            <CardTitle className="text-xl flex items-center gap-2">
-              <Ticket className="w-5 h-5 text-primary" />
-              Relatório de Cupons
-            </CardTitle>
-            <CardDescription>
-              Consulta em tempo real via API do Magento 2
-            </CardDescription>
-          </div>
-          <div className="flex items-center gap-2">
-            <Select value={String(month)} onValueChange={(v) => { setMonth(Number(v)); setPage(1); }}>
-              <SelectTrigger className="w-[120px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {MONTHS.map((m, i) => (
-                  <SelectItem key={i + 1} value={String(i + 1)}>{m}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={String(year)} onValueChange={(v) => { setYear(Number(v)); setPage(1); }}>
-              <SelectTrigger className="w-[100px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {YEARS.map(y => (
-                  <SelectItem key={y} value={String(y)}>{y}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button variant="outline" size="icon" onClick={refetch} disabled={loading}>
-              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-            </Button>
-          </div>
-        </CardHeader>
-      </Card>
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row gap-4 items-end">
+        <div className="grid gap-1">
+          <label className="text-xs font-semibold text-muted-foreground">Mês</label>
+          <Select value={month} onValueChange={setMonth}>
+            <SelectTrigger className="w-[140px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Array.from({ length: 12 }).map((_, i) => (
+                <SelectItem key={i + 1} value={String(i + 1)}>
+                  {format(new Date(2000, i, 1), "MMMM", { locale: ptBR })}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        
+        <div className="grid gap-1">
+          <label className="text-xs font-semibold text-muted-foreground">Ano</label>
+          <Select value={year} onValueChange={setYear}>
+            <SelectTrigger className="w-[120px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[2023, 2024, 2025, 2026].map(y => (
+                <SelectItem key={y} value={String(y)}>{y}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <Button onClick={fetchData} disabled={loading} className="gap-2">
+          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+          Buscar
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium flex items-center justify-between">
-              Total de Usos
-              <ShoppingCart className="w-4 h-4 text-muted-foreground" />
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{summary.totalUses}</div>
-            <p className="text-xs text-muted-foreground mt-1">Pedidos com cupom</p>
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between space-y-0 pb-2">
+              <p className="text-sm font-medium">Total de Usos</p>
+              <Tag className="h-4 w-4 text-muted-foreground" />
+            </div>
+            <div className="text-2xl font-bold">{summary.uses}</div>
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium flex items-center justify-between">
-              Soma de Subtotais
-              <DollarSign className="w-4 h-4 text-muted-foreground" />
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-blue-600">{brl(summary.sumSubtotal)}</div>
-            <p className="text-xs text-muted-foreground mt-1">Antes dos descontos</p>
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between space-y-0 pb-2">
+              <p className="text-sm font-medium">Soma de Subtotais</p>
+              <ShoppingCart className="h-4 w-4 text-muted-foreground" />
+            </div>
+            <div className="text-2xl font-bold">{brl(summary.subtotal)}</div>
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium flex items-center justify-between">
-              Soma de Descontos
-              <TrendingDown className="w-4 h-4 text-muted-foreground" />
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-rose-500">{brl(summary.sumDiscount)}</div>
-            <p className="text-xs text-muted-foreground mt-1">Descontos concedidos</p>
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between space-y-0 pb-2">
+              <p className="text-sm font-medium">Soma de Descontos</p>
+              <Percent className="h-4 w-4 text-rose-500" />
+            </div>
+            <div className="text-2xl font-bold text-rose-500">{brl(summary.discount)}</div>
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium flex items-center justify-between">
-              Soma Total
-              <DollarSign className="w-4 h-4 text-muted-foreground" />
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-emerald-600">{brl(summary.sumGrandTotal)}</div>
-            <p className="text-xs text-muted-foreground mt-1">Valor final faturado</p>
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between space-y-0 pb-2">
+              <p className="text-sm font-medium">Total de Vendas</p>
+              <DollarSign className="h-4 w-4 text-emerald-500" />
+            </div>
+            <div className="text-2xl font-bold text-emerald-500">{brl(summary.total)}</div>
           </CardContent>
         </Card>
       </div>
 
-      {/* Data Table */}
       <Card>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
+        <CardHeader>
+          <CardTitle>Relatório Detalhado</CardTitle>
+          <CardDescription>Uso de cupons no período selecionado</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Data</TableHead>
-                  <TableHead>Pedido</TableHead>
+                  <TableHead>Mês/Ano</TableHead>
                   <TableHead>Código do Cupom</TableHead>
-                  <TableHead>Regra de Preço</TableHead>
+                  <TableHead>Regra / Vendedor</TableHead>
+                  <TableHead className="text-right">Usos</TableHead>
                   <TableHead className="text-right">Subtotal</TableHead>
                   <TableHead className="text-right">Desconto</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
+                  <TableHead className="text-right">Total Vendas</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {loading ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="h-32 text-center">
-                      <Loader2 className="w-6 h-6 animate-spin mx-auto text-muted-foreground" />
+                    <TableCell colSpan={7} className="text-center py-10 text-muted-foreground">
+                      <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" />
+                      Buscando dados no Magento...
                     </TableCell>
                   </TableRow>
-                ) : error ? (
+                ) : paginatedData.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="h-32 text-center text-rose-500">
-                      Falha ao carregar dados: {error.message}
-                    </TableCell>
-                  </TableRow>
-                ) : data.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">
+                    <TableCell colSpan={7} className="text-center py-10 text-muted-foreground italic">
                       Nenhum cupom utilizado neste período.
                     </TableCell>
                   </TableRow>
                 ) : (
                   paginatedData.map((row) => (
-                    <TableRow key={row.increment_id}>
-                      <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                        {format(parseISO(row.created_at), "dd/MM/yyyy HH:mm")}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">{row.increment_id}</TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className="font-mono font-bold">
-                          {row.coupon_code}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-xs truncate max-w-[200px]" title={row.discount_description}>
+                    <TableRow key={row.coupon_code}>
+                      <TableCell className="text-xs text-muted-foreground">{row.interval}</TableCell>
+                      <TableCell className="font-mono font-bold">{row.coupon_code}</TableCell>
+                      <TableCell className="max-w-[200px] truncate" title={row.discount_description}>
                         {row.discount_description}
                       </TableCell>
-                      <TableCell className="text-right font-medium text-xs whitespace-nowrap">
-                        {brl(row.subtotal)}
-                      </TableCell>
-                      <TableCell className="text-right font-medium text-rose-500 text-xs whitespace-nowrap">
-                        {brl(row.discount_amount)}
-                      </TableCell>
-                      <TableCell className="text-right font-medium text-emerald-600 text-xs whitespace-nowrap">
-                        {brl(row.grand_total)}
-                      </TableCell>
+                      <TableCell className="text-right font-medium">{row.uses}</TableCell>
+                      <TableCell className="text-right text-muted-foreground">{brl(row.subtotal)}</TableCell>
+                      <TableCell className="text-right text-rose-500 font-medium">{brl(row.discount_amount)}</TableCell>
+                      <TableCell className="text-right text-emerald-500 font-medium">{brl(row.grand_total)}</TableCell>
                     </TableRow>
                   ))
                 )}
               </TableBody>
             </Table>
           </div>
-          
+
           {totalPages > 1 && (
-            <div className="flex flex-col sm:flex-row items-center justify-between p-4 border-t gap-4">
-              <span className="text-xs text-muted-foreground">
-                Página {page} de {totalPages} ({data.length} registros)
-              </span>
-              <div className="flex gap-2">
-                <Button 
-                  variant="outline" 
-                  size="sm" 
-                  onClick={() => setPage(p => Math.max(1, p - 1))}
-                  disabled={page === 1}
-                >
-                  Anterior
-                </Button>
-                <Button 
-                  variant="outline" 
-                  size="sm" 
-                  onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                  disabled={page === totalPages}
-                >
-                  Próxima
-                </Button>
+            <div className="flex items-center justify-end space-x-2 py-4">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+              >
+                <ChevronLeft className="w-4 h-4 mr-1" /> Anterior
+              </Button>
+              <div className="text-sm text-muted-foreground font-medium">
+                Página {currentPage} de {totalPages}
               </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+              >
+                Próximo <ChevronRight className="w-4 h-4 ml-1" />
+              </Button>
             </div>
           )}
         </CardContent>

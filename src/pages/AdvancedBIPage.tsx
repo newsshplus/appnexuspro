@@ -634,7 +634,6 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
         </div>
       )}
 
-
               <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
                 {!embedded && (
                   <TabsList className="grid w-full grid-cols-2 lg:grid-cols-6 h-auto">
@@ -1126,22 +1125,19 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
                   <CouponReportPanel />
                 </TabsContent>
               </Tabs>
-
-              {loading && (
-                <div className="fixed bottom-6 right-6 bg-background border border-border rounded-lg px-4 py-2 shadow-lg flex items-center gap-2 text-sm">
-                  <Loader2 className="w-4 h-4 animate-spin" /> Carregando...
-                </div>
-              )}
     </>
   );
 
+  if (embedded) {
+    return mainContent;
+  }
+
   return (
-    <div className="flex min-h-screen bg-background">
-      {!embedded && <AppSidebar />}
-      <main className={cn("flex-1 overflow-auto", embedded ? "p-0" : "p-3 sm:p-6 lg:p-8")}>
-        {embedded ? mainContent : <AnimatedPage>{mainContent}</AnimatedPage>}
-      </main>
-    </div>
+    <AppSidebar>
+      <AnimatedPage>
+        {mainContent}
+      </AnimatedPage>
+    </AppSidebar>
   );
 };
 
