@@ -634,497 +634,497 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
         </div>
       )}
 
-              <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-                {!embedded && (
-                  <TabsList className="grid w-full grid-cols-2 lg:grid-cols-6 h-auto">
-                    <TabsTrigger value="auditoria">Auditoria Comercial</TabsTrigger>
-                    <TabsTrigger value="checkout">Checkout Health</TabsTrigger>
-                    <TabsTrigger value="clientes">Matriz RFM</TabsTrigger>
-                    <TabsTrigger value="estoque">Estoque Preditivo</TabsTrigger>
-                    <TabsTrigger value="concorrentes">Monitor de Preços</TabsTrigger>
-                    <TabsTrigger value="cupons_api">Relatório Cupons (API)</TabsTrigger>
-                  </TabsList>
-                )}
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+        {!embedded && (
+          <TabsList className="grid w-full grid-cols-2 lg:grid-cols-6 h-auto">
+            <TabsTrigger value="auditoria">Auditoria Comercial</TabsTrigger>
+            <TabsTrigger value="checkout">Checkout Health</TabsTrigger>
+            <TabsTrigger value="clientes">Matriz RFM</TabsTrigger>
+            <TabsTrigger value="estoque">Estoque Preditivo</TabsTrigger>
+            <TabsTrigger value="concorrentes">Monitor de Preços</TabsTrigger>
+            <TabsTrigger value="cupons_api">Relatório Cupons (API)</TabsTrigger>
+          </TabsList>
+        )}
 
+        {/* ---------- AUDITORIA ---------- */}
+        <TabsContent value="auditoria" className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle>Evolução de Vendas</CardTitle>
+                <CardDescription>Faturamento diário no período selecionado</CardDescription>
+              </CardHeader>
+              <CardContent className="h-[300px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={chartData}>
+                    <defs>
+                      <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--muted-foreground)/0.2)" />
+                    <XAxis dataKey="name" fontSize={12} tickLine={false} axisLine={false} />
+                    <YAxis fontSize={12} tickLine={false} axisLine={false} tickFormatter={(v) => `R$${v}`} />
+                    <RechartsTooltip contentStyle={{ backgroundColor: "hsl(var(--background))", borderColor: "hsl(var(--border))" }} />
+                    <Area type="monotone" dataKey="value" stroke="hsl(var(--primary))" fillOpacity={1} fill="url(#colorValue)" strokeWidth={2} />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
 
-                {/* ---------- AUDITORIA ---------- */}
-                <TabsContent value="auditoria" className="space-y-4">
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                    <Card className="lg:col-span-2">
-                      <CardHeader>
-                        <CardTitle>Evolução de Vendas</CardTitle>
-                        <CardDescription>Faturamento diário no período selecionado</CardDescription>
-                      </CardHeader>
-                      <CardContent className="h-[300px]">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <AreaChart data={chartData}>
-                            <defs>
-                              <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.3} />
-                                <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
-                              </linearGradient>
-                            </defs>
-                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--muted-foreground)/0.2)" />
-                            <XAxis dataKey="name" fontSize={12} tickLine={false} axisLine={false} />
-                            <YAxis fontSize={12} tickLine={false} axisLine={false} tickFormatter={(v) => `R$${v}`} />
-                            <RechartsTooltip contentStyle={{ backgroundColor: "hsl(var(--background))", borderColor: "hsl(var(--border))" }} />
-                            <Area type="monotone" dataKey="value" stroke="hsl(var(--primary))" fillOpacity={1} fill="url(#colorValue)" strokeWidth={2} />
-                          </AreaChart>
-                        </ResponsiveContainer>
-                      </CardContent>
-                    </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle>Desempenho de Cupons</CardTitle>
+                <CardDescription className="flex items-start gap-1 text-xs">
+                  <Info className="w-3 h-3 mt-0.5 shrink-0" />
+                  {isAdmin
+                    ? "Todos os cupons (visão admin)."
+                    : sellerCoupons.length > 0
+                      ? `Filtrado para os cupons do(s) vendedor(es): ${sellerNames.join(", ")}.`
+                      : "Nenhum cupom mapeado para você. Peça ao admin para cadastrar seus códigos em seller_coupons."}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Cupom</TableHead>
+                      <TableHead className="text-right">Uso</TableHead>
+                      <TableHead className="text-right">Desconto</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {coupons.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={3} className="text-center text-muted-foreground italic py-6">
+                          Sem cupons no período.
+                        </TableCell>
+                      </TableRow>
+                    ) : coupons.map((c) => (
+                      <TableRow key={c.code}>
+                        <TableCell className="font-mono font-bold text-xs">{c.code}</TableCell>
+                        <TableCell className="text-right">{c.count}</TableCell>
+                        <TableCell className="text-right text-rose-500 font-medium">{brl(c.discount)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
 
-                    <Card>
-                      <CardHeader>
-                        <CardTitle>Desempenho de Cupons</CardTitle>
-                        <CardDescription className="flex items-start gap-1 text-xs">
-                          <Info className="w-3 h-3 mt-0.5 shrink-0" />
-                          {isAdmin
-                            ? "Todos os cupons (visão admin)."
-                            : sellerCoupons.length > 0
-                              ? `Filtrado para os cupons do(s) vendedor(es): ${sellerNames.join(", ")}.`
-                              : "Nenhum cupom mapeado para você. Peça ao admin para cadastrar seus códigos em seller_coupons."}
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent>
-                        <Table>
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead>Cupom</TableHead>
-                              <TableHead className="text-right">Uso</TableHead>
-                              <TableHead className="text-right">Desconto</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {coupons.length === 0 ? (
-                              <TableRow>
-                                <TableCell colSpan={3} className="text-center text-muted-foreground italic py-6">
-                                  Sem cupons no período.
-                                </TableCell>
-                              </TableRow>
-                            ) : coupons.map((c) => (
-                              <TableRow key={c.code}>
-                                <TableCell className="font-mono font-bold text-xs">{c.code}</TableCell>
-                                <TableCell className="text-right">{c.count}</TableCell>
-                                <TableCell className="text-right text-rose-500 font-medium">{brl(c.discount)}</TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </CardContent>
-                    </Card>
-                  </div>
-                </TabsContent>
+        {/* ---------- CHECKOUT HEALTH ---------- */}
+        <TabsContent value="checkout" className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <StatCard title="Carrinhos Abandonados" value={abandonedCartsCount} icon={ShoppingCart} sub="No período" />
+            <StatCard title="Valor Total Abandonado" value={brl(cartTotal)} icon={DollarSign} sub="Receita não capturada" />
+            <StatCard title="Ticket Médio Abandonado" value={brl(cartAvg)} icon={TrendingUp} sub="Por carrinho" />
+            <StatCard title="Taxa de Abandono" value={`${abandonRate.toFixed(1)}%`} icon={AlertTriangle} sub="Carrinhos / (carrinhos + pedidos)" />
+          </div>
 
-                {/* ---------- CHECKOUT HEALTH ---------- */}
-                <TabsContent value="checkout" className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                    <StatCard title="Carrinhos Abandonados" value={abandonedCartsCount} icon={ShoppingCart} sub="No período" />
-                    <StatCard title="Valor Total Abandonado" value={brl(cartTotal)} icon={DollarSign} sub="Receita não capturada" />
-                    <StatCard title="Ticket Médio Abandonado" value={brl(cartAvg)} icon={TrendingUp} sub="Por carrinho" />
-                    <StatCard title="Taxa de Abandono" value={`${abandonRate.toFixed(1)}%`} icon={AlertTriangle} sub="Carrinhos / (carrinhos + pedidos)" />
-                  </div>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <div>
+                <CardTitle>Fila de Abandono</CardTitle>
+                <CardDescription>Lista completa com valores reais para recuperação</CardDescription>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => exportTable(abandonedCarts, "carrinhos_abandonados")}>
+                <Download className="w-4 h-4 mr-2" /> Exportar
+              </Button>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Cliente</TableHead>
+                    <TableHead>E-mail</TableHead>
+                    <TableHead>Etapa</TableHead>
+                    <TableHead>Itens</TableHead>
+                    <TableHead className="text-right">Valor</TableHead>
+                    <TableHead>Criado</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {abandonedCartsCount === 0 ? (
+                    <TableRow><TableCell colSpan={6} className="text-center italic text-muted-foreground py-6">Sem carrinhos abandonados no período.</TableCell></TableRow>
+                  ) : abandonedCarts.map((c) => (
+                    <TableRow key={c.id}>
+                      <TableCell className="max-w-[160px] truncate">{c.customer_name || "Visitante"}</TableCell>
+                      <TableCell className="max-w-[200px] truncate text-xs">{c.customer_email || "—"}</TableCell>
+                      <TableCell><Badge variant="outline">{c.checkout_step || "cart"}</Badge></TableCell>
+                      <TableCell>{Array.isArray(c.items) ? c.items.length : 0}</TableCell>
+                      <TableCell className="text-right font-medium">{brl(Number(c.total_value || 0))}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{format(parseISO(c.created_at), "dd/MM HH:mm")}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
 
-                  <Card>
-                    <CardHeader className="flex flex-row items-center justify-between">
-                      <div>
-                        <CardTitle>Fila de Abandono</CardTitle>
-                        <CardDescription>Lista completa com valores reais para recuperação</CardDescription>
-                      </div>
-                      <Button variant="outline" size="sm" onClick={() => exportTable(abandonedCarts, "carrinhos_abandonados")}>
-                        <Download className="w-4 h-4 mr-2" /> Exportar
-                      </Button>
-                    </CardHeader>
-                    <CardContent>
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>Cliente</TableHead>
-                            <TableHead>E-mail</TableHead>
-                            <TableHead>Etapa</TableHead>
-                            <TableHead>Itens</TableHead>
-                            <TableHead className="text-right">Valor</TableHead>
-                            <TableHead>Criado</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {abandonedCartsCount === 0 ? (
-                            <TableRow><TableCell colSpan={6} className="text-center italic text-muted-foreground py-6">Sem carrinhos abandonados no período.</TableCell></TableRow>
-                          ) : abandonedCarts.map((c) => (
-                            <TableRow key={c.id}>
-                              <TableCell className="max-w-[160px] truncate">{c.customer_name || "Visitante"}</TableCell>
-                              <TableCell className="max-w-[200px] truncate text-xs">{c.customer_email || "—"}</TableCell>
-                              <TableCell><Badge variant="outline">{c.checkout_step || "cart"}</Badge></TableCell>
-                              <TableCell>{Array.isArray(c.items) ? c.items.length : 0}</TableCell>
-                              <TableCell className="text-right font-medium">{brl(Number(c.total_value || 0))}</TableCell>
-                              <TableCell className="text-xs text-muted-foreground">{format(parseISO(c.created_at), "dd/MM HH:mm")}</TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </CardContent>
-                  </Card>
-                </TabsContent>
+        {/* ---------- RFM ---------- */}
+        <TabsContent value="clientes" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2"><Info className="w-5 h-5 text-primary" /> O que é a Matriz RFM?</CardTitle>
+              <CardDescription className="text-sm space-y-1 pt-2">
+                <p><strong>RFM</strong> classifica clientes em 3 dimensões, com nota de 1 a 5:</p>
+                <ul className="list-disc pl-6 space-y-0.5 text-xs">
+                  <li><strong>R</strong>ecency — há quantos dias o cliente fez a última compra (quanto mais recente, melhor)</li>
+                  <li><strong>F</strong>requency — quantas compras fez nos últimos 12 meses</li>
+                  <li><strong>M</strong>onetary — quanto gastou no período</li>
+                </ul>
+                <p className="pt-1">Cada cliente recebe scores R/F/M e cai em um segmento de ação prática.</p>
+              </CardDescription>
+            </CardHeader>
+          </Card>
 
-                {/* ---------- RFM ---------- */}
-                <TabsContent value="clientes" className="space-y-4">
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="flex items-center gap-2"><Info className="w-5 h-5 text-primary" /> O que é a Matriz RFM?</CardTitle>
-                      <CardDescription className="text-sm space-y-1 pt-2">
-                        <p><strong>RFM</strong> classifica clientes em 3 dimensões, com nota de 1 a 5:</p>
-                        <ul className="list-disc pl-6 space-y-0.5 text-xs">
-                          <li><strong>R</strong>ecency — há quantos dias o cliente fez a última compra (quanto mais recente, melhor)</li>
-                          <li><strong>F</strong>requency — quantas compras fez nos últimos 12 meses</li>
-                          <li><strong>M</strong>onetary — quanto gastou no período</li>
-                        </ul>
-                        <p className="pt-1">Cada cliente recebe scores R/F/M e cai em um segmento de ação prática.</p>
-                      </CardDescription>
-                    </CardHeader>
-                  </Card>
+          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+            {Object.keys(SEGMENT_DESC).map((seg) => {
+              const count = (segments[seg] || []).length;
+              const active = selectedSegment === seg;
+              return (
+                <button key={seg} onClick={() => setSelectedSegment(seg)} className={cn("text-left p-3 rounded-lg border transition", active ? "border-primary bg-primary/10" : "border-border hover:border-primary/40")}>
+                  <div className="text-xs font-semibold">{seg}</div>
+                  <div className="text-2xl font-bold mt-1">{count}</div>
+                  <div className="text-[10px] text-muted-foreground mt-1 line-clamp-2">{SEGMENT_DESC[seg]}</div>
+                </button>
+              );
+            })}
+          </div>
 
-                  <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
-                    {Object.keys(SEGMENT_DESC).map((seg) => {
-                      const count = (segments[seg] || []).length;
-                      const active = selectedSegment === seg;
-                      return (
-                        <button key={seg} onClick={() => setSelectedSegment(seg)} className={cn("text-left p-3 rounded-lg border transition", active ? "border-primary bg-primary/10" : "border-border hover:border-primary/40")}>
-                          <div className="text-xs font-semibold">{seg}</div>
-                          <div className="text-2xl font-bold mt-1">{count}</div>
-                          <div className="text-[10px] text-muted-foreground mt-1 line-clamp-2">{SEGMENT_DESC[seg]}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <div>
+                <CardTitle>{selectedSegment}</CardTitle>
+                <CardDescription>{SEGMENT_DESC[selectedSegment]}</CardDescription>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => exportTable(segments[selectedSegment] || [], `rfm_${selectedSegment}`)}>
+                <Download className="w-4 h-4 mr-2" /> Exportar
+              </Button>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Cliente</TableHead>
+                    <TableHead>E-mail</TableHead>
+                    <TableHead className="text-right">R</TableHead>
+                    <TableHead className="text-right">F</TableHead>
+                    <TableHead className="text-right">M</TableHead>
+                    <TableHead className="text-right">Pedidos</TableHead>
+                    <TableHead className="text-right">Gasto Total</TableHead>
+                    <TableHead className="text-right">Última compra</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(segments[selectedSegment] || []).length === 0 ? (
+                    <TableRow><TableCell colSpan={8} className="text-center italic text-muted-foreground py-6">Nenhum cliente neste segmento.</TableCell></TableRow>
+                  ) : (segments[selectedSegment] || []).slice(0, 200).map((c: any) => (
+                    <TableRow key={c.id}>
+                      <TableCell className="max-w-[160px] truncate">{c.name || "—"}</TableCell>
+                      <TableCell className="max-w-[200px] truncate text-xs">{c.email || "—"}</TableCell>
+                      <TableCell className="text-right font-mono">{c.R}</TableCell>
+                      <TableCell className="text-right font-mono">{c.F}</TableCell>
+                      <TableCell className="text-right font-mono">{c.M}</TableCell>
+                      <TableCell className="text-right">{c.count}</TableCell>
+                      <TableCell className="text-right font-medium">{brl(c.total)}</TableCell>
+                      <TableCell className="text-right text-xs text-muted-foreground">{c.recencyDays}d atrás</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
 
-                  <Card>
-                    <CardHeader className="flex flex-row items-center justify-between">
-                      <div>
-                        <CardTitle>{selectedSegment}</CardTitle>
-                        <CardDescription>{SEGMENT_DESC[selectedSegment]}</CardDescription>
-                      </div>
-                      <Button variant="outline" size="sm" onClick={() => exportTable(segments[selectedSegment] || [], `rfm_${selectedSegment}`)}>
-                        <Download className="w-4 h-4 mr-2" /> Exportar
-                      </Button>
-                    </CardHeader>
-                    <CardContent>
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>Cliente</TableHead>
-                            <TableHead>E-mail</TableHead>
-                            <TableHead className="text-right">R</TableHead>
-                            <TableHead className="text-right">F</TableHead>
-                            <TableHead className="text-right">M</TableHead>
-                            <TableHead className="text-right">Pedidos</TableHead>
-                            <TableHead className="text-right">Gasto Total</TableHead>
-                            <TableHead className="text-right">Última compra</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {(segments[selectedSegment] || []).length === 0 ? (
-                            <TableRow><TableCell colSpan={8} className="text-center italic text-muted-foreground py-6">Nenhum cliente neste segmento.</TableCell></TableRow>
-                          ) : (segments[selectedSegment] || []).slice(0, 200).map((c: any) => (
-                            <TableRow key={c.id}>
-                              <TableCell className="max-w-[160px] truncate">{c.name || "—"}</TableCell>
-                              <TableCell className="max-w-[200px] truncate text-xs">{c.email || "—"}</TableCell>
-                              <TableCell className="text-right font-mono">{c.R}</TableCell>
-                              <TableCell className="text-right font-mono">{c.F}</TableCell>
-                              <TableCell className="text-right font-mono">{c.M}</TableCell>
-                              <TableCell className="text-right">{c.count}</TableCell>
-                              <TableCell className="text-right font-medium">{brl(c.total)}</TableCell>
-                              <TableCell className="text-right text-xs text-muted-foreground">{c.recencyDays}d atrás</TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-
-                {/* ---------- ESTOQUE ---------- */}
-                <TabsContent value="estoque" className="space-y-4">
-                  <Card>
-                    <CardHeader className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                      <div>
-                        <CardTitle>Previsão de Ruptura Inteligente</CardTitle>
-                        <CardDescription>
-                          Giro real calculado a partir dos pedidos dos últimos 60 dias (Magento) cruzados com o estoque atual.
-                          Universo de produtos vindo do feed do Google ativo no sistema.
-                        </CardDescription>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-                        <div className="relative w-full md:w-64">
-                          <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                          <Input placeholder="SKU ou nome..." className="pl-9 h-9" value={inventorySearch} onChange={(e) => setInventorySearch(e.target.value)} />
+        {/* ---------- ESTOQUE ---------- */}
+        <TabsContent value="estoque" className="space-y-4">
+          <Card>
+            <CardHeader className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+              <div>
+                <CardTitle>Previsão de Ruptura Inteligente</CardTitle>
+                <CardDescription>
+                  Giro real calculado a partir dos pedidos dos últimos 60 dias (Magento) cruzados com o estoque atual.
+                  Universo de produtos vindo do feed do Google ativo no sistema.
+                </CardDescription>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+                <div className="relative w-full md:w-64">
+                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input placeholder="SKU ou nome..." className="pl-9 h-9" value={inventorySearch} onChange={(e) => setInventorySearch(e.target.value)} />
+                </div>
+                <div className="flex bg-secondary/50 rounded-lg p-1 flex-wrap">
+                  {[
+                    { v: "all", l: "Todos" },
+                    { v: "critical", l: "Crítico", c: "text-rose-500" },
+                    { v: "attention", l: "Atenção", c: "text-amber-500" },
+                    { v: "high_velocity", l: "Mais Vendidos", c: "text-blue-500" },
+                    { v: "no_velocity", l: "Sem Giro", c: "text-muted-foreground" },
+                  ].map((f) => (
+                    <Button key={f.v} variant={inventoryFilter === f.v ? "secondary" : "ghost"} size="sm" className={cn("h-7 text-[10px] uppercase font-bold", f.c)} onClick={() => setInventoryFilter(f.v)}>
+                      {f.l}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="text-xs text-muted-foreground mb-2">
+                {filteredInventory.length} produto(s) exibido(s) · {inventory.length} no catálogo total
+              </div>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Produto</TableHead>
+                    <TableHead className="text-right">Estoque</TableHead>
+                    <TableHead className="text-right">Vendas 60d</TableHead>
+                    <TableHead className="text-right">Giro/dia</TableHead>
+                    <TableHead className="text-right">Dias Restantes</TableHead>
+                    <TableHead className="text-right">Status</TableHead>
+                    <TableHead className="text-right">Ação</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredInventory.length === 0 ? (
+                    <TableRow><TableCell colSpan={7} className="text-center py-10 text-muted-foreground italic">Nenhum produto encontrado.</TableCell></TableRow>
+                  ) : filteredInventory.slice(0, 1000).map((i) => (
+                    <TableRow key={i.sku}>
+                      <TableCell className="font-medium">
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-xs">{i.sku}</span>
+                            {complaintMentions.get(i.sku) && (
+                              <TooltipProvider>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Badge variant="outline" className="h-4 px-1.5 text-[9px] gap-1 bg-amber-500/10 text-amber-600 border-amber-500/30 cursor-help">
+                                      <MessageSquareWarning className="w-2.5 h-2.5" />
+                                      Mencionado em reclamações
+                                    </Badge>
+                                  </TooltipTrigger>
+                                  <TooltipContent className="max-w-xs text-xs">
+                                    <p className="font-semibold mb-1">{complaintMentions.get(i.sku)!.count} termo(s) do nome apareceram no Reclame Aqui</p>
+                                    <p className="text-muted-foreground italic line-clamp-4">"…{complaintMentions.get(i.sku)!.sample}…"</p>
+                                  </TooltipContent>
+                                </Tooltip>
+                              </TooltipProvider>
+                            )}
+                          </div>
+                          {i.name && <span className="text-[10px] text-muted-foreground truncate max-w-[300px]">{i.name}</span>}
                         </div>
-                        <div className="flex bg-secondary/50 rounded-lg p-1 flex-wrap">
-                          {[
-                            { v: "all", l: "Todos" },
-                            { v: "critical", l: "Crítico", c: "text-rose-500" },
-                            { v: "attention", l: "Atenção", c: "text-amber-500" },
-                            { v: "high_velocity", l: "Mais Vendidos", c: "text-blue-500" },
-                            { v: "no_velocity", l: "Sem Giro", c: "text-muted-foreground" },
-                          ].map((f) => (
-                            <Button key={f.v} variant={inventoryFilter === f.v ? "secondary" : "ghost"} size="sm" className={cn("h-7 text-[10px] uppercase font-bold", f.c)} onClick={() => setInventoryFilter(f.v)}>
-                              {f.l}
-                            </Button>
-                          ))}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {i.qty === null ? (
+                          <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-600 border-emerald-500/30">Disponível</Badge>
+                        ) : i.qty > 0 ? i.qty : (
+                          <Badge variant="outline" className="text-[10px] bg-rose-500/10 text-rose-600 border-rose-500/30">Sem estoque</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right">{i.sold60}</TableCell>
+                      <TableCell className="text-right">{i.velocity}</TableCell>
+                      <TableCell className="text-right">{i.velocity > 0 ? `${Math.round(i.daysLeft)} dias` : "—"}</TableCell>
+                      <TableCell className="text-right">
+                        <span className={cn(
+                          "px-2 py-0.5 rounded-full text-[10px] font-bold uppercase",
+                          i.velocity === 0 ? "bg-muted text-muted-foreground" :
+                          i.daysLeft < 7 ? "bg-rose-500/10 text-rose-500" :
+                          i.daysLeft < 30 ? "bg-amber-500/10 text-amber-500" : "bg-emerald-500/10 text-emerald-500"
+                        )}>
+                          {i.velocity === 0 ? "Sem Giro" : i.daysLeft < 7 ? "Ruptura Crítica" : i.daysLeft < 30 ? "Atenção" : "Saudável"}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[10px] gap-1"
+                          onClick={() => openMonitorDialog({
+                            sku: i.sku,
+                            query: [i.name, i.description ? `Descrição longa: ${i.description}` : ""].filter(Boolean).join("\n\n"),
+                            price: i.price,
+                          })}
+                          title="Buscar preços de concorrentes para este SKU"
+                        >
+                          <Search className="w-3 h-3" /> Preço
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ---------- COMPETIDORES ---------- */}
+        <TabsContent value="concorrentes" className="space-y-4">
+          {isAdmin && (
+            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+              ⚠️ <b>Google Shopping</b> usa cota paga limitada (SerpAPI) — uso recomendado: manual, 1x por semana.
+              A rotina automática diária usa a fonte gratuita <b>Mercado Livre</b>.
+            </div>
+          )}
+          <Card>
+            <CardHeader className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8"
+                  onClick={() => setMonitorCollapsed((v) => !v)}
+                  aria-label={monitorCollapsed ? "Expandir" : "Recolher"}
+                >
+                  {monitorCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+                </Button>
+                <div>
+                  <CardTitle>Monitor de Preços</CardTitle>
+                  <CardDescription>
+                    Preços de concorrentes coletados via Mercado Livre (diário, gratuito) e Google Shopping (manual, SerpAPI).
+                  </CardDescription>
+                </div>
+              </div>
+              <div className="flex gap-2 flex-wrap items-center">
+                <div className="relative w-full sm:w-56">
+                  <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                  <Input
+                    value={monitorSearch}
+                    onChange={(e) => setMonitorSearch(e.target.value)}
+                    placeholder="SKU ou título…"
+                    className="pl-8 h-9"
+                  />
+                </div>
+                <Select value={monitorPageSize} onValueChange={setMonitorPageSize}>
+                  <SelectTrigger className="w-[110px] h-9"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="10">10 produtos</SelectItem>
+                    <SelectItem value="50">50 produtos</SelectItem>
+                    <SelectItem value="100">100 produtos</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Button size="sm" variant="outline" onClick={() => openMonitorDialog()} disabled={scanning} className="gap-2">
+                  {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Buscar 1 produto
+                </Button>
+                <Button size="sm" variant="outline" onClick={scanGoogleShopping} disabled={scanning} className="gap-2">
+                  {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Top 10
+                </Button>
+                <Button size="sm" onClick={scanTop100} disabled={scanning} className="gap-2">
+                  {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Top 100 Mais Vendidos
+                </Button>
+              </div>
+            </CardHeader>
+            {!monitorCollapsed && (
+            <CardContent className="space-y-6">
+              {(() => {
+                const term = monitorSearch.trim().toLowerCase();
+                const entries = Object.entries(competitorsBySku)
+                  .filter(([sku, list]) => {
+                    if (!term) return true;
+                    const name = String(list[0]?.product_name || "").toLowerCase();
+                    return sku.toLowerCase().includes(term) || name.includes(term);
+                  })
+                  .sort(([a], [b]) => (a === highlightSku ? -1 : b === highlightSku ? 1 : 0))
+                  .slice(0, Number(monitorPageSize) || 10);
+                if (entries.length === 0) {
+                  return (
+                    <div className="text-center text-muted-foreground italic py-10">
+                      {Object.keys(competitorsBySku).length === 0
+                        ? "Nenhum monitoramento ainda. Use “Escanear Top 10” para coletar concorrentes reais dos seus produtos mais vendidos."
+                        : "Nenhum resultado para o filtro aplicado."}
+                    </div>
+                  );
+                }
+                return entries.map(([sku, list]) => {
+                  const ourPrice = Number(list[0]?.our_price || 0);
+                  const cheapest = list[0];
+                  const isHL = sku === highlightSku;
+                  return (
+                    <div
+                      key={sku}
+                      id={`sku-card-${sku}`}
+                      className={`border rounded-lg overflow-hidden ${isHL ? "border-primary ring-2 ring-primary/40" : "border-border"}`}
+                    >
+                      <div className="flex items-center justify-between bg-secondary/40 px-4 py-2">
+                        <div>
+                          <div className="font-mono font-bold text-sm">{sku}</div>
+                          <div className="text-xs text-muted-foreground">{list[0].product_name}</div>
                         </div>
-                      </div>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="text-xs text-muted-foreground mb-2">
-                        {filteredInventory.length} produto(s) exibido(s) · {inventory.length} no catálogo total
+                        <div className="text-right text-xs">
+                          <div>Nosso preço: <strong>{brl(ourPrice)}</strong></div>
+                          <div>Menor concorrente: <strong className="text-emerald-500">{brl(Number(cheapest.competitor_price))}</strong></div>
+                        </div>
                       </div>
                       <Table>
                         <TableHeader>
                           <TableRow>
-                            <TableHead>Produto</TableHead>
-                            <TableHead className="text-right">Estoque</TableHead>
-                            <TableHead className="text-right">Vendas 60d</TableHead>
-                            <TableHead className="text-right">Giro/dia</TableHead>
-                            <TableHead className="text-right">Dias Restantes</TableHead>
-                            <TableHead className="text-right">Status</TableHead>
+                            <TableHead>#</TableHead>
+                            <TableHead>Concorrente</TableHead>
+                            <TableHead>Fonte</TableHead>
+                            <TableHead className="text-right">Preço</TableHead>
+                            <TableHead className="text-right">Diferença vs nós</TableHead>
+                            <TableHead className="text-right">Última verificação</TableHead>
                             <TableHead className="text-right">Ação</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {filteredInventory.length === 0 ? (
-                            <TableRow><TableCell colSpan={7} className="text-center py-10 text-muted-foreground italic">Nenhum produto encontrado.</TableCell></TableRow>
-                          ) : filteredInventory.slice(0, 1000).map((i) => (
-                            <TableRow key={i.sku}>
-                              <TableCell className="font-medium">
-                                <div className="flex flex-col gap-1">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="font-bold text-xs">{i.sku}</span>
-                                    {complaintMentions.get(i.sku) && (
-                                      <TooltipProvider>
-                                        <Tooltip>
-                                          <TooltipTrigger asChild>
-                                            <Badge variant="outline" className="h-4 px-1.5 text-[9px] gap-1 bg-amber-500/10 text-amber-600 border-amber-500/30 cursor-help">
-                                              <MessageSquareWarning className="w-2.5 h-2.5" />
-                                              Mencionado em reclamações
-                                            </Badge>
-                                          </TooltipTrigger>
-                                          <TooltipContent className="max-w-xs text-xs">
-                                            <p className="font-semibold mb-1">{complaintMentions.get(i.sku)!.count} termo(s) do nome apareceram no Reclame Aqui</p>
-                                            <p className="text-muted-foreground italic line-clamp-4">"…{complaintMentions.get(i.sku)!.sample}…"</p>
-                                          </TooltipContent>
-                                        </Tooltip>
-                                      </TooltipProvider>
+                          {list.map((c, idx) => {
+                            const diff = ourPrice > 0 ? ((ourPrice - Number(c.competitor_price)) / Number(c.competitor_price)) * 100 : 0;
+                            const src = (c as any).source || "google_shopping";
+                            const isML = src === "mercado_livre";
+                            return (
+                              <TableRow key={c.id} className={idx === 0 ? "bg-emerald-500/5" : ""}>
+                                <TableCell className="font-mono text-xs">{idx + 1}</TableCell>
+                                <TableCell className="text-xs">{c.competitor_name || "—"}</TableCell>
+                                <TableCell>
+                                  <span className={cn(
+                                    "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-mono border",
+                                    isML
+                                      ? "border-yellow-500/40 bg-yellow-500/10 text-yellow-700 dark:text-yellow-300"
+                                      : "border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300"
+                                  )}>
+                                    {isML ? "Mercado Livre" : "Google Shopping"}
+                                  </span>
+                                </TableCell>
+                                <TableCell className="text-right font-medium">{brl(Number(c.competitor_price))}</TableCell>
+                                <TableCell className={cn("text-right font-bold text-xs", diff > 0 ? "text-rose-500" : "text-emerald-500")}>
+                                  {ourPrice > 0 ? `${diff > 0 ? "+" : ""}${diff.toFixed(1)}%` : "—"}
+                                </TableCell>
+                                <TableCell className="text-right text-xs text-muted-foreground">{c.last_check_at ? format(parseISO(c.last_check_at), "dd/MM HH:mm") : "—"}</TableCell>
+                                <TableCell className="text-right">
+                                  <div className="flex justify-end gap-1">
+                                    {c.competitor_url && (
+                                      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openExternalProductUrl(c.competitor_url)}>
+                                        <ExternalLink className="w-4 h-4" />
+                                      </Button>
                                     )}
+                                    <Button variant="ghost" size="icon" className="h-8 w-8 text-rose-500" onClick={() => deleteCompetitor(c.id)}>
+                                      <Trash2 className="w-4 h-4" />
+                                    </Button>
                                   </div>
-                                  {i.name && <span className="text-[10px] text-muted-foreground truncate max-w-[300px]">{i.name}</span>}
-                                </div>
-                              </TableCell>
-                              <TableCell className="text-right">
-                                {i.qty === null ? (
-                                  <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-600 border-emerald-500/30">Disponível</Badge>
-                                ) : i.qty > 0 ? i.qty : (
-                                  <Badge variant="outline" className="text-[10px] bg-rose-500/10 text-rose-600 border-rose-500/30">Sem estoque</Badge>
-                                )}
-                              </TableCell>
-                              <TableCell className="text-right">{i.sold60}</TableCell>
-                              <TableCell className="text-right">{i.velocity}</TableCell>
-                              <TableCell className="text-right">{i.velocity > 0 ? `${Math.round(i.daysLeft)} dias` : "—"}</TableCell>
-                              <TableCell className="text-right">
-                                <span className={cn(
-                                  "px-2 py-0.5 rounded-full text-[10px] font-bold uppercase",
-                                  i.velocity === 0 ? "bg-muted text-muted-foreground" :
-                                  i.daysLeft < 7 ? "bg-rose-500/10 text-rose-500" :
-                                  i.daysLeft < 30 ? "bg-amber-500/10 text-amber-500" : "bg-emerald-500/10 text-emerald-500"
-                                )}>
-                                  {i.velocity === 0 ? "Sem Giro" : i.daysLeft < 7 ? "Ruptura Crítica" : i.daysLeft < 30 ? "Atenção" : "Saudável"}
-                                </span>
-                              </TableCell>
-                              <TableCell className="text-right">
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="h-7 px-2 text-[10px] gap-1"
-                                  onClick={() => openMonitorDialog({
-                                    sku: i.sku,
-                                    query: [i.name, i.description ? `Descrição longa: ${i.description}` : ""].filter(Boolean).join("\n\n"),
-                                    price: i.price,
-                                  })}
-                                  title="Buscar preços de concorrentes para este SKU"
-                                >
-                                  <Search className="w-3 h-3" /> Preço
-                                </Button>
-                              </TableCell>
-                            </TableRow>
-                          ))}
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
                         </TableBody>
                       </Table>
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-
-                {/* ---------- COMPETIDORES ---------- */}
-                <TabsContent value="concorrentes" className="space-y-4">
-                  {isAdmin && (
-                    <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-                      ⚠️ <b>Google Shopping</b> usa cota paga limitada (SerpAPI) — uso recomendado: manual, 1x por semana.
-                      A rotina automática diária usa a fonte gratuita <b>Mercado Livre</b>.
                     </div>
-                  )}
-                  <Card>
-                    <CardHeader className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8"
-                          onClick={() => setMonitorCollapsed((v) => !v)}
-                          aria-label={monitorCollapsed ? "Expandir" : "Recolher"}
-                        >
-                          {monitorCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-                        </Button>
-                        <div>
-                          <CardTitle>Monitor de Preços</CardTitle>
-                          <CardDescription>
-                            Preços de concorrentes coletados via Mercado Livre (diário, gratuito) e Google Shopping (manual, SerpAPI).
-                          </CardDescription>
-                        </div>
-                      </div>
-                      <div className="flex gap-2 flex-wrap items-center">
-                        <div className="relative w-full sm:w-56">
-                          <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                          <Input
-                            value={monitorSearch}
-                            onChange={(e) => setMonitorSearch(e.target.value)}
-                            placeholder="SKU ou título…"
-                            className="pl-8 h-9"
-                          />
-                        </div>
-                        <Select value={monitorPageSize} onValueChange={setMonitorPageSize}>
-                          <SelectTrigger className="w-[110px] h-9"><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="10">10 produtos</SelectItem>
-                            <SelectItem value="50">50 produtos</SelectItem>
-                            <SelectItem value="100">100 produtos</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <Button size="sm" variant="outline" onClick={() => openMonitorDialog()} disabled={scanning} className="gap-2">
-                          {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Buscar 1 produto
-                        </Button>
-                        <Button size="sm" variant="outline" onClick={scanGoogleShopping} disabled={scanning} className="gap-2">
-                          {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Top 10
-                        </Button>
-                        <Button size="sm" onClick={scanTop100} disabled={scanning} className="gap-2">
-                          {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Top 100 Mais Vendidos
-                        </Button>
-                      </div>
-                    </CardHeader>
-                    {!monitorCollapsed && (
-                    <CardContent className="space-y-6">
-                      {(() => {
-                        const term = monitorSearch.trim().toLowerCase();
-                        const entries = Object.entries(competitorsBySku)
-                          .filter(([sku, list]) => {
-                            if (!term) return true;
-                            const name = String(list[0]?.product_name || "").toLowerCase();
-                            return sku.toLowerCase().includes(term) || name.includes(term);
-                          })
-                          .sort(([a], [b]) => (a === highlightSku ? -1 : b === highlightSku ? 1 : 0))
-                          .slice(0, Number(monitorPageSize) || 10);
-                        if (entries.length === 0) {
-                          return (
-                            <div className="text-center text-muted-foreground italic py-10">
-                              {Object.keys(competitorsBySku).length === 0
-                                ? "Nenhum monitoramento ainda. Use “Escanear Top 10” para coletar concorrentes reais dos seus produtos mais vendidos."
-                                : "Nenhum resultado para o filtro aplicado."}
-                            </div>
-                          );
-                        }
-                        return entries.map(([sku, list]) => {
-                          const ourPrice = Number(list[0]?.our_price || 0);
-                          const cheapest = list[0];
-                          const isHL = sku === highlightSku;
-                          return (
-                            <div
-                              key={sku}
-                              id={`sku-card-${sku}`}
-                              className={`border rounded-lg overflow-hidden ${isHL ? "border-primary ring-2 ring-primary/40" : "border-border"}`}
-                            >
-                              <div className="flex items-center justify-between bg-secondary/40 px-4 py-2">
-                                <div>
-                                  <div className="font-mono font-bold text-sm">{sku}</div>
-                                  <div className="text-xs text-muted-foreground">{list[0].product_name}</div>
-                                </div>
-                                <div className="text-right text-xs">
-                                  <div>Nosso preço: <strong>{brl(ourPrice)}</strong></div>
-                                  <div>Menor concorrente: <strong className="text-emerald-500">{brl(Number(cheapest.competitor_price))}</strong></div>
-                                </div>
-                              </div>
-                              <Table>
-                                <TableHeader>
-                                  <TableRow>
-                                    <TableHead>#</TableHead>
-                                    <TableHead>Concorrente</TableHead>
-                                    <TableHead>Fonte</TableHead>
-                                    <TableHead className="text-right">Preço</TableHead>
-                                    <TableHead className="text-right">Diferença vs nós</TableHead>
-                                    <TableHead className="text-right">Última verificação</TableHead>
-                                    <TableHead className="text-right">Ação</TableHead>
-                                  </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                  {list.map((c, idx) => {
-                                    const diff = ourPrice > 0 ? ((ourPrice - Number(c.competitor_price)) / Number(c.competitor_price)) * 100 : 0;
-                                    const src = (c as any).source || "google_shopping";
-                                    const isML = src === "mercado_livre";
-                                    return (
-                                      <TableRow key={c.id} className={idx === 0 ? "bg-emerald-500/5" : ""}>
-                                        <TableCell className="font-mono text-xs">{idx + 1}</TableCell>
-                                        <TableCell className="text-xs">{c.competitor_name || "—"}</TableCell>
-                                        <TableCell>
-                                          <span className={cn(
-                                            "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-mono border",
-                                            isML
-                                              ? "border-yellow-500/40 bg-yellow-500/10 text-yellow-700 dark:text-yellow-300"
-                                              : "border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300"
-                                          )}>
-                                            {isML ? "Mercado Livre" : "Google Shopping"}
-                                          </span>
-                                        </TableCell>
-                                        <TableCell className="text-right font-medium">{brl(Number(c.competitor_price))}</TableCell>
-                                        <TableCell className={cn("text-right font-bold text-xs", diff > 0 ? "text-rose-500" : "text-emerald-500")}>
-                                          {ourPrice > 0 ? `${diff > 0 ? "+" : ""}${diff.toFixed(1)}%` : "—"}
-                                        </TableCell>
-                                        <TableCell className="text-right text-xs text-muted-foreground">{c.last_check_at ? format(parseISO(c.last_check_at), "dd/MM HH:mm") : "—"}</TableCell>
-                                        <TableCell className="text-right">
-                                          <div className="flex justify-end gap-1">
-                                            {c.competitor_url && (
-                                              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openExternalProductUrl(c.competitor_url)}>
-                                                <ExternalLink className="w-4 h-4" />
-                                              </Button>
-                                            )}
-                                            <Button variant="ghost" size="icon" className="h-8 w-8 text-rose-500" onClick={() => deleteCompetitor(c.id)}>
-                                              <Trash2 className="w-4 h-4" />
-                                            </Button>
-                                          </div>
-                                        </TableCell>
-                                      </TableRow>
-                                    );
-                                  })}
-                                </TableBody>
-                              </Table>
-                            </div>
-                          );
-                        });
-                      })()}
-                    </CardContent>
-                    )}
-                  </Card>
-                </TabsContent>
+                  );
+                });
+              })()}
+            </CardContent>
+            )}
+          </Card>
+        </TabsContent>
 
-                {/* ---------- RELATÓRIO DE CUPONS API ---------- */}
-                <TabsContent value="cupons_api" className="space-y-4">
-                  <CouponReportPanel />
-                </TabsContent>
-              </Tabs>
+        {/* ---------- RELATÓRIO DE CUPONS API ---------- */}
+        <TabsContent value="cupons_api" className="space-y-4">
+          <CouponReportPanel />
+        </TabsContent>
+
+      </Tabs>
     </>
   );
 
@@ -1133,11 +1133,14 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
   }
 
   return (
-    <AppSidebar>
-      <AnimatedPage>
-        {mainContent}
-      </AnimatedPage>
-    </AppSidebar>
+    <div className="flex min-h-screen bg-background">
+      <AppSidebar />
+      <main className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
+        <AnimatedPage>
+          {mainContent}
+        </AnimatedPage>
+      </main>
+    </div>
   );
 };
 
