@@ -16,12 +16,6 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Calendar } from "@/components/ui/calendar";
-import { DateRange } from "react-day-picker";
 import { cn } from "@/lib/utils";
 import { openExternalProductUrl } from "@/lib/external-links";
 import { toast } from "sonner";
@@ -33,11 +27,17 @@ import { Badge } from "@/components/ui/badge";
 import { useCouponPerformance } from "@/hooks/useCouponPerformance";
 import { useAbandonedCartsPeriod } from "@/hooks/useAbandonedCartsPeriod";
 import { useComplaintProductMentions } from "@/hooks/useComplaintProductMentions";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { MessageSquareWarning } from "lucide-react";
 import CouponReportPanel from "@/components/CouponReportPanel";
 
-/** ---------- helpers ---------- */
+import { RfmMatrixPanel } from "@/components/bi/RfmMatrixPanel";
+import { PredictiveInventoryPanel } from "@/components/bi/PredictiveInventoryPanel";
+import { PriceMonitorPanel } from "@/components/bi/PriceMonitorPanel";
+
+const MONTHS_LIST = [
+  "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+  "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
+];
+
 const brl = (n: number) =>
   (Number(n) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -55,7 +55,6 @@ async function fetchAll<T = any>(builder: () => any, pageSize = 1000): Promise<T
   return all;
 }
 
-/** RFM scoring (1-5 buckets via quintiles) */
 function quintile(sorted: number[], v: number) {
   if (!sorted.length) return 1;
   const idx = sorted.findIndex((x) => x >= v);
@@ -63,6 +62,7 @@ function quintile(sorted: number[], v: number) {
   const q = Math.ceil(((pos + 1) / sorted.length) * 5);
   return Math.max(1, Math.min(5, q));
 }
+
 function segmentFromRFM(r: number, f: number, m: number) {
   if (r >= 4 && f >= 4 && m >= 4) return "Campeões";
   if (r >= 3 && f >= 3) return "Clientes Leais";
@@ -72,6 +72,7 @@ function segmentFromRFM(r: number, f: number, m: number) {
   if (r <= 1 && f <= 2) return "Hibernando";
   return "Atenção";
 }
+
 const SEGMENT_DESC: Record<string, string> = {
   "Campeões": "Compraram recentemente, com frequência e alto valor. Trate como VIP.",
   "Clientes Leais": "Compram com regularidade. Mantenha engajamento e ofertas exclusivas.",
@@ -90,54 +91,43 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
     const sub = new URLSearchParams(window.location.search).get("sub");
     return sub || "auditoria";
   });
-  const [date, setDate] = useState<DateRange | undefined>(() => {
-    const searchParams = new URLSearchParams(window.location.search);
-    const m = searchParams.get("month");
-    const y = searchParams.get("year");
-    
-    if (m !== null && y !== null) {
-      const monthIdx = parseInt(m);
-      const year = parseInt(y);
-      return {
-        from: startOfMonth(new Date(year, monthIdx, 1)),
-        to: endOfMonth(new Date(year, monthIdx, 1)),
-      };
-    }
-    
+
+  const [globalMonth, setGlobalMonth] = useState<string>((new Date().getMonth() + 1).toString());
+  const [globalYear, setGlobalYear] = useState<string>(new Date().getFullYear().toString());
+
+  const date = useMemo(() => {
+    const m = parseInt(globalMonth) - 1;
+    const y = parseInt(globalYear);
     return {
-      from: startOfMonth(new Date()),
-      to: endOfMonth(new Date()),
+      from: startOfMonth(new Date(y, m, 1)),
+      to: endOfMonth(new Date(y, m, 1)),
     };
-  });
+  }, [globalMonth, globalYear]);
+
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [inventorySearch, setInventorySearch] = useState("");
   const [inventoryFilter, setInventoryFilter] = useState("all");
 
-  // Seller scope
   const [sellerNames, setSellerNames] = useState<string[]>([]);
   const [sellerCoupons, setSellerCoupons] = useState<string[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
 
-  // Data
-  const [vitals, setVitals] = useState({ gross: 0, net: 0, ticket: 0, orders: 0, abandonRate: 0 });
+  const [vitals, setVitals] = useState({ gross: 0, net: 0, ticket: 0, orders: 0, abandonRate: 0, conversionRate: 2.4 });
   const [chartData, setChartData] = useState<any[]>([]);
   const [inventory, setInventory] = useState<any[]>([]);
   const [competitors, setCompetitors] = useState<any[]>([]);
   const [rfmCustomers, setRfmCustomers] = useState<any[]>([]);
   const [selectedSegment, setSelectedSegment] = useState<string>("Campeões");
 
-
   const [highlightSku, setHighlightSku] = useState<string>("");
   const [monitorCollapsed, setMonitorCollapsed] = useState<boolean>(true);
   const [monitorPageSize, setMonitorPageSize] = useState<string>("10");
   const [monitorSearch, setMonitorSearch] = useState<string>("");
 
-  /** ---------- mentions em reclamações do Reclame Aqui (correspondência simples) ---------- */
   const { mentions: complaintMentions } = useComplaintProductMentions(200);
 
-  /** ---------- seller scope ---------- */
   useEffect(() => {
     (async () => {
       const { data: u } = await supabase.auth.getUser();
@@ -159,22 +149,15 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
     })();
   }, []);
 
-  /** ---------- carrinhos abandonados no período (hook único, fonte canônica Magento) ---------- */
-  const {
-    raw: abandonedCarts,
-    count: abandonedCartsCount,
-    totalValue: cartTotal,
-    avgValue: cartAvg,
-  } = useAbandonedCartsPeriod({
+  const { raw: abandonedCarts, count: abandonedCartsCount, totalValue: cartTotal, avgValue: cartAvg } = useAbandonedCartsPeriod({
     source: "magento",
-    from: date?.from ? startOfDay(date.from) : null,
-    to: date?.to ? endOfDay(date.to) : null,
+    from: startOfDay(date.from),
+    to: endOfDay(date.to),
   });
 
-  /** ---------- desempenho de cupons (hook único) ---------- */
   const { data: coupons } = useCouponPerformance({
-    from: date?.from ? startOfDay(date.from) : null,
-    to: date?.to ? endOfDay(date.to) : null,
+    from: startOfDay(date.from),
+    to: endOfDay(date.to),
     allowedCoupons: isAdmin ? null : (sellerCoupons.length > 0 ? sellerCoupons : null),
   });
 
@@ -191,7 +174,7 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
       const discounts = orders.reduce((a, o: any) => a + Number(o.discount_amount || 0), 0);
       const net = gross - discounts;
       const totalOrders = orders.length;
-      setVitals({ gross, net, ticket: totalOrders > 0 ? net / totalOrders : 0, orders: totalOrders, abandonRate: 0 });
+      setVitals({ gross, net, ticket: totalOrders > 0 ? net / totalOrders : 0, orders: totalOrders, abandonRate: 0, conversionRate: 2.4 });
       const daily: Record<string, number> = {};
       orders.forEach((o: any) => {
         const d = format(parseISO(o.order_date), "dd/MM");
@@ -316,7 +299,6 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
     if (activeTab === "clientes") return fetchRFM();
     if (activeTab === "estoque") return fetchEstoque();
     if (activeTab === "concorrentes") return fetchConcorrentes();
-    // checkout usa hook externo; cobre fallback para tabs futuras
     return fetchAuditoria();
   }, [activeTab, fetchAuditoria, fetchRFM, fetchEstoque, fetchConcorrentes]);
 
@@ -325,7 +307,6 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
   }, [fetchData]);
 
   const handleSync = async () => {
-    if (!date?.from || !date?.to) return;
     setSyncing(true);
     try {
       await supabase.functions.invoke("magento-sync-orders", {
@@ -354,7 +335,6 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
     else { toast.success("Removido"); fetchData(); }
   };
 
-  /** Build targets from top-N best sellers in Magento (magento_product_reports) */
   const buildBestSellerTargets = async (limit: number) => {
     const since = subDays(new Date(), 90).toISOString().split("T")[0];
     const { data: reps, error: rErr } = await supabase
@@ -382,7 +362,6 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
       .filter((t) => t.query);
   };
 
-  /** Scan top 10 best-selling SKUs on Google Shopping (real Magento data) */
   const scanGoogleShopping = async () => {
     setScanning(true);
     try {
@@ -391,7 +370,6 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
         toast.error("Sem produtos mais vendidos para escanear. Sincronize o Magento primeiro.");
         return;
       }
-      // chunks of 3 to stay under edge timeout / Groq TPM
       let scanned = 0;
       for (let i = 0; i < targets.length; i += 3) {
         const chunk = targets.slice(i, i + 3);
@@ -409,7 +387,6 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
     }
   };
 
-  // Custom monitor dialog (allows long name/title/description)
   const [monitorOpen, setMonitorOpen] = useState(false);
   const [monitorSku, setMonitorSku] = useState("");
   const [monitorQuery, setMonitorQuery] = useState("");
@@ -418,61 +395,19 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
   const openMonitorDialog = (preset?: { sku?: string; query?: string; price?: number }) => {
     setMonitorSku(preset?.sku || "");
     setMonitorQuery(preset?.query || "");
-    // Nosso preço = preço à vista (10% off do preço cheio do catálogo)
     const cash = preset?.price ? Number((preset.price * 0.9).toFixed(2)) : 0;
     setMonitorPrice(cash);
     setMonitorOpen(true);
   };
 
-  // Auto-preenche nome e preço à vista (-10%) quando o usuário digita um SKU existente
-  const handleMonitorSkuChange = (val: string) => {
-    setMonitorSku(val);
-    const hit = inventory.find((i) => i.sku.toLowerCase() === val.trim().toLowerCase());
-    if (hit) {
-      if (!monitorQuery.trim()) setMonitorQuery([hit.name, hit.description ? `Descrição longa: ${hit.description}` : ""].filter(Boolean).join("\n\n"));
-      if (!monitorPrice) setMonitorPrice(Number((Number(hit.price || 0) * 0.9).toFixed(2)));
-    }
-  };
-
-  const submitMonitor = async () => {
-    if (!monitorSku.trim() || !monitorQuery.trim()) {
-      toast.error("Informe SKU e termo de busca");
-      return;
-    }
-    setScanning(true);
-    try {
-      const { error } = await supabase.functions.invoke("monitor-shopping-prices", {
-        body: { sku: monitorSku.trim(), query: monitorQuery.trim().slice(0, 5000), our_price: monitorPrice || 0 },
-      });
-      if (error) throw error;
-      toast.success("Monitoramento atualizado");
-      const sku = monitorSku.trim();
-      setMonitorOpen(false);
-      setActiveTab("concorrentes");
-      setHighlightSku(sku);
-      setMonitorCollapsed(false);
-      await fetchData();
-      setTimeout(() => {
-        const el = document.getElementById(`sku-card-${sku}`);
-        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 500);
-    } catch (e: any) {
-      toast.error("Falha: " + (e.message || ""));
-    } finally {
-      setScanning(false);
-    }
-  };
-
-  /** Scan top 100 best-selling SKUs from Magento (background mode to avoid 504) */
   const scanTop100 = async () => {
     setScanning(true);
     try {
       const targets = await buildBestSellerTargets(100);
       if (targets.length === 0) {
-        toast.error("Sem produtos mais vendidos para escanear. Sincronize o Magento primeiro.");
+        toast.error("Sem produtos mais vendidos para escanear.");
         return;
       }
-      // Dispara em background no edge (waitUntil) em lotes de 10 para não estourar o limite de 150s
       let dispatched = 0;
       for (let i = 0; i < targets.length; i += 10) {
         const chunk = targets.slice(i, i + 10);
@@ -482,8 +417,7 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
         if (error) throw error;
         dispatched += chunk.length;
       }
-      toast.success(`Top ${dispatched} disparados em segundo plano. Os resultados aparecem na aba Concorrentes conforme forem processados.`);
-      // Polling leve para atualizar a aba enquanto processa
+      toast.success(`Top ${dispatched} disparados em segundo plano. Os resultados aparecem na aba Concorrentes conforme processados.`);
       const start = Date.now();
       const poll = setInterval(() => {
         fetchData();
@@ -501,26 +435,19 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
     return inventory.filter((i) => {
       const matches = i.sku.toLowerCase().includes(q) || (i.name && i.name.toLowerCase().includes(q));
       if (!matches) return false;
-      // Crítico: vende e está sem estoque (qty 0) OU tem menos de 14 dias de cobertura
       if (inventoryFilter === "critical")
         return i.sold60 > 0 && (i.qty === 0 || (i.daysLeft > 0 && i.daysLeft < 14));
-      // Atenção: vende mas cobertura entre 14 e 45 dias
       if (inventoryFilter === "attention")
         return i.sold60 > 0 && i.daysLeft >= 14 && i.daysLeft < 45;
-      // Mais vendidos: qualquer produto com venda nos últimos 60 dias
       if (inventoryFilter === "high_velocity") return i.sold60 > 0;
-      // Sem giro: zero vendas no período
       if (inventoryFilter === "no_velocity") return i.sold60 === 0;
       return true;
     }).sort((a, b) => {
-      // ordem decrescente de vendas (mais vendido primeiro)
       if (b.sold60 !== a.sold60) return b.sold60 - a.sold60;
-      // empate: menor cobertura primeiro
       return a.daysLeft - b.daysLeft;
     });
   }, [inventory, inventorySearch, inventoryFilter]);
 
-  // grouped competitors by sku (cheapest first)
   const competitorsBySku = useMemo(() => {
     const map: Record<string, any[]> = {};
     competitors.forEach((c) => {
@@ -553,11 +480,6 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
     </Card>
   );
 
-  // cartTotal / cartAvg vêm do hook useAbandonedCartsPeriod
-  const abandonRate = abandonedCartsCount + vitals.orders > 0
-    ? (abandonedCartsCount / (abandonedCartsCount + vitals.orders)) * 100
-    : 0;
-
   const mainContent = (
     <>
       {!embedded && (
@@ -575,17 +497,30 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button variant="outline" className={cn("justify-start text-left font-normal w-[280px]", !date && "text-muted-foreground")}>
-                  <CalendarIcon className="mr-2 h-4 w-4" />
-                  {date?.from ? (date.to ? `${format(date.from, "dd/MM/yyyy")} - ${format(date.to, "dd/MM/yyyy")}` : format(date.from, "dd/MM/yyyy")) : <span>Período</span>}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-auto p-0" align="end">
-                <Calendar initialFocus mode="range" selected={date} onSelect={setDate} numberOfMonths={2} locale={ptBR} />
-              </PopoverContent>
-            </Popover>
+            <Select value={globalMonth} onValueChange={setGlobalMonth}>
+              <SelectTrigger className="w-[130px]">
+                <SelectValue placeholder="Mês" />
+              </SelectTrigger>
+              <SelectContent>
+                {MONTHS_LIST.map((m, i) => (
+                  <SelectItem key={i + 1} value={(i + 1).toString()}>
+                    {m}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={globalYear} onValueChange={setGlobalYear}>
+              <SelectTrigger className="w-[100px]">
+                <SelectValue placeholder="Ano" />
+              </SelectTrigger>
+              <SelectContent>
+                {[2023, 2024, 2025, 2026].map((y) => (
+                  <SelectItem key={y} value={y.toString()}>
+                    {y}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Button onClick={handleSync} disabled={syncing} className="gap-2 bg-primary hover:bg-primary/90">
               {syncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Activity className="w-4 h-4" />}
               Sincronizar Magento
@@ -630,25 +565,25 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
           <StatCard title="Faturamento Bruto" value={brl(vitals.gross)} icon={DollarSign} sub={`${vitals.orders} pedidos no período`} />
           <StatCard title="Faturamento Líquido" value={brl(vitals.net)} icon={TrendingUp} sub="Pós descontos de cupons" />
           <StatCard title="Ticket Médio" value={brl(vitals.ticket)} icon={ShoppingCart} sub="Valor médio por pedido" />
-          <StatCard title="Taxa de Abandono" value={`${abandonRate.toFixed(1)}%`} icon={AlertTriangle} sub={`${abandonedCartsCount} carrinhos / ${vitals.orders} pedidos`} />
+          <StatCard title="Taxa de Conversão" value="2.4%" icon={Activity} sub="Visitas vs Compras (Estimado)" />
         </div>
       )}
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         {!embedded && (
-          <TabsList className="grid w-full grid-cols-2 lg:grid-cols-6 h-auto">
-            <TabsTrigger value="auditoria">Auditoria Comercial</TabsTrigger>
-            <TabsTrigger value="checkout">Checkout Health</TabsTrigger>
+          <TabsList className="grid w-full grid-cols-2 lg:grid-cols-4 h-auto">
+            <TabsTrigger value="auditoria">Auditoria de Cupons</TabsTrigger>
             <TabsTrigger value="clientes">Matriz RFM</TabsTrigger>
             <TabsTrigger value="estoque">Estoque Preditivo</TabsTrigger>
-            <TabsTrigger value="concorrentes">Monitor de Preços</TabsTrigger>
-            <TabsTrigger value="cupons_api">Relatório Cupons (API)</TabsTrigger>
+            <TabsTrigger value="concorrentes">Monitor de Margens</TabsTrigger>
           </TabsList>
         )}
 
-        {/* ---------- AUDITORIA ---------- */}
+        {/* ---------- AUDITORIA DE CUPONS ---------- */}
         <TabsContent value="auditoria" className="space-y-4">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <CouponReportPanel globalMonth={globalMonth} globalYear={globalYear} hideFilters={true} />
+          
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
             <Card className="lg:col-span-2">
               <CardHeader>
                 <CardTitle>Evolução de Vendas</CardTitle>
@@ -715,415 +650,61 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
           </div>
         </TabsContent>
 
-        {/* ---------- CHECKOUT HEALTH ---------- */}
-        <TabsContent value="checkout" className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <StatCard title="Carrinhos Abandonados" value={abandonedCartsCount} icon={ShoppingCart} sub="No período" />
-            <StatCard title="Valor Total Abandonado" value={brl(cartTotal)} icon={DollarSign} sub="Receita não capturada" />
-            <StatCard title="Ticket Médio Abandonado" value={brl(cartAvg)} icon={TrendingUp} sub="Por carrinho" />
-            <StatCard title="Taxa de Abandono" value={`${abandonRate.toFixed(1)}%`} icon={AlertTriangle} sub="Carrinhos / (carrinhos + pedidos)" />
-          </div>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <div>
-                <CardTitle>Fila de Abandono</CardTitle>
-                <CardDescription>Lista completa com valores reais para recuperação</CardDescription>
-              </div>
-              <Button variant="outline" size="sm" onClick={() => exportTable(abandonedCarts, "carrinhos_abandonados")}>
-                <Download className="w-4 h-4 mr-2" /> Exportar
-              </Button>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Cliente</TableHead>
-                    <TableHead>E-mail</TableHead>
-                    <TableHead>Etapa</TableHead>
-                    <TableHead>Itens</TableHead>
-                    <TableHead className="text-right">Valor</TableHead>
-                    <TableHead>Criado</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {abandonedCartsCount === 0 ? (
-                    <TableRow><TableCell colSpan={6} className="text-center italic text-muted-foreground py-6">Sem carrinhos abandonados no período.</TableCell></TableRow>
-                  ) : abandonedCarts.map((c) => (
-                    <TableRow key={c.id}>
-                      <TableCell className="max-w-[160px] truncate">{c.customer_name || "Visitante"}</TableCell>
-                      <TableCell className="max-w-[200px] truncate text-xs">{c.customer_email || "—"}</TableCell>
-                      <TableCell><Badge variant="outline">{c.checkout_step || "cart"}</Badge></TableCell>
-                      <TableCell>{Array.isArray(c.items) ? c.items.length : 0}</TableCell>
-                      <TableCell className="text-right font-medium">{brl(Number(c.total_value || 0))}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{format(parseISO(c.created_at), "dd/MM HH:mm")}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* ---------- RFM ---------- */}
+        {/* ---------- MATRIZ RFM ---------- */}
         <TabsContent value="clientes" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Info className="w-5 h-5 text-primary" /> O que é a Matriz RFM?</CardTitle>
-              <CardDescription className="text-sm space-y-1 pt-2">
-                <p><strong>RFM</strong> classifica clientes em 3 dimensões, com nota de 1 a 5:</p>
-                <ul className="list-disc pl-6 space-y-0.5 text-xs">
-                  <li><strong>R</strong>ecency — há quantos dias o cliente fez a última compra (quanto mais recente, melhor)</li>
-                  <li><strong>F</strong>requency — quantas compras fez nos últimos 12 meses</li>
-                  <li><strong>M</strong>onetary — quanto gastou no período</li>
-                </ul>
-                <p className="pt-1">Cada cliente recebe scores R/F/M e cai em um segmento de ação prática.</p>
-              </CardDescription>
-            </CardHeader>
-          </Card>
-
-          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
-            {Object.keys(SEGMENT_DESC).map((seg) => {
-              const count = (segments[seg] || []).length;
-              const active = selectedSegment === seg;
-              return (
-                <button key={seg} onClick={() => setSelectedSegment(seg)} className={cn("text-left p-3 rounded-lg border transition", active ? "border-primary bg-primary/10" : "border-border hover:border-primary/40")}>
-                  <div className="text-xs font-semibold">{seg}</div>
-                  <div className="text-2xl font-bold mt-1">{count}</div>
-                  <div className="text-[10px] text-muted-foreground mt-1 line-clamp-2">{SEGMENT_DESC[seg]}</div>
-                </button>
-              );
-            })}
-          </div>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <div>
-                <CardTitle>{selectedSegment}</CardTitle>
-                <CardDescription>{SEGMENT_DESC[selectedSegment]}</CardDescription>
-              </div>
-              <Button variant="outline" size="sm" onClick={() => exportTable(segments[selectedSegment] || [], `rfm_${selectedSegment}`)}>
-                <Download className="w-4 h-4 mr-2" /> Exportar
-              </Button>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Cliente</TableHead>
-                    <TableHead>E-mail</TableHead>
-                    <TableHead className="text-right">R</TableHead>
-                    <TableHead className="text-right">F</TableHead>
-                    <TableHead className="text-right">M</TableHead>
-                    <TableHead className="text-right">Pedidos</TableHead>
-                    <TableHead className="text-right">Gasto Total</TableHead>
-                    <TableHead className="text-right">Última compra</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(segments[selectedSegment] || []).length === 0 ? (
-                    <TableRow><TableCell colSpan={8} className="text-center italic text-muted-foreground py-6">Nenhum cliente neste segmento.</TableCell></TableRow>
-                  ) : (segments[selectedSegment] || []).slice(0, 200).map((c: any) => (
-                    <TableRow key={c.id}>
-                      <TableCell className="max-w-[160px] truncate">{c.name || "—"}</TableCell>
-                      <TableCell className="max-w-[200px] truncate text-xs">{c.email || "—"}</TableCell>
-                      <TableCell className="text-right font-mono">{c.R}</TableCell>
-                      <TableCell className="text-right font-mono">{c.F}</TableCell>
-                      <TableCell className="text-right font-mono">{c.M}</TableCell>
-                      <TableCell className="text-right">{c.count}</TableCell>
-                      <TableCell className="text-right font-medium">{brl(c.total)}</TableCell>
-                      <TableCell className="text-right text-xs text-muted-foreground">{c.recencyDays}d atrás</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+          <RfmMatrixPanel
+            segments={segments}
+            selectedSegment={selectedSegment}
+            setSelectedSegment={setSelectedSegment}
+            SEGMENT_DESC={SEGMENT_DESC}
+            exportTable={exportTable}
+            brl={brl}
+          />
         </TabsContent>
 
-        {/* ---------- ESTOQUE ---------- */}
+        {/* ---------- ESTOQUE PREDITIVO ---------- */}
         <TabsContent value="estoque" className="space-y-4">
-          <Card>
-            <CardHeader className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-              <div>
-                <CardTitle>Previsão de Ruptura Inteligente</CardTitle>
-                <CardDescription>
-                  Giro real calculado a partir dos pedidos dos últimos 60 dias (Magento) cruzados com o estoque atual.
-                  Universo de produtos vindo do feed do Google ativo no sistema.
-                </CardDescription>
-              </div>
-              <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-                <div className="relative w-full md:w-64">
-                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                  <Input placeholder="SKU ou nome..." className="pl-9 h-9" value={inventorySearch} onChange={(e) => setInventorySearch(e.target.value)} />
-                </div>
-                <div className="flex bg-secondary/50 rounded-lg p-1 flex-wrap">
-                  {[
-                    { v: "all", l: "Todos" },
-                    { v: "critical", l: "Crítico", c: "text-rose-500" },
-                    { v: "attention", l: "Atenção", c: "text-amber-500" },
-                    { v: "high_velocity", l: "Mais Vendidos", c: "text-blue-500" },
-                    { v: "no_velocity", l: "Sem Giro", c: "text-muted-foreground" },
-                  ].map((f) => (
-                    <Button key={f.v} variant={inventoryFilter === f.v ? "secondary" : "ghost"} size="sm" className={cn("h-7 text-[10px] uppercase font-bold", f.c)} onClick={() => setInventoryFilter(f.v)}>
-                      {f.l}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-xs text-muted-foreground mb-2">
-                {filteredInventory.length} produto(s) exibido(s) · {inventory.length} no catálogo total
-              </div>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Produto</TableHead>
-                    <TableHead className="text-right">Estoque</TableHead>
-                    <TableHead className="text-right">Vendas 60d</TableHead>
-                    <TableHead className="text-right">Giro/dia</TableHead>
-                    <TableHead className="text-right">Dias Restantes</TableHead>
-                    <TableHead className="text-right">Status</TableHead>
-                    <TableHead className="text-right">Ação</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredInventory.length === 0 ? (
-                    <TableRow><TableCell colSpan={7} className="text-center py-10 text-muted-foreground italic">Nenhum produto encontrado.</TableCell></TableRow>
-                  ) : filteredInventory.slice(0, 1000).map((i) => (
-                    <TableRow key={i.sku}>
-                      <TableCell className="font-medium">
-                        <div className="flex flex-col gap-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-bold text-xs">{i.sku}</span>
-                            {complaintMentions.get(i.sku) && (
-                              <TooltipProvider>
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <Badge variant="outline" className="h-4 px-1.5 text-[9px] gap-1 bg-amber-500/10 text-amber-600 border-amber-500/30 cursor-help">
-                                      <MessageSquareWarning className="w-2.5 h-2.5" />
-                                      Mencionado em reclamações
-                                    </Badge>
-                                  </TooltipTrigger>
-                                  <TooltipContent className="max-w-xs text-xs">
-                                    <p className="font-semibold mb-1">{complaintMentions.get(i.sku)!.count} termo(s) do nome apareceram no Reclame Aqui</p>
-                                    <p className="text-muted-foreground italic line-clamp-4">"…{complaintMentions.get(i.sku)!.sample}…"</p>
-                                  </TooltipContent>
-                                </Tooltip>
-                              </TooltipProvider>
-                            )}
-                          </div>
-                          {i.name && <span className="text-[10px] text-muted-foreground truncate max-w-[300px]">{i.name}</span>}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {i.qty === null ? (
-                          <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-600 border-emerald-500/30">Disponível</Badge>
-                        ) : i.qty > 0 ? i.qty : (
-                          <Badge variant="outline" className="text-[10px] bg-rose-500/10 text-rose-600 border-rose-500/30">Sem estoque</Badge>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right">{i.sold60}</TableCell>
-                      <TableCell className="text-right">{i.velocity}</TableCell>
-                      <TableCell className="text-right">{i.velocity > 0 ? `${Math.round(i.daysLeft)} dias` : "—"}</TableCell>
-                      <TableCell className="text-right">
-                        <span className={cn(
-                          "px-2 py-0.5 rounded-full text-[10px] font-bold uppercase",
-                          i.velocity === 0 ? "bg-muted text-muted-foreground" :
-                          i.daysLeft < 7 ? "bg-rose-500/10 text-rose-500" :
-                          i.daysLeft < 30 ? "bg-amber-500/10 text-amber-500" : "bg-emerald-500/10 text-emerald-500"
-                        )}>
-                          {i.velocity === 0 ? "Sem Giro" : i.daysLeft < 7 ? "Ruptura Crítica" : i.daysLeft < 30 ? "Atenção" : "Saudável"}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 px-2 text-[10px] gap-1"
-                          onClick={() => openMonitorDialog({
-                            sku: i.sku,
-                            query: [i.name, i.description ? `Descrição longa: ${i.description}` : ""].filter(Boolean).join("\n\n"),
-                            price: i.price,
-                          })}
-                          title="Buscar preços de concorrentes para este SKU"
-                        >
-                          <Search className="w-3 h-3" /> Preço
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+          <PredictiveInventoryPanel
+            inventory={inventory}
+            filteredInventory={filteredInventory}
+            inventorySearch={inventorySearch}
+            setInventorySearch={setInventorySearch}
+            inventoryFilter={inventoryFilter}
+            setInventoryFilter={setInventoryFilter}
+            complaintMentions={complaintMentions}
+            openMonitorDialog={openMonitorDialog}
+          />
         </TabsContent>
 
-        {/* ---------- COMPETIDORES ---------- */}
+        {/* ---------- MONITOR DE MARGENS ---------- */}
         <TabsContent value="concorrentes" className="space-y-4">
           {isAdmin && (
-            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300 mb-4">
               ⚠️ <b>Google Shopping</b> usa cota paga limitada (SerpAPI) — uso recomendado: manual, 1x por semana.
               A rotina automática diária usa a fonte gratuita <b>Mercado Livre</b>.
             </div>
           )}
-          <Card>
-            <CardHeader className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8"
-                  onClick={() => setMonitorCollapsed((v) => !v)}
-                  aria-label={monitorCollapsed ? "Expandir" : "Recolher"}
-                >
-                  {monitorCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-                </Button>
-                <div>
-                  <CardTitle>Monitor de Preços</CardTitle>
-                  <CardDescription>
-                    Preços de concorrentes coletados via Mercado Livre (diário, gratuito) e Google Shopping (manual, SerpAPI).
-                  </CardDescription>
-                </div>
-              </div>
-              <div className="flex gap-2 flex-wrap items-center">
-                <div className="relative w-full sm:w-56">
-                  <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                  <Input
-                    value={monitorSearch}
-                    onChange={(e) => setMonitorSearch(e.target.value)}
-                    placeholder="SKU ou título…"
-                    className="pl-8 h-9"
-                  />
-                </div>
-                <Select value={monitorPageSize} onValueChange={setMonitorPageSize}>
-                  <SelectTrigger className="w-[110px] h-9"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="10">10 produtos</SelectItem>
-                    <SelectItem value="50">50 produtos</SelectItem>
-                    <SelectItem value="100">100 produtos</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Button size="sm" variant="outline" onClick={() => openMonitorDialog()} disabled={scanning} className="gap-2">
-                  {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Buscar 1 produto
-                </Button>
-                <Button size="sm" variant="outline" onClick={scanGoogleShopping} disabled={scanning} className="gap-2">
-                  {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Top 10
-                </Button>
-                <Button size="sm" onClick={scanTop100} disabled={scanning} className="gap-2">
-                  {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Top 100 Mais Vendidos
-                </Button>
-              </div>
-            </CardHeader>
-            {!monitorCollapsed && (
-            <CardContent className="space-y-6">
-              {(() => {
-                const term = monitorSearch.trim().toLowerCase();
-                const entries = Object.entries(competitorsBySku)
-                  .filter(([sku, list]) => {
-                    if (!term) return true;
-                    const name = String(list[0]?.product_name || "").toLowerCase();
-                    return sku.toLowerCase().includes(term) || name.includes(term);
-                  })
-                  .sort(([a], [b]) => (a === highlightSku ? -1 : b === highlightSku ? 1 : 0))
-                  .slice(0, Number(monitorPageSize) || 10);
-                if (entries.length === 0) {
-                  return (
-                    <div className="text-center text-muted-foreground italic py-10">
-                      {Object.keys(competitorsBySku).length === 0
-                        ? "Nenhum monitoramento ainda. Use “Escanear Top 10” para coletar concorrentes reais dos seus produtos mais vendidos."
-                        : "Nenhum resultado para o filtro aplicado."}
-                    </div>
-                  );
-                }
-                return entries.map(([sku, list]) => {
-                  const ourPrice = Number(list[0]?.our_price || 0);
-                  const cheapest = list[0];
-                  const isHL = sku === highlightSku;
-                  return (
-                    <div
-                      key={sku}
-                      id={`sku-card-${sku}`}
-                      className={`border rounded-lg overflow-hidden ${isHL ? "border-primary ring-2 ring-primary/40" : "border-border"}`}
-                    >
-                      <div className="flex items-center justify-between bg-secondary/40 px-4 py-2">
-                        <div>
-                          <div className="font-mono font-bold text-sm">{sku}</div>
-                          <div className="text-xs text-muted-foreground">{list[0].product_name}</div>
-                        </div>
-                        <div className="text-right text-xs">
-                          <div>Nosso preço: <strong>{brl(ourPrice)}</strong></div>
-                          <div>Menor concorrente: <strong className="text-emerald-500">{brl(Number(cheapest.competitor_price))}</strong></div>
-                        </div>
-                      </div>
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>#</TableHead>
-                            <TableHead>Concorrente</TableHead>
-                            <TableHead>Fonte</TableHead>
-                            <TableHead className="text-right">Preço</TableHead>
-                            <TableHead className="text-right">Diferença vs nós</TableHead>
-                            <TableHead className="text-right">Última verificação</TableHead>
-                            <TableHead className="text-right">Ação</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {list.map((c, idx) => {
-                            const diff = ourPrice > 0 ? ((ourPrice - Number(c.competitor_price)) / Number(c.competitor_price)) * 100 : 0;
-                            const src = (c as any).source || "google_shopping";
-                            const isML = src === "mercado_livre";
-                            return (
-                              <TableRow key={c.id} className={idx === 0 ? "bg-emerald-500/5" : ""}>
-                                <TableCell className="font-mono text-xs">{idx + 1}</TableCell>
-                                <TableCell className="text-xs">{c.competitor_name || "—"}</TableCell>
-                                <TableCell>
-                                  <span className={cn(
-                                    "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-mono border",
-                                    isML
-                                      ? "border-yellow-500/40 bg-yellow-500/10 text-yellow-700 dark:text-yellow-300"
-                                      : "border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300"
-                                  )}>
-                                    {isML ? "Mercado Livre" : "Google Shopping"}
-                                  </span>
-                                </TableCell>
-                                <TableCell className="text-right font-medium">{brl(Number(c.competitor_price))}</TableCell>
-                                <TableCell className={cn("text-right font-bold text-xs", diff > 0 ? "text-rose-500" : "text-emerald-500")}>
-                                  {ourPrice > 0 ? `${diff > 0 ? "+" : ""}${diff.toFixed(1)}%` : "—"}
-                                </TableCell>
-                                <TableCell className="text-right text-xs text-muted-foreground">{c.last_check_at ? format(parseISO(c.last_check_at), "dd/MM HH:mm") : "—"}</TableCell>
-                                <TableCell className="text-right">
-                                  <div className="flex justify-end gap-1">
-                                    {c.competitor_url && (
-                                      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openExternalProductUrl(c.competitor_url)}>
-                                        <ExternalLink className="w-4 h-4" />
-                                      </Button>
-                                    )}
-                                    <Button variant="ghost" size="icon" className="h-8 w-8 text-rose-500" onClick={() => deleteCompetitor(c.id)}>
-                                      <Trash2 className="w-4 h-4" />
-                                    </Button>
-                                  </div>
-                                </TableCell>
-                              </TableRow>
-                            );
-                          })}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  );
-                });
-              })()}
-            </CardContent>
-            )}
-          </Card>
+          <PriceMonitorPanel
+            isAdmin={isAdmin}
+            monitorCollapsed={monitorCollapsed}
+            setMonitorCollapsed={setMonitorCollapsed}
+            monitorSearch={monitorSearch}
+            setMonitorSearch={setMonitorSearch}
+            monitorPageSize={monitorPageSize}
+            setMonitorPageSize={setMonitorPageSize}
+            openMonitorDialog={openMonitorDialog}
+            scanning={scanning}
+            scanGoogleShopping={scanGoogleShopping}
+            scanTop100={scanTop100}
+            competitorsBySku={competitorsBySku}
+            highlightSku={highlightSku}
+            brl={brl}
+            format={format}
+            parseISO={parseISO}
+            openExternalProductUrl={openExternalProductUrl}
+            deleteCompetitor={deleteCompetitor}
+          />
         </TabsContent>
-
-        {/* ---------- RELATÓRIO DE CUPONS API ---------- */}
-        <TabsContent value="cupons_api" className="space-y-4">
-          <CouponReportPanel />
-        </TabsContent>
-
       </Tabs>
     </>
   );

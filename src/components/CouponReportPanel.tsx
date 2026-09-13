@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
@@ -9,11 +9,16 @@ import { toast } from "sonner";
 import { utils, writeFile } from "xlsx";
 import { Badge } from "@/components/ui/badge";
 
-export default function CouponReportPanel() {
-  const [month, setMonth] = useState<string>((new Date().getMonth() + 1).toString());
-  const [year, setYear] = useState<string>(new Date().getFullYear().toString());
+export default function CouponReportPanel({ globalMonth, globalYear, hideFilters }: { globalMonth?: string, globalYear?: string, hideFilters?: boolean } = {}) {
+  const [month, setMonth] = useState<string>(globalMonth || (new Date().getMonth() + 1).toString());
+  const [year, setYear] = useState<string>(globalYear || new Date().getFullYear().toString());
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (globalMonth) setMonth(globalMonth);
+    if (globalYear) setYear(globalYear);
+  }, [globalMonth, globalYear]);
 
   const fetchData = async () => {
     setLoading(true);
@@ -26,7 +31,7 @@ export default function CouponReportPanel() {
       if (result?.error) throw new Error(result.error);
 
       setData(result || []);
-      if (result?.length === 0) {
+      if (result?.length === 0 && !hideFilters) {
         toast.info("Nenhum cupom utilizado neste período.");
       }
     } catch (error: any) {
@@ -36,6 +41,16 @@ export default function CouponReportPanel() {
       setLoading(false);
     }
   };
+
+  // Handle automatic fetch when filters are hidden and dates change
+  useEffect(() => {
+    if (hideFilters) {
+      const t = setTimeout(() => {
+        fetchData();
+      }, 50);
+      return () => clearTimeout(t);
+    }
+  }, [globalMonth, globalYear, hideFilters]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const exportTable = () => {
     if (data.length === 0) return;
@@ -77,42 +92,55 @@ export default function CouponReportPanel() {
       <Card>
         <CardHeader className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <CardTitle>Relatório de Cupons (API Magento)</CardTitle>
+            <CardTitle>Auditoria de Cupons (API Magento)</CardTitle>
             <CardDescription>Busca diretamente na API REST do Magento os cupons aplicados no período.</CardDescription>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Select value={month} onValueChange={setMonth}>
-              <SelectTrigger className="w-[120px]">
-                <SelectValue placeholder="Mês" />
-              </SelectTrigger>
-              <SelectContent>
-                {Array.from({ length: 12 }).map((_, i) => (
-                  <SelectItem key={i + 1} value={(i + 1).toString()}>
-                    Mês {i + 1}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={year} onValueChange={setYear}>
-              <SelectTrigger className="w-[100px]">
-                <SelectValue placeholder="Ano" />
-              </SelectTrigger>
-              <SelectContent>
-                {[2023, 2024, 2025, 2026].map((y) => (
-                  <SelectItem key={y} value={y.toString()}>
-                    {y}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button onClick={fetchData} disabled={loading} className="gap-2 bg-primary hover:bg-primary/90">
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-              Buscar Cupons
-            </Button>
-            <Button variant="outline" onClick={exportTable} disabled={data.length === 0} className="gap-2">
-              <Download className="w-4 h-4" /> Exportar XLS
-            </Button>
-          </div>
+          {!hideFilters && (
+            <div className="flex flex-wrap items-center gap-3">
+              <Select value={month} onValueChange={setMonth}>
+                <SelectTrigger className="w-[120px]">
+                  <SelectValue placeholder="Mês" />
+                </SelectTrigger>
+                <SelectContent>
+                  {Array.from({ length: 12 }).map((_, i) => (
+                    <SelectItem key={i + 1} value={(i + 1).toString()}>
+                      Mês {i + 1}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={year} onValueChange={setYear}>
+                <SelectTrigger className="w-[100px]">
+                  <SelectValue placeholder="Ano" />
+                </SelectTrigger>
+                <SelectContent>
+                  {[2023, 2024, 2025, 2026].map((y) => (
+                    <SelectItem key={y} value={y.toString()}>
+                      {y}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button onClick={fetchData} disabled={loading} className="gap-2 bg-primary hover:bg-primary/90">
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                Buscar Cupons
+              </Button>
+              <Button variant="outline" onClick={exportTable} disabled={data.length === 0} className="gap-2">
+                <Download className="w-4 h-4" /> Exportar XLS
+              </Button>
+            </div>
+          )}
+          {hideFilters && (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button onClick={fetchData} disabled={loading} size="sm" className="gap-2 bg-primary hover:bg-primary/90">
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                Atualizar Dados
+              </Button>
+              <Button variant="outline" size="sm" onClick={exportTable} disabled={data.length === 0} className="gap-2">
+                <Download className="w-4 h-4" /> Exportar
+              </Button>
+            </div>
+          )}
         </CardHeader>
       </Card>
 
