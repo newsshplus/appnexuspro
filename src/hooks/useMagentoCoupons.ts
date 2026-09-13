@@ -33,6 +33,7 @@ export function useMagentoCoupons(month: number, year: number) {
     setLoading(true);
     setError(null);
     try {
+      // Invoca a Edge Function magento-coupons-report recém-criada
       const { data: resData, error: invokeError } = await supabase.functions.invoke("magento-coupons-report", {
         body: { month, year }
       });
