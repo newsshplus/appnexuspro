@@ -35,6 +35,7 @@ import { useAbandonedCartsPeriod } from "@/hooks/useAbandonedCartsPeriod";
 import { useComplaintProductMentions } from "@/hooks/useComplaintProductMentions";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { MessageSquareWarning } from "lucide-react";
+import CouponReportPanel from "@/components/CouponReportPanel";
 
 /** ---------- helpers ---------- */
 const brl = (n: number) =>
@@ -636,12 +637,13 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
 
               <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
                 {!embedded && (
-                  <TabsList className="grid w-full grid-cols-2 lg:grid-cols-5 h-auto">
+                  <TabsList className="grid w-full grid-cols-2 lg:grid-cols-6 h-auto">
                     <TabsTrigger value="auditoria">Auditoria Comercial</TabsTrigger>
                     <TabsTrigger value="checkout">Checkout Health</TabsTrigger>
                     <TabsTrigger value="clientes">Matriz RFM</TabsTrigger>
                     <TabsTrigger value="estoque">Estoque Preditivo</TabsTrigger>
                     <TabsTrigger value="concorrentes">Monitor de Preços</TabsTrigger>
+                    <TabsTrigger value="cupons_api">Relatório Cupons (API)</TabsTrigger>
                   </TabsList>
                 )}
 
@@ -1118,69 +1120,26 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
                     )}
                   </Card>
                 </TabsContent>
+
+                {/* ---------- RELATÓRIO DE CUPONS API ---------- */}
+                <TabsContent value="cupons_api" className="space-y-4">
+                  <CouponReportPanel />
+                </TabsContent>
               </Tabs>
 
               {loading && (
                 <div className="fixed bottom-6 right-6 bg-background border border-border rounded-lg px-4 py-2 shadow-lg flex items-center gap-2 text-sm">
-                  <Loader2 className="w-4 h-4 animate-spin" /> Carregando dados…
+                  <Loader2 className="w-4 h-4 animate-spin" /> Carregando...
                 </div>
               )}
-
-              <Dialog open={monitorOpen} onOpenChange={setMonitorOpen}>
-                <DialogContent className="max-w-lg">
-                  <DialogHeader>
-                    <DialogTitle>Buscar concorrentes no Google Shopping</DialogTitle>
-                    <DialogDescription>
-                      Use título e descrição longa; a IA só aprova concorrentes com características, dimensões e suporte muito próximos.
-                    </DialogDescription>
-                  </DialogHeader>
-                  <div className="space-y-3">
-                    <div>
-                      <Label className="text-xs">SKU</Label>
-                      <Input value={monitorSku} onChange={(e) => handleMonitorSkuChange(e.target.value)} placeholder="Ex: 00237" />
-                      <p className="text-[10px] text-muted-foreground mt-1">Ao digitar um SKU do catálogo, nome e preço são preenchidos automaticamente.</p>
-                    </div>
-                    <div>
-                      <Label className="text-xs">Nome / título / descrição longa</Label>
-                      <Textarea
-                        value={monitorQuery}
-                        onChange={(e) => setMonitorQuery(e.target.value)}
-                        placeholder="Cole aqui o nome completo, título do anúncio ou descrição longa para uma busca mais precisa"
-                        rows={5}
-                      />
-                      <div className="text-[10px] text-muted-foreground mt-1">{monitorQuery.length}/5000 caracteres</div>
-                    </div>
-                    <div>
-                      <Label className="text-xs">Nosso preço (R$)</Label>
-                      <Input type="number" step="0.01" value={monitorPrice} onChange={(e) => setMonitorPrice(Number(e.target.value))} />
-                    </div>
-                  </div>
-                  <DialogFooter>
-                    <Button variant="outline" onClick={() => setMonitorOpen(false)}>Cancelar</Button>
-                    <Button onClick={submitMonitor} disabled={scanning} className="gap-2">
-                      {scanning && <Loader2 className="w-4 h-4 animate-spin" />} Buscar agora
-                    </Button>
-                  </DialogFooter>
-                </DialogContent>
-              </Dialog>
     </>
   );
 
-  if (embedded) {
-    return <div className="space-y-8 animate-fade-in">{mainContent}</div>;
-  }
-
   return (
     <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1 overflow-hidden">
-        <div className="h-full overflow-y-auto custom-scrollbar">
-          <AnimatedPage>
-            <div className="container mx-auto p-4 lg:p-6 space-y-8 animate-fade-in">
-              {mainContent}
-            </div>
-          </AnimatedPage>
-        </div>
+      {!embedded && <AppSidebar />}
+      <main className={cn("flex-1 overflow-auto", embedded ? "p-0" : "p-3 sm:p-6 lg:p-8")}>
+        {embedded ? mainContent : <AnimatedPage>{mainContent}</AnimatedPage>}
       </main>
     </div>
   );
