@@ -1,11 +1,10 @@
-import React, { useState, useMemo, useEffect } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import React, { useState } from "react";
+import { useMagentoCoupons } from "@/hooks/useMagentoCoupons";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Loader2, DollarSign, Tag, ShoppingCart, Percent, ChevronLeft, ChevronRight, Search } from "lucide-react";
-import { toast } from "sonner";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 
@@ -14,50 +13,18 @@ const brl = (n: number) => (Number(n) || 0).toLocaleString("pt-BR", { style: "cu
 export default function CouponReportPanel() {
   const [month, setMonth] = useState<string>(String(new Date().getMonth() + 1));
   const [year, setYear] = useState<string>(String(new Date().getFullYear()));
-  const [data, setData] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
 
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      const { data: result, error } = await supabase.functions.invoke("magento-coupons-report", {
-        body: { month: parseInt(month), year: parseInt(year) }
-      });
-      
-      if (error) throw error;
-      if (result && Array.isArray(result)) {
-        setData(result);
-      } else {
-        setData([]);
-      }
-      setCurrentPage(1);
-      toast.success("Relatório de cupons atualizado");
-    } catch (error: any) {
-      console.error(error);
-      toast.error("Erro ao carregar relatório: " + error.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Load initially
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  const summary = useMemo(() => {
-    return data.reduce((acc, curr) => ({
-      uses: acc.uses + curr.uses,
-      subtotal: acc.subtotal + curr.subtotal,
-      discount: acc.discount + curr.discount_amount,
-      total: acc.total + curr.grand_total,
-    }), { uses: 0, subtotal: 0, discount: 0, total: 0 });
-  }, [data]);
+  const { data, loading, error, summary, refetch } = useMagentoCoupons(parseInt(month), parseInt(year));
 
   const totalPages = Math.ceil(data.length / itemsPerPage);
   const paginatedData = data.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+
+  const handleSearch = () => {
+    setCurrentPage(1);
+    refetch();
+  };
 
   return (
     <div className="space-y-6">
@@ -92,7 +59,7 @@ export default function CouponReportPanel() {
           </Select>
         </div>
 
-        <Button onClick={fetchData} disabled={loading} className="gap-2">
+        <Button onClick={handleSearch} disabled={loading} className="gap-2">
           {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
           Buscar
         </Button>
@@ -143,6 +110,7 @@ export default function CouponReportPanel() {
           <CardDescription>Uso de cupons no período selecionado</CardDescription>
         </CardHeader>
         <CardContent>
+          {error && <div className="text-destructive mb-4 text-sm">Erro: {error.message}</div>}
           <div className="rounded-md border">
             <Table>
               <TableHeader>
