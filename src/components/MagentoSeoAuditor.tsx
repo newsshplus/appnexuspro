@@ -17,12 +17,12 @@ export default function MagentoSeoAuditor() {
     setLoading(true);
     setProducts([]);
     try {
-      const { data: listData, error: listError } = await supabase.functions.invoke("catalog-ai", {
-        body: { action: "list", pageSize: 5, currentPage: 1 }
+      const { data: listData, error: listError } = await supabase.functions.invoke("magento-products", {
+        body: { pageSize: 5, page: 1 }
       });
       if (listError) throw listError;
       
-      const items = listData?.items || [];
+      const items = listData?.products || listData?.items || [];
       if (items.length === 0) {
         toast({ title: "Nenhum produto", description: "Não foram encontrados produtos no Magento." });
         setLoading(false);
@@ -32,20 +32,21 @@ export default function MagentoSeoAuditor() {
       const analyzedProducts = [];
       
       for (const item of items) {
+        if (!item.sku) continue;
         try {
           const { data: previewData, error: previewError } = await supabase.functions.invoke("catalog-ai", {
             body: { action: "preview", sku: item.sku }
           });
           if (previewError) continue;
 
-          if (previewData?.generated) {
+          if (previewData?.generated && previewData?.original) {
              analyzedProducts.push({
                sku: item.sku,
-               name: item.name,
+               name: previewData.original.name || item.name,
                suggested_name: previewData.generated.name,
-               short_description: item.short_description || "",
+               short_description: previewData.original.short_description || "",
                suggested_short_description: previewData.generated.short_description,
-               description: item.description || "",
+               description: previewData.original.description || "",
                suggested_description: previewData.generated.description,
                seo_score: previewData.generated.seo_score,
                seo_diagnosis: previewData.generated.seo_diagnosis,

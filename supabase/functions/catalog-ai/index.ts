@@ -72,6 +72,7 @@ REQUISITOS OBRIGATÓRIOS:
 5. short_description: Resumo focado em conversão, estritamente em HTML com tags <ul> e <li> (bullets).
 6. meta_title: Máx. 60 caracteres, focado em SEO.
 7. meta_description: Máx. 160 caracteres, com call-to-action.
+8. REGRA ESTRITA: Você NÃO DEVE alterar ou sugerir mudanças para o SKU ou URL. Apenas otimize os textos.
 
 Responda APENAS em JSON válido com as seguintes chaves:
 {"seo_score":0,"seo_diagnosis":"","name":"","description":"","short_description":"","meta_title":"","meta_description":""}`;
@@ -198,8 +199,7 @@ Deno.serve(async (req: Request) => {
                 { attribute_code: "description", value: generated.description },
                 { attribute_code: "short_description", value: generated.short_description },
                 { attribute_code: "meta_title", value: generated.meta_title },
-                { attribute_code: "meta_description", value: generated.meta_description },
-                { attribute_code: "url_key", value: generated.url_key || sku.toLowerCase().replace(/[^a-z0-9-]/g, "-") },
+                { attribute_code: "meta_description", value: generated.meta_description }
               ],
             },
           };
