@@ -20,6 +20,7 @@ import ColumnMappingPanel from "@/components/ColumnMappingPanel";
 import AlertRulesManager from "@/components/AlertRulesManager";
 import HealthCheck from "@/components/HealthCheck";
 import WhatsAppInboxesManager from "@/components/WhatsAppInboxesManager";
+import AiProvidersManager from "@/components/AiProvidersManager";
 import { getJsonCache, setJsonCache } from "@/lib/persistent-cache";
 import { DEFAULT_CAMBIO_TARGET_RATE, DEFAULT_CAMBIO_VARIATION_THRESHOLD, DEFAULT_CAMBIO_ALERT_MODE, CambioAlertMode } from "@/lib/cambio-alerts";
 
@@ -107,11 +108,11 @@ const AdminPage = () => {
   const [sheetsUrl, setSheetsUrl] = useState("");
   const [sheetsGid, setSheetsGid] = useState("0");
   const [savingSheetsUrl, setSavingSheetsUrl] = useState(false);
-  const [aiModel, setAiModel] = useState("groq/a plataforma/a plataformaoss-120b");
-  const [aiImageModel, setAiImageModel] = useState("google/a plataforma-2.0-flash-exp");
-  const [scoreAiModel, setScoreAiModel] = useState("groq/meta-a plataforma/a plataforma-4-maverick-17b-128e-instruct");
+  const [aiModel, setAiModel] = useState("groq/llama/llamaoss-120b");
+  const [aiImageModel, setAiImageModel] = useState("google/gemini-2.0-flash-exp");
+  const [scoreAiModel, setScoreAiModel] = useState("groq/meta-llama/llama-4-maverick-17b-128e-instruct");
   const [contentAiModel, setContentAiModel] = useState("");
-  const [monitorAiModel, setMonitorAiModel] = useState("google/a plataforma-1.5-flash");
+  const [monitorAiModel, setMonitorAiModel] = useState("google/gemini-1.5-flash");
   const [iaSubTab, setIaSubTab] = useState<"texto" | "imagem" | "funcoes" | "apis">("texto");
   const [aiKeys, setAiKeys] = useState<Record<string, string>>({
     groq_api_key: "",
@@ -174,7 +175,7 @@ const AdminPage = () => {
   const loadGroqModels = useCallback(async (key: string) => {
     if (!key) return;
     try {
-      const res = await fetch("https://api.groq.com/a plataforma/v1/models", {
+      const res = await fetch("https://api.groq.com/openai/v1/models", {
         headers: { Authorization: `Bearer ${key}` }
       });
       if (res.ok) {
@@ -227,34 +228,34 @@ const AdminPage = () => {
   const AI_PROVIDERS = [
     { id: "lovable", name: "Lovable Cloud", keyField: null, icon: "🟢", desc: "Integrado — sem necessidade de chave", url: "" },
     { id: "groq", name: "Groq", keyField: "groq_api_key", icon: "⚡", desc: "A Groq é ultra-rápida, mas requer crédito (saldo) na conta deles se o limite gratuito for excedido.", url: "https://console.groq.com/keys" },
-    { id: "a plataforma", name: "a plataforma (a plataforma)", keyField: "grok_api_key", icon: "🤖", desc: "Modelos da a plataforma — raciocínio avançado", url: "https://console.x.ai/" },
-    { id: "a plataforma", name: "a plataforma (direto)", keyField: "openai_api_key", icon: "🧠", desc: "Acesso direto à API da a plataforma", url: "https://platform.a plataforma.com/api-keys" },
-    { id: "a plataforma", name: "Google a plataforma (direto)", keyField: "gemini_api_key", icon: "💎", desc: "Acesso direto à API Google AI Studio", url: "https://aistudio.google.com/apikey" },
+    { id: "grok", name: "xAI (Grok)", keyField: "grok_api_key", icon: "🤖", desc: "Modelos da xAI — raciocínio avançado", url: "https://console.x.ai/" },
+    { id: "openai", name: "OpenAI (direto)", keyField: "openai_api_key", icon: "🧠", desc: "Acesso direto à API da OpenAI", url: "https://platform.openai.com/api-keys" },
+    { id: "gemini", name: "Google Gemini (direto)", keyField: "gemini_api_key", icon: "💎", desc: "Acesso direto à API Google AI Studio", url: "https://aistudio.google.com/apikey" },
   ];
 
   const STATIC_AI_MODELS: AiModelDef[] = [
-    { value: "groq/a plataforma/a plataformaoss-120b", label: "a plataformaOSS 120B (Groq) ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Excelente para texto e lógica", useCases: "Análises textuais e raciocínio", supportsVision: false, recommendedForScore: false },
-    { value: "google/a plataforma-2.0-flash-exp", label: "a plataforma 2.0 Flash ⭐", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Padrão recomendado — ultra-rápido e com visão", useCases: "Score com PDFs/imagens, análises gerais", supportsVision: true, recommendedForScore: true },
-    { value: "google/a plataforma-2.0-pro-exp-02-05", label: "a plataforma 2.0 Pro", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Mais forte para casos complexos com documentos", useCases: "Análises profundas e score detalhado", supportsVision: true, recommendedForScore: true },
-    { value: "google/a plataforma-1.5-flash", label: "a plataforma 1.5 Flash", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Ótimo equilíbrio entre velocidade e precisão", useCases: "Score com anexos, análise de vendas", supportsVision: true, recommendedForScore: true },
-    { value: "google/a plataforma-1.5-pro", label: "a plataforma 1.5 Pro", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Raciocínio avançado com suporte multimodal", useCases: "Investigação documental e casos difíceis", supportsVision: true, recommendedForScore: true },
-    { value: "a plataforma/a plataforma4o-mini", label: "a plataforma4o Mini", provider: "a plataforma via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Resposta rápida com suporte multimodal", useCases: "Triagem e análises rápidas", supportsVision: true, recommendedForScore: true },
-    { value: "a plataforma/a plataforma4o", label: "a plataforma4o", provider: "a plataforma via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Modelo avançado multimodal", useCases: "Raciocínio complexo e estratégia", supportsVision: true, recommendedForScore: true },
+    { value: "groq/llama/llamaoss-120b", label: "LlamaOSS 120B (Groq) ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Excelente para texto e lógica", useCases: "Análises textuais e raciocínio", supportsVision: false, recommendedForScore: false },
+    { value: "google/gemini-2.0-flash-exp", label: "Gemini 2.0 Flash ⭐", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Padrão recomendado — ultra-rápido e com visão", useCases: "Score com PDFs/imagens, análises gerais", supportsVision: true, recommendedForScore: true },
+    { value: "google/gemini-2.0-pro-exp-02-05", label: "Gemini 2.0 Pro", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Mais forte para casos complexos com documentos", useCases: "Análises profundas e score detalhado", supportsVision: true, recommendedForScore: true },
+    { value: "google/gemini-1.5-flash", label: "Gemini 1.5 Flash", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Ótimo equilíbrio entre velocidade e precisão", useCases: "Score com anexos, análise de vendas", supportsVision: true, recommendedForScore: true },
+    { value: "google/gemini-1.5-pro", label: "Gemini 1.5 Pro", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Raciocínio avançado com suporte multimodal", useCases: "Investigação documental e casos difíceis", supportsVision: true, recommendedForScore: true },
+    { value: "openai/gpt-4o-mini", label: "GPT-4o Mini", provider: "OpenAI via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Resposta rápida com suporte multimodal", useCases: "Triagem e análises rápidas", supportsVision: true, recommendedForScore: true },
+    { value: "openai/gpt-4o", label: "GPT-4o", provider: "OpenAI via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Modelo avançado multimodal", useCases: "Raciocínio complexo e estratégia", supportsVision: true, recommendedForScore: true },
     
     // Groq / OpenRouter Production Models
-    { value: "groq/a plataforma/a plataformaoss-120b", label: "a plataformaOSS 120B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Excelente para texto e lógica", useCases: "Análises textuais e raciocínio", supportsVision: false, recommendedForScore: false },
-    { value: "groq/meta-a plataforma/a plataforma-4-maverick-17b-128e-instruct", label: "a plataforma 4 Maverick (Vision) ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (imagem)", desc: "Modelo multimodal com suporte a imagem (Produção)", useCases: "Score com PDFs renderizados, prints e documentos", supportsVision: true, recommendedForScore: true },
-    { value: "groq/meta-a plataforma/a plataforma-4-scout-17b-16e-instruct", label: "a plataforma 4 Scout (Vision) ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (imagem)", desc: "Multimodal compacto e eficiente (Produção)", useCases: "Análise de score com múltiplas páginas e imagens", supportsVision: true, recommendedForScore: true },
-    { value: "groq/a plataformaoss-120b-instruct", label: "a plataformaOSS 120B 🧠", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito", desc: "Modelo de altíssima escala para lógica complexa", useCases: "Raciocínio profundo e código", supportsVision: false, recommendedForScore: false },
-    { value: "groq/a plataformaoss-20b-instruct", label: "a plataformaOSS 20B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito", desc: "Versão rápida do a plataformaOSS", useCases: "Análises rápidas e eficientes", supportsVision: false, recommendedForScore: false },
+    { value: "groq/llama/llamaoss-120b", label: "LlamaOSS 120B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Excelente para texto e lógica", useCases: "Análises textuais e raciocínio", supportsVision: false, recommendedForScore: false },
+    { value: "groq/meta-llama/llama-4-maverick-17b-128e-instruct", label: "Llama 4 Maverick (Vision) ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (imagem)", desc: "Modelo multimodal com suporte a imagem (Produção)", useCases: "Score com PDFs renderizados, prints e documentos", supportsVision: true, recommendedForScore: true },
+    { value: "groq/meta-llama/llama-4-scout-17b-16e-instruct", label: "Llama 4 Scout (Vision) ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (imagem)", desc: "Multimodal compacto e eficiente (Produção)", useCases: "Análise de score com múltiplas páginas e imagens", supportsVision: true, recommendedForScore: true },
+    { value: "groq/llamaoss-120b-instruct", label: "LlamaOSS 120B 🧠", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito", desc: "Modelo de altíssima escala para lógica complexa", useCases: "Raciocínio profundo e código", supportsVision: false, recommendedForScore: false },
+    { value: "groq/llamaoss-20b-instruct", label: "LlamaOSS 20B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito", desc: "Versão rápida do LlamaOSS", useCases: "Análises rápidas e eficientes", supportsVision: false, recommendedForScore: false },
     { value: "groq/compound-17b-v1-instruct", label: "Compound 17B 🔬", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito", desc: "Modelo especializado em pesquisa e síntese", useCases: "Cruzamento de dados fiscais e contábeis", supportsVision: false, recommendedForScore: false },
-    { value: "groq/a plataforma/qwen3-32b", label: "a plataforma 3 32B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Muito bom em lógica e cálculos", useCases: "Programação e cálculos", supportsVision: false, recommendedForScore: false },
-    { value: "groq/a plataforma/a plataforma-3.6-72b-preview", label: "a plataforma 3.6 72B (Preview) 🚀", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito", desc: "Última versão do a plataforma com alta capacidade", useCases: "Análises avançadas", supportsVision: false, recommendedForScore: false },
-    { value: "groq/a plataforma-3.1-8b-instant", label: "a plataforma 3.1 8B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Ultra-rápido para respostas curtas", useCases: "Triagem e respostas rápidas", supportsVision: false, recommendedForScore: false },
+    { value: "groq/qwen/qwen3-32b", label: "Qwen 3 32B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Muito bom em lógica e cálculos", useCases: "Programação e cálculos", supportsVision: false, recommendedForScore: false },
+    { value: "groq/llama/llama-3.6-72b-preview", label: "Llama 3.6 72B (Preview) 🚀", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito", desc: "Última versão do Llama com alta capacidade", useCases: "Análises avançadas", supportsVision: false, recommendedForScore: false },
+    { value: "groq/llama-3.1-8b-instant", label: "Llama 3.1 8B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Ultra-rápido para respostas curtas", useCases: "Triagem e respostas rápidas", supportsVision: false, recommendedForScore: false },
     { value: "groq/gemma2-9b-it", label: "Gemma 2 9B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Compacto e eficiente", useCases: "Resumos e classificação", supportsVision: false, recommendedForScore: false },
     
-    { value: "x-ai/a plataforma-2-1212", label: "a plataforma 2", provider: "a plataforma", providerId: "a plataforma", free: false, cost: "Pago", desc: "Modelo premium com visão", useCases: "Análises complexas", supportsVision: true, recommendedForScore: true },
-    { value: "x-ai/a plataforma-2-mini-1212", label: "a plataforma 2 Mini", provider: "a plataforma", providerId: "a plataforma", free: false, cost: "Pago", desc: "Versão compacta com visão", useCases: "Análises rápidas com imagens", supportsVision: true, recommendedForScore: true },
+    { value: "x-ai/grok-2-1212", label: "Grok 2", provider: "xAI", providerId: "grok", free: false, cost: "Pago", desc: "Modelo premium com visão", useCases: "Análises complexas", supportsVision: true, recommendedForScore: true },
+    { value: "x-ai/grok-2-mini-1212", label: "Grok 2 Mini", provider: "xAI", providerId: "grok", free: false, cost: "Pago", desc: "Versão compacta com visão", useCases: "Análises rápidas com imagens", supportsVision: true, recommendedForScore: true },
   ];
 
   const AI_MODELS: AiModelDef[] = [...STATIC_AI_MODELS];
@@ -265,9 +266,9 @@ const AdminPage = () => {
   });
 
   const AI_IMAGE_MODELS = [
-    { value: "google/a plataforma-2.0-flash-exp", label: "a plataforma 2.0 Flash Image ⚡", provider: "Lovable Cloud", free: true, cost: "Gratuito", desc: "Rápido com qualidade pro — ideal para conteúdo" },
-    { value: "google/a plataforma-1.5-pro", label: "a plataforma 1.5 Pro Image", provider: "Lovable Cloud", free: true, cost: "Gratuito", desc: "Qualidade máxima — mais lento" },
-    { value: "google/a plataforma-1.5-flash", label: "a plataforma 1.5 Flash Image", provider: "Lovable Cloud", free: true, cost: "Gratuito", desc: "Geração básica de imagens" },
+    { value: "google/gemini-2.0-flash-exp", label: "Gemini 2.0 Flash Image ⚡", provider: "Lovable Cloud", free: true, cost: "Gratuito", desc: "Rápido com qualidade pro — ideal para conteúdo" },
+    { value: "google/gemini-1.5-pro", label: "Gemini 1.5 Pro Image", provider: "Lovable Cloud", free: true, cost: "Gratuito", desc: "Qualidade máxima — mais lento" },
+    { value: "google/gemini-1.5-flash", label: "Gemini 1.5 Flash Image", provider: "Lovable Cloud", free: true, cost: "Gratuito", desc: "Geração básica de imagens" },
     { value: "pollinations/flux", label: "🌻 Pollinations — Flux", provider: "Pollinations.ai", free: true, cost: "Gratuito", desc: "Modelo padrão Pollinations — sem chave necessária" },
     { value: "pollinations/flux-realism", label: "🌻 Pollinations — Flux Realism", provider: "Pollinations.ai", free: true, cost: "Gratuito", desc: "Estilo fotorrealista via Pollinations" },
     { value: "pollinations/flux-anime", label: "🌻 Pollinations — Flux Anime", provider: "Pollinations.ai", free: true, cost: "Gratuito", desc: "Estilo anime/ilustração via Pollinations" },
@@ -280,7 +281,7 @@ const AdminPage = () => {
   const AI_FEATURES: AiFeatureDef[] = [
     { key: "score_ai_model", label: "Score de Crédito", desc: "IA para análise de risco e crédito", icon: "🛡️", value: scoreAiModel, setter: setScoreAiModel, requiresVision: true, hint: "Prefira modelos com 🖼️ para PDFs e imagens. Modelos sem visão fazem fallback automático." },
     { key: "content_ai_model", label: "Criar Conteúdo", desc: "IA para geração de copy e posts", icon: "✍️", value: contentAiModel, setter: setContentAiModel, hint: "Para texto, modelos rápidos ou multimodais funcionam." },
-    { key: "monitor_ai_model", label: "Monitor Google Shopping", desc: "IA que extrai specs antes do scraping (recomendado: Groq a plataformaOSS 120B ⚡)", icon: "🛒", value: monitorAiModel, setter: setMonitorAiModel, hint: "Para Groq, salve sua chave e verifique o saldo em 'groq_api_key' abaixo. Modelos com prefixo 'groq/' usarão a API da Groq." },
+    { key: "monitor_ai_model", label: "Monitor Google Shopping", desc: "IA que extrai specs antes do scraping (recomendado: Groq LlamaOSS 120B ⚡)", icon: "🛒", value: monitorAiModel, setter: setMonitorAiModel, hint: "Para Groq, salve sua chave e verifique o saldo em 'groq_api_key' abaixo. Modelos com prefixo 'groq/' usarão a API da Groq." },
   ];
 
   const activeModel = AI_MODELS.find(m => m.value === aiModel);
@@ -384,11 +385,11 @@ const AdminPage = () => {
         data.forEach((s: any) => {
           if (s.key === "sheets_url") setSheetsUrl(s.value || "");
           if (s.key === "sheets_gid") setSheetsGid(s.value || "0");
-          if (s.key === "ai_model") setAiModel(s.value || "groq/a plataforma/a plataformaoss-120b");
-          if (s.key === "ai_image_model") setAiImageModel(s.value || "google/a plataforma-2.0-flash-exp");
-          if (s.key === "score_ai_model") setScoreAiModel(s.value || "groq/meta-a plataforma/a plataforma-4-maverick-17b-128e-instruct");
+          if (s.key === "ai_model") setAiModel(s.value || "groq/llama/llamaoss-120b");
+          if (s.key === "ai_image_model") setAiImageModel(s.value || "google/gemini-2.0-flash-exp");
+          if (s.key === "score_ai_model") setScoreAiModel(s.value || "groq/meta-llama/llama-4-maverick-17b-128e-instruct");
           if (s.key === "content_ai_model") setContentAiModel(s.value || "");
-          if (s.key === "monitor_ai_model") setMonitorAiModel(s.value || "groq/a plataforma/a plataformaoss-120b");
+          if (s.key === "monitor_ai_model") setMonitorAiModel(s.value || "groq/llama/llamaoss-120b");
           if (["groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key", "pexels_api_key", "unsplash_api_key", "pixabay_api_key", "stability_api_key", "scraper_api_key"].includes(s.key)) {
             keys[s.key] = s.value || "";
             if (s.key === "groq_api_key" && s.value) loadedGroqKey = s.value;
@@ -880,7 +881,7 @@ const AdminPage = () => {
                 <strong>Administradores</strong> podem realizar análises ilimitadas para testes e auditoria.
                 <strong>Usuários do sistema</strong> consomem créditos mensais configurados abaixo.
                 A análise usa fontes reais: <strong>BrasilAPI</strong>, <strong>ReceitaWS</strong> e <strong>Reclame Aqui</strong>.
-                Se a IA (Groq/a plataforma) ficar sem créditos, o sistema alertará o usuário para entrar em contato com você.
+                Se a IA (Groq/Llama) ficar sem créditos, o sistema alertará o usuário para entrar em contato com você.
               </p>
             </div>
           </div>
@@ -939,320 +940,205 @@ const AdminPage = () => {
             </TabsContent>
 
             <TabsContent value="users">
-          {/* Google Sheets Settings */}
-          <AnimatedCard delay={0.02} className="rounded-xl border border-border bg-card p-6 mb-6">
-            <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-4">
-              <FileSpreadsheet className="w-4 h-4 text-primary" /> Google Sheets — Link da Planilha
-            </h3>
-            <div className="flex flex-col sm:flex-row gap-3">
-              <div className="flex-1 relative">
-                <Link2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input value={sheetsUrl} onChange={e => setSheetsUrl(e.target.value)}
-                  placeholder="https://docs.google.com/spreadsheets/d/..."
-                  className="pl-10 h-10 bg-secondary/50" />
-              </div>
-              <Input value={sheetsGid} onChange={e => setSheetsGid(e.target.value)} placeholder="gid"
-                className="w-20 h-10 bg-secondary/50 text-center font-mono" />
-              <Button onClick={handleSaveSheetsUrl} disabled={savingSheetsUrl} className="gap-2 font-mono">
-                {savingSheetsUrl ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                Salvar
-              </Button>
-            </div>
-            <p className="text-[10px] text-muted-foreground mt-2 font-mono">Este link será usado para sincronizar os dados de vendas automaticamente.</p>
-          </AnimatedCard>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-            {/* Categories / Sectors */}
-            <AnimatedCard delay={0.05} className="rounded-xl border border-border bg-card p-6">
-              <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-4">
-                <FolderTree className="w-4 h-4 text-primary" /> Setores / Categorias
-              </h3>
-              <div className="flex gap-2 mb-4">
-                <Input value={newCatName} onChange={e => setNewCatName(e.target.value)} placeholder="Nome do setor" className="h-9 bg-secondary/50 text-sm" />
-                <Button size="sm" onClick={handleCreateCategory} disabled={!newCatName.trim()} className="font-mono text-xs">Criar</Button>
-                <Button size="sm" variant="outline" onClick={handleSyncCategoriesFromOrders} disabled={syncingCategories} className="font-mono text-xs gap-1">
-                  {syncingCategories ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
-                  Importar
-                </Button>
-              </div>
-              <div className="space-y-2 max-h-48 overflow-y-auto">
-                {categories.map(c => (
-                  <div key={c.id} className="flex items-center justify-between px-3 py-2 rounded-lg bg-secondary/40 border border-border">
-                    <span className="text-xs font-mono text-foreground">{c.name}</span>
-                    <button onClick={() => handleDeleteCategory(c.id)} className="text-destructive/60 hover:text-destructive text-xs">✕</button>
+              {/* Google Sheets Settings */}
+              <AnimatedCard delay={0.02} className="rounded-xl border border-border bg-card p-6 mb-6">
+                <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-4">
+                  <FileSpreadsheet className="w-4 h-4 text-primary" /> Google Sheets — Link da Planilha
+                </h3>
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <div className="flex-1 relative">
+                    <Link2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <Input value={sheetsUrl} onChange={e => setSheetsUrl(e.target.value)}
+                      placeholder="https://docs.google.com/spreadsheets/d/..."
+                      className="pl-10 h-10 bg-secondary/50" />
                   </div>
-                ))}
-                {categories.length === 0 && <p className="text-xs text-muted-foreground text-center py-4">Nenhum setor cadastrado</p>}
-              </div>
-            </AnimatedCard>
-
-            {/* Role legend */}
-            <AnimatedCard delay={0.08} className="rounded-xl border border-border bg-card p-6 lg:col-span-2">
-              <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-4">
-                <Shield className="w-4 h-4 text-primary" /> Perfis de Acesso
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="p-4 rounded-lg bg-primary/5 border border-primary/20">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Shield className="w-4 h-4 text-primary" />
-                    <span className="text-xs font-mono font-bold text-primary">Administrador</span>
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">Acesso total. Gerencia usuários, setores e todas as vendas.</p>
-                </div>
-                <div className="p-4 rounded-lg bg-accent/5 border border-accent/20">
-                  <div className="flex items-center gap-2 mb-2">
-                    <DollarSign className="w-4 h-4 text-accent" />
-                    <span className="text-xs font-mono font-bold text-accent">Financeiro</span>
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">Visualiza vendas de todos os vendedores. Sem gestão de usuários.</p>
-                </div>
-                <div className="p-4 rounded-lg bg-secondary border border-border">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Users className="w-4 h-4 text-foreground" />
-                    <span className="text-xs font-mono font-bold text-foreground">Vendedor</span>
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">Vê apenas suas vendas e as vendas do seu setor (Canais de venda como Mercado Livre HF, Site, Tele Vendas, etc.).</p>
-                </div>
-              </div>
-            </AnimatedCard>
-          </div>
-
-          {/* Create User */}
-          <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6 mb-6">
-            <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-5">
-              <UserPlus className="w-4 h-4 text-primary" /> Criar Novo Usuário
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-              <div>
-                <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">Nome</label>
-                <Input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Nome completo" className="h-10 bg-secondary/50" />
-              </div>
-              <div>
-                <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">E-mail</label>
-                <Input type="email" value={newEmail} onChange={e => setNewEmail(e.target.value)} placeholder="email@exemplo.com" className="h-10 bg-secondary/50" />
-              </div>
-              <div>
-                <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">Senha</label>
-                <Input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Senha segura" className="h-10 bg-secondary/50" />
-              </div>
-              <div>
-                <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">Perfil</label>
-                <Select value={newRole} onValueChange={(v: any) => setNewRole(v)}>
-                  <SelectTrigger className="h-10 bg-secondary/50"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="user">Vendedor</SelectItem>
-                    <SelectItem value="financeiro">Financeiro</SelectItem>
-                    <SelectItem value="admin">Administrador</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="lg:col-span-4 flex justify-end mt-2">
-                <Button onClick={handleCreateUser} disabled={creating || !newEmail || !newPassword}>
-                  {creating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <UserPlus className="w-4 h-4 mr-2" />}
-                  Criar Usuário
-                </Button>
-              </div>
-            </div>
-          </AnimatedCard>
-
-          <AnimatedCard delay={0.15} className="rounded-xl border border-border bg-card p-6">
-            <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-5">Lista de Usuários</h3>
-            {loading ? (
-               <div className="flex items-center justify-center py-10"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>
-            ) : (
-               <div className="space-y-4">
-                 {users.map(u => (
-                   <div key={u.id} className="p-4 rounded-xl border border-border bg-secondary/20 flex flex-col gap-4">
-                     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                       <div>
-                         <p className="font-bold text-sm text-foreground">{u.full_name || "Sem nome"}</p>
-                         <p className="text-xs text-muted-foreground font-mono">{u.email}</p>
-                       </div>
-                       <div className="flex gap-2">
-                         <span className={cn("px-2 py-1 rounded text-[10px] font-bold uppercase", u.role === "admin" ? "bg-primary/20 text-primary" : "bg-secondary text-foreground")}>
-                           {u.role}
-                         </span>
-                       </div>
-                     </div>
-                   </div>
-                 ))}
-               </div>
-            )}
-          </AnimatedCard>
-          </TabsContent>
-          
-          <TabsContent value="notifications">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><AdminNotifications /></AnimatedCard>
-          </TabsContent>
-          <TabsContent value="logs">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><ActivityLogPanel /></AnimatedCard>
-          </TabsContent>
-          <TabsContent value="transportadoras">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-               <h3 className="text-sm font-mono font-bold mb-4">Transportadoras</h3>
-               <div className="flex gap-2 mb-4">
-                  <Input value={newTranspName} onChange={e => setNewTranspName(e.target.value)} placeholder="Nova transportadora" />
-                  <Button onClick={handleCreateTransp}>Adicionar</Button>
-                  <Button variant="outline" onClick={handleSyncTranspFromNFs} disabled={syncingTransp}>
-                    {syncingTransp ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <RefreshCw className="w-4 h-4 mr-2" />} Sincronizar
+                  <Input value={sheetsGid} onChange={e => setSheetsGid(e.target.value)} placeholder="gid"
+                    className="w-20 h-10 bg-secondary/50 text-center font-mono" />
+                  <Button onClick={handleSaveSheetsUrl} disabled={savingSheetsUrl} className="gap-2 font-mono">
+                    {savingSheetsUrl ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                    Salvar
                   </Button>
-               </div>
-               <div className="space-y-2 max-h-64 overflow-y-auto">
-                 {transpCatalog.map(t => (
-                    <div key={t.id} className="flex justify-between items-center p-2 bg-secondary/50 rounded">
-                      <span className="text-sm font-mono">{t.nome}</span>
-                      <Button variant="ghost" size="sm" onClick={() => handleDeleteTransp(t.id)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
+                </div>
+                <p className="text-[10px] text-muted-foreground mt-2 font-mono">Este link será usado para sincronizar os dados de vendas automaticamente.</p>
+              </AnimatedCard>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+                {/* Categories / Sectors */}
+                <AnimatedCard delay={0.05} className="rounded-xl border border-border bg-card p-6">
+                  <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-4">
+                    <FolderTree className="w-4 h-4 text-primary" /> Setores / Categorias
+                  </h3>
+                  <div className="flex gap-2 mb-4">
+                    <Input value={newCatName} onChange={e => setNewCatName(e.target.value)} placeholder="Nome do setor" className="h-9 bg-secondary/50 text-sm" />
+                    <Button size="sm" onClick={handleCreateCategory} disabled={!newCatName.trim()} className="font-mono text-xs">Criar</Button>
+                    <Button size="sm" variant="outline" onClick={handleSyncCategoriesFromOrders} disabled={syncingCategories} className="font-mono text-xs gap-1">
+                      {syncingCategories ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                      Importar
+                    </Button>
+                  </div>
+                  <div className="space-y-2 max-h-48 overflow-y-auto">
+                    {categories.map(c => (
+                      <div key={c.id} className="flex items-center justify-between px-3 py-2 rounded-lg bg-secondary/40 border border-border">
+                        <span className="text-xs font-mono text-foreground">{c.name}</span>
+                        <button onClick={() => handleDeleteCategory(c.id)} className="text-destructive/60 hover:text-destructive text-xs">✕</button>
+                      </div>
+                    ))}
+                    {categories.length === 0 && <p className="text-xs text-muted-foreground text-center py-4">Nenhum setor cadastrado</p>}
+                  </div>
+                </AnimatedCard>
+
+                {/* Role legend */}
+                <AnimatedCard delay={0.08} className="rounded-xl border border-border bg-card p-6 lg:col-span-2">
+                  <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-4">
+                    <Shield className="w-4 h-4 text-primary" /> Perfis de Acesso
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="p-4 rounded-lg bg-primary/5 border border-primary/20">
+                      <div className="flex items-center gap-2 mb-2">
+                        <Shield className="w-4 h-4 text-primary" />
+                        <span className="text-xs font-mono font-bold text-primary">Administrador</span>
+                      </div>
+                      <p className="text-[10px] text-muted-foreground">Acesso total. Gerencia usuários, setores e todas as vendas.</p>
                     </div>
-                 ))}
-               </div>
-             </AnimatedCard>
-          </TabsContent>
-
-          <TabsContent value="ia">
-            <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-              <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-4">
-                <Brain className="w-4 h-4 text-primary" /> Integração de IA (Groq)
-              </h3>
-              <div className="space-y-4 max-w-lg">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-mono uppercase text-muted-foreground font-bold">Groq API Key 1</label>
-                  <Input type="password" value={groqApiKey1} onChange={e => setGroqApiKey1(e.target.value)} placeholder="gsk_..." className="font-mono text-xs h-9 bg-secondary/50" />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-mono uppercase text-muted-foreground font-bold">Groq API Key 2</label>
-                  <Input type="password" value={groqApiKey2} onChange={e => setGroqApiKey2(e.target.value)} placeholder="gsk_..." className="font-mono text-xs h-9 bg-secondary/50" />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-mono uppercase text-muted-foreground font-bold">Groq API Key 3</label>
-                  <Input type="password" value={groqApiKey3} onChange={e => setGroqApiKey3(e.target.value)} placeholder="gsk_..." className="font-mono text-xs h-9 bg-secondary/50" />
-                </div>
-                <div className="pt-2">
-                  <Button onClick={handleSaveSettings} disabled={savingSettings} className="gap-2 text-xs font-mono">
-                    {savingSettings ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                    Salvar Chaves
-                  </Button>
-                </div>
+                    <div className="p-4 rounded-lg bg-accent/5 border border-accent/20">
+                      <div className="flex items-center gap-2 mb-2">
+                        <DollarSign className="w-4 h-4 text-accent" />
+                        <span className="text-xs font-mono font-bold text-accent">Financeiro</span>
+                      </div>
+                      <p className="text-[10px] text-muted-foreground">Visualiza vendas de todos os vendedores. Sem gestão de usuários.</p>
+                    </div>
+                    <div className="p-4 rounded-lg bg-secondary border border-border">
+                      <div className="flex items-center gap-2 mb-2">
+                        <Users className="w-4 h-4 text-foreground" />
+                        <span className="text-xs font-mono font-bold text-foreground">Vendedor</span>
+                      </div>
+                      <p className="text-[10px] text-muted-foreground">Vê apenas suas vendas e as vendas do seu setor (Canais de venda como Mercado Livre HF, Site, Tele Vendas, etc.).</p>
+                    </div>
+                  </div>
+                </AnimatedCard>
               </div>
-            </AnimatedCard>
-          </TabsContent>
 
-          <TabsContent value="cambio">
-            <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-              <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-4">
-                <Euro className="w-4 h-4 text-primary" /> Configurações de Câmbio
-              </h3>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                <div className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-mono uppercase text-muted-foreground font-bold">Cotação Alvo (Valor Desejado EUR/BRL)</label>
-                    <Input type="number" step="0.01" value={cambioTargetRate} onChange={e => setCambioTargetRate(e.target.value)} placeholder="Ex: 5.50" className="font-mono text-xs h-9 bg-secondary/50" />
+              {/* Create User */}
+              <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6 mb-6">
+                <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-5">
+                  <UserPlus className="w-4 h-4 text-primary" /> Criar Novo Usuário
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+                  <div>
+                    <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">Nome</label>
+                    <Input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Nome completo" className="h-10 bg-secondary/50" />
                   </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-mono uppercase text-muted-foreground font-bold">Margem de Variação (ex: 0.03 para 3%)</label>
-                    <Input type="number" step="0.01" value={cambioVariation} onChange={e => setCambioVariation(e.target.value)} placeholder="0.03" className="font-mono text-xs h-9 bg-secondary/50" />
+                  <div>
+                    <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">E-mail</label>
+                    <Input type="email" value={newEmail} onChange={e => setNewEmail(e.target.value)} placeholder="email@exemplo.com" className="h-10 bg-secondary/50" />
                   </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-mono uppercase text-muted-foreground font-bold">Modo de Alerta</label>
-                    <Select value={cambioAlertMode} onValueChange={(v: any) => setCambioAlertMode(v)}>
-                      <SelectTrigger className="h-9 bg-secondary/50 font-mono text-xs"><SelectValue /></SelectTrigger>
+                  <div>
+                    <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">Senha</label>
+                    <Input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Senha segura" className="h-10 bg-secondary/50" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">Perfil</label>
+                    <Select value={newRole} onValueChange={(v: any) => setNewRole(v)}>
+                      <SelectTrigger className="h-10 bg-secondary/50"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="up">Apenas Altas (Excede Margem Positiva)</SelectItem>
-                        <SelectItem value="down">Apenas Baixas (Abaixo Margem Negativa)</SelectItem>
-                        <SelectItem value="both">Ambas Variações (Alto/Baixo)</SelectItem>
+                        <SelectItem value="user">Vendedor</SelectItem>
+                        <SelectItem value="financeiro">Financeiro</SelectItem>
+                        <SelectItem value="admin">Administrador</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="pt-2">
-                    <Button onClick={handleSaveSettings} disabled={savingSettings} className="gap-2 text-xs font-mono">
-                      {savingSettings ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                      Salvar Configurações
+                  <div className="lg:col-span-4 flex justify-end mt-2">
+                    <Button onClick={handleCreateUser} disabled={creating || !newEmail || !newPassword}>
+                      {creating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <UserPlus className="w-4 h-4 mr-2" />}
+                      Criar Usuário
                     </Button>
                   </div>
                 </div>
+              </AnimatedCard>
 
-                <div>
-                  <h4 className="text-xs font-bold font-mono uppercase mb-3 text-muted-foreground flex items-center gap-2">
-                    <Activity className="w-4 h-4" /> Cotações Atuais
-                  </h4>
-                  {loadingRates ? (
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <Loader2 className="w-4 h-4 animate-spin" /> Atualizando...
-                    </div>
-                  ) : exchangeRates ? (
-                    <div className="space-y-3">
-                      {['USDBRL', 'EURBRL', 'CHFBRL', 'GBPBRL'].map(code => {
-                        const rate = exchangeRates[code];
-                        if (!rate) return null;
-                        const nomeCortado = rate.name.split('/')[0];
-                        return (
-                          <div key={code} className="flex justify-between items-center p-3 rounded-lg border border-border bg-secondary/30">
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm font-bold">{nomeCortado}</span>
-                              <span className="text-xs text-muted-foreground font-mono">({rate.code})</span>
-                            </div>
-                            <div className="font-mono font-bold text-primary">R$ {parseFloat(rate.bid).toFixed(4)}</div>
-                          </div>
-                        );
-                      })}
-                      <div className="text-[10px] text-muted-foreground text-right pt-2 font-mono">
-                        Fonte: AwesomeAPI (Em tempo real)
+              <AnimatedCard delay={0.15} className="rounded-xl border border-border bg-card p-6">
+                <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-5">Lista de Usuários</h3>
+                {loading ? (
+                   <div className="flex items-center justify-center py-10"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>
+                ) : (
+                   <div className="space-y-4">
+                     {users.map(u => (
+                       <div key={u.id} className="p-4 rounded-xl border border-border bg-secondary/20 flex flex-col gap-4">
+                         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                           <div>
+                             <p className="font-bold text-sm text-foreground">{u.full_name || "Sem nome"}</p>
+                             <p className="text-xs text-muted-foreground font-mono">{u.email}</p>
+                           </div>
+                           <div className="flex gap-2">
+                             <span className={cn("px-2 py-1 rounded text-[10px] font-bold uppercase", u.role === "admin" ? "bg-primary/20 text-primary" : "bg-secondary text-foreground")}>
+                               {u.role}
+                             </span>
+                           </div>
+                         </div>
+                       </div>
+                     ))}
+                   </div>
+                )}
+              </AnimatedCard>
+            </TabsContent>
+            
+            <TabsContent value="notifications">
+               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><AdminNotifications /></AnimatedCard>
+            </TabsContent>
+            <TabsContent value="logs">
+               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><ActivityLogPanel /></AnimatedCard>
+            </TabsContent>
+            <TabsContent value="transportadoras">
+               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+                 <h3 className="text-sm font-mono font-bold mb-4">Transportadoras</h3>
+                 <div className="flex gap-2 mb-4">
+                    <Input value={newTranspName} onChange={e => setNewTranspName(e.target.value)} placeholder="Nova transportadora" />
+                    <Button onClick={handleCreateTransp}>Adicionar</Button>
+                    <Button variant="outline" onClick={handleSyncTranspFromNFs} disabled={syncingTransp}>
+                      {syncingTransp ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <RefreshCw className="w-4 h-4 mr-2" />} Sincronizar
+                    </Button>
+                 </div>
+                 <div className="space-y-2 max-h-64 overflow-y-auto">
+                   {transpCatalog.map(t => (
+                      <div key={t.id} className="flex justify-between items-center p-2 bg-secondary/50 rounded">
+                        <span className="text-sm font-mono">{t.nome}</span>
+                        <Button variant="ghost" size="sm" onClick={() => handleDeleteTransp(t.id)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
                       </div>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">Não foi possível carregar as cotações.</p>
-                  )}
-                </div>
-              </div>
-            </AnimatedCard>
-          </TabsContent>
+                   ))}
+                   {transpCatalog.length === 0 && <p className="text-xs text-muted-foreground text-center py-4">Nenhuma transportadora cadastrada.</p>}
+                 </div>
+               </AnimatedCard>
+            </TabsContent>
 
-          <TabsContent value="repositorio">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-               <RepositorioFiscal />
-             </AnimatedCard>
-          </TabsContent>
+            <TabsContent value="ia">
+               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+                 <AiProvidersManager />
+               </AnimatedCard>
+            </TabsContent>
 
-          <TabsContent value="ecommerce">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-               <h3 className="text-sm font-mono font-bold mb-4">Configuração do Magento</h3>
-               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
-                 <Input value={magentoUrl} onChange={e => setMagentoUrl(e.target.value)} placeholder="URL do Magento" />
-                 <Input value={magentoConsumerKey} onChange={e => setMagentoConsumerKey(e.target.value)} placeholder="Consumer Key" />
-                 <Input value={magentoConsumerSecret} onChange={e => setMagentoConsumerSecret(e.target.value)} placeholder="Consumer Secret" />
-                 <Input value={magentoAccessToken} onChange={e => setMagentoAccessToken(e.target.value)} placeholder="Access Token" />
-                 <Input value={magentoUsername} onChange={e => setMagentoUsername(e.target.value)} placeholder="Username (Opcional)" />
-                 <Input type="password" value={magentoPassword} onChange={e => setMagentoPassword(e.target.value)} placeholder="Password (Opcional)" />
-               </div>
-               <div className="flex gap-2">
-                 <Button onClick={handleSaveSettings} disabled={savingSettings}>Salvar Magento</Button>
-                 <Button variant="outline" onClick={handleTestMagento} disabled={testingMagento}>Testar Conexão</Button>
-               </div>
-               {magentoTestResult && (
-                 <p className={cn("text-xs mt-2", magentoTestResult.ok ? "text-emerald-500" : "text-destructive")}>
-                   {magentoTestResult.message}
-                 </p>
-               )}
-             </AnimatedCard>
-          </TabsContent>
+            <TabsContent value="repositorio">
+               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><RepositorioFiscal /></AnimatedCard>
+            </TabsContent>
 
-          <TabsContent value="whatsapp">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-               <WhatsAppInboxesManager />
-             </AnimatedCard>
-          </TabsContent>
+            <TabsContent value="ecommerce">
+               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+                  <p className="text-sm text-muted-foreground">Configurações de E-commerce estão na página específica de Integrações.</p>
+               </AnimatedCard>
+            </TabsContent>
 
-          <TabsContent value="colunas">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-               <ColumnMappingPanel />
-             </AnimatedCard>
-          </TabsContent>
+            <TabsContent value="whatsapp">
+               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><WhatsAppInboxesManager /></AnimatedCard>
+            </TabsContent>
 
-          <TabsContent value="links">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-               <h3 className="text-sm font-mono font-bold mb-4">Links Personalizados</h3>
-               <p className="text-xs text-muted-foreground">Configuração de links no menu lateral (implementação pendente).</p>
-             </AnimatedCard>
-          </TabsContent>
+            <TabsContent value="colunas">
+               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><ColumnMappingPanel /></AnimatedCard>
+            </TabsContent>
+
+            <TabsContent value="links">
+               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+                  <p className="text-sm text-muted-foreground">Gerenciador de links customizados (em desenvolvimento).</p>
+               </AnimatedCard>
+            </TabsContent>
 
           </Tabs>
         </AnimatedPage>

@@ -70,9 +70,16 @@ export function useAiTokens() {
     settingsRes.data?.forEach(r => { settings[r.key] = r.value; });
 
     const currentModel = settings.score_ai_model || settings.ai_model || "";
-    const isUsingExternalProvider = currentModel.startsWith("groq/") || currentModel.startsWith("grok/") || currentModel.includes("/");
+    
+    // Expandido para reconhecer OpenRouter, 9Router e outros provedores com barra no nome
+    const isUsingExternalProvider = 
+      currentModel.startsWith("groq/") || 
+      currentModel.startsWith("grok/") || 
+      currentModel.startsWith("openrouter/") || 
+      currentModel.startsWith("9router/") || 
+      currentModel.includes("/");
 
-    // Se for administrador OU estiver usando um provedor externo (Groq/Grok/etc), não consome tokens Lovable
+    // Se for administrador OU estiver usando um provedor externo, não consome tokens Lovable
     if (isAdmin || isUsingExternalProvider || isForcedExternalCheck) {
       if (tokenData) {
         setTokenData(prev => prev ? { ...prev, tokens_remaining: prev.tokens_remaining } : null);
