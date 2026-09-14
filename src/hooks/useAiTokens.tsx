@@ -54,7 +54,7 @@ export function useAiTokens() {
     loadTokens();
   }, [loadTokens]);
 
-  const consumeToken = useCallback(async (isForcedExternalCheck?: boolean): Promise<boolean> => {
+  const consumeToken = useCallback(async (isForcedExternalCheck?: boolean, usedProviderOrModel?: string): Promise<boolean> => {
     // Read current session to check roles and model settings
     const { data: { user: currentUser } } = await supabase.auth.getUser();
     if (!currentUser) return false;
@@ -62,21 +62,24 @@ export function useAiTokens() {
     // Fetch user roles and system settings in parallel
     const [rolesRes, settingsRes] = await Promise.all([
       supabase.from("user_roles").select("role").eq("user_id", currentUser.id),
-      supabase.from("system_settings").select("key, value").in("key", ["score_ai_model", "ai_model"])
+      supabase.from("system_settings").select("key, value").in("key", [
+        "score_ai_model", "ai_model", 
+        "route_images_provider", "route_copy_provider", "route_docs_provider", "route_complex_provider"
+      ])
     ]);
 
     const isAdmin = rolesRes.data?.some(r => r.role === "admin");
     const settings: Record<string, string> = {};
     settingsRes.data?.forEach(r => { settings[r.key] = r.value; });
 
-    const currentModel = settings.score_ai_model || settings.ai_model || "";
+    const currentModel = usedProviderOrModel || settings.score_ai_model || settings.ai_model || "";
     
     // Expandido para reconhecer OpenRouter, 9Router e outros provedores com barra no nome
     const isUsingExternalProvider = 
-      currentModel.startsWith("groq/") || 
-      currentModel.startsWith("grok/") || 
-      currentModel.startsWith("openrouter/") || 
-      currentModel.startsWith("9router/") || 
+      currentModel.startsWith("groq") || 
+      currentModel.startsWith("grok") || 
+      currentModel.startsWith("openrouter") || 
+      currentModel.startsWith("9router") || 
       currentModel.includes("/");
 
     // Se for administrador OU estiver usando um provedor externo, não consome tokens Lovable
