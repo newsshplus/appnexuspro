@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { PackageSearch, RefreshCw, Search, MessageCircle, Calendar, Filter, ChevronDown, ChevronUp, Clock } from "lucide-react";
+import { PackageSearch, RefreshCw, Search, MessageCircle, Calendar, Filter, ChevronDown, ChevronUp, Clock, Brain } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import { AbandonedCartAuditPanel } from "@/components/bi/AbandonedCartAuditPanel";
 
 interface AbandonedCart {
   quote_id: string;
@@ -33,6 +34,7 @@ export function AbandonadosTab({ supabase, toast }: { supabase: any; toast: any 
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
   const [minValue, setMinValue] = useState("");
   const [activeTab, setActiveTab] = useState("abandoned");
+  const [auditOpen, setAuditOpen] = useState(false);
 
   const fetchAbandoned = async () => {
     setLoading(true);
@@ -94,6 +96,9 @@ export function AbandonadosTab({ supabase, toast }: { supabase: any; toast: any 
           <p className="text-sm text-muted-foreground">Recupere vendas perdidas — contato direto via WhatsApp.</p>
         </div>
         <div className="flex items-center gap-2">
+          <Button onClick={() => setAuditOpen(true)} variant="outline" className="gap-2 border-primary/30 text-primary hover:bg-primary/5">
+            <Brain size={16} /> Auditoria de Conversão IA
+          </Button>
           <Button onClick={fetchAbandoned} disabled={loading} className="gap-2">
             <RefreshCw className={loading ? "animate-spin" : ""} size={16} /> Buscar
           </Button>
@@ -142,6 +147,8 @@ export function AbandonadosTab({ supabase, toast }: { supabase: any; toast: any 
           </div>
         )}
       </Card>
+
+      <AbandonedCartAuditPanel carts={filteredCarts} open={auditOpen} onOpenChange={setAuditOpen} />
     </div>
   );
 }
