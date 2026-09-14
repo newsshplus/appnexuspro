@@ -161,18 +161,47 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
     allowedCoupons: isAdmin ? null : (sellerCoupons.length > 0 ? sellerCoupons : null),
   });
 
+  // 1. Conexão e Endpoints do Magento 2 (Fetch Direto via REST API)
+  const magentoDirectFetch = async (endpoint: string, params: string) => {
+    const { data: settings } = await supabase.from("system_settings").select("key, value").in("key", ["magento_url", "magento_access_token"]);
+    const magentoUrl = settings?.find((s: any) => s.key === "magento_url")?.value?.replace(/\/$/, "");
+    const token = settings?.find((s: any) => s.key === "magento_access_token")?.value;
+    
+    if (!magentoUrl || !token) throw new Error("Credenciais do Magento 2 ausentes.");
+    
+    const res = await fetch(`${magentoUrl}${endpoint}?${params}`, {
+      headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" }
+    });
+    if (!res.ok) throw new Error(`Erro na API do Magento: ${res.statusText}`);
+    return res.json();
+  };
+
   const fetchAuditoria = useCallback(async () => {
     if (!date?.from || !date?.to) return;
     setLoading(true);
     try {
       const fromStr = startOfDay(date.from).toISOString();
       const toStr = endOfDay(date.to).toISOString();
-      const orders = await fetchAll(() =>
-        supabase.from("magento_orders").select("*").gte("order_date", fromStr).lte("order_date", toStr)
-      );
       
-      const net = orders.reduce((a, o: any) => a + Number(o.total_amount || 0), 0);
-      const discounts = orders.reduce((a, o: any) => a + Math.abs(Number(o.discount_amount || 0)), 0);
+      let orders: any[] = [];
+      try {
+        const params = `searchCriteria[filter_groups][0][filters][0][field]=created_at&searchCriteria[filter_groups][0][filters][0][value]=${fromStr}&searchCriteria[filter_groups][0][filters][0][condition_type]=gteq&searchCriteria[filter_groups][1][filters][0][field]=created_at&searchCriteria[filter_groups][1][filters][0][value]=${toStr}&searchCriteria[filter_groups][1][filters][0][condition_type]=lteq`;
+        const magentoData = await magentoDirectFetch("/rest/V1/orders", params);
+        orders = (magentoData.items || []).map((i: any) => ({
+          total_amount: i.base_grand_total,
+          discount_amount: i.discount_amount,
+          order_date: i.created_at,
+          coupon_code: i.coupon_code
+        }));
+      } catch (e) {
+        console.warn("Fallback para base de dados local:", e);
+        orders = await fetchAll(() =>
+          supabase.from("magento_orders").select("*").gte("order_date", fromStr).lte("order_date", toStr)
+        );
+      }
+      
+      const net = orders.reduce((a: number, o: any) => a + Number(o.total_amount || 0), 0);
+      const discounts = orders.reduce((a: number, o: any) => a + Math.abs(Number(o.discount_amount || 0)), 0);
       const gross = net + discounts;
       const totalOrders = orders.length;
       setVitals({ gross, net, ticket: totalOrders > 0 ? net / totalOrders : 0, orders: totalOrders, abandonRate: 0, conversionRate: 2.4 });
@@ -200,9 +229,24 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
     try {
       const fromStr = startOfDay(date.from).toISOString();
       const toStr = endOfDay(date.to).toISOString();
-      const allOrders = await fetchAll(() =>
-        supabase.from("magento_orders").select("customer_id,customer_email,customer_name,total_amount,order_date").gte("order_date", fromStr).lte("order_date", toStr)
-      );
+      
+      let allOrders: any[] = [];
+      try {
+        const params = `searchCriteria[filter_groups][0][filters][0][field]=created_at&searchCriteria[filter_groups][0][filters][0][value]=${fromStr}&searchCriteria[filter_groups][0][filters][0][condition_type]=gteq`;
+        const magentoData = await magentoDirectFetch("/rest/V1/orders", params);
+        allOrders = (magentoData.items || []).map((i: any) => ({
+          customer_id: i.customer_id,
+          customer_email: i.customer_email,
+          customer_name: `${i.customer_firstname || ''} ${i.customer_lastname || ''}`.trim(),
+          total_amount: i.base_grand_total,
+          order_date: i.created_at
+        }));
+      } catch (e) {
+        console.warn("Fallback para RFM local:", e);
+        allOrders = await fetchAll(() =>
+          supabase.from("magento_orders").select("customer_id,customer_email,customer_name,total_amount,order_date").gte("order_date", fromStr).lte("order_date", toStr)
+        );
+      }
       
       const refDate = endOfDay(date.to);
       const byCust: Record<string, any> = {};
@@ -241,11 +285,25 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
       const toStr = endOfDay(date.to).toISOString().split("T")[0];
       const periodDays = differenceInDays(date.to, date.from) + 1;
 
-      const [feed, inv, reports] = await Promise.all([
+      let inv: any[] = [];
+      try {
+        const magentoData = await magentoDirectFetch("/rest/V1/stockItems", "searchCriteria[pageSize]=200");
+        inv = (magentoData.items || []).map((i: any) => ({
+          sku: i.sku || String(i.item_id),
+          qty: i.qty,
+          product_name: i.name || `Produto #${i.item_id}`,
+          is_in_stock: i.is_in_stock
+        }));
+      } catch (e) {
+        console.warn("Fallback para Estoque local:", e);
+        inv = await fetchAll(() => supabase.from("magento_inventory").select("sku,qty,product_name,is_in_stock"));
+      }
+
+      const [feed, reports] = await Promise.all([
         fetchAll(() => supabase.from("google_feed_products").select("product_id,title,price,availability,image_link,link,description")),
-        fetchAll(() => supabase.from("magento_inventory").select("sku,qty,product_name,is_in_stock")),
         fetchAll(() => supabase.from("magento_product_reports").select("sku,name,sold_count,revenue,report_date").gte("report_date", fromStr).lte("report_date", toStr)),
       ]);
+      
       const sold: Record<string, number> = {};
       const reportName: Record<string, string> = {};
       reports.forEach((r: any) => {
@@ -253,6 +311,7 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
         sold[k] = (sold[k] || 0) + Number(r.sold_count || 0);
         if (r.name && !reportName[k]) reportName[k] = r.name;
       });
+      
       const invMap = new Map(inv.map((i: any) => [String(i.sku), i]));
       const allSkus = new Set([...feed.map((f: any) => String(f.product_id)), ...inv.map((i: any) => String(i.sku))]);
       const invRows = Array.from(allSkus).map((sku) => {
