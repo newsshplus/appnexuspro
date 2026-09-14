@@ -2,11 +2,10 @@ import { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Loader2, Search, Check, Bot, TrendingUp } from "lucide-react";
+import { Progress } from "@/components/ui/progress";
+import { Loader2, Search, Check, Bot, AlertTriangle, ArrowRight } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { cn } from "@/lib/utils";
 
 export default function MagentoSeoAuditor() {
   const [loading, setLoading] = useState(false);
@@ -16,65 +15,55 @@ export default function MagentoSeoAuditor() {
 
   const handleAudit = async () => {
     setLoading(true);
+    setProducts([]);
     try {
-      const systemPrompt = `Você é um Especialista em SEO e Copywriter para E-commerce.
-Regras Estritas:
-1. Não altere especificações técnicas, SKUs ou informações factuais.
-2. Tom de voz: persuasivo, profissional, focado em conversão e escaneabilidade.
-3. Retorne um JSON válido contendo um array 'products' com objetos contendo:
-- sku: o sku original
-- seo_score: nota de 0 a 100 avaliando o conteúdo original
-- suggested_name: título otimizado para SEO e atratividade
-- suggested_short_description: descrição curta em bullet points (HTML <ul><li>)
-- suggested_full_description: descrição longa persuasiva com cabeçalhos e formatação HTML.`;
-
-      let currentProducts = [];
-      try {
-        const { data: pData } = await supabase.functions.invoke("magento-products", {
-          body: { pageSize: 5, page: 1 }
-        });
-        if (pData?.products && Array.isArray(pData.products)) {
-          currentProducts = pData.products.map((p: any) => ({
-            sku: p.sku,
-            title: p.name,
-            short_description: p.custom_attributes?.find((a: any) => a.attribute_code === 'short_description')?.value || p.short_description || "",
-            full_description: p.custom_attributes?.find((a: any) => a.attribute_code === 'description')?.value || p.description || ""
-          }));
-        }
-      } catch (e) {
-        console.warn("Falha ao buscar produtos do Magento. Usando fallback.", e);
-      }
-
-      if (currentProducts.length === 0) {
-        currentProducts = [
-          { sku: "DEMO-SEO-01", title: "Furadeira Impacto", short_description: "Furadeira 500w.", full_description: "Furadeira boa para uso em casa." }
-        ];
-      }
-
-      const payload = {
-        action: "audit_seo",
-        prompt: systemPrompt,
-        products: currentProducts
-      };
-
-      const { data, error } = await supabase.functions.invoke("magento-products", {
-        body: payload
+      const { data: listData, error: listError } = await supabase.functions.invoke("catalog-ai", {
+        body: { action: "list", pageSize: 5, currentPage: 1 }
       });
+      if (listError) throw listError;
       
-      if (error) throw error;
+      const items = listData?.items || [];
+      if (items.length === 0) {
+        toast({ title: "Nenhum produto", description: "Não foram encontrados produtos no Magento." });
+        setLoading(false);
+        return;
+      }
+
+      const analyzedProducts = [];
       
-      setProducts(data?.products || [
-        { 
-          sku: currentProducts[0].sku, 
-          name: currentProducts[0].title,
-          seo_score: 85,
-          suggested_name: "Furadeira de Impacto Profissional 500W Alta Performance", 
-          short_description: currentProducts[0].short_description, 
-          suggested_short_description: "<ul class='list-disc pl-4 space-y-1'><li>Potência de 500W para trabalhos contínuos</li><li>Design ergonômico e leve</li><li>Mandril de ajuste rápido</li></ul>",
-          suggested_full_description: "<h3>Desempenho e Qualidade</h3><p>A Furadeira de Impacto Profissional foi projetada para entregar os melhores resultados em furação, oferecendo potência estável e maior durabilidade estrutural.</p>" 
+      for (const item of items) {
+        try {
+          const { data: previewData, error: previewError } = await supabase.functions.invoke("catalog-ai", {
+            body: { action: "preview", sku: item.sku }
+          });
+          if (previewError) continue;
+
+          if (previewData?.generated) {
+             analyzedProducts.push({
+               sku: item.sku,
+               name: item.name,
+               suggested_name: previewData.generated.name,
+               short_description: item.short_description || "",
+               suggested_short_description: previewData.generated.short_description,
+               description: item.description || "",
+               suggested_description: previewData.generated.description,
+               seo_score: previewData.generated.seo_score,
+               seo_diagnosis: previewData.generated.seo_diagnosis,
+               meta_title: previewData.generated.meta_title,
+               meta_description: previewData.generated.meta_description
+             });
+          }
+        } catch (err) {
+          console.error(`Erro ao processar SKU ${item.sku}`, err);
         }
-      ]);
-      toast({ title: "Auditoria concluída", description: "Produtos analisados com sucesso." });
+      }
+      
+      setProducts(analyzedProducts);
+      if (analyzedProducts.length > 0) {
+        toast({ title: "Auditoria concluída", description: `${analyzedProducts.length} produtos analisados com sucesso.` });
+      } else {
+        toast({ title: "Erro na auditoria", description: "Não foi possível gerar a análise para os produtos.", variant: "destructive" });
+      }
     } catch (e: any) {
       toast({ title: "Erro na auditoria", description: e.message, variant: "destructive" });
     } finally {
@@ -85,11 +74,27 @@ Regras Estritas:
   const handleApprove = async (sku: string) => {
     setAuditing(true);
     try {
-      const { error } = await supabase.functions.invoke("magento-products", {
-        body: { action: "update_seo", sku }
+      const p = products.find(prod => prod.sku === sku);
+      if (!p) return;
+      
+      const { error } = await supabase.functions.invoke("catalog-ai", {
+        body: { 
+          action: "bulk-update", 
+          products: [{
+             sku: p.sku,
+             generated: {
+                name: p.suggested_name,
+                short_description: p.suggested_short_description,
+                description: p.suggested_description,
+                meta_title: p.meta_title,
+                meta_description: p.meta_description
+             }
+          }] 
+        }
       });
       if (error) throw error;
-      setProducts(prev => prev.filter(p => p.sku !== sku));
+      
+      setProducts(prev => prev.filter(prod => prod.sku !== sku));
       const newSelected = new Set(selected);
       newSelected.delete(sku);
       setSelected(newSelected);
@@ -106,10 +111,25 @@ Regras Estritas:
     setAuditing(true);
     try {
       const skus = Array.from(selected);
-      const { error } = await supabase.functions.invoke("magento-products", {
-        body: { action: "update_seo_batch", skus }
+      const toUpdate = skus.map(sku => {
+        const p = products.find(prod => prod.sku === sku);
+        return {
+           sku: p.sku,
+           generated: {
+              name: p.suggested_name,
+              short_description: p.suggested_short_description,
+              description: p.suggested_description,
+              meta_title: p.meta_title,
+              meta_description: p.meta_description
+           }
+        }
+      });
+
+      const { error } = await supabase.functions.invoke("catalog-ai", {
+        body: { action: "bulk-update", products: toUpdate }
       });
       if (error) throw error;
+      
       setProducts(prev => prev.filter(p => !selected.has(p.sku)));
       setSelected(new Set());
       toast({ title: "Lote atualizado", description: `${skus.length} produtos otimizados no Magento.` });
@@ -120,125 +140,107 @@ Regras Estritas:
     }
   };
 
-  const getScoreColor = (score: number) => {
-    if (score >= 80) return "bg-emerald-500";
-    if (score >= 50) return "bg-amber-500";
-    return "bg-red-500";
-  };
-
   return (
-    <div className="space-y-6 pt-2 animate-in fade-in duration-500">
+    <div className="space-y-6 pt-2">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-black flex items-center gap-2">
-            <Bot className="h-5 w-5 text-primary" /> Auditoria SEO Avançada
-          </h2>
-          <p className="text-sm text-muted-foreground">Varredura profunda com IA para otimização orgânica, adequação de tom e enriquecimento de conteúdo.</p>
+          <h2 className="text-xl font-black flex items-center gap-2"><Bot className="h-5 w-5 text-primary" /> Auditoria SEO Avançada</h2>
+          <p className="text-sm text-muted-foreground">Diagnóstico e otimização por Arquiteto Sênior de SEO (IA).</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button onClick={handleAudit} disabled={loading} className="gap-2">
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-            Auditar Produtos
+          <Button onClick={handleAudit} disabled={loading}>
+            {loading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Search className="w-4 h-4 mr-2" />}
+            Auditar {loading ? "..." : "Top 5"}
           </Button>
-          <Button onClick={handleApproveBatch} disabled={auditing || selected.size === 0} variant="secondary" className="gap-2">
-            {auditing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+          <Button onClick={handleApproveBatch} disabled={auditing || selected.size === 0} variant="secondary">
+            {auditing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Check className="w-4 h-4 mr-2" />}
             Aprovar Lote ({selected.size})
           </Button>
         </div>
       </div>
 
-      <Card className="border-primary/20 shadow-lg bg-card/50 backdrop-blur-sm">
+      <Card>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-muted/50 border-b border-border/50">
+              <thead className="bg-muted/50 border-b">
                 <tr>
-                  <th className="p-4 text-left w-12">
+                  <th className="p-3 text-left w-10">
                     <Checkbox 
                       checked={selected.size > 0 && selected.size === products.length}
                       onCheckedChange={(c) => setSelected(c ? new Set(products.map(p => p.sku)) : new Set())}
                     />
                   </th>
-                  <th className="p-4 text-left font-bold text-muted-foreground w-[20%]">SKU & Score SEO</th>
-                  <th className="p-4 text-left font-bold text-muted-foreground w-[25%]">Título</th>
-                  <th className="p-4 text-left font-bold text-muted-foreground w-[25%]">Descrição Curta (Bullets)</th>
-                  <th className="p-4 text-left font-bold text-muted-foreground w-[25%]">Descrição Completa</th>
-                  <th className="p-4 text-right font-bold text-muted-foreground w-[5%]">Ação</th>
+                  <th className="p-3 text-left font-bold text-muted-foreground">SKU / Score</th>
+                  <th className="p-3 text-left font-bold text-muted-foreground w-[35%]">Título e Diagnóstico</th>
+                  <th className="p-3 text-left font-bold text-muted-foreground w-[40%]">Descrição Curta (Bullets)</th>
+                  <th className="p-3 text-right font-bold text-muted-foreground w-[100px]">Ação</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/50">
+              <tbody className="divide-y">
                 {products.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-12 text-center text-muted-foreground">
-                      <div className="flex flex-col items-center gap-3 opacity-60">
-                        <TrendingUp className="w-10 h-10" />
-                        <p>Nenhum produto pendente de otimização no momento.</p>
-                      </div>
+                    <td colSpan={5} className="p-8 text-center text-muted-foreground">
+                      {loading ? (
+                        <div className="flex flex-col items-center gap-2">
+                          <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                          <span>A IA está analisando os produtos e gerando o diagnóstico SEO...</span>
+                        </div>
+                      ) : (
+                        "Nenhum produto pendente de otimização. Clique em Auditar para iniciar."
+                      )}
                     </td>
                   </tr>
                 ) : (
-                  products.map(p => {
-                    const score = p.seo_score || 0;
-                    return (
-                      <tr key={p.sku} className="hover:bg-muted/20 transition-colors">
-                        <td className="p-4 align-top">
-                          <Checkbox 
-                            checked={selected.has(p.sku)}
-                            onCheckedChange={(c) => {
-                              const next = new Set(selected);
-                              if (c) next.add(p.sku); else next.delete(p.sku);
-                              setSelected(next);
-                            }}
-                          />
-                        </td>
-                        <td className="p-4 align-top space-y-3">
-                          <div className="font-mono text-xs font-bold text-primary">{p.sku}</div>
-                          <div className="space-y-1">
-                            <div className="flex justify-between text-[10px] uppercase font-bold text-muted-foreground">
-                              <span>SEO Score</span>
-                              <span>{score}/100</span>
-                            </div>
-                            <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
-                              <div 
-                                className={cn("h-full transition-all duration-1000 ease-out", getScoreColor(score))} 
-                                style={{ width: `${score}%` }} 
-                              />
-                            </div>
+                  products.map(p => (
+                    <tr key={p.sku} className="hover:bg-muted/20">
+                      <td className="p-3 align-top">
+                        <Checkbox 
+                          checked={selected.has(p.sku)}
+                          onCheckedChange={(c) => {
+                            const next = new Set(selected);
+                            if (c) next.add(p.sku); else next.delete(p.sku);
+                            setSelected(next);
+                          }}
+                        />
+                      </td>
+                      <td className="p-3 align-top">
+                        <div className="font-mono text-xs mb-3 font-semibold">{p.sku}</div>
+                        <div className="space-y-1">
+                          <div className="text-[10px] uppercase font-bold text-muted-foreground flex justify-between">
+                            <span>SEO Score</span>
+                            <span>{p.seo_score || 0}/100</span>
                           </div>
-                        </td>
-                        <td className="p-4 align-top">
-                          <div className="text-[11px] text-muted-foreground line-through mb-2 opacity-60 leading-tight">
-                            {p.name}
+                          <Progress value={p.seo_score || 0} className="h-2 bg-secondary" />
+                        </div>
+                      </td>
+                      <td className="p-3 align-top">
+                        <div className="p-2 bg-muted/40 rounded border mb-3">
+                          <div className="flex gap-1 items-center text-[10px] font-bold text-primary mb-1 uppercase tracking-wider">
+                            <AlertTriangle className="w-3 h-3" /> Diagnóstico
                           </div>
-                          <div className="text-sm font-semibold text-emerald-500 leading-snug">
-                            {p.suggested_name}
+                          <p className="text-xs text-muted-foreground italic leading-relaxed">{p.seo_diagnosis}</p>
+                        </div>
+                        <div className="space-y-2">
+                          <div className="text-xs text-muted-foreground line-through line-clamp-2">{p.name}</div>
+                          <div className="flex items-center gap-1 text-emerald-500">
+                            <ArrowRight className="w-3 h-3 shrink-0" />
+                            <span className="text-sm font-bold">{p.suggested_name}</span>
                           </div>
-                        </td>
-                        <td className="p-4 align-top">
-                          <ScrollArea className="h-24 w-full pr-3">
-                            <div 
-                              className="text-xs prose prose-sm dark:prose-invert max-w-none text-emerald-500 prose-ul:pl-4 prose-li:my-0.5"
-                              dangerouslySetInnerHTML={{ __html: p.suggested_short_description || "<p>Nenhuma sugestão.</p>" }}
-                            />
-                          </ScrollArea>
-                        </td>
-                        <td className="p-4 align-top">
-                          <ScrollArea className="h-24 w-full pr-3">
-                            <div 
-                              className="text-xs prose prose-sm dark:prose-invert max-w-none text-muted-foreground prose-headings:text-sm prose-headings:font-bold prose-headings:mt-1 prose-headings:mb-2 prose-p:my-1"
-                              dangerouslySetInnerHTML={{ __html: p.suggested_full_description || "<p>Nenhuma sugestão.</p>" }}
-                            />
-                          </ScrollArea>
-                        </td>
-                        <td className="p-4 align-top text-right">
-                          <Button size="sm" onClick={() => handleApprove(p.sku)} disabled={auditing} className="gap-2">
-                            <Check className="w-3.5 h-3.5" />
-                            Aprovar
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })
+                        </div>
+                      </td>
+                      <td className="p-3 align-top">
+                        <div className="text-xs text-muted-foreground line-through mb-2 line-clamp-2">{p.short_description?.replace(/<[^>]+>/g, '')}</div>
+                        <div 
+                          className="text-xs font-medium text-emerald-600 prose prose-sm prose-emerald max-w-none"
+                          dangerouslySetInnerHTML={{ __html: p.suggested_short_description }}
+                        />
+                      </td>
+                      <td className="p-3 text-right align-top">
+                        <Button size="sm" onClick={() => handleApprove(p.sku)} disabled={auditing}>Aprovar</Button>
+                      </td>
+                    </tr>
+                  ))
                 )}
               </tbody>
             </table>

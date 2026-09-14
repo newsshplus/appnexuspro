@@ -2,8 +2,7 @@
 // catalog-ai: PIM + SEO com IA
 // Actions: list | generate | preview | bulk-update
 // ============================================
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "@supabase/supabase-js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -55,23 +54,27 @@ async function getAiConfig(supabase: any) {
   return { model, apiUrl: "https://ai.gateway.lovable.dev/v1/chat/completions", apiKey: lovKey?.value || Deno.env.get("LOVABLE_API_KEY") || "" };
 }
 
-async function generateAI(api: any, product: any): Promise<{ name: string; description: string; short_description: string; meta_title: string; meta_description: string; }> {
-  const prompt = `Você é especialista em e-commerce e SEO. Otimize o seguinte produto Magento para vender mais e rankear melhor no Google.
+async function generateAI(api: any, product: any): Promise<{ seo_score: number; seo_diagnosis: string; name: string; description: string; short_description: string; meta_title: string; meta_description: string; }> {
+  const prompt = `Você é um Arquiteto Sênior de SEO e Especialista em E-commerce. Sua missão é diagnosticar e otimizar o produto abaixo para máxima conversão e rankeamento no Google.
 
 PRODUTO ATUAL:
-- Nome: ${product.name}
+- Nome (Título): ${product.name}
 - Descrição atual: ${product.description || "(vazia)"}
 - Descrição curta atual: ${product.short_description || "(vazia)"}
+- Meta Title: ${product.meta_title || "(vazio)"}
+- Meta Description: ${product.meta_description || "(vazia)"}
 
 REQUISITOS OBRIGATÓRIOS:
-1. name: Título REESCRITO, atraente, com palavras-chave de busca. Máx. 100 caracteres.
-2. description: Descrição HTML completa com tags <h1>, <p>, <ul>, <li>, <strong>. Inclua 3-5 benefícios, especificações técnicas e palavras-chave de conversão. Min. 400 caracteres.
-3. short_description: Resumo de 1-2 frases, máx. 200 caracteres.
-4. meta_title: Máx. 60 caracteres, focado em SEO.
-5. meta_description: Máx. 160 caracteres, com call-to-action.
+1. seo_score: Nota de 0 a 100 avaliando o SEO do texto original (0 se vazio ou ruim).
+2. seo_diagnosis: Diagnóstico de 2-3 frases sobre o texto original e o que foi melhorado.
+3. name: Título REESCRITO, atraente, com palavras-chave de busca. Máx. 100 caracteres.
+4. description: Descrição HTML completa com tags <h1>, <p>, <ul>, <li>, <strong>. Inclua 3-5 benefícios, especificações técnicas e palavras-chave de conversão. Min. 400 caracteres.
+5. short_description: Resumo focado em conversão, estritamente em HTML com tags <ul> e <li> (bullets).
+6. meta_title: Máx. 60 caracteres, focado em SEO.
+7. meta_description: Máx. 160 caracteres, com call-to-action.
 
-Responda APENAS em JSON válido:
-{"name":"","description":"","short_description":"","meta_title":"","meta_description":""}`;
+Responda APENAS em JSON válido com as seguintes chaves:
+{"seo_score":0,"seo_diagnosis":"","name":"","description":"","short_description":"","meta_title":"","meta_description":""}`;
 
   const resp = await fetch(api.apiUrl, {
     method: "POST",
@@ -79,7 +82,7 @@ Responda APENAS em JSON válido:
     body: JSON.stringify({
       model: api.model,
       messages: [
-        { role: "system", content: "Você é um especialista em e-commerce. Sempre responda em JSON válido." },
+        { role: "system", content: "Você é um Arquiteto Sênior de SEO. Sempre responda em JSON válido." },
         { role: "user", content: prompt },
       ],
       response_format: { type: "json_object" },
@@ -96,12 +99,12 @@ Responda APENAS em JSON válido:
   return JSON.parse(content);
 }
 
-serve(async (req) => {
+Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
     const body = await req.json().catch(() => ({}));
-    const { action, pageSize = 20, currentPage = 1, products, sku, generated, product } = body;
+    const { action, pageSize = 20, currentPage = 1, products, sku } = body;
 
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL")!,
