@@ -1,5 +1,7 @@
 # Plano de Correção e Padronização da IA (Groq)
 
+> **Status:** Preparando implementação
+
 O usuário relatou erros de token ("sem token") mesmo sendo administrador e tendo tokens atribuídos. Além disso, as IAs (Coach, Vendas, Fiscal) não estão funcionando como esperado ou não estão usando o provedor solicitado (**Groq**). O objetivo é forçar o uso da Groq para todas as IAs de texto e garantir que administradores não sejam bloqueados por contagem de tokens.
 
 ## Alterações Técnicas
