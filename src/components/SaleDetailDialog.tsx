@@ -112,6 +112,39 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
           tracking: data.tracking || null,
           source: data.source || null,
         });
+        
+        setMagento(prev => {
+          if (prev) return prev;
+          return {
+            id: data.entity_id || "temp",
+            increment_id: incrementId,
+            magento_order_id: data.entity_id || incrementId,
+            customer_name: data.customer_firstname ? `${data.customer_firstname} ${data.customer_lastname || ''}` : undefined,
+            customer_email: data.customer_email,
+            status: data.status || "Tempo Real",
+            order_date: data.created_at || new Date().toISOString(),
+            total_amount: data.totals?.grand_total || 0,
+            coupon_code: data.totals?.coupon_code,
+            payment_method: data.payment?.method,
+            subtotal: data.totals?.subtotal,
+            tax_amount: data.totals?.tax_amount,
+            shipping_amount: data.totals?.shipping_amount,
+            discount_amount: data.totals?.discount_amount,
+          } as MagentoOrder;
+        });
+
+        if (data.items && Array.isArray(data.items)) {
+          setItems((prev) => {
+            if (prev.length > 0) return prev;
+            return data.items.map((i: any) => ({
+              sku: i.sku,
+              name: i.name,
+              qty_ordered: i.qty_ordered,
+              price: i.price,
+              row_total: i.row_total
+            }));
+          });
+        }
       }
     } catch (e) {
       console.warn("[sale-detail] fetchMagento:", e);

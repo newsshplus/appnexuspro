@@ -1,5 +1,5 @@
-import { CatalogAI } from "@/components/CatalogAI";
+import MagentoSeoAuditor from "@/components/MagentoSeoAuditor";
 
 export default function CatalogAIPage() {
-  return <CatalogAI />;
+  return <MagentoSeoAuditor />;
 }
