@@ -83,6 +83,7 @@ export default function AiProvidersManager() {
   const handleSaveAll = async () => {
     setSaving(true);
     try {
+      // Guarda de segurança para impedir salvar asteriscos mascarados no banco
       const updates = [
         { key: "groq_api_key_1", value: groqKeys[0] },
         { key: "groq_api_key_2", value: groqKeys[1] },
@@ -90,7 +91,7 @@ export default function AiProvidersManager() {
         { key: "ninerouter_url", value: nineRouter.url },
         { key: "ninerouter_key", value: nineRouter.key },
         { key: "openrouter_key", value: openRouterKey },
-      ];
+      ].filter(item => !item.value || !item.value.includes('***'));
 
       Object.entries(routes).forEach(([task, config]) => {
         updates.push({ key: `route_${task}_provider`, value: config.provider });
