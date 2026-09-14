@@ -18,7 +18,7 @@ export function PredictiveInventoryPanel({
         <div>
           <CardTitle>Previsão de Ruptura Inteligente</CardTitle>
           <CardDescription>
-            Giro real calculado a partir dos pedidos dos últimos 60 dias (Magento) cruzados com o estoque atual.
+            Giro real calculado a partir dos pedidos do período selecionado (Magento) cruzados com o estoque atual.
           </CardDescription>
         </div>
         <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
@@ -50,7 +50,7 @@ export function PredictiveInventoryPanel({
             <TableRow>
               <TableHead>Produto</TableHead>
               <TableHead className="text-right">Estoque</TableHead>
-              <TableHead className="text-right">Vendas 60d</TableHead>
+              <TableHead className="text-right">Vendas (Período)</TableHead>
               <TableHead className="text-right">Giro/dia</TableHead>
               <TableHead className="text-right">Dias Restantes</TableHead>
               <TableHead className="text-right">Status</TableHead>
@@ -92,7 +92,7 @@ export function PredictiveInventoryPanel({
                     <Badge variant="outline" className="text-[10px] bg-rose-500/10 text-rose-600 border-rose-500/30">Sem estoque</Badge>
                   )}
                 </TableCell>
-                <TableCell className="text-right">{i.sold60}</TableCell>
+                <TableCell className="text-right">{i.soldPeriod}</TableCell>
                 <TableCell className="text-right">{i.velocity}</TableCell>
                 <TableCell className="text-right">{i.velocity > 0 ? `${Math.round(i.daysLeft)} dias` : "—"}</TableCell>
                 <TableCell className="text-right">

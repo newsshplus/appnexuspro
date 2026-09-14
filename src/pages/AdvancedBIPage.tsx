@@ -170,17 +170,23 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
       const orders = await fetchAll(() =>
         supabase.from("magento_orders").select("*").gte("order_date", fromStr).lte("order_date", toStr)
       );
-      const gross = orders.reduce((a, o: any) => a + Number(o.total_amount || 0), 0);
-      const discounts = orders.reduce((a, o: any) => a + Number(o.discount_amount || 0), 0);
-      const net = gross - discounts;
+      
+      const net = orders.reduce((a, o: any) => a + Number(o.total_amount || 0), 0);
+      const discounts = orders.reduce((a, o: any) => a + Math.abs(Number(o.discount_amount || 0)), 0);
+      const gross = net + discounts;
       const totalOrders = orders.length;
       setVitals({ gross, net, ticket: totalOrders > 0 ? net / totalOrders : 0, orders: totalOrders, abandonRate: 0, conversionRate: 2.4 });
+      
       const daily: Record<string, number> = {};
       orders.forEach((o: any) => {
         const d = format(parseISO(o.order_date), "dd/MM");
         daily[d] = (daily[d] || 0) + Number(o.total_amount || 0);
       });
-      setChartData(Object.entries(daily).map(([name, value]) => ({ name, value })));
+      setChartData(Object.entries(daily).map(([name, value]) => ({ name, value })).sort((a, b) => {
+        const [da, ma] = a.name.split('/');
+        const [db, mb] = b.name.split('/');
+        return new Date(2000, Number(ma) - 1, Number(da)).getTime() - new Date(2000, Number(mb) - 1, Number(db)).getTime();
+      }));
     } catch (error: any) {
       console.error(error);
       toast.error("Erro ao carregar dados do BI: " + error.message);
@@ -192,11 +198,13 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
   const fetchRFM = useCallback(async () => {
     setLoading(true);
     try {
-      const refDate = new Date();
-      const since = subDays(refDate, 365).toISOString();
+      const fromStr = startOfDay(date.from).toISOString();
+      const toStr = endOfDay(date.to).toISOString();
       const allOrders = await fetchAll(() =>
-        supabase.from("magento_orders").select("customer_id,customer_email,customer_name,total_amount,order_date").gte("order_date", since)
+        supabase.from("magento_orders").select("customer_id,customer_email,customer_name,total_amount,order_date").gte("order_date", fromStr).lte("order_date", toStr)
       );
+      
+      const refDate = endOfDay(date.to);
       const byCust: Record<string, any> = {};
       allOrders.forEach((o: any) => {
         const key = o.customer_id || o.customer_email;
@@ -211,7 +219,7 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
       const freqs = customers.map((c) => c.count).sort((a, b) => a - b);
       const mons = customers.map((c) => c.total).sort((a, b) => a - b);
       const scored = customers.map((c) => {
-        const recDays = differenceInDays(refDate, new Date(c.last));
+        const recDays = Math.max(0, differenceInDays(refDate, new Date(c.last)));
         const R = 6 - quintile(recencies, recDays);
         const F = quintile(freqs, c.count);
         const M = quintile(mons, c.total);
@@ -224,17 +232,19 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [date]);
 
   const fetchEstoque = useCallback(async () => {
     setLoading(true);
     try {
-      const refDate = new Date();
-      const since60Date = subDays(refDate, 60).toISOString().split("T")[0];
+      const fromStr = startOfDay(date.from).toISOString().split("T")[0];
+      const toStr = endOfDay(date.to).toISOString().split("T")[0];
+      const periodDays = differenceInDays(date.to, date.from) + 1;
+
       const [feed, inv, reports] = await Promise.all([
         fetchAll(() => supabase.from("google_feed_products").select("product_id,title,price,availability,image_link,link,description")),
         fetchAll(() => supabase.from("magento_inventory").select("sku,qty,product_name,is_in_stock")),
-        fetchAll(() => supabase.from("magento_product_reports").select("sku,name,sold_count,revenue,report_date").gte("report_date", since60Date)),
+        fetchAll(() => supabase.from("magento_product_reports").select("sku,name,sold_count,revenue,report_date").gte("report_date", fromStr).lte("report_date", toStr)),
       ]);
       const sold: Record<string, number> = {};
       const reportName: Record<string, string> = {};
@@ -251,8 +261,8 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
         const invQty = Number(i.qty || 0);
         const isInStock = (f.availability || "").toLowerCase().includes("stock") || i.is_in_stock === true || invQty > 0;
         const qty = invQty > 0 ? invQty : (isInStock ? null : 0);
-        const sold60 = sold[sku] || 0;
-        const velocity = sold60 / 60;
+        const soldPeriod = sold[sku] || 0;
+        const velocity = soldPeriod / (periodDays || 30);
         const effectiveQty = invQty > 0 ? invQty : (isInStock ? 30 : 0);
         const daysLeft = velocity > 0 ? effectiveQty / velocity : 0;
         return {
@@ -262,7 +272,7 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
           qty,
           inStock: isInStock,
           velocity: Number(velocity.toFixed(2)),
-          sold60,
+          soldPeriod,
           daysLeft,
           price: Number(f.price || 0),
           availability: f.availability || (isInStock ? "in stock" : "out_of_stock"),
@@ -277,7 +287,7 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [date]);
 
   const fetchConcorrentes = useCallback(async () => {
     setLoading(true);
@@ -436,14 +446,14 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
       const matches = i.sku.toLowerCase().includes(q) || (i.name && i.name.toLowerCase().includes(q));
       if (!matches) return false;
       if (inventoryFilter === "critical")
-        return i.sold60 > 0 && (i.qty === 0 || (i.daysLeft > 0 && i.daysLeft < 14));
+        return i.soldPeriod > 0 && (i.qty === 0 || (i.daysLeft > 0 && i.daysLeft < 14));
       if (inventoryFilter === "attention")
-        return i.sold60 > 0 && i.daysLeft >= 14 && i.daysLeft < 45;
-      if (inventoryFilter === "high_velocity") return i.sold60 > 0;
-      if (inventoryFilter === "no_velocity") return i.sold60 === 0;
+        return i.soldPeriod > 0 && i.daysLeft >= 14 && i.daysLeft < 45;
+      if (inventoryFilter === "high_velocity") return i.soldPeriod > 0;
+      if (inventoryFilter === "no_velocity") return i.soldPeriod === 0;
       return true;
     }).sort((a, b) => {
-      if (b.sold60 !== a.sold60) return b.sold60 - a.sold60;
+      if (b.soldPeriod !== a.soldPeriod) return b.soldPeriod - a.soldPeriod;
       return a.daysLeft - b.daysLeft;
     });
   }, [inventory, inventorySearch, inventoryFilter]);
