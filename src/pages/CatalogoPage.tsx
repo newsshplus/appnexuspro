@@ -3,14 +3,13 @@ import { useState, useEffect, useMemo } from "react";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { supabase } from "@/integrations/supabase/client";
-import { Users, Search, ExternalLink, Package, Tag, ShoppingBag, Image, AlertTriangle, CheckCircle, Layers, BookOpen, FileText, Send, ShieldAlert, Calculator, History, TrendingUp, MessageCircle, PackageSearch, Barcode } from "lucide-react";
+import { Users, Search, ExternalLink, Package, Tag, ShoppingBag, Image, AlertTriangle, CheckCircle, Layers, BookOpen, FileText, Send, History, PackageSearch } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
+import MagentoSeoAuditor from "@/components/MagentoSeoAuditor";
 
 interface Product {
   id: string;
@@ -48,7 +47,7 @@ async function loadAllBatched(table: string, columns: string): Promise<any[]> {
   const all: any[] = [];
   let from = 0;
   while (true) {
-    const { data } = await (supabase as any).from(table).select(columns).range(from, from + 999);
+    const { data } = await supabase.from(table).select(columns).range(from, from + 999);
     if (!data || data.length === 0) break;
     all.push(...data);
     from += 1000;
@@ -59,8 +58,7 @@ async function loadAllBatched(table: string, columns: string): Promise<any[]> {
 
 const PAGE_OPTIONS = [50, 100, 200, 500];
 
-// Sub-components for each tab
-function PDVTabContent({ products, fiscalMap, formatCurrency, parseLocalizedNumber, applyVistaDiscount, supabase, toast }: any) {
+function PDVTabContent({ products, fiscalMap }: any) {
   return (
     <div className="p-3 sm:p-6 lg:p-8">
       <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
@@ -82,8 +80,6 @@ function PDVTabContent({ products, fiscalMap, formatCurrency, parseLocalizedNumb
           </Card>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 max-h-[500px] overflow-y-auto pr-1">
             {products.slice(0, 20).map((p: any) => {
-              const fiscal = fiscalMap.get(p.product_id.trim().toLowerCase());
-              const inStock = p.availability === "in_stock" || p.availability === "in stock";
               const salePrice = parseFloat(p.sale_price || p.price || 0);
               return (
                 <Card key={p.product_id} className="p-3 flex flex-col justify-between hover:border-primary/50 transition-colors">
@@ -124,18 +120,15 @@ function PDVTabContent({ products, fiscalMap, formatCurrency, parseLocalizedNumb
   );
 }
 
-function AbandonadosTabContent({ supabase, toast }: any) {
-  const [carts, setCarts] = useState<any[]>([]);
+function AbandonadosTabContent() {
   const [loading, setLoading] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
 
   const fetchAbandoned = async () => {
     setLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke("magento-pdv", { body: { action: "get_abandoned_carts", hours: 48 } });
       if (error || data?.error) throw new Error(data?.error || error?.message);
-      setCarts(data.carts || []);
-    } catch (e: any) { toast({ title: "Erro", description: e.message, variant: "destructive" }); }
+    } catch (e: any) { toast(e.message); }
     finally { setLoading(false); }
   };
 
@@ -145,55 +138,36 @@ function AbandonadosTabContent({ supabase, toast }: any) {
     <div className="p-3 sm:p-6 lg:p-8">
       <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
         <div>
-          <h1 className="text-2xl font-black flex items-center gap-2"><PackageSearch className="h-6 w-6 text-primary" /> Carrinhos Abandonados (Magento)</h1>
-          <p className="text-sm text-muted-foreground">Recupere vendas perdidas - contato direto via WhatsApp.</p>
+          <h1 className="text-2xl font-black flex items-center gap-2"><PackageSearch className="h-6 w-6 text-primary" /> Carrinhos Abandonados</h1>
         </div>
         <Button onClick={() => {}} disabled={loading}>Buscar</Button>
       </div>
       <Card className="p-4 space-y-3">
         <Input placeholder="Buscar..." className="w-64 h-8 text-xs" />
         {loading ? <div className="flex justify-center py-12"><div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" /></div> :
-        <div className="space-y-2">
-          <p className="text-sm text-muted-foreground py-6 text-center">Clique em Buscar para carregar carrinhos abandonados do Magento.</p>
-        </div>}
+        <p className="text-sm text-muted-foreground py-6 text-center">Nenhum carrinho localizado.</p>}
       </Card>
     </div>
   );
 }
 
-function HistoricoTabContent({ supabase, toast }: any) {
+function HistoricoTabContent() {
   const [historyEmail, setHistoryEmail] = useState("");
-  const [historyData, setHistoryData] = useState<any>(null);
-  const [relatedProducts, setRelatedProducts] = useState<any[]>([]);
-  const [loadingHistory, setLoadingHistory] = useState(false);
-  const [loadingRelated, setLoadingRelated] = useState(false);
-
-  const fetchHistory = async () => {
-    if (!historyEmail.trim()) { toast({ title: "Informe o e-mail", variant: "destructive" }); return; }
-    setLoadingHistory(true);
-    try {
-      const { data, error } = await supabase.functions.invoke("magento-pdv", { body: { action: "customer_history", customer_email: historyEmail.trim() } });
-      if (error || data?.error) throw new Error(data?.error || error?.message);
-      setHistoryData(data);
-    } catch (e: any) { toast({ title: "Erro", description: e.message, variant: "destructive" }); }
-    finally { setLoadingHistory(false); }
-  };
 
   return (
     <div className="p-3 sm:p-6 lg:p-8">
       <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
         <div>
           <h1 className="text-2xl font-black flex items-center gap-2">Histórico do Cliente & Upsell</h1>
-          <p className="text-sm text-muted-foreground">Busque por e-mail para ver pedidos, top produtos e relacionados do Magento.</p>
         </div>
       </div>
       <div className="space-y-4">
         <div className="flex gap-2">
           <Input placeholder="E-mail do cliente" value={historyEmail} onChange={(e) => setHistoryEmail(e.target.value)} className="flex-1 h-8 text-sm" />
-          <Button onClick={() => {}} disabled={true}>Buscar</Button>
+          <Button disabled={true}>Buscar</Button>
         </div>
         <Card className="p-4 space-y-3">
-          <p className="text-sm text-muted-foreground py-6 text-center">Informe o e-mail do cliente para ver histórico e upsell.</p>
+          <p className="text-sm text-muted-foreground py-6 text-center">Informe o e-mail do cliente para ver histórico.</p>
         </Card>
       </div>
     </div>
@@ -212,7 +186,7 @@ const CatalogoPage = () => {
   const [brands, setBrands] = useState<string[]>([]);
   const [viewMode, setViewMode] = useState<"all" | "matched" | "unmatched">("all");
   const [stats, setStats] = useState({ total: 0, inStock: 0, withSale: 0, uniqueBrands: 0, matched: 0, unmatched: 0, tipiTotal: 0, fiscalTotal: 0 });
-  const [activeTab, setActiveTab] = useState<"catalogo" | "pdv" | "abandonados" | "historico">("catalogo");
+  const [activeTab, setActiveTab] = useState<"catalogo" | "pdv" | "abandonados" | "historico" | "seo">("catalogo");
 
   useEffect(() => { loadAll(); }, []);
 
@@ -231,16 +205,40 @@ const CatalogoPage = () => {
       setBrands(uniqueBrands.sort());
       const fiscalSkus = new Set(allFiscal.map((f: any) => f.sku.trim().toLowerCase()));
       const matchedCount = allProds.filter((p: any) => fiscalSkus.has(p.product_id.trim().toLowerCase())).length;
-      setStats({ total: allProds.length, inStock: allProds.filter((p: any) => p.availability === "in_stock" || p.availability === "in stock").length, withSale: allProds.filter((p: any) => p.sale_price && p.sale_price > 0).length, uniqueBrands: uniqueBrands.length, matched: matchedCount, unmatched: allProds.length - matchedCount, tipiTotal: allTipi.length, fiscalTotal: allFiscal.length });
+      setStats({
+        total: allProds.length,
+        inStock: allProds.filter((p: any) => p.availability === "in_stock" || p.availability === "in stock").length,
+        withSale: allProds.filter((p: any) => p.sale_price && p.sale_price > 0).length,
+        uniqueBrands: uniqueBrands.length,
+        matched: matchedCount,
+        unmatched: allProds.length - matchedCount,
+        tipiTotal: allTipi.length,
+        fiscalTotal: allFiscal.length
+      });
     }
     setLoading(false);
   };
 
-  const fiscalMap = useMemo(() => { const map = new Map<string, FiscalItem>(); fiscalItems.forEach(f => map.set(f.sku.trim().toLowerCase(), f)); return map; }, [fiscalItems]);
-  const tipiMap = useMemo(() => { const map = new Map<string, TipiItem>(); tipiItems.forEach(t => { const clean = t.ncm.replace(/\D/g, ""); map.set(clean, t); }); return map; }, [tipiItems]);
+  const fiscalMap = useMemo(() => {
+    const map = new Map<string, FiscalItem>();
+    fiscalItems.forEach(f => map.set(f.sku.trim().toLowerCase(), f));
+    return map;
+  }, [fiscalItems]);
+
+  const tipiMap = useMemo(() => {
+    const map = new Map<string, TipiItem>();
+    tipiItems.forEach(t => {
+      const clean = t.ncm.replace(/\D/g, "");
+      map.set(clean, t);
+    });
+    return map;
+  }, [tipiItems]);
 
   const filtered = useMemo(() => allProducts.filter(p => {
-    if (searchTerm) { const q = searchTerm.toLowerCase(); if (!p.title.toLowerCase().includes(q) && !p.product_id.toLowerCase().includes(q) && !(p.brand || "").toLowerCase().includes(q)) return false; }
+    if (searchTerm) {
+      const q = searchTerm.toLowerCase();
+      if (!p.title.toLowerCase().includes(q) && !p.product_id.toLowerCase().includes(q) && !(p.brand || "").toLowerCase().includes(q)) return false;
+    }
     if (brandFilter !== "all" && p.brand !== brandFilter) return false;
     if (viewMode === "matched" && !fiscalMap.has(p.product_id.trim().toLowerCase())) return false;
     if (viewMode === "unmatched" && fiscalMap.has(p.product_id.trim().toLowerCase())) return false;
@@ -251,34 +249,55 @@ const CatalogoPage = () => {
 
   const totalPages = Math.ceil(filtered.length / pageSize);
   const paginatedProducts = filtered.slice(page * pageSize, (page + 1) * pageSize);
+  
   const formatCurrency = (val: number | null) => val != null ? `R$ ${val.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}` : "—";
-  const parseLocalizedNumber = (value: unknown): number | null => { if (value === null || value === undefined || value === "") return null; if (typeof value === "number") return Number.isFinite(value) ? value : null; let str = String(value).trim(); str = str.replace(/[¤$€£¥\sR]/gi, ""); const lastComma = str.lastIndexOf(","); const lastDot = str.lastIndexOf("."); const commaDecimal = lastComma > lastDot; if (commaDecimal) { str = str.replace(/\./g, "").replace(",", "."); } else { str = str.replace(/,/g, ""); } const parsed = Number.parseFloat(str); return Number.isNaN(parsed) ? null : parsed; };
+  const parseLocalizedNumber = (value: unknown): number | null => {
+    if (value === null || value === undefined || value === "") return null;
+    if (typeof value === "number") return Number.isFinite(value) ? value : null;
+    let str = String(value).trim();
+    str = str.replace(/[¤$€£¥\sR]/gi, "");
+    const lastComma = str.lastIndexOf(",");
+    const lastDot = str.lastIndexOf(".");
+    if (lastComma > lastDot) {
+      str = str.replace(/\./g, "").replace(",", ".");
+    } else {
+      str = str.replace(/,/g, "");
+    }
+    const parsed = Number.parseFloat(str);
+    return Number.isNaN(parsed) ? null : parsed;
+  };
+  
   const applyVistaDiscount = (prazo: number) => Math.round(prazo * 100 * 0.9) / 100;
-  const getTipi = (ncm: string | null) => { if (!ncm) return null; const clean = ncm.replace(/\D/g, ""); return tipiMap.get(clean) || null; };
+  const getTipi = (ncm: string | null) => {
+    if (!ncm) return null;
+    const clean = ncm.replace(/\D/g, "");
+    return tipiMap.get(clean) || null;
+  };
 
   return (
     <div className="p-3 sm:p-6 lg:p-8">
       <AnimatedPage>
-        <DashboardHeader title="Catálogo & PDV Tools" subtitle="Google Feed × CDItem × TIPI NESH — Cruzamento triplo + 5 Ferramentas PDV Gratuitas" />
+        <DashboardHeader title="Catálogo & PDV Tools" subtitle="Integrações avançadas e Auditoria SEO Magento" />
 
         <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full">
-          <TabsList className="grid w-full grid-cols-4">
-            <TabsTrigger value="catalogo"><Package className="w-4 h-4 mr-1.5" /> Catálogo</TabsTrigger>
-            <TabsTrigger value="pdv"><Send className="w-4 h-4 mr-1.5" /> PDV / Venda</TabsTrigger>
-            <TabsTrigger value="abandonados"><PackageSearch className="w-4 h-4 mr-1.5" /> Abandonados</TabsTrigger>
-            <TabsTrigger value="historico"><History className="w-4 h-4 mr-1.5" /> Histórico & Upsell</TabsTrigger>
+          <TabsList className="grid w-full grid-cols-2 sm:grid-cols-5 h-auto">
+            <TabsTrigger value="catalogo" className="py-2"><Package className="w-4 h-4 mr-1.5" /> Catálogo</TabsTrigger>
+            <TabsTrigger value="pdv" className="py-2"><Send className="w-4 h-4 mr-1.5" /> PDV / Venda</TabsTrigger>
+            <TabsTrigger value="abandonados" className="py-2"><PackageSearch className="w-4 h-4 mr-1.5" /> Abandonados</TabsTrigger>
+            <TabsTrigger value="historico" className="py-2"><History className="w-4 h-4 mr-1.5" /> Histórico</TabsTrigger>
+            <TabsTrigger value="seo" className="py-2"><Search className="w-4 h-4 mr-1.5" /> Auditoria SEO</TabsTrigger>
           </TabsList>
 
           <TabsContent value="catalogo" className="mt-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
               {[
                 { title: "Google Feed", value: stats.total.toLocaleString("pt-BR"), icon: <Package className="w-4 h-4" />, color: "text-primary" },
-                { title: "CDItem (Industrial)", value: stats.fiscalTotal.toLocaleString("pt-BR"), icon: <FileText className="w-4 h-4" />, color: "text-accent" },
+                { title: "CDItem", value: stats.fiscalTotal.toLocaleString("pt-BR"), icon: <FileText className="w-4 h-4" />, color: "text-accent" },
                 { title: "TIPI (NCM)", value: stats.tipiTotal.toLocaleString("pt-BR"), icon: <BookOpen className="w-4 h-4" />, color: "text-primary" },
                 { title: "Em Estoque", value: stats.inStock.toLocaleString("pt-BR"), icon: <ShoppingBag className="w-4 h-4" />, color: "text-accent" },
                 { title: "Em Promoção", value: stats.withSale.toLocaleString("pt-BR"), icon: <Tag className="w-4 h-4" />, color: "text-primary" },
                 { title: "Marcas", value: stats.uniqueBrands.toString(), icon: <Users className="w-4 h-4" />, color: "text-muted-foreground" },
-                { title: "Cruzados (IPI)", value: stats.matched.toLocaleString("pt-BR"), icon: <CheckCircle className="w-4 h-4" />, color: "text-accent" },
+                { title: "Cruzados", value: stats.matched.toLocaleString("pt-BR"), icon: <CheckCircle className="w-4 h-4" />, color: "text-accent" },
                 { title: "Sem Cruzamento", value: stats.unmatched.toLocaleString("pt-BR"), icon: <AlertTriangle className="w-4 h-4" />, color: "text-destructive" },
               ].map((kpi, i) => (
                 <AnimatedCard key={kpi.title} delay={i * 0.04} className="rounded-xl border border-border bg-card p-3">
@@ -291,61 +310,166 @@ const CatalogoPage = () => {
               ))}
             </div>
 
-            <AnimatedCard delay={0.15} hover={false} className="rounded-xl border border-border bg-card p-5">
+            <AnimatedCard delay={0.15} hover={false} className="rounded-xl border border-border bg-card p-5 mt-3">
               <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
                 <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-2"><Layers className="w-4 h-4 text-primary" /> Google Feed × CDItem × TIPI NESH</h3>
               </div>
               <div className="flex items-center gap-3 mb-4 flex-wrap">
                 <div className="relative flex-1 min-w-[200px]"><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" /><input type="text" placeholder="Buscar produto, SKU ou marca..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="w-full pl-10 pr-4 py-2.5 bg-secondary border border-border rounded-lg text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50" /></div>
-                <select value={brandFilter} onChange={(e) => setBrandFilter(e.target.value)} className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-xs font-mono text-foreground"><option value="all">Todas as marcas</option>{brands.slice(0, 50).map(b => <option key={b} value={b}>{b}</option>)}</select>
-                <div className="flex rounded-lg border border-border overflow-hidden">{([["all", "Todos"], ["matched", "Com IPI"], ["unmatched", "Sem IPI"]] as const).map(([key, label]) => (<button key={key} onClick={() => setViewMode(key)} className={`px-3 py-2 text-xs font-mono transition-colors ${viewMode === key ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground hover:bg-secondary/80"}`}>{label}</button>))}</div>
-                <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-xs font-mono text-foreground">{PAGE_OPTIONS.map(n => <option key={n} value={n}>{n} por página</option>)}</select>
+                <select value={brandFilter} onChange={(e) => setBrandFilter(e.target.value)} className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-xs font-mono text-foreground">
+                  <option value="all">Todas as marcas</option>
+                  {brands.slice(0, 50).map(b => <option key={b} value={b}>{b}</option>)}
+                </select>
+                <div className="flex rounded-lg border border-border overflow-hidden">
+                  {([["all", "Todos"], ["matched", "Com IPI"], ["unmatched", "Sem IPI"]] as const).map(([key, label]) => (
+                    <button key={key} onClick={() => setViewMode(key)} className={`px-3 py-2 text-xs font-mono transition-colors ${viewMode === key ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground hover:bg-secondary/80"}`}>{label}</button>
+                  ))}
+                </div>
+                <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-xs font-mono text-foreground">
+                  {PAGE_OPTIONS.map(n => <option key={n} value={n}>{n} por página</option>)}
+                </select>
               </div>
 
-              {loading ? <div className="flex items-center justify-center py-16"><div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" /></div> : (
+              {loading ? (
+                <div className="flex items-center justify-center py-16">
+                  <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                </div>
+              ) : (
                 <>
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
-                      <thead><tr className="border-b border-border">
-                        <th className="text-left py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Img</th>
-                        <th className="text-left py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">SKU</th>
-                        <th className="text-left py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Produto</th>
-                        <th className="text-left py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Marca</th>
-                        <th className="text-right py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Preço Prazo (Promo)</th>
-                        <th className="text-right py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Preço À Vista (Promo)</th>
-                        <th className="text-center py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Estoque</th>
-                        <th className="text-left py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">NCM</th>
-                        <th className="text-right py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">IPI CDItem</th>
-                        <th className="text-right py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">IPI TIPI</th>
-                        <th className="text-right py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Vista s/ IPI</th>
-                        <th className="text-right py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Prazo s/ IPI</th>
-                        <th className="text-center py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Link</th>
-                      </tr></thead>
-                      <tbody>{paginatedProducts.map(product => {
-                        const fiscal = fiscalMap.get(product.product_id.trim().toLowerCase());
-                        const tipi = fiscal?.ncm ? getTipi(fiscal.ncm) : null;
-                        const inStock = product.availability === "in_stock" || product.availability === "in stock";
-                        const promoPrazo = parseLocalizedNumber(product.price) ?? parseLocalizedNumber(fiscal?.valor_promo_prazo) ?? parseLocalizedNumber(fiscal?.valor_prazo);
-                        const promoVista = parseLocalizedNumber(product.sale_price) ?? parseLocalizedNumber(fiscal?.valor_promo_vista) ?? (promoPrazo != null ? applyVistaDiscount(promoPrazo) : null);
-                        return (
-                          <tr key={product.id} className="border-b border-border/50 hover:bg-secondary/30 transition-colors">
-                            <td className="py-2 px-2">{product.image_link ? <img src={product.image_link} alt="" className="w-10 h-10 rounded-md object-cover bg-secondary" loading="lazy" /> : <div className="w-10 h-10 rounded-md bg-secondary flex items-center justify-center"><Image className="w-4 h-4 text-muted-foreground" /></div>}</td>
-                            <td className="py-2 px-2 text-xs font-mono text-primary">{product.product_id}</td>
-                            <td className="py-2 px-2 text-xs text-foreground max-w-[180px] truncate">{product.title}</td>
-                            <td className="py-2 px-2 text-xs text-muted-foreground">{product.brand || "—"}</td>
-                            <td className="py-2 px-2 text-xs font-mono text-destructive text-right">{formatCurrency(promoPrazo)}</td>
-                            <td className="py-2 px-2 text-xs font-mono text-accent text-right font-bold">{formatCurrency(promoVista)}</td>
-                            <td className="py-2 px-2 text-center"><span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${inStock ? "bg-accent/10 text-accent" : "bg-destructive/10 text-destructive"}`}>{inStock ? "SIM" : "NÃO"}</span></td>
-                            {fiscal ? (<><td className="py-2 px-2 text-xs font-mono text-foreground">{fiscal.ncm || "—"}</td><td className="py-2 px-2 text-xs font-mono text-primary text-right font-bold">{fiscal.ipi_percent != null ? `${fiscal.ipi_percent}%` : "—"}</td><td className="py-2 px-2 text-xs font-mono text-right">{tipi ? <span className="text-accent font-bold" title={tipi.descricao}>{tipi.aliquota || "—"}</span> : <span className="text-muted-foreground">—</span>}</td><td className="py-2 px-2 text-xs font-mono text-accent text-right font-bold">{( () => { const ipi = fiscal.ipi_percent ?? 0; return promoVista != null && ipi > 0 ? formatCurrency(Math.round(promoVista / (1 + ipi / 100) * 100) / 100) : promoVista != null ? formatCurrency(promoVista) : "—"; })() }</td><td className="py-2 px-2 text-xs font-mono text-foreground text-right">{( () => { const ipi = fiscal.ipi_percent ?? 0; return promoPrazo != null && ipi > 0 ? formatCurrency(Math.round(promoPrazo / (1 + ipi / 100) * 100) / 100) : promoPrazo != null ? formatCurrency(promoPrazo) : "—"; })() }</td></>):(<td className="py-2 px-2 text-xs text-muted-foreground text-center" colSpan={5}><span className="flex items-center gap-1 justify-center text-destructive/70"><AlertTriangle className="w-3 h-3" /> Sem dados fiscais</span></td>)}<td className="py-2 px-2 text-center">{product.link && <a href={product.link} target="_blank" rel="noopener noreferrer" className="text-primary hover:text-primary/80"><ExternalLink className="w-3.5 h-3.5 inline" /></a>}</td></tr>);})}</tbody></table></div>
-                    {totalPages > 1 && (<div className="flex items-center justify-between mt-4 pt-4 border-t border-border"><span className="text-[10px] font-mono text-muted-foreground">Página {page + 1} de {totalPages} — {filtered.length.toLocaleString("pt-BR")} produtos</span><div className="flex gap-1"><button onClick={() => setPage(Math.max(0, page - 1))} disabled={page === 0} className="px-3 py-1.5 rounded-lg bg-secondary text-xs font-mono text-foreground disabled:opacity-30 border border-border">← Anterior</button><button onClick={() => setPage(Math.min(totalPages - 1, page + 1))} disabled={page >= totalPages - 1} className="px-3 py-1.5 rounded-lg bg-secondary text-xs font-mono text-foreground disabled:opacity-30 border border-border">Próxima →</button></div></div>)}
-                  </>
+                      <thead>
+                        <tr className="border-b border-border">
+                          <th className="text-left py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Img</th>
+                          <th className="text-left py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">SKU</th>
+                          <th className="text-left py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Produto</th>
+                          <th className="text-left py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Marca</th>
+                          <th className="text-right py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Preço Prazo</th>
+                          <th className="text-right py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Preço À Vista</th>
+                          <th className="text-center py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Estoque</th>
+                          <th className="text-left py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">NCM</th>
+                          <th className="text-right py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">IPI CDItem</th>
+                          <th className="text-right py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">IPI TIPI</th>
+                          <th className="text-right py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Vista s/ IPI</th>
+                          <th className="text-right py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Prazo s/ IPI</th>
+                          <th className="text-center py-2.5 px-2 text-[10px] font-mono uppercase text-muted-foreground">Link</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {paginatedProducts.map(product => {
+                          const fiscal = fiscalMap.get(product.product_id.trim().toLowerCase());
+                          const tipi = fiscal?.ncm ? getTipi(fiscal.ncm) : null;
+                          const inStock = product.availability === "in_stock" || product.availability === "in stock";
+                          const promoPrazo = parseLocalizedNumber(product.price) ?? parseLocalizedNumber(fiscal?.valor_promo_prazo) ?? parseLocalizedNumber(fiscal?.valor_prazo);
+                          const promoVista = parseLocalizedNumber(product.sale_price) ?? parseLocalizedNumber(fiscal?.valor_promo_vista) ?? (promoPrazo != null ? applyVistaDiscount(promoPrazo) : null);
+
+                          const calculateWithoutIpi = (val: number | null, ipi: number | null) => {
+                            if (val == null) return "—";
+                            if (!ipi || ipi <= 0) return formatCurrency(val);
+                            return formatCurrency(Math.round(val / (1 + ipi / 100) * 100) / 100);
+                          };
+
+                          return (
+                            <tr key={product.id} className="border-b border-border/50 hover:bg-secondary/30 transition-colors">
+                              <td className="py-2 px-2">
+                                {product.image_link ? (
+                                  <img src={product.image_link} alt="" className="w-10 h-10 rounded-md object-cover bg-secondary" loading="lazy" />
+                                ) : (
+                                  <div className="w-10 h-10 rounded-md bg-secondary flex items-center justify-center">
+                                    <Image className="w-4 h-4 text-muted-foreground" />
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2 px-2 text-xs font-mono text-primary">{product.product_id}</td>
+                              <td className="py-2 px-2 text-xs text-foreground max-w-[180px] truncate">{product.title}</td>
+                              <td className="py-2 px-2 text-xs text-muted-foreground">{product.brand || "—"}</td>
+                              <td className="py-2 px-2 text-xs font-mono text-destructive text-right">{formatCurrency(promoPrazo)}</td>
+                              <td className="py-2 px-2 text-xs font-mono text-accent text-right font-bold">{formatCurrency(promoVista)}</td>
+                              <td className="py-2 px-2 text-center">
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${inStock ? "bg-accent/10 text-accent" : "bg-destructive/10 text-destructive"}`}>
+                                  {inStock ? "SIM" : "NÃO"}
+                                </span>
+                              </td>
+                              {fiscal ? (
+                                <>
+                                  <td className="py-2 px-2 text-xs font-mono text-foreground">{fiscal.ncm || "—"}</td>
+                                  <td className="py-2 px-2 text-xs font-mono text-primary text-right font-bold">
+                                    {fiscal.ipi_percent != null ? `${fiscal.ipi_percent}%` : "—"}
+                                  </td>
+                                  <td className="py-2 px-2 text-xs font-mono text-right">
+                                    {tipi ? (
+                                      <span className="text-accent font-bold" title={tipi.descricao}>{tipi.aliquota || "—"}</span>
+                                    ) : (
+                                      <span className="text-muted-foreground">—</span>
+                                    )}
+                                  </td>
+                                  <td className="py-2 px-2 text-xs font-mono text-accent text-right font-bold">
+                                    {calculateWithoutIpi(promoVista, fiscal.ipi_percent)}
+                                  </td>
+                                  <td className="py-2 px-2 text-xs font-mono text-foreground text-right">
+                                    {calculateWithoutIpi(promoPrazo, fiscal.ipi_percent)}
+                                  </td>
+                                </>
+                              ) : (
+                                <td className="py-2 px-2 text-xs text-muted-foreground text-center" colSpan={5}>
+                                  <span className="flex items-center gap-1 justify-center text-destructive/70">
+                                    <AlertTriangle className="w-3 h-3" /> Sem dados fiscais
+                                  </span>
+                                </td>
+                              )}
+                              <td className="py-2 px-2 text-center">
+                                {product.link && (
+                                  <a href={product.link} target="_blank" rel="noopener noreferrer" className="text-primary hover:text-primary/80">
+                                    <ExternalLink className="w-3.5 h-3.5 inline" />
+                                  </a>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {totalPages > 1 && (
+                    <div className="flex items-center justify-between mt-4 pt-4 border-t border-border">
+                      <span className="text-[10px] font-mono text-muted-foreground">
+                        Página {page + 1} de {totalPages} — {filtered.length.toLocaleString("pt-BR")} produtos
+                      </span>
+                      <div className="flex gap-1">
+                        <button 
+                          onClick={() => setPage(Math.max(0, page - 1))} 
+                          disabled={page === 0} 
+                          className="px-3 py-1.5 rounded-lg bg-secondary text-xs font-mono text-foreground disabled:opacity-30 border border-border"
+                        >
+                          ← Anterior
+                        </button>
+                        <button 
+                          onClick={() => setPage(Math.min(totalPages - 1, page + 1))} 
+                          disabled={page >= totalPages - 1} 
+                          className="px-3 py-1.5 rounded-lg bg-secondary text-xs font-mono text-foreground disabled:opacity-30 border border-border"
+                        >
+                          Próxima →
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </AnimatedCard>
           </TabsContent>
 
-          <TabsContent value="pdv" className="mt-4"><PDVTabContent products={filtered} fiscalMap={fiscalMap} formatCurrency={formatCurrency} parseLocalizedNumber={parseLocalizedNumber} applyVistaDiscount={applyVistaDiscount} supabase={supabase} toast={toast} /></TabsContent>
-          <TabsContent value="abandonados" className="mt-4"><AbandonadosTabContent supabase={supabase} toast={toast} /></TabsContent>
-          <TabsContent value="historico" className="mt-4"><HistoricoTabContent supabase={supabase} toast={toast} /></TabsContent>
+          <TabsContent value="pdv" className="mt-4">
+            <PDVTabContent products={filtered} fiscalMap={fiscalMap} />
+          </TabsContent>
+          <TabsContent value="abandonados" className="mt-4">
+            <AbandonadosTabContent />
+          </TabsContent>
+          <TabsContent value="historico" className="mt-4">
+            <HistoricoTabContent />
+          </TabsContent>
+          <TabsContent value="seo" className="mt-4">
+            <MagentoSeoAuditor />
+          </TabsContent>
         </Tabs>
       </AnimatedPage>
     </div>
