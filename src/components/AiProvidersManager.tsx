@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/hooks/use-toast";
 import { Loader2, Server, Zap, CheckCircle2, XCircle, Brain, Info, Save, Eye, EyeOff } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -207,7 +208,7 @@ export default function AiProvidersManager() {
       <div>
         <div className="flex items-center justify-between mb-4 flex-wrap gap-4">
           <h2 className="text-lg font-bold flex items-center gap-2">
-            <Server className="w-5 h-5 text-primary" /> Gateways e Provedores (API Keys)
+            <Server className="w-5 h-5 text-primary" /> Gateways e Provedores
           </h2>
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => setShowKeys(!showKeys)}>
@@ -221,130 +222,143 @@ export default function AiProvidersManager() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Groq Card */}
-          <Card className="border border-border/50 shadow-sm">
-            <CardHeader className="pb-3 bg-secondary/20">
-              <div className="flex justify-between items-start">
+        <Tabs defaultValue="groq" className="w-full">
+          <TabsList className="grid w-full grid-cols-3 mb-6 bg-secondary/30 h-auto p-1">
+            <TabsTrigger value="groq" className="gap-2 py-3 text-xs md:text-sm font-bold">
+              <Zap className="w-4 h-4 text-yellow-500" /> Groq
+            </TabsTrigger>
+            <TabsTrigger value="9router" className="gap-2 py-3 text-xs md:text-sm font-bold">
+              <Server className="w-4 h-4 text-emerald-500" /> 9Router (VPS)
+            </TabsTrigger>
+            <TabsTrigger value="openrouter" className="gap-2 py-3 text-xs md:text-sm font-bold">
+              <Brain className="w-4 h-4 text-purple-500" /> OpenRouter
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="groq" className="mt-0">
+            <Card className="border border-border/50 shadow-sm">
+              <CardHeader className="pb-3 bg-secondary/20">
                 <div>
                   <CardTitle className="text-base font-bold flex items-center gap-2">
-                    <Zap className="w-4 h-4 text-yellow-500" /> Groq (3 Slots)
+                    <Zap className="w-4 h-4 text-yellow-500" /> Configuração Groq (3 Slots)
                   </CardTitle>
                   <CardDescription className="text-xs mt-1">
-                    Provedor ultra-rápido. O sistema faz fallback se uma chave estourar o limite.
+                    Provedor ultra-rápido. O sistema faz fallback se uma chave estourar o limite de tokens.
                   </CardDescription>
                 </div>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-4 space-y-4">
-              {[0, 1, 2].map((idx) => (
-                <div key={idx} className="space-y-1">
-                  <Label className="text-[10px] uppercase text-muted-foreground">Chave de API {idx + 1}</Label>
+              </CardHeader>
+              <CardContent className="pt-6 space-y-5">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  {[0, 1, 2].map((idx) => (
+                    <div key={idx} className="space-y-1">
+                      <Label className="text-[10px] uppercase text-muted-foreground">Chave de API {idx + 1}</Label>
+                      <Input
+                        type={showKeys ? "text" : "password"}
+                        value={groqKeys[idx]}
+                        onChange={(e) => {
+                          const newKeys = [...groqKeys];
+                          newKeys[idx] = e.target.value;
+                          setGroqKeys(newKeys);
+                        }}
+                        placeholder="gsk_..."
+                        className="font-mono text-xs"
+                      />
+                    </div>
+                  ))}
+                </div>
+                <div className="flex items-center justify-between pt-4 border-t border-border/50">
+                  {renderBadge("groq")}
+                  <Button variant="secondary" onClick={() => testConnection("groq")}>
+                    Testar Conexão e Validar Modelos
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="9router" className="mt-0">
+            <Card className="border border-border/50 shadow-sm">
+              <CardHeader className="pb-3 bg-secondary/20">
+                <div>
+                  <CardTitle className="text-base font-bold flex items-center gap-2">
+                    <Server className="w-4 h-4 text-emerald-500" /> Configuração 9Router (OpenAI Compatible)
+                  </CardTitle>
+                  <CardDescription className="text-xs mt-1">
+                    Conecte sua própria infraestrutura VPS para processamento de inferência sem custos por token.
+                  </CardDescription>
+                </div>
+              </CardHeader>
+              <CardContent className="pt-6 space-y-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="space-y-1">
+                    <Label className="text-[10px] uppercase text-muted-foreground">URL Base da VPS (Endpoint)</Label>
+                    <Input
+                      type="url"
+                      value={nineRouter.url}
+                      onChange={(e) => setNineRouter({ ...nineRouter, url: e.target.value })}
+                      placeholder="https://api.seudominio.com/v1"
+                      className="font-mono text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] uppercase text-muted-foreground">Chave de Acesso (Bearer)</Label>
+                    <Input
+                      type={showKeys ? "text" : "password"}
+                      value={nineRouter.key}
+                      onChange={(e) => setNineRouter({ ...nineRouter, key: e.target.value })}
+                      placeholder="sk-..."
+                      className="font-mono text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between pt-4 border-t border-border/50">
+                  {renderBadge("9router")}
+                  <Button variant="secondary" onClick={() => testConnection("9router")}>
+                    Testar Conexão e Validar Modelos
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="openrouter" className="mt-0">
+            <Card className="border border-border/50 shadow-sm">
+              <CardHeader className="pb-3 bg-secondary/20">
+                <div>
+                  <CardTitle className="text-base font-bold flex items-center gap-2">
+                    <Brain className="w-4 h-4 text-purple-500" /> Configuração OpenRouter
+                  </CardTitle>
+                  <CardDescription className="text-xs mt-1">
+                    Acesso a múltiplos LLMs como Claude, GPT-4 e Llama 3 através de um gateway único.
+                  </CardDescription>
+                </div>
+              </CardHeader>
+              <CardContent className="pt-6 space-y-5">
+                <div className="space-y-1 max-w-md">
+                  <Label className="text-[10px] uppercase text-muted-foreground">Chave de API</Label>
                   <Input
                     type={showKeys ? "text" : "password"}
-                    value={groqKeys[idx]}
-                    onChange={(e) => {
-                      const newKeys = [...groqKeys];
-                      newKeys[idx] = e.target.value;
-                      setGroqKeys(newKeys);
-                    }}
-                    placeholder="gsk_..."
-                    className="h-8 text-xs font-mono"
+                    value={openRouterKey}
+                    onChange={(e) => setOpenRouterKey(e.target.value)}
+                    placeholder="sk-or-v1-..."
+                    className="font-mono text-xs"
                   />
                 </div>
-              ))}
-              <div className="flex items-center justify-between pt-2 border-t border-border/50">
-                {renderBadge("groq")}
-                <Button size="sm" variant="secondary" className="h-7 text-[10px]" onClick={() => testConnection("groq")}>
-                  Testar Conexão
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* 9Router Card */}
-          <Card className="border border-border/50 shadow-sm">
-            <CardHeader className="pb-3 bg-secondary/20">
-              <div className="flex justify-between items-start">
-                <div>
-                  <CardTitle className="text-base font-bold flex items-center gap-2">
-                    <Server className="w-4 h-4 text-emerald-500" /> 9Router (Customizado)
-                  </CardTitle>
-                  <CardDescription className="text-xs mt-1">
-                    Conecte sua própria infraestrutura VPS ou OpenAI Compatible API.
-                  </CardDescription>
+                <div className="flex items-center justify-between pt-4 border-t border-border/50">
+                  {renderBadge("openrouter")}
+                  <Button variant="secondary" onClick={() => testConnection("openrouter")}>
+                    Testar Conexão e Validar Modelos
+                  </Button>
                 </div>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-4 space-y-4">
-              <div className="space-y-1">
-                <Label className="text-[10px] uppercase text-muted-foreground">URL Base da VPS (Endpoint)</Label>
-                <Input
-                  type="url"
-                  value={nineRouter.url}
-                  onChange={(e) => setNineRouter({ ...nineRouter, url: e.target.value })}
-                  placeholder="https://api.seudominio.com/v1"
-                  className="h-8 text-xs font-mono"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-[10px] uppercase text-muted-foreground">Chave de Acesso (Bearer)</Label>
-                <Input
-                  type={showKeys ? "text" : "password"}
-                  value={nineRouter.key}
-                  onChange={(e) => setNineRouter({ ...nineRouter, key: e.target.value })}
-                  placeholder="sk-..."
-                  className="h-8 text-xs font-mono"
-                />
-              </div>
-              <div className="flex items-center justify-between pt-2 border-t border-border/50 mt-auto">
-                {renderBadge("9router")}
-                <Button size="sm" variant="secondary" className="h-7 text-[10px]" onClick={() => testConnection("9router")}>
-                  Testar Conexão
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* OpenRouter Card */}
-          <Card className="border border-border/50 shadow-sm">
-            <CardHeader className="pb-3 bg-secondary/20">
-              <div className="flex justify-between items-start">
-                <div>
-                  <CardTitle className="text-base font-bold flex items-center gap-2">
-                    <Brain className="w-4 h-4 text-purple-500" /> OpenRouter
-                  </CardTitle>
-                  <CardDescription className="text-xs mt-1">
-                    Acesso a múltiplos LLMs como Claude, GPT-4, Llama 3 via gateway único.
-                  </CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-4 space-y-4">
-              <div className="space-y-1">
-                <Label className="text-[10px] uppercase text-muted-foreground">Chave de API</Label>
-                <Input
-                  type={showKeys ? "text" : "password"}
-                  value={openRouterKey}
-                  onChange={(e) => setOpenRouterKey(e.target.value)}
-                  placeholder="sk-or-v1-..."
-                  className="h-8 text-xs font-mono"
-                />
-              </div>
-              <div className="flex items-center justify-between pt-2 border-t border-border/50 mt-auto">
-                {renderBadge("openrouter")}
-                <Button size="sm" variant="secondary" className="h-7 text-[10px]" onClick={() => testConnection("openrouter")}>
-                  Testar Conexão
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
       </div>
 
       <div>
         <h2 className="text-lg font-bold flex items-center gap-2 mb-4 pt-6 border-t">
-          <Zap className="w-5 h-5 text-primary" /> Roteamento por Caso de Uso
+          <Zap className="w-5 h-5 text-primary" /> Roteamento por Caso de Uso e Limites
         </h2>
         <div className="rounded-md border overflow-hidden">
           <table className="w-full text-sm text-left">
@@ -393,17 +407,13 @@ export default function AiProvidersManager() {
                     />
                   </td>
                   <td className="px-4 py-3">
-                    {task.id === "complex" ? (
-                      <Input
-                        type="number"
-                        value={routes[task.id].max_tokens}
-                        onChange={(e) => updateRoute(task.id, "max_tokens", e.target.value)}
-                        placeholder="2048"
-                        className="h-8 text-xs font-mono w-24"
-                      />
-                    ) : (
-                      <span className="text-[10px] text-muted-foreground px-2">Auto</span>
-                    )}
+                    <Input
+                      type="number"
+                      value={routes[task.id].max_tokens}
+                      onChange={(e) => updateRoute(task.id, "max_tokens", e.target.value)}
+                      placeholder="2048"
+                      className="h-8 text-xs font-mono w-24"
+                    />
                   </td>
                 </tr>
               ))}

@@ -54,7 +54,7 @@ export function useAiTokens() {
     loadTokens();
   }, [loadTokens]);
 
-  const consumeToken = useCallback(async (isForcedExternalCheck?: boolean, usedProviderOrModel?: string, cost: number = 1): Promise<boolean> => {
+  const consumeToken = useCallback(async (isForcedExternalCheck?: boolean, usedProviderOrModel?: string): Promise<boolean> => {
     // Read current session to check roles and model settings
     const { data: { user: currentUser } } = await supabase.auth.getUser();
     if (!currentUser) return false;
@@ -74,18 +74,19 @@ export function useAiTokens() {
 
     const currentModel = usedProviderOrModel || settings.score_ai_model || settings.ai_model || "";
     
-    // Expandido para reconhecer OpenRouter, 9Router e provedores personalizados
-    const isUsingExternalProvider = 
-      currentModel.startsWith("groq") || 
-      currentModel.startsWith("grok") || 
-      currentModel.startsWith("openrouter") || 
-      currentModel.startsWith("9router") || 
-      currentModel.includes("/") ||
-      settings.route_images_provider === "9router" ||
-      settings.route_images_provider === "openrouter" ||
-      settings.route_images_provider === "generic";
+    // Expande checagem validando se o model / provider está configurado como externo para evitar debito indevido
+    const isExternalProvider = (modelString: string) => {
+      const lowered = modelString.toLowerCase();
+      return lowered.startsWith("groq") || 
+             lowered.startsWith("grok") || 
+             lowered.startsWith("openrouter") || 
+             lowered.startsWith("9router") || 
+             lowered.includes("/");
+    };
 
-    // Se for administrador OU estiver usando um provedor externo configurado na API Key, não consome tokens Lovable
+    const isUsingExternalProvider = isExternalProvider(currentModel);
+
+    // Se for administrador OU estiver usando um provedor externo/personalizado, isenta o uso do token interno da Lovable
     if (isAdmin || isUsingExternalProvider || isForcedExternalCheck) {
       if (tokenData) {
         setTokenData(prev => prev ? { ...prev, tokens_remaining: prev.tokens_remaining } : null);
@@ -118,10 +119,10 @@ export function useAiTokens() {
       .eq("user_id", user.id)
       .single();
 
-    if (!current || current.tokens_remaining < cost) {
+    if (!current || current.tokens_remaining <= 0) {
       toast({
-        title: "Créditos de IA Insuficientes",
-        description: `Esta operação requer ${cost} token(s). Você possui ${current?.tokens_remaining || 0} disponível(eis).`,
+        title: "Tokens de IA esgotados",
+        description: "Você atingiu o limite mensal. Favor contactar o administrador para adicionar mais tokens.",
         variant: "destructive",
       });
       return false;
@@ -130,7 +131,7 @@ export function useAiTokens() {
     const { error } = await (supabase as any)
       .from("ai_tokens")
       .update({
-        tokens_remaining: current.tokens_remaining - cost,
+        tokens_remaining: current.tokens_remaining - 1,
         updated_at: new Date().toISOString(),
       })
       .eq("user_id", user.id);
@@ -140,7 +141,7 @@ export function useAiTokens() {
       return false;
     }
 
-    setTokenData(prev => prev ? { ...prev, tokens_remaining: current.tokens_remaining - cost } : null);
+    setTokenData(prev => prev ? { ...prev, tokens_remaining: current.tokens_remaining - 1 } : null);
     return true;
   }, [user, tokenData]);
 
