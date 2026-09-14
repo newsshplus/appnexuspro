@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/use-toast";
-import { Loader2, Server, Zap, CheckCircle2, XCircle, Brain, Info, Save } from "lucide-react";
+import { Loader2, Server, Zap, CheckCircle2, XCircle, Brain, Info, Save, Globe } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 
 type RouteConfig = {
@@ -20,8 +20,16 @@ export default function AiProvidersManager() {
   const [saving, setSaving] = useState(false);
   
   const [groqKeys, setGroqKeys] = useState<string[]>(["", "", ""]);
-  const [nineRouter, setNineRouter] = useState({ url: "", key: "" });
+  const [nineRouter, setNineRouter] = useState({ url: "https://9router.nextsulutions.pt", key: "" });
   const [openRouterKey, setOpenRouterKey] = useState("");
+  const [genericRouter, setGenericRouter] = useState({ name: "", url: "", key: "" });
+
+  const [availableModels, setAvailableModels] = useState<Record<string, string[]>>({
+    groq: [],
+    openrouter: [],
+    "9router": [],
+    generic: []
+  });
 
   const [routes, setRoutes] = useState<Record<string, RouteConfig>>({
     images: { provider: "lovable", model: "", max_tokens: "1024" },
@@ -34,6 +42,7 @@ export default function AiProvidersManager() {
     groq: "idle",
     "9router": "idle",
     openrouter: "idle",
+    generic: "idle",
   });
 
   useEffect(() => {
@@ -46,17 +55,21 @@ export default function AiProvidersManager() {
       const { data } = await supabase.from("system_settings").select("key, value");
       if (data) {
         const newGroqKeys = ["", "", ""];
-        const newNineRouter = { url: "", key: "" };
+        const newNineRouter = { url: "https://9router.nextsulutions.pt", key: "" };
         let newOpenRouter = "";
+        const newGeneric = { name: "", url: "", key: "" };
         const newRoutes = { ...routes };
 
         data.forEach((item) => {
           if (item.key === "groq_api_key_1") newGroqKeys[0] = item.value || "";
           if (item.key === "groq_api_key_2") newGroqKeys[1] = item.value || "";
           if (item.key === "groq_api_key_3") newGroqKeys[2] = item.value || "";
-          if (item.key === "ninerouter_url") newNineRouter.url = item.value || "";
+          if (item.key === "ninerouter_url" && item.value) newNineRouter.url = item.value;
           if (item.key === "ninerouter_key") newNineRouter.key = item.value || "";
           if (item.key === "openrouter_key") newOpenRouter = item.value || "";
+          if (item.key === "generic_ai_name") newGeneric.name = item.value || "";
+          if (item.key === "generic_ai_url") newGeneric.url = item.value || "";
+          if (item.key === "generic_ai_key") newGeneric.key = item.value || "";
 
           const routeMatch = item.key.match(/^route_(images|copy|docs|complex)_(provider|model|maxtokens)$/);
           if (routeMatch) {
@@ -69,6 +82,7 @@ export default function AiProvidersManager() {
         setGroqKeys(newGroqKeys);
         setNineRouter(newNineRouter);
         setOpenRouterKey(newOpenRouter);
+        setGenericRouter(newGeneric);
         setRoutes(newRoutes);
       }
     } catch (error: any) {
@@ -88,6 +102,9 @@ export default function AiProvidersManager() {
         { key: "ninerouter_url", value: nineRouter.url },
         { key: "ninerouter_key", value: nineRouter.key },
         { key: "openrouter_key", value: openRouterKey },
+        { key: "generic_ai_name", value: genericRouter.name },
+        { key: "generic_ai_url", value: genericRouter.url },
+        { key: "generic_ai_key", value: genericRouter.key },
       ];
 
       Object.entries(routes).forEach(([task, config]) => {
@@ -133,9 +150,12 @@ export default function AiProvidersManager() {
       } else if (provider === "9router") {
         endpoint = `${nineRouter.url.replace(/\/$/, "")}/models`;
         authKey = nineRouter.key;
+      } else if (provider === "generic") {
+        endpoint = `${genericRouter.url.replace(/\/$/, "")}/models`;
+        authKey = genericRouter.key;
       }
 
-      if (!authKey || (provider === "9router" && !nineRouter.url)) {
+      if (!authKey || ((provider === "9router" || provider === "generic") && !endpoint)) {
         throw new Error("Credenciais ou URL incompletas.");
       }
 
@@ -151,10 +171,15 @@ export default function AiProvidersManager() {
       }
 
       const data = await res.json();
-      const modelsCount = data.data?.length || 0;
+      let fetchedModels: string[] = [];
+      
+      if (data.data && Array.isArray(data.data)) {
+        fetchedModels = data.data.map((m: any) => m.id);
+      }
 
+      setAvailableModels(prev => ({ ...prev, [provider]: fetchedModels }));
       setStatus((prev) => ({ ...prev, [provider]: "success" }));
-      toast({ title: "Conexão Estabelecida!", description: `${modelsCount} modelos validados e listados com sucesso.` });
+      toast({ title: "Conexão Estabelecida!", description: `${fetchedModels.length} modelos validados e listados com sucesso.` });
     } catch (err: any) {
       setStatus((prev) => ({ ...prev, [provider]: "error" }));
       toast({
@@ -214,9 +239,9 @@ export default function AiProvidersManager() {
           </Button>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
           {/* Groq Card */}
-          <Card className="border border-border/50 shadow-sm">
+          <Card className="border border-border/50 shadow-sm flex flex-col">
             <CardHeader className="pb-3 bg-secondary/20">
               <div className="flex justify-between items-start">
                 <div>
@@ -224,12 +249,12 @@ export default function AiProvidersManager() {
                     <Zap className="w-4 h-4 text-yellow-500" /> Groq (3 Slots)
                   </CardTitle>
                   <CardDescription className="text-xs mt-1">
-                    Provedor ultra-rápido. O sistema faz fallback se uma chave estourar o limite.
+                    Provedor ultra-rápido. O sistema faz fallback automático.
                   </CardDescription>
                 </div>
               </div>
             </CardHeader>
-            <CardContent className="pt-4 space-y-4">
+            <CardContent className="pt-4 flex flex-col flex-1 space-y-4">
               {[0, 1, 2].map((idx) => (
                 <div key={idx} className="space-y-1">
                   <Label className="text-[10px] uppercase text-muted-foreground">Chave de API {idx + 1}</Label>
@@ -246,37 +271,37 @@ export default function AiProvidersManager() {
                   />
                 </div>
               ))}
-              <div className="flex items-center justify-between pt-2 border-t border-border/50">
+              <div className="flex items-center justify-between pt-2 border-t border-border/50 mt-auto">
                 {renderBadge("groq")}
                 <Button size="sm" variant="secondary" className="h-7 text-[10px]" onClick={() => testConnection("groq")}>
-                  Testar Conexão e Validar Modelos
+                  Testar / Validar
                 </Button>
               </div>
             </CardContent>
           </Card>
 
           {/* 9Router Card */}
-          <Card className="border border-border/50 shadow-sm">
+          <Card className="border border-border/50 shadow-sm flex flex-col">
             <CardHeader className="pb-3 bg-secondary/20">
               <div className="flex justify-between items-start">
                 <div>
                   <CardTitle className="text-base font-bold flex items-center gap-2">
-                    <Server className="w-4 h-4 text-emerald-500" /> 9Router (Customizado)
+                    <Server className="w-4 h-4 text-emerald-500" /> 9Router (VPS)
                   </CardTitle>
                   <CardDescription className="text-xs mt-1">
-                    Conecte sua própria infraestrutura VPS ou OpenAI Compatible API.
+                    Conecte sua própria infraestrutura VPS Dedicada.
                   </CardDescription>
                 </div>
               </div>
             </CardHeader>
-            <CardContent className="pt-4 space-y-4">
+            <CardContent className="pt-4 flex flex-col flex-1 space-y-4">
               <div className="space-y-1">
                 <Label className="text-[10px] uppercase text-muted-foreground">URL Base (Endpoint)</Label>
                 <Input
                   type="url"
                   value={nineRouter.url}
                   onChange={(e) => setNineRouter({ ...nineRouter, url: e.target.value })}
-                  placeholder="https://api.seudominio.com/v1"
+                  placeholder="https://9router.nextsulutions.pt"
                   className="h-8 text-xs font-mono"
                 />
               </div>
@@ -293,14 +318,14 @@ export default function AiProvidersManager() {
               <div className="flex items-center justify-between pt-2 border-t border-border/50 mt-auto">
                 {renderBadge("9router")}
                 <Button size="sm" variant="secondary" className="h-7 text-[10px]" onClick={() => testConnection("9router")}>
-                  Testar Conexão e Validar Modelos
+                  Testar / Validar
                 </Button>
               </div>
             </CardContent>
           </Card>
 
           {/* OpenRouter Card */}
-          <Card className="border border-border/50 shadow-sm">
+          <Card className="border border-border/50 shadow-sm flex flex-col">
             <CardHeader className="pb-3 bg-secondary/20">
               <div className="flex justify-between items-start">
                 <div>
@@ -308,12 +333,12 @@ export default function AiProvidersManager() {
                     <Brain className="w-4 h-4 text-purple-500" /> OpenRouter
                   </CardTitle>
                   <CardDescription className="text-xs mt-1">
-                    Acesso a múltiplos LLMs como Claude, GPT-4, Llama 3 via gateway único.
+                    Acesso a múltiplos LLMs como Claude, GPT-4, Llama 3.
                   </CardDescription>
                 </div>
               </div>
             </CardHeader>
-            <CardContent className="pt-4 space-y-4">
+            <CardContent className="pt-4 flex flex-col flex-1 space-y-4">
               <div className="space-y-1">
                 <Label className="text-[10px] uppercase text-muted-foreground">Chave de API</Label>
                 <Input
@@ -327,7 +352,61 @@ export default function AiProvidersManager() {
               <div className="flex items-center justify-between pt-2 border-t border-border/50 mt-auto">
                 {renderBadge("openrouter")}
                 <Button size="sm" variant="secondary" className="h-7 text-[10px]" onClick={() => testConnection("openrouter")}>
-                  Testar Conexão e Validar Modelos
+                  Testar / Validar
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Generic Provider Card */}
+          <Card className="border border-border/50 shadow-sm flex flex-col">
+            <CardHeader className="pb-3 bg-secondary/20">
+              <div className="flex justify-between items-start">
+                <div>
+                  <CardTitle className="text-base font-bold flex items-center gap-2">
+                    <Globe className="w-4 h-4 text-blue-500" /> Genérico / Custom
+                  </CardTitle>
+                  <CardDescription className="text-xs mt-1">
+                    Endpoints alternativos (OpenAI compatible).
+                  </CardDescription>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-4 flex flex-col flex-1 space-y-3">
+              <div className="space-y-1">
+                <Label className="text-[10px] uppercase text-muted-foreground">Nome Interno</Label>
+                <Input
+                  type="text"
+                  value={genericRouter.name}
+                  onChange={(e) => setGenericRouter({ ...genericRouter, name: e.target.value })}
+                  placeholder="Ex: Ollama Local"
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[10px] uppercase text-muted-foreground">URL Base</Label>
+                <Input
+                  type="url"
+                  value={genericRouter.url}
+                  onChange={(e) => setGenericRouter({ ...genericRouter, url: e.target.value })}
+                  placeholder="https://api.openai.com/v1"
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[10px] uppercase text-muted-foreground">Chave de Acesso</Label>
+                <Input
+                  type="password"
+                  value={genericRouter.key}
+                  onChange={(e) => setGenericRouter({ ...genericRouter, key: e.target.value })}
+                  placeholder="sk-..."
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+              <div className="flex items-center justify-between pt-2 border-t border-border/50 mt-auto">
+                {renderBadge("generic")}
+                <Button size="sm" variant="secondary" className="h-7 text-[10px]" onClick={() => testConnection("generic")}>
+                  Testar / Validar
                 </Button>
               </div>
             </CardContent>
@@ -337,7 +416,7 @@ export default function AiProvidersManager() {
 
       <div>
         <h2 className="text-lg font-bold flex items-center gap-2 mb-4 pt-6 border-t">
-          <Zap className="w-5 h-5 text-primary" /> Mapeamento de Roteamento por Tarefa
+          <Zap className="w-5 h-5 text-primary" /> Roteamento de Modelos por Caso de Uso
         </h2>
         <div className="rounded-md border overflow-hidden">
           <table className="w-full text-sm text-left">
@@ -345,16 +424,16 @@ export default function AiProvidersManager() {
               <tr>
                 <th className="px-4 py-3 font-medium">Caso de Uso (Contexto)</th>
                 <th className="px-4 py-3 font-medium w-1/4">Gateway Preferencial</th>
-                <th className="px-4 py-3 font-medium w-1/4">Modelo (String Exata)</th>
+                <th className="px-4 py-3 font-medium w-1/4">Modelo Selecionado</th>
                 <th className="px-4 py-3 font-medium w-32">Max Tokens</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {[
-                { id: "images", name: "Análise de Imagens / OCR", desc: "Score de crédito, documentos visuais" },
-                { id: "copy", name: "Geração de Copy & Títulos", desc: "Estúdio Criativo, Blog, Descrições" },
-                { id: "docs", name: "Processamento de Documentos", desc: "Auditoria Fiscal, Extração de PDFs longos" },
-                { id: "complex", name: "Respostas Complexas / Raciocínio", desc: "Dashboard BI, Análise de CEO, Consultor IA" },
+                { id: "images", name: "Geração / Visão", desc: "Modelos visuais (ex: dall-e, vision)" },
+                { id: "copy", name: "Copywriting / Textos", desc: "Velocidade e criatividade" },
+                { id: "docs", name: "Análise de Documentos", desc: "Janelas de contexto longo para PDFs" },
+                { id: "complex", name: "Respostas Complexas", desc: "Raciocínio profundo e relatórios longos" },
               ].map((task) => (
                 <tr key={task.id} className="bg-card hover:bg-secondary/10">
                   <td className="px-4 py-3">
@@ -374,16 +453,23 @@ export default function AiProvidersManager() {
                         <SelectItem value="groq">Groq</SelectItem>
                         <SelectItem value="9router">9Router</SelectItem>
                         <SelectItem value="openrouter">OpenRouter</SelectItem>
+                        <SelectItem value="generic">{genericRouter.name || "Genérico"}</SelectItem>
                       </SelectContent>
                     </Select>
                   </td>
                   <td className="px-4 py-3">
                     <Input
+                      list={`models-${task.id}`}
                       value={routes[task.id].model}
                       onChange={(e) => updateRoute(task.id, "model", e.target.value)}
-                      placeholder="Ex: llama-3.1-70b-versatile"
+                      placeholder="Ex: llama-3.1-70b"
                       className="h-8 text-xs font-mono"
                     />
+                    <datalist id={`models-${task.id}`}>
+                      {availableModels[routes[task.id].provider]?.map(m => (
+                        <option key={m} value={m} />
+                      ))}
+                    </datalist>
                   </td>
                   <td className="px-4 py-3">
                     <Input
