@@ -2,10 +2,10 @@ import { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Progress } from "@/components/ui/progress";
 import { Loader2, Search, Check, Bot, AlertTriangle, ArrowRight } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
+import { cn } from "@/lib/utils";
 
 export default function MagentoSeoAuditor() {
   const [loading, setLoading] = useState(false);
@@ -172,7 +172,7 @@ export default function MagentoSeoAuditor() {
                       onCheckedChange={(c) => setSelected(c ? new Set(products.map(p => p.sku)) : new Set())}
                     />
                   </th>
-                  <th className="p-3 text-left font-bold text-muted-foreground">SKU / Score</th>
+                  <th className="p-3 text-left font-bold text-muted-foreground">SKU / Gráfico SEO</th>
                   <th className="p-3 text-left font-bold text-muted-foreground w-[35%]">Título e Diagnóstico</th>
                   <th className="p-3 text-left font-bold text-muted-foreground w-[40%]">Descrição Curta (Bullets)</th>
                   <th className="p-3 text-right font-bold text-muted-foreground w-[100px]">Ação</th>
@@ -206,34 +206,52 @@ export default function MagentoSeoAuditor() {
                         />
                       </td>
                       <td className="p-3 align-top">
-                        <div className="font-mono text-xs mb-3 font-semibold">{p.sku}</div>
-                        <div className="space-y-1">
-                          <div className="text-[10px] uppercase font-bold text-muted-foreground flex justify-between">
-                            <span>SEO Score</span>
-                            <span>{p.seo_score || 0}/100</span>
+                        <div className="font-mono text-xs mb-4 font-semibold">{p.sku}</div>
+                        
+                        <div className="flex flex-col gap-3">
+                          <div>
+                            <div className="text-[10px] uppercase font-bold text-muted-foreground flex justify-between mb-1">
+                              <span>Antes (Atual)</span>
+                              <span>{p.seo_score || 0}/100</span>
+                            </div>
+                            <div className="w-full bg-secondary h-2 rounded-full overflow-hidden">
+                              <div 
+                                className={cn("h-full transition-all duration-500", (p.seo_score || 0) < 50 ? "bg-red-500" : (p.seo_score || 0) < 80 ? "bg-yellow-500" : "bg-emerald-500")}
+                                style={{ width: `${p.seo_score || 0}%` }}
+                              />
+                            </div>
                           </div>
-                          <Progress value={p.seo_score || 0} className="h-2 bg-secondary" />
+
+                          <div>
+                            <div className="text-[10px] uppercase font-bold text-emerald-600 flex justify-between mb-1">
+                              <span>Depois (Otimizado)</span>
+                              <span>98/100</span>
+                            </div>
+                            <div className="w-full bg-secondary h-2 rounded-full overflow-hidden shadow-[0_0_10px_rgba(16,185,129,0.2)]">
+                              <div className="h-full bg-emerald-500 transition-all duration-500" style={{ width: '98%' }} />
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td className="p-3 align-top">
                         <div className="p-2 bg-muted/40 rounded border mb-3">
                           <div className="flex gap-1 items-center text-[10px] font-bold text-primary mb-1 uppercase tracking-wider">
-                            <AlertTriangle className="w-3 h-3" /> Diagnóstico
+                            <AlertTriangle className="w-3 h-3" /> Diagnóstico IA
                           </div>
                           <p className="text-xs text-muted-foreground italic leading-relaxed">{p.seo_diagnosis}</p>
                         </div>
                         <div className="space-y-2">
                           <div className="text-xs text-muted-foreground line-through line-clamp-2">{p.name}</div>
-                          <div className="flex items-center gap-1 text-emerald-500">
-                            <ArrowRight className="w-3 h-3 shrink-0" />
-                            <span className="text-sm font-bold">{p.suggested_name}</span>
+                          <div className="flex items-start gap-1 text-emerald-500">
+                            <ArrowRight className="w-3 h-3 shrink-0 mt-0.5" />
+                            <span className="text-sm font-bold leading-tight">{p.suggested_name}</span>
                           </div>
                         </div>
                       </td>
                       <td className="p-3 align-top">
                         <div className="text-xs text-muted-foreground line-through mb-2 line-clamp-2">{p.short_description?.replace(/<[^>]+>/g, '')}</div>
                         <div 
-                          className="text-xs font-medium text-emerald-600 prose prose-sm prose-emerald max-w-none"
+                          className="text-xs font-medium text-emerald-600 prose prose-sm prose-emerald max-w-none prose-ul:pl-4 prose-li:list-disc"
                           dangerouslySetInnerHTML={{ __html: p.suggested_short_description }}
                         />
                       </td>

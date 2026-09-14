@@ -69,12 +69,12 @@ REQUISITOS OBRIGATÓRIOS:
 2. seo_diagnosis: Diagnóstico de 2-3 frases sobre o texto original e o que foi melhorado.
 3. name: Título REESCRITO, atraente, com palavras-chave de busca. Máx. 100 caracteres.
 4. description: Descrição HTML completa com tags <h1>, <p>, <ul>, <li>, <strong>. Inclua 3-5 benefícios, especificações técnicas e palavras-chave de conversão. Min. 400 caracteres.
-5. short_description: Resumo focado em conversão, estritamente em HTML com tags <ul> e <li> (bullets).
+5. short_description: Resumo focado em conversão, estritamente em HTML com tags <ul> e <li> (bullets). NUNCA use texto corrido nesta seção, apenas bullets diretos.
 6. meta_title: Máx. 60 caracteres, focado em SEO.
 7. meta_description: Máx. 160 caracteres, com call-to-action.
 8. REGRA ESTRITA: Você NÃO DEVE alterar ou sugerir mudanças para o SKU ou URL. Apenas otimize os textos.
 
-Responda APENAS em JSON válido com as seguintes chaves:
+Responda APENAS em JSON válido com as seguintes chaves exatas:
 {"seo_score":0,"seo_diagnosis":"","name":"","description":"","short_description":"","meta_title":"","meta_description":""}`;
 
   const resp = await fetch(api.apiUrl, {
@@ -194,6 +194,7 @@ Deno.serve(async (req: Request) => {
         try {
           const payload = {
             product: {
+              sku: sku,
               name: generated.name,
               custom_attributes: [
                 { attribute_code: "description", value: generated.description },
