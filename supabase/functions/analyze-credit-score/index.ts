@@ -94,7 +94,19 @@ async function executeLLMTask(
     }
   }
 
-  // Final Fallback
+  // Final Fallback: usa Groq se não houver chave Lovable configurada
+  if (!LOVABLE_API_KEY && groqKey) {
+    return fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${groqKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: (clientModel?.startsWith("groq/") ? clientModel.replace("groq/", "") : "llama-3.3-70b-versatile"),
+        messages,
+        max_tokens: 5000,
+      }),
+    });
+  }
+
   return fetch(LOVABLE_GATEWAY_URL, {
     method: "POST",
     headers: { "Authorization": `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
