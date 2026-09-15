@@ -153,6 +153,10 @@ Deno.serve(async (req: Request) => {
     const s: Record<string, string> = {};
     (settingsData || []).forEach((r: any) => { s[r.key] = r.value; });
 
+    if (!LOVABLE_API_KEY && !s.groq_api_key) {
+      throw new Error("Nenhuma IA configurada: cadastre a chave da Groq em Configurações.");
+    }
+
     const { data: promptData, error: promptError } = await supabase.from("system_settings").select("value").eq("key", "prompt_credit_analysis").maybeSingle();
     if (promptError) console.warn("Failed to fetch custom credit analysis prompt:", promptError.message);
 
