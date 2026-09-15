@@ -121,7 +121,7 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
+    
 
     const body = await req.json();
     const {
