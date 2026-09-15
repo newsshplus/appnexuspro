@@ -98,6 +98,42 @@ export type Database = {
         }
         Relationships: []
       }
+      ai_gateways: {
+        Row: {
+          api_keys: Json | null
+          base_url: string | null
+          created_at: string
+          id: string
+          is_active: boolean | null
+          name: string
+          priority: number | null
+          provider: string
+          updated_at: string
+        }
+        Insert: {
+          api_keys?: Json | null
+          base_url?: string | null
+          created_at?: string
+          id?: string
+          is_active?: boolean | null
+          name: string
+          priority?: number | null
+          provider: string
+          updated_at?: string
+        }
+        Update: {
+          api_keys?: Json | null
+          base_url?: string | null
+          created_at?: string
+          id?: string
+          is_active?: boolean | null
+          name?: string
+          priority?: number | null
+          provider?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       ai_model_registry: {
         Row: {
           category: string | null
@@ -166,6 +202,50 @@ export type Database = {
           year?: number
         }
         Relationships: []
+      }
+      ai_use_cases: {
+        Row: {
+          created_at: string
+          credit_cost: number | null
+          description: string | null
+          gateway_id: string | null
+          id: string
+          max_tokens: number | null
+          preferred_model: string | null
+          task_name: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          credit_cost?: number | null
+          description?: string | null
+          gateway_id?: string | null
+          id?: string
+          max_tokens?: number | null
+          preferred_model?: string | null
+          task_name: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          credit_cost?: number | null
+          description?: string | null
+          gateway_id?: string | null
+          id?: string
+          max_tokens?: number | null
+          preferred_model?: string | null
+          task_name?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_use_cases_gateway_id_fkey"
+            columns: ["gateway_id"]
+            isOneToOne: false
+            referencedRelation: "ai_gateways"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       alert_rules: {
         Row: {
@@ -1054,27 +1134,36 @@ export type Database = {
           coupon_code: string
           created_at: string | null
           discount_amount: number | null
+          discount_description: string | null
+          grand_total: number | null
           id: string
           last_used_at: string | null
           report_date: string | null
+          subtotal: number | null
           uses_count: number | null
         }
         Insert: {
           coupon_code: string
           created_at?: string | null
           discount_amount?: number | null
+          discount_description?: string | null
+          grand_total?: number | null
           id?: string
           last_used_at?: string | null
           report_date?: string | null
+          subtotal?: number | null
           uses_count?: number | null
         }
         Update: {
           coupon_code?: string
           created_at?: string | null
           discount_amount?: number | null
+          discount_description?: string | null
+          grand_total?: number | null
           id?: string
           last_used_at?: string | null
           report_date?: string | null
+          subtotal?: number | null
           uses_count?: number | null
         }
         Relationships: []
@@ -2326,7 +2415,20 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      vw_magento_coupons_report: {
+        Row: {
+          coupon_code: string | null
+          created_at: string | null
+          discount_amount: number | null
+          discount_description: string | null
+          grand_total: number | null
+          report_month: number | null
+          report_year: number | null
+          subtotal: number | null
+          uses_count: number | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
       has_role: { Args: { role_name: string }; Returns: boolean }

@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -94,7 +94,19 @@ async function executeLLMTask(
     }
   }
 
-  // Final Fallback
+  // Final Fallback: usa Groq se não houver chave Lovable configurada
+  if (!LOVABLE_API_KEY && groqKey) {
+    return fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${groqKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: (clientModel?.startsWith("groq/") ? clientModel.replace("groq/", "") : "llama-3.3-70b-versatile"),
+        messages,
+        max_tokens: 5000,
+      }),
+    });
+  }
+
   return fetch(LOVABLE_GATEWAY_URL, {
     method: "POST",
     headers: { "Authorization": `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
@@ -109,7 +121,7 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
+    
 
     const body = await req.json();
     const {
@@ -140,6 +152,10 @@ Deno.serve(async (req: Request) => {
     const { data: settingsData } = await supabase.from("system_settings").select("key, value").in("key", ["ai_model", "score_ai_model", "groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key"]);
     const s: Record<string, string> = {};
     (settingsData || []).forEach((r: any) => { s[r.key] = r.value; });
+
+    if (!LOVABLE_API_KEY && !s.groq_api_key) {
+      throw new Error("Nenhuma IA configurada: cadastre a chave da Groq em Configurações.");
+    }
 
     const { data: promptData, error: promptError } = await supabase.from("system_settings").select("value").eq("key", "prompt_credit_analysis").maybeSingle();
     if (promptError) console.warn("Failed to fetch custom credit analysis prompt:", promptError.message);
