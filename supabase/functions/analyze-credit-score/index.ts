@@ -1,5 +1,4 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { createClient } from "@supabase/supabase-js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -58,7 +57,7 @@ async function executeLLMTask(
   // Adiciona o modelo selecionado pelo cliente no topo se for Groq
   if (clientModel?.startsWith("groq/") && groqKey) {
     const mId = clientModel.replace("groq/", "");
-    if (!modelsToTry.find(m => m.model_id === mId)) {
+    if (!modelsToTry.find((m: any) => m.model_id === mId)) {
       modelsToTry.unshift({ model_id: mId, provider: 'groq' });
     }
   }
@@ -104,7 +103,7 @@ async function executeLLMTask(
 }
 
 
-serve(async (req) => {
+Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -384,7 +383,6 @@ A resposta deve seguir EXATAMENTE esta estrutura em Markdown, sendo altamente es
 
 
     if (!response.ok) {
-
       const errText = await response.text();
       // Handle billing/credit errors gracefully
       if (response.status === 402) {
@@ -413,8 +411,13 @@ A resposta deve seguir EXATAMENTE esta estrutura em Markdown, sendo altamente es
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : "Unknown error";
     console.error("Credit score analysis error:", msg);
-    return new Response(JSON.stringify({ error: msg }), {
-      status: 500,
+    
+    // Retorna status 200 para evitar que o frontend quebre recebendo falha na Edge Function, exibindo erro gracioso no markdown.
+    return new Response(JSON.stringify({ 
+      analysis: `⚠️ **Falha na Análise de IA**\n\nNão foi possível processar a avaliação no momento.\n\n**Detalhe Técnico:** ${msg}`,
+      error: msg 
+    }), {
+      status: 200,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
