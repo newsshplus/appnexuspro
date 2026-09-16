@@ -36,6 +36,38 @@ async function getMagentoAuth(cfg: any) {
   throw new Error("Nenhuma credencial Magento válida");
 }
 
+async function getAdminHeaders(cfg: any): Promise<Record<string, string> | null> {
+  if (!cfg.magento_username || !cfg.magento_password) return null;
+  const base = cfg.magento_url.trim().replace(/\/+$/, "") + "/rest";
+  const resp = await fetch(`${base}/V1/integration/admin/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: cfg.magento_username, password: cfg.magento_password }),
+  });
+  if (!resp.ok) return null;
+  const token = await resp.json();
+  return { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
+}
+
+// Faz a requisição e, em caso de 401/403, tenta novamente com token de admin
+function makeFetcher(cfg: any, headers: Record<string, string>) {
+  let adminHeaders: Record<string, string> | null = null;
+  let adminTried = false;
+  return async function magentoFetch(input: string, init: RequestInit = {}): Promise<Response> {
+    let resp = await fetch(input, { ...init, headers: adminHeaders || headers });
+    if ((resp.status === 401 || resp.status === 403) && !adminHeaders) {
+      if (!adminTried) {
+        adminTried = true;
+        adminHeaders = await getAdminHeaders(cfg);
+      }
+      if (adminHeaders) {
+        resp = await fetch(input, { ...init, headers: adminHeaders });
+      }
+    }
+    return resp;
+  };
+}
+
 async function getAiConfig(supabase: any) {
   const { data: settings } = await supabase
     .from("system_settings")
