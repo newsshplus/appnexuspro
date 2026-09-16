@@ -1075,7 +1075,7 @@ const MetasPage = () => {
                                 <td className="py-2 px-1">
                                   <div className="flex items-center gap-1 justify-center">
                                     {(['thr_start', 'thr_media', 'thr_top', 'thr_bonus'] as const).map(k => (
-                                      <input key={k} type="number" step="0.01" value={ev[k as keyof typeof ev] as string}
+                                      <input key={k} type="number" step="0.01" value={ev[k]}
                                         onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], [k]: e.target.value}}))}
                                         className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center"
                                       />
@@ -1083,24 +1083,22 @@ const MetasPage = () => {
                                   </div>
                                 </td>
                               ) : (
-                                <td className="py-3 px-2 font-mono text-center text-xs text-muted-foreground">
+                                <td className="py-3 px-2 font-mono text-center text-base text-muted-foreground">
                                   {thrSummary(comm)}
                                 </td>
                               )}
-                              <td className="py-3 px-2 font-mono text-center text-xs text-muted-foreground">
+                              <td className="py-3 px-2 font-mono text-center text-base text-muted-foreground">
                                 {isEditing && ev ? (
-                                  <select value={ev.thr_mode} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], thr_mode: e.target.value as any}}))} className="bg-secondary border border-border rounded text-xs p-1">
-                                    <option value="pct">%</option>
-                                    <option value="valor">R$</option>
+                                  <select value={ev.thr_mode} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], thr_mode: e.target.value as any}}))} className="px-1 py-1 bg-secondary border border-border rounded text-xs font-mono">
+                                    <option value="pct">% meta</option>
+                                    <option value="valor">Valor</option>
                                   </select>
-                                ) : (
-                                  comm?.thr_mode === "valor" ? "R$" : "%"
-                                )}
+                                ) : (comm?.thr_mode === "valor" ? "Valor" : "% Meta")}
                               </td>
                               {isAdmin && (
                                 <td className="py-3 px-2 text-right">
-                                  <Button variant="ghost" size="sm" onClick={() => deleteEntry(g)}>
-                                    <Trash2 className="w-4 h-4 text-destructive" />
+                                  <Button variant="ghost" size="sm" onClick={() => deleteEntry(g)} className="h-8 w-8 p-0 text-destructive hover:bg-destructive/10">
+                                    <Trash2 className="w-4 h-4" />
                                   </Button>
                                 </td>
                               )}
@@ -1112,6 +1110,17 @@ const MetasPage = () => {
                   </div>
                 )}
               </AnimatedCard>
+
+              {isAdmin && (
+                <CollectiveGoals 
+                  goals={goals} 
+                  commissions={commissions} 
+                  goalRealized={goalRealized} 
+                  weeklyRealized={weeklyRealized}
+                  selectedMonth={selectedMonth}
+                  selectedYear={selectedYear}
+                />
+              )}
             </>
           </div>
       </AnimatedPage>

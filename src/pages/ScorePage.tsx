@@ -1199,62 +1199,48 @@ const ScorePage = () => {
             data.razao_social = data.razao_social || "";
             data.nome_fantasia = data.nome_fantasia || "";
           }
-        } catch (err) {
-          console.error("Erro no lookup-cadastral", err);
+        } catch (e) {
+          console.warn("Edge function lookup failed", e);
         }
         
         if (!data) {
-          throw new Error("Não foi possível localizar os dados do CNPJ.");
+          const res = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${clean}`);
+          if (!res.ok) throw new Error("CNPJ não encontrado");
+          data = await res.json();
         }
-        
         setResult(data);
       } else {
-        throw new Error("Consulta de CPF ainda não está disponível.");
+        throw new Error("Busca de CPF não disponível via API pública atualmente.");
       }
-    } catch (error: any) {
-      toast.error(error.message);
+    } catch (err: any) {
+      toast.error(err.message || "Erro ao consultar dados");
     } finally {
       setSearching(false);
-      setLoadingComplaints(false);
     }
   };
 
   return (
     <div className="p-3 sm:p-6 lg:p-8">
       <AnimatedPage>
-        <DashboardHeader title="Score de Crédito" subtitle="Análise de risco de clientes" />
-        
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>Consulta Rápida</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="flex gap-4 mb-4">
-                <Select value={docType} onValueChange={(val: any) => setDocType(val)}>
-                  <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="cnpj">CNPJ</SelectItem>
-                    <SelectItem value="cpf">CPF</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Input value={docNumber} onChange={e => setDocNumber(e.target.value)} placeholder={`Digite o ${docType.toUpperCase()}`} />
-                <Button onClick={handleSearch} disabled={searching}>
-                  {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-                </Button>
-              </div>
-              <div className="flex items-center gap-2">
-                <input type="checkbox" id="reclameAqui" checked={includeReclameAqui} onChange={e => setIncludeReclameAqui(e.target.checked)} />
-                <label htmlFor="reclameAqui" className="text-sm">Incluir Módulo Reclame Aqui</label>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
+        <DashboardHeader title="Análise de Risco" subtitle="Consulta avançada de CNPJ e CPF" />
+        <Card className="p-6 mb-6">
+          <div className="flex gap-4">
+            <Select value={docType} onValueChange={(v: any) => setDocType(v)}>
+              <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="cnpj">CNPJ</SelectItem>
+                <SelectItem value="cpf">CPF</SelectItem>
+              </SelectContent>
+            </Select>
+            <Input value={docNumber} onChange={e => setDocNumber(e.target.value)} placeholder="Digite o documento" />
+            <Button onClick={handleSearch} disabled={searching}>
+              {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+            </Button>
+          </div>
+        </Card>
         {result && (
           <ScoreTab data={result} score={score} deepScanData={deepScanData} setDeepScanData={setDeepScanData} includeReclameAqui={includeReclameAqui} />
         )}
-
       </AnimatedPage>
     </div>
   );
