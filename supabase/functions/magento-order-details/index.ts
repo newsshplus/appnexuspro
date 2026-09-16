@@ -122,6 +122,20 @@ async function getMagentoAuth(cfg: any) {
   throw new Error("Nenhuma credencial Magento válida configurada");
 }
 
+async function getAdminToken(cfg: any, baseUrl: string): Promise<string | null> {
+  if (!cfg.magento_username || !cfg.magento_password) return null;
+  try {
+    const r = await fetch(`${baseUrl}/V1/integration/admin/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: cfg.magento_username, password: cfg.magento_password }),
+    });
+    if (!r.ok) return null;
+    const t = await r.json();
+    return typeof t === "string" ? t : null;
+  } catch (_) { return null; }
+}
+
 Deno.serve(async (req: any) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
@@ -261,14 +275,29 @@ Deno.serve(async (req: any) => {
     const { url, headers } = await getMagentoAuth(cfg);
 
     const searchUrl = `${url}/V1/orders?searchCriteria[filterGroups][0][filters][0][field]=increment_id&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(incrementId)}`;
-    const oResp = await fetch(searchUrl, { headers });
+    let oResp = await fetch(searchUrl, { headers });
+
+    // Fallback: token da integração sem permissão Magento_Sales -> tenta token de admin
+    if (oResp.status === 401 || oResp.status === 403) {
+      const adminToken = await getAdminToken(cfg, url);
+      if (adminToken) {
+        headers["Authorization"] = `Bearer ${adminToken}`;
+        oResp = await fetch(searchUrl, { headers });
+      }
+    }
+
     if (!oResp.ok) {
       const errText = await oResp.text();
-      let errMsg = `Magento orders ${oResp.status}: ${errText}`;
-      if (errText.includes("<html") || oResp.status === 403 || oResp.status === 401) {
-        errMsg = `Falha na comunicação com o Magento (Erro ${oResp.status}). Retorno HTML ou Acesso Negado. Verifique firewall e permissões.`;
-      }
-      throw new Error(errMsg);
+      const permissionIssue = oResp.status === 401 || oResp.status === 403 || errText.includes("isn't authorized");
+      return new Response(JSON.stringify({
+        customer_note: null,
+        orderComment: null,
+        comments: [],
+        totals: null,
+        warning: permissionIssue
+          ? "O acesso ao Magento não tem permissão para visualizar pedidos (Magento_Sales::actions_view). Libere essa permissão no token da integração ou configure usuário/senha de admin."
+          : `Não foi possível consultar o pedido no Magento (erro ${oResp.status}).`,
+      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
     const oData = await oResp.json();
     const order = oData.items?.[0];
@@ -302,7 +331,7 @@ Deno.serve(async (req: any) => {
     let trackingNumbers: string[] = [];
     let trackingCarrier = order.shipping_description || null;
     try {
-      const tResp = await fetch(`${cfg.magento_url}/V1/track/${order.entity_id}`, { headers });
+      const tResp = await fetch(`${url}/V1/track/${order.entity_id}`, { headers });
       if (tResp.ok) {
         const tData = await tResp.json();
         if (tData?.items) {
@@ -335,7 +364,7 @@ Deno.serve(async (req: any) => {
 
     let comments: any[] = [];
     try {
-      const cResp = await fetch(`${cfg.magento_url}/V1/orders/${order.entity_id}/comments`, { headers });
+      const cResp = await fetch(`${url}/V1/orders/${order.entity_id}/comments`, { headers });
       if (cResp.ok) {
         const cData = await cResp.json();
         comments = (cData.items || []).map((c: any) => ({
