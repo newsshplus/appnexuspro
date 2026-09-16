@@ -1,7 +1,7 @@
 import { useMemo, useEffect, useState, useRef, useCallback } from "react";
 import { useAuth } from "./useAuth";
 import { supabase } from "@/integrations/supabase/client";
-import { startOfDay, endOfDay, subDays, startOfMonth, format } from "date-fns";
+import { startOfDay, endOfDay, subDays, startOfMonth } from "date-fns";
 
 /**
  * Returns a filter function and metadata for filtering sales based on user role.
@@ -14,21 +14,27 @@ export function useSalesFilter() {
   const [categorySellers, setCategorySellers] = useState<string[]>([]);
 
   const [period, setPeriod] = useState<"hoje" | "7d" | "30d" | "custom">("30d");
-  const [dateFrom, setDateFrom] = useState<Date>(() => startOfDay(subDays(new Date(), 30)));
-  const [dateTo, setDateTo] = useState<Date>(() => endOfDay(new Date()));
+  const [dateFrom, setDateFrom] = useState<Date>(() => startOfMonth(new Date()));
+  const [dateTo, setDateTo] = useState<Date>(() => new Date());
   const [channel, setChannel] = useState<string>("all");
+  const [isCustomDateRange, setIsCustomDateRange] = useState(false);
 
   useEffect(() => {
     const now = new Date();
     if (period === "hoje") {
       setDateFrom(startOfDay(now));
       setDateTo(endOfDay(now));
+      setIsCustomDateRange(false);
     } else if (period === "7d") {
-      setDateFrom(startOfDay(subDays(now, 7)));
-      setDateTo(endOfDay(now));
+      setDateFrom(subDays(now, 7));
+      setDateTo(now);
+      setIsCustomDateRange(false);
     } else if (period === "30d") {
-      setDateFrom(startOfDay(subDays(now, 30)));
-      setDateTo(endOfDay(now));
+      setDateFrom(subDays(now, 30));
+      setDateTo(now);
+      setIsCustomDateRange(false);
+    } else if (period === "custom") {
+      setIsCustomDateRange(true);
     }
   }, [period]);
 
@@ -37,7 +43,6 @@ export function useSalesFilter() {
     
     let isMounted = true;
 
-    // Load all sellers in any of the same categories
     const fetchSellers = async () => {
       try {
         const { data, error } = await supabase
@@ -64,7 +69,7 @@ export function useSalesFilter() {
   const filterReady = accessReady && (canSeeAll || !sellerAssignment || sellerAssignment.category_ids.length === 0 || categorySellers.length > 0);
 
   const allowedSellers = useMemo(() => {
-    if (canSeeAll) return null; // null means no filter
+    if (canSeeAll) return null;
     if (!sellerAssignment) return [] as string[];
     const set = new Set<string>([sellerAssignment.seller_name]);
     categorySellers.forEach(s => set.add(s));
@@ -85,8 +90,8 @@ export function useSalesFilter() {
       }
 
       if (options?.applyDateFilter && dateFrom && dateTo) {
-        const fromStr = format(dateFrom, "yyyy-MM-dd");
-        const toStr = format(dateTo, "yyyy-MM-dd");
+        const fromStr = dateFrom.toISOString().substring(0, 10);
+        const toStr = dateTo.toISOString().substring(0, 10);
         result = result.filter(s => {
           if (!s.data_pedido) return false;
           const d = s.data_pedido.substring(0, 10);
@@ -106,7 +111,6 @@ export function useSalesFilter() {
     };
   }, [canSeeAll, allowedSellers, dateFrom, dateTo, channel]);
 
-  // Stable ref so consumers don't re-render / re-fetch when the function identity changes
   const filterSalesRef = useRef(filterSales);
 
   useEffect(() => {
@@ -129,6 +133,7 @@ export function useSalesFilter() {
     period, setPeriod,
     dateFrom, setDateFrom,
     dateTo, setDateTo,
-    channel, setChannel
+    channel, setChannel,
+    isCustomDateRange
   };
 }

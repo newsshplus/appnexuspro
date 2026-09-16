@@ -5,31 +5,32 @@ import {
   ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid
 } from "recharts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import type { SalesRow } from "@/lib/google-sheets";
-import { startOfDay, endOfDay, subDays, startOfMonth, format } from "date-fns";
+import { startOfDay, endOfDay, subDays, startOfMonth } from "date-fns";
 
 const tooltipStyle = {
-  backgroundColor: "hsl(220 18% 13%)",
-  border: "1px solid hsl(220 15% 20%)",
+  backgroundColor: "hsl(var(--card))",
+  border: "1px solid hsl(var(--border))",
   borderRadius: 6,
   fontFamily: "JetBrains Mono",
   fontSize: 12,
+  boxShadow: "0 8px 32px -8px rgba(0,0,0,0.4)",
 };
 
 const COLORS = [
-  "hsl(185, 70%, 50%)",
-  "hsl(160, 60%, 45%)",
-  "hsl(215, 15%, 55%)",
-  "hsl(220, 15%, 30%)",
-  "hsl(0, 70%, 55%)",
+  "hsl(var(--primary))",
+  "hsl(var(--accent))",
+  "hsl(var(--muted-foreground))",
+  "hsl(var(--secondary))",
+  "hsl(var(--destructive))",
   "hsl(45, 80%, 55%)",
 ];
 
 interface SalesDashboardProps {
-  data: SalesRow[];
+  data: any[];
+  hideFilters?: boolean;
 }
 
-const SalesDashboard = ({ data }: SalesDashboardProps) => {
+const SalesDashboard = ({ data, hideFilters = false }: SalesDashboardProps) => {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [period, setPeriod] = useState<string>("30d");
   const [channel, setChannel] = useState<string>("all");
@@ -50,14 +51,16 @@ const SalesDashboard = ({ data }: SalesDashboardProps) => {
       result = result.filter((row: any) => (row.data || row.data_pedido)?.slice(0, 10) === selectedDay);
     }
     
+    if (hideFilters) return result;
+    
     const now = new Date();
     let fromDate: string | null = null;
     if (period === "hoje") {
-      fromDate = format(now, "yyyy-MM-dd");
+      fromDate = now.toISOString().slice(0, 10);
     } else if (period === "7d") {
-      fromDate = format(subDays(now, 7), "yyyy-MM-dd");
+      fromDate = subDays(now, 7).toISOString().slice(0, 10);
     } else if (period === "30d") {
-      fromDate = format(subDays(now, 30), "yyyy-MM-dd");
+      fromDate = subDays(now, 30).toISOString().slice(0, 10);
     }
     
     if (fromDate) {
@@ -75,22 +78,25 @@ const SalesDashboard = ({ data }: SalesDashboardProps) => {
     }
 
     return result;
-  }, [data, selectedDay, period, channel]);
+  }, [data, selectedDay, period, channel, hideFilters]);
 
   const dailySales = useMemo(() => {
     const byDay: Record<string, number> = {};
     let chartData = data;
     const now = new Date();
-    let fromDate: string | null = null;
     
-    if (period === "hoje") fromDate = format(now, "yyyy-MM-dd");
-    else if (period === "7d") fromDate = format(subDays(now, 7), "yyyy-MM-dd");
-    else if (period === "30d") fromDate = format(subDays(now, 30), "yyyy-MM-dd");
-    
-    if (fromDate) chartData = chartData.filter((r: any) => { const d = (r.data || r.data_pedido)?.slice(0,10); return d && d >= fromDate; });
-    if (channel !== "all") chartData = chartData.filter((r: any) => (r.canal || r.categoria) === channel);
+    if (!hideFilters) {
+      let fromDate: string | null = null;
+      if (period === "hoje") fromDate = now.toISOString().slice(0, 10);
+      else if (period === "7d") fromDate = subDays(now, 7).toISOString().slice(0, 10);
+      else if (period === "30d") fromDate = subDays(now, 30).toISOString().slice(0, 10);
+      
+      if (fromDate) chartData = chartData.filter((r: any) => { const d = (r.data || r.data_pedido)?.slice(0,10); return d && d >= fromDate; });
+      if (channel !== "all") chartData = chartData.filter((r: any) => (r.canal || r.categoria) === channel);
+    }
 
     chartData.forEach((row: any) => {
+      if (row.status && ["Cancelada", "Devolvida", "Dev. Integ.", "Dev. Parc."].includes(row.status)) return;
       const val = row.valorSemFrete ?? row.valorItens ?? row.valor_sem_frete ?? row.valor_total ?? 0;
       const day = (row.data || row.data_pedido)?.slice(0, 10) || "Sem data";
       byDay[day] = (byDay[day] || 0) + val;
@@ -99,20 +105,24 @@ const SalesDashboard = ({ data }: SalesDashboardProps) => {
       .sort(([a], [b]) => a.localeCompare(b))
       .slice(-30)
       .map(([day, value]) => ({ day, dayLabel: day.slice(5), value }));
-  }, [data, period, channel]);
+  }, [data, period, channel, hideFilters]);
 
-  const { monthlySales, paymentDist, sellerRanking, originDist, totalRevenue, pdvStats } = useMemo(() => {
+  const { monthlySales, paymentDist, sellerRanking, originDist, totalRevenue, validSalesCount, pdvStats } = useMemo(() => {
     const byMonth: Record<string, number> = {};
     const byPayment: Record<string, number> = {};
     const bySeller: Record<string, number> = {};
     const byOrigin: Record<string, number> = {};
     let total = 0;
+    let count = 0;
     let pdvSales = 0;
     let pdvDiscount = 0;
 
     filteredData.forEach((row: any) => {
+      if (row.status && ["Cancelada", "Devolvida", "Dev. Integ.", "Dev. Parc."].includes(row.status)) return;
+      
       const val = row.valorSemFrete ?? row.valorItens ?? row.valor_sem_frete ?? row.valor_total ?? 0;
       total += val;
+      count++;
 
       const month = (row.data || row.data_pedido)?.slice(0, 7) || "Sem mês";
       byMonth[month] = (byMonth[month] || 0) + val;
@@ -167,6 +177,7 @@ const SalesDashboard = ({ data }: SalesDashboardProps) => {
       sellerRanking, 
       originDist, 
       totalRevenue: total,
+      validSalesCount: count,
       pdvStats: { sales: pdvSales, discount: pdvDiscount }
     };
   }, [filteredData]);
@@ -192,48 +203,52 @@ const SalesDashboard = ({ data }: SalesDashboardProps) => {
   return (
     <div className="space-y-6">
       {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-4 mb-2">
-        <Select value={period} onValueChange={setPeriod}>
-          <SelectTrigger className="w-[180px] bg-card">
-            <SelectValue placeholder="Período" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="hoje">Hoje</SelectItem>
-            <SelectItem value="7d">Últimos 7 dias</SelectItem>
-            <SelectItem value="30d">Últimos 30 dias</SelectItem>
-            <SelectItem value="custom">Personalizado</SelectItem>
-          </SelectContent>
-        </Select>
+      {!hideFilters && (
+        <div className="flex flex-col sm:flex-row gap-4 mb-2">
+          <Select value={period} onValueChange={setPeriod}>
+            <SelectTrigger className="w-[180px] bg-card">
+              <SelectValue placeholder="Período" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="hoje">Hoje</SelectItem>
+              <SelectItem value="7d">Últimos 7 dias</SelectItem>
+              <SelectItem value="30d">Últimos 30 dias</SelectItem>
+              <SelectItem value="custom">Personalizado</SelectItem>
+            </SelectContent>
+          </Select>
 
-        <Select value={channel} onValueChange={setChannel}>
-          <SelectTrigger className="w-[180px] bg-card">
-            <SelectValue placeholder="Canal" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todos os Canais</SelectItem>
-            {uniqueChannels.map(c => (
-              <SelectItem key={c} value={c}>{c}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+          <Select value={channel} onValueChange={setChannel}>
+            <SelectTrigger className="w-[180px] bg-card">
+              <SelectValue placeholder="Canal" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos os Canais</SelectItem>
+              {uniqueChannels.map(c => (
+                <SelectItem key={c} value={c}>{c}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
 
       {/* Main KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <AnimatedCard delay={0.05} className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Total de Vendas</p>
-          <p className="text-2xl font-mono font-bold text-foreground mt-1">{formatCurrency(totalRevenue, true)}</p>
-          <p className="text-xs text-muted-foreground mt-1">{filteredData.length} registros</p>
+        <AnimatedCard delay={0.05} className="rounded-lg border border-border bg-card p-5 relative overflow-hidden group">
+          <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 bg-gradient-to-br from-primary/5 to-transparent" />
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground relative z-10">Faturamento Válido</p>
+          <p className="text-2xl font-mono font-bold text-primary mt-1 relative z-10">{formatCurrency(totalRevenue, true)}</p>
+          <p className="text-xs text-muted-foreground mt-1 relative z-10">{validSalesCount} pedidos faturados</p>
         </AnimatedCard>
-        <AnimatedCard delay={0.1} className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Ticket Médio</p>
-          <p className="text-2xl font-mono font-bold text-foreground mt-1">
-            {filteredData.length > 0 ? formatCurrency(totalRevenue / filteredData.length, true) : "—"}
+        <AnimatedCard delay={0.1} className="rounded-lg border border-border bg-card p-5 relative overflow-hidden group">
+          <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 bg-gradient-to-br from-accent/5 to-transparent" />
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground relative z-10">Ticket Médio</p>
+          <p className="text-2xl font-mono font-bold text-foreground mt-1 relative z-10">
+            {validSalesCount > 0 ? formatCurrency(totalRevenue / validSalesCount, true) : "—"}
           </p>
         </AnimatedCard>
-        <AnimatedCard delay={0.15} className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Vendedores Ativos</p>
-          <p className="text-2xl font-mono font-bold text-foreground mt-1">{sellerRanking.length}</p>
+        <AnimatedCard delay={0.15} className="rounded-lg border border-border bg-card p-5 relative overflow-hidden group">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground relative z-10">Vendedores Ativos</p>
+          <p className="text-2xl font-mono font-bold text-foreground mt-1 relative z-10">{sellerRanking.length}</p>
         </AnimatedCard>
       </div>
 
@@ -275,20 +290,20 @@ const SalesDashboard = ({ data }: SalesDashboardProps) => {
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         {/* Daily Sales */}
         <AnimatedCard delay={0.1} hover={false} className="rounded-lg border border-border bg-card p-5">
-          <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Vendas Diárias — clique para filtrar</h3>
+          <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Faturamento Diário — clique para filtrar</h3>
           <ResponsiveContainer width="100%" height={240}>
             <AreaChart data={dailySales} onClick={handleDayClick} className="cursor-pointer">
               <defs>
                 <linearGradient id="dailyGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="hsl(185 70% 50%)" stopOpacity={0.3} />
-                  <stop offset="100%" stopColor="hsl(185 70% 50%)" stopOpacity={0} />
+                  <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.3} />
+                  <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(220 15% 20%)" />
-              <XAxis dataKey="dayLabel" tick={{ fill: "hsl(215 15% 55%)", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
-              <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fill: "hsl(215 15% 55%)", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [formatCurrency(value), "Vendas"]} />
-              <Area type="monotone" dataKey="value" stroke="hsl(185 70% 50%)" fill="url(#dailyGrad)" strokeWidth={2} name="Vendas" />
+              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              <XAxis dataKey="dayLabel" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
+              <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
+              <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [formatCurrency(value), "Faturado"]} />
+              <Area type="monotone" dataKey="value" stroke="hsl(var(--primary))" fill="url(#dailyGrad)" strokeWidth={2} name="Faturado" />
             </AreaChart>
           </ResponsiveContainer>
         </AnimatedCard>
@@ -299,7 +314,7 @@ const SalesDashboard = ({ data }: SalesDashboardProps) => {
           <div className="flex items-center">
             <ResponsiveContainer width="50%" height={200}>
               <PieChart>
-                <Pie data={paymentDist} cx="50%" cy="50%" innerRadius={50} outerRadius={80} dataKey="value" strokeWidth={2} stroke="hsl(220 18% 13%)">
+                <Pie data={paymentDist} cx="50%" cy="50%" innerRadius={50} outerRadius={80} dataKey="value" strokeWidth={2} stroke="hsl(var(--card))">
                   {paymentDist.map((entry, i) => (
                     <Cell key={i} fill={entry.color} />
                   ))}
@@ -327,7 +342,7 @@ const SalesDashboard = ({ data }: SalesDashboardProps) => {
           <div className="flex items-center">
             <ResponsiveContainer width="50%" height={200}>
               <PieChart>
-                <Pie data={originDist} cx="50%" cy="50%" innerRadius={50} outerRadius={80} dataKey="value" strokeWidth={2} stroke="hsl(220 18% 13%)">
+                <Pie data={originDist} cx="50%" cy="50%" innerRadius={50} outerRadius={80} dataKey="value" strokeWidth={2} stroke="hsl(var(--card))">
                   {originDist.map((entry, i) => (
                     <Cell key={i} fill={entry.color} />
                   ))}
@@ -352,11 +367,11 @@ const SalesDashboard = ({ data }: SalesDashboardProps) => {
           <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Tendência Mensal</h3>
           <ResponsiveContainer width="100%" height={240}>
             <BarChart data={monthlySales} barGap={4}>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(220 15% 20%)" />
-              <XAxis dataKey="month" tick={{ fill: "hsl(215 15% 55%)", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
-              <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fill: "hsl(215 15% 55%)", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [formatCurrency(value), "Vendas"]} />
-              <Bar dataKey="value" fill="hsl(185 70% 50%)" radius={[4, 4, 0, 0]} />
+              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              <XAxis dataKey="month" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
+              <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
+              <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [formatCurrency(value), "Faturamento"]} />
+              <Bar dataKey="value" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </AnimatedCard>

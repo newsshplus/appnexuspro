@@ -5,6 +5,7 @@ import { format, startOfMonth, endOfMonth } from "date-fns";
 import AppSidebar from "@/components/AppSidebar";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
+import SalesDashboard from "@/components/SalesDashboard";
 import { supabase } from "@/integrations/supabase/client";
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
@@ -16,7 +17,7 @@ import { useActivityLog } from "@/hooks/useActivityLog";
 import {
   FileText, Upload, RefreshCw, Printer, Search, Users, DollarSign,
   TrendingUp, XCircle, RotateCcw, MapPin, Building2, ShoppingCart, BarChart3,
-  Link2, FileSpreadsheet, Loader2, CheckCircle, CalendarIcon, Sparkles, Download, Target, Percent, Brain, ShoppingBag
+  Link2, FileSpreadsheet, Loader2, CheckCircle, CalendarIcon, Sparkles, Download, Target, Percent, Brain
 } from "lucide-react";
 import {
   Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid,
@@ -108,21 +109,6 @@ const RELATORIOS_CACHE_TS_KEY = "relatorios_sales_cache_v4_ts";
 const CACHE_MAX_AGE = 12 * 60 * 60 * 1000;
 const REL_SALES_SELECT = "id,numero_pedido,data_pedido,vendedora,cliente,nome_cliente,sku,descricao,quantidade,valor_unitario,valor_total,status,empresa,canal,cidade,estado,tipo_cliente,valor_frete,valor_sem_frete,icms_uf_destino,forma_pagto,categoria,matriz_filial,requisicao_parceiro,observacoes,tipo_frete,transportadora";
 
-// Gradient card wrapper for KPIs
-const GlowCard = ({ children, color = "primary", className = "", delay = 0 }: { children: React.ReactNode; color?: string; className?: string; delay?: number }) => (
-  <AnimatedCard delay={delay} className={cn(
-    "relative rounded-xl border border-border bg-card p-5 overflow-hidden group hover:border-primary/30 transition-all duration-300",
-    className
-  )}>
-    <div className={cn("absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 bg-gradient-to-br", {
-      "from-primary/5 to-transparent": color === "primary",
-      "from-accent/5 to-transparent": color === "accent",
-      "from-destructive/5 to-transparent": color === "destructive",
-    })} />
-    <div className="relative z-10">{children}</div>
-  </AnimatedCard>
-);
-
 const RelatoriosPage = () => {
   const { canUpload, user, accessReady } = useAuth();
   const { logAction } = useActivityLog();
@@ -144,7 +130,6 @@ const RelatoriosPage = () => {
   const [sheetStatus, setSheetStatus] = useState<"idle" | "success" | "error">("idle");
   const [sheetRowCount, setSheetRowCount] = useState(0);
 
-  // Load URL from system_settings on mount
   useEffect(() => {
     const loadSettings = async () => {
       const { data } = await (supabase as any).from("system_settings").select("key, value").in("key", ["sheets_url", "sheets_gid"]);
@@ -173,7 +158,6 @@ const RelatoriosPage = () => {
   const [tableSearch, setTableSearch] = useState("");
   const [validationTab, setValidationTab] = useState<"pending" | "validated" | "all">("all");
 
-  // Persist filters
   useEffect(() => { localStorage.setItem("rel_filter_dateFrom", dateFrom.toISOString()); }, [dateFrom]);
   useEffect(() => { localStorage.setItem("rel_filter_dateTo", dateTo.toISOString()); }, [dateTo]);
   useEffect(() => { localStorage.setItem("rel_filter_status", filterStatus); }, [filterStatus]);
@@ -190,7 +174,6 @@ const RelatoriosPage = () => {
   const syncLockRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // AI Analysis
   const [aiAnalysis, setAiAnalysis] = useState("");
   const [aiLoading, setAiLoading] = useState(false);
   const [goalsAiAnalysis, setGoalsAiAnalysis] = useState("");
@@ -198,11 +181,9 @@ const RelatoriosPage = () => {
   const [coachAiResult, setCoachAiResult] = useState("");
   const [coachAiLoading, setCoachAiLoading] = useState(false);
 
-  // AI niche/product context
   const [aiNicho, setAiNicho] = useState("");
   const [aiSiteUrl, setAiSiteUrl] = useState("");
 
-  // AI comparison period
   const YEARS = [2024, 2025, 2026];
   const defaultCompareFrom = new Date(new Date().getFullYear() - 1, new Date().getMonth(), 1);
   const defaultCompareTo = new Date(new Date().getFullYear() - 1, new Date().getMonth(), new Date().getDate());
@@ -221,11 +202,9 @@ const RelatoriosPage = () => {
     setCompareTo((prev) => shiftDateToYear(prev, year));
   }, []);
 
-  // Goals & Commissions
   const [sellerGoals, setSellerGoals] = useState<Array<{ vendedor: string; meta_valor: number; canal: string }>>([]);
   const [commissionRates, setCommissionRates] = useState<Array<{ vendedor: string; canal: string; percentual: number; pct_start: number; pct_media: number; pct_top: number; pct_bonus: number }>>([]);
 
-  // Vendedor detail
   const [vendedorDetail, setVendedorDetail] = useState<string | null>(null);
   const [saleDetail, setSaleDetail] = useState<SalesOrder | null>(null);
 
@@ -663,43 +642,8 @@ const RelatoriosPage = () => {
             </Button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-            <GlowCard color="primary">
-              <div className="flex justify-between items-start">
-                <div>
-                  <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Faturado</p>
-                  <p className="text-2xl font-bold mt-1 text-primary">{formatCurrency(totalFaturada)}</p>
-                </div>
-                <div className="p-2 bg-primary/10 rounded-lg"><DollarSign className="w-5 h-5 text-primary" /></div>
-              </div>
-            </GlowCard>
-            <GlowCard color="destructive">
-              <div className="flex justify-between items-start">
-                <div>
-                  <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Cancelado</p>
-                  <p className="text-2xl font-bold mt-1 text-destructive">{formatCurrency(totalCancelada)}</p>
-                </div>
-                <div className="p-2 bg-destructive/10 rounded-lg"><XCircle className="w-5 h-5 text-destructive" /></div>
-              </div>
-            </GlowCard>
-            <GlowCard color="accent">
-              <div className="flex justify-between items-start">
-                <div>
-                  <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Devoluções</p>
-                  <p className="text-2xl font-bold mt-1 text-accent">{formatCurrency(totalDevolvida)}</p>
-                </div>
-                <div className="p-2 bg-accent/10 rounded-lg"><RotateCcw className="w-5 h-5 text-accent" /></div>
-              </div>
-            </GlowCard>
-            <GlowCard>
-              <div className="flex justify-between items-start">
-                <div>
-                  <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Pedidos</p>
-                  <p className="text-2xl font-bold mt-1 text-foreground">{numClientes}</p>
-                </div>
-                <div className="p-2 bg-secondary rounded-lg"><ShoppingCart className="w-5 h-5 text-muted-foreground" /></div>
-              </div>
-            </GlowCard>
+          <div className="mb-8">
+            <SalesDashboard data={filtered} hideFilters={true} />
           </div>
 
           <div className="mt-8">
@@ -775,20 +719,17 @@ const RelatoriosPage = () => {
                           </td>
                           <td className="px-4 py-2 font-mono text-primary font-bold">{row.numero_pedido || "—"}</td>
                           <td className="px-4 py-2 font-mono text-accent">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              {pulledFromMagento && <span title="Origem Magento"><ShoppingBag className="w-3 h-3 text-yellow-600 dark:text-yellow-500" /></span>}
-                              <span>{row.requisicao_parceiro || "—"}</span>
-                              {mInfo?.coupon_code && (
-                                <span className="px-1.5 py-0.5 rounded text-[9px] bg-green-500/10 text-green-500 border border-green-500/20" title={`Cupom: ${mInfo.coupon_code}`}>
-                                  Cupom
-                                </span>
-                              )}
-                              {mInfo?.customer_note && (
-                                <span className="px-1.5 py-0.5 rounded text-[9px] bg-blue-500/10 text-blue-500 border border-blue-500/20" title="Possui observação do cliente">
-                                  Obs
-                                </span>
-                              )}
-                            </div>
+                            {row.requisicao_parceiro || "—"}
+                            {mInfo?.coupon_code && (
+                              <span className="ml-2 px-1.5 py-0.5 rounded text-[9px] bg-green-500/10 text-green-500 border border-green-500/20" title={`Cupom: ${mInfo.coupon_code}`}>
+                                Cupom
+                              </span>
+                            )}
+                            {mInfo?.customer_note && (
+                              <span className="ml-1 px-1.5 py-0.5 rounded text-[9px] bg-blue-500/10 text-blue-500 border border-blue-500/20" title="Possui observação do cliente">
+                                Obs
+                              </span>
+                            )}
                           </td>
                           <td className="px-4 py-2">
                             <span className={cn(pulledFromMagento && "text-yellow-600 dark:text-yellow-400 font-bold")}>
