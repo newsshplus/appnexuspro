@@ -1102,44 +1102,14 @@ const AdminPage = () => {
                    {transpCatalog.map(t => (
                       <div key={t.id} className="flex justify-between items-center p-2 bg-secondary/50 rounded">
                         <span className="text-sm font-mono">{t.nome}</span>
-                        <Button variant="ghost" size="sm" onClick={() => handleDeleteTransp(t.id)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
+                        <Button variant="ghost" size="sm" onClick={() => handleDeleteTransp(t.id)}>
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
                       </div>
                    ))}
-                   {transpCatalog.length === 0 && <p className="text-xs text-muted-foreground text-center py-4">Nenhuma transportadora cadastrada.</p>}
                  </div>
                </AnimatedCard>
             </TabsContent>
-
-            <TabsContent value="ia">
-               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-                 <AiProvidersManager />
-               </AnimatedCard>
-            </TabsContent>
-
-            <TabsContent value="repositorio">
-               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><RepositorioFiscal /></AnimatedCard>
-            </TabsContent>
-
-            <TabsContent value="ecommerce">
-               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-                  <p className="text-sm text-muted-foreground">Configurações de E-commerce estão na página específica de Integrações.</p>
-               </AnimatedCard>
-            </TabsContent>
-
-            <TabsContent value="whatsapp">
-               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><WhatsAppInboxesManager /></AnimatedCard>
-            </TabsContent>
-
-            <TabsContent value="colunas">
-               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><ColumnMappingPanel /></AnimatedCard>
-            </TabsContent>
-
-            <TabsContent value="links">
-               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-                  <p className="text-sm text-muted-foreground">Gerenciador de links customizados (em desenvolvimento).</p>
-               </AnimatedCard>
-            </TabsContent>
-
           </Tabs>
         </AnimatedPage>
       </main>
