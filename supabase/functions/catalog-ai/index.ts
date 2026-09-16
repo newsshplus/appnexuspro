@@ -245,9 +245,8 @@ Deno.serve(async (req: Request) => {
               ],
             },
           };
-          const putResp = await fetch(`${url}/V1/products/${encodeURIComponent(sku)}`, {
+          const putResp = await magentoFetch(`${url}/V1/products/${encodeURIComponent(sku)}`, {
             method: "PUT",
-            headers,
             body: JSON.stringify(payload),
           });
           if (!putResp.ok) {
