@@ -1113,16 +1113,11 @@ const AbandonedCartsPage = () => {
         </Dialog>
 
         {/* Audit Panel */}
-        {auditOpen && (
-          <Dialog open={auditOpen} onOpenChange={setAuditOpen}>
-            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>Auditoria IA de Carrinhos</DialogTitle>
-              </DialogHeader>
-              <AbandonedCartAuditPanel />
-            </DialogContent>
-          </Dialog>
-        )}
+        <AbandonedCartAuditPanel
+          carts={filteredCarts}
+          open={auditOpen}
+          onOpenChange={setAuditOpen}
+        />
       </AnimatedPage>
     </div>
   );
