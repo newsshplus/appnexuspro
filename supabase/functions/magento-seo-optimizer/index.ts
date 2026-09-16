@@ -6,90 +6,199 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-// @ts-ignore
+// Helper to extract custom attributes safely
+const extractAttr = (attrs: any[], code: string) => attrs?.find((a: any) => a.attribute_code === code)?.value || "";
+
+// Chunk array helper
+const chunkArray = (arr: any[], size: number) => 
+  Array.from({ length: Math.ceil(arr.length / size) }, (v, i) => arr.slice(i * size, i * size + size));
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
 
   try {
-    const { sku, name, short_description, description } = await req.json();
+    const body = await req.json();
+    const { action } = body;
 
-    if (!sku) {
-      throw new Error("SKU é obrigatório.");
-    }
-
-    // @ts-ignore
     const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-    // @ts-ignore
     const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
     const supabase = createClient(supabaseUrl, supabaseKey);
 
     const { data: settings } = await supabase.from("system_settings").select("key,value");
     const groqKey = settings?.find((s: any) => s.key === "groq_api_key")?.value;
-    const aiModel = settings?.find((s: any) => s.key === "content_ai_model")?.value || "groq/llama-3.1-8b-instant";
+    let magentoUrl = settings?.find((s: any) => s.key === "magento_url")?.value || "";
+    const magentoToken = settings?.find((s: any) => s.key === "magento_access_token")?.value;
 
-    let result = {
-      score_before: Math.floor(Math.random() * 20) + 30,
-      score_after: Math.floor(Math.random() * 10) + 85,
-      suggested_name: `${name} | Otimizado para SEO`,
-      suggested_short_description: `<ul>\n<li>Excelente custo-benefício</li>\n<li>Alta durabilidade garantida</li>\n<li>Design otimizado</li>\n</ul>`,
-      suggested_description: `<p>Esta é uma descrição aprimorada e persuasiva projetada para o produto <strong>${name}</strong>, visando o aumento do ranqueamento orgânico de cauda longa.</p>`
-    };
+    if (magentoUrl.endsWith("/")) magentoUrl = magentoUrl.slice(0, -1);
 
-    if (groqKey) {
-      const prompt = `Você é um especialista em SEO para E-commerce Magento. 
-Reescreva os seguintes dados do produto focando em palavras-chave de cauda longa, gatilhos mentais e conversão.
-A descrição curta deve ser APENAS bullet points HTML (<ul><li>).
-A descrição longa deve usar tags HTML semânticas (<p>, <strong>, <h2>).
-
-SKU: ${sku}
-Título Atual: ${name}
-Desc. Curta Atual: ${short_description || ""}
-Desc. Completa Atual: ${description || ""}
-
-Retorne um JSON VÁLIDO com as chaves exatas:
-{
-  "score_before": 40,
-  "score_after": 95,
-  "suggested_name": "Novo título SEO",
-  "suggested_short_description": "<ul>...",
-  "suggested_description": "<p>..."
-}`;
-
-      try {
-        const actualModel = aiModel.startsWith("groq/") ? aiModel.replace("groq/", "") : "llama-3.1-8b-instant";
-        const resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${groqKey}`,
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            model: actualModel,
-            messages: [{ role: "user", content: prompt }],
-            response_format: { type: "json_object" },
-            temperature: 0.7
-          })
-        });
-
-        if (resp.ok) {
-          const groqData = await resp.json();
-          const content = groqData.choices[0].message.content;
-          result = JSON.parse(content);
-        }
-      } catch (err) {
-        console.error("Erro na API externa de IA, caindo para fallback mockado.", err);
-      }
+    if (!magentoUrl || !magentoToken) {
+      throw new Error("Credenciais do Magento não estão configuradas (magento_url ou magento_access_token).");
     }
 
-    return new Response(JSON.stringify(result), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    const mHeaders = { 
+      "Authorization": `Bearer ${magentoToken}`, 
+      "Content-Type": "application/json" 
+    };
+
+    // ACTION 1: LIST STORE VIEWS
+    if (action === "list-store-views") {
+      const res = await fetch(`${magentoUrl}/rest/V1/store/storeViews`, { headers: mHeaders });
+      if (!res.ok) throw new Error("Falha ao buscar store views do Magento");
+      const data = await res.json();
+      return new Response(JSON.stringify(data), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    // ACTION 2: UPDATE PRODUCT SEO
+    if (action === "update-product-seo") {
+      const { productId, storeViewCode, name, short_description, description, meta_description, weight } = body;
+      if (!productId || !storeViewCode) throw new Error("Faltam parâmetros productId ou storeViewCode");
+
+      const payload = {
+        product: {
+          name: name,
+          weight: weight ? Number(weight) : undefined,
+          custom_attributes: [
+            { attribute_code: "short_description", value: short_description || "" },
+            { attribute_code: "description", value: description || "" },
+            { attribute_code: "meta_description", value: meta_description || "" }
+          ]
+        }
+      };
+
+      const res = await fetch(`${magentoUrl}/rest/${storeViewCode}/V1/products/${encodeURIComponent(productId)}`, {
+        method: "PUT",
+        headers: mHeaders,
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`Falha ao atualizar no Magento: ${errText}`);
+      }
+
+      const data = await res.json();
+      return new Response(JSON.stringify(data), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    // ACTION 3: AUDIT RANDOM OR BY SKU
+    if (action === "random-audit" || action === "sku-audit") {
+      let items = [];
+      
+      if (action === "random-audit") {
+        // Random page between 1 and 20, pageSize 25
+        const page = Math.floor(Math.random() * 20) + 1;
+        const res = await fetch(`${magentoUrl}/rest/V1/products?searchCriteria[pageSize]=25&searchCriteria[currentPage]=${page}`, { headers: mHeaders });
+        if (res.ok) {
+          const data = await res.json();
+          items = data.items || [];
+        }
+      } else {
+        // Specific SKUs
+        const skus = (body.skus || []).slice(0, 10).map((s: string) => s.trim()).filter(Boolean).join(',');
+        if (!skus) throw new Error("Nenhum SKU válido fornecido");
+        
+        const res = await fetch(`${magentoUrl}/rest/V1/products?searchCriteria[filter_groups][0][filters][0][field]=sku&searchCriteria[filter_groups][0][filters][0][value]=${skus}&searchCriteria[filter_groups][0][filters][0][condition_type]=in`, { headers: mHeaders });
+        if (res.ok) {
+          const data = await res.json();
+          items = data.items || [];
+        }
+      }
+
+      if (items.length === 0) {
+        return new Response(JSON.stringify({ products: [] }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+
+      const processProduct = async (p: any) => {
+        const sku = p.sku;
+        const name = p.name || "";
+        const shortDesc = extractAttr(p.custom_attributes, "short_description");
+        const desc = extractAttr(p.custom_attributes, "description");
+        const metaDesc = extractAttr(p.custom_attributes, "meta_description");
+        const weight = p.weight || extractAttr(p.custom_attributes, "weight") || "";
+        const l = extractAttr(p.custom_attributes, "ts_dimensions_length");
+        const w = extractAttr(p.custom_attributes, "ts_dimensions_width");
+        const h = extractAttr(p.custom_attributes, "ts_dimensions_height");
+        const dims = `Comp: ${l || '-'}, Larg: ${w || '-'}, Alt: ${h || '-'}, Peso: ${weight || '-'}`;
+
+        let suggested = {
+            suggested_name: name,
+            suggested_short_description: shortDesc,
+            suggested_description: desc,
+            suggested_meta_description: metaDesc,
+            seo_score: 50,
+            seo_diagnosis: "Análise pendente / Falha na IA"
+        };
+
+        if (groqKey) {
+          const prompt = `Você é um Arquiteto Sênior de SEO para E-commerce. 
+Produto: SKU ${sku} - ${name}
+Desc Curta: ${shortDesc}
+Desc Longa: ${desc}
+Meta Desc: ${metaDesc}
+Medidas Correios/Físicas: ${dims}
+
+REGRAS DE OTIMIZAÇÃO:
+1. Melhore o Título (name) com foco em cauda longa e intenção de compra.
+2. Melhore a Descrição Curta com bullet points em HTML (<ul><li>).
+3. Melhore a Descrição Longa com tags semânticas (<p>, <h2>, <strong>).
+4. Se a Descrição Longa atual NÃO mencionar claramente o peso e as medidas reais (Comp/Larg/Alt), você DEVE incluir OBRIGATORIAMENTE essas medidas na nova descrição gerada.
+5. Gere uma Meta Description de até 155 caracteres focada em conversão e CTR.
+
+Retorne APENAS um JSON válido no exato formato abaixo (sem markdown adicional, apenas JSON):
+{
+  "suggested_name": "novo título otimizado",
+  "suggested_short_description": "nova desc curta html",
+  "suggested_description": "nova desc longa html contendo as medidas caso faltem",
+  "suggested_meta_description": "nova meta desc",
+  "seo_score": 95,
+  "seo_diagnosis": "breve diagnóstico de 1 ou 2 frases sobre o que foi feito"
+}`;
+
+          try {
+            const gRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+              method: "POST",
+              headers: { "Authorization": `Bearer ${groqKey}`, "Content-Type": "application/json" },
+              body: JSON.stringify({
+                model: "llama-3.1-8b-instant",
+                messages: [{ role: "user", content: prompt }],
+                response_format: { type: "json_object" },
+                temperature: 0.6
+              })
+            });
+
+            if (gRes.ok) {
+              const gData = await gRes.json();
+              const parsed = JSON.parse(gData.choices[0].message.content);
+              suggested = { ...suggested, ...parsed };
+            }
+          } catch (e) {
+            console.error("Groq error for sku", sku, e);
+          }
+        }
+
+        return {
+          sku,
+          original: { name, short_description: shortDesc, description: desc, meta_description: metaDesc, dimensions: dims, weight },
+          suggested
+        };
+      };
+
+      const results = [];
+      // Batch process 5 at a time to avoid rate limits / timeouts
+      const chunks = chunkArray(items, 5);
+      for (const chunk of chunks) {
+        const chunkResults = await Promise.all(chunk.map(processProduct));
+        results.push(...chunkResults);
+      }
+
+      return new Response(JSON.stringify({ products: results }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    throw new Error("Action desconhecida: " + action);
+
   } catch (error: any) {
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 400,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return new Response(JSON.stringify({ error: error.message }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   }
 });
