@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from "react"
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
 import { format, startOfMonth, endOfMonth } from "date-fns";
-import AppSidebar from "@/components/AppSidebar";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { supabase } from "@/integrations/supabase/client";
@@ -613,258 +612,255 @@ const RelatoriosPage = () => {
   }, [accessReady, user, tablePagedValidationKey]);
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
-        <AnimatedPage>
-          <DashboardHeader title="Dashboard & Relatórios" subtitle="Visão geral e relatórios de vendas" />
+    <div className="p-3 sm:p-6 lg:p-8">
+      <AnimatedPage>
+        <DashboardHeader title="Dashboard & Relatórios" subtitle="Visão geral e relatórios de vendas" />
 
-          <div className="flex flex-wrap items-center gap-4 mb-6">
-            <div className="flex items-center gap-2">
-              <CalendarIcon className="w-4 h-4 text-muted-foreground" />
-              <Input type="date" value={format(dateFrom, "yyyy-MM-dd")} onChange={e => setDateFrom(new Date(e.target.value))} className="w-36 text-sm h-9" />
-              <span className="text-muted-foreground">até</span>
-              <Input type="date" value={format(dateTo, "yyyy-MM-dd")} onChange={e => setDateTo(new Date(e.target.value))} className="w-36 text-sm h-9" />
+        <div className="flex flex-wrap items-center gap-4 mb-6">
+          <div className="flex items-center gap-2">
+            <CalendarIcon className="w-4 h-4 text-muted-foreground" />
+            <Input type="date" value={format(dateFrom, "yyyy-MM-dd")} onChange={e => setDateFrom(new Date(e.target.value))} className="w-36 text-sm h-9" />
+            <span className="text-muted-foreground">até</span>
+            <Input type="date" value={format(dateTo, "yyyy-MM-dd")} onChange={e => setDateTo(new Date(e.target.value))} className="w-36 text-sm h-9" />
+          </div>
+
+          <Select value={filterStatus} onValueChange={setFilterStatus}>
+            <SelectTrigger className="w-[160px] h-9">
+              <SelectValue placeholder="Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos os Status</SelectItem>
+              {allStatuses.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+            </SelectContent>
+          </Select>
+
+          <Select value={filterVendedora} onValueChange={setFilterVendedora}>
+            <SelectTrigger className="w-[180px] h-9">
+              <SelectValue placeholder="Vendedora" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todas as Vendedoras</SelectItem>
+              {activeVendedoras.map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}
+            </SelectContent>
+          </Select>
+
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input 
+              value={searchTerm} 
+              onChange={e => setSearchTerm(e.target.value)} 
+              placeholder="Buscar por cliente, NF, SKU..." 
+              className="pl-9 h-9"
+            />
+          </div>
+          
+          <Button onClick={() => loadAllData(true)} variant="outline" size="sm" className="h-9 gap-2">
+            <RefreshCw className="w-4 h-4" />
+            Atualizar
+          </Button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+          <GlowCard color="primary">
+            <div className="flex justify-between items-start">
+              <div>
+                <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Faturado</p>
+                <p className="text-2xl font-bold mt-1 text-primary">{formatCurrency(totalFaturada)}</p>
+              </div>
+              <div className="p-2 bg-primary/10 rounded-lg"><DollarSign className="w-5 h-5 text-primary" /></div>
             </div>
-
-            <Select value={filterStatus} onValueChange={setFilterStatus}>
-              <SelectTrigger className="w-[160px] h-9">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todos os Status</SelectItem>
-                {allStatuses.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-              </SelectContent>
-            </Select>
-
-            <Select value={filterVendedora} onValueChange={setFilterVendedora}>
-              <SelectTrigger className="w-[180px] h-9">
-                <SelectValue placeholder="Vendedora" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todas as Vendedoras</SelectItem>
-                {activeVendedoras.map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}
-              </SelectContent>
-            </Select>
-
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <Input 
-                value={searchTerm} 
-                onChange={e => setSearchTerm(e.target.value)} 
-                placeholder="Buscar por cliente, NF, SKU..." 
-                className="pl-9 h-9"
-              />
+          </GlowCard>
+          <GlowCard color="destructive">
+            <div className="flex justify-between items-start">
+              <div>
+                <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Cancelado</p>
+                <p className="text-2xl font-bold mt-1 text-destructive">{formatCurrency(totalCancelada)}</p>
+              </div>
+              <div className="p-2 bg-destructive/10 rounded-lg"><XCircle className="w-5 h-5 text-destructive" /></div>
             </div>
+          </GlowCard>
+          <GlowCard color="accent">
+            <div className="flex justify-between items-start">
+              <div>
+                <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Devoluções</p>
+                <p className="text-2xl font-bold mt-1 text-accent">{formatCurrency(totalDevolvida)}</p>
+              </div>
+              <div className="p-2 bg-accent/10 rounded-lg"><RotateCcw className="w-5 h-5 text-accent" /></div>
+            </div>
+          </GlowCard>
+          <GlowCard>
+            <div className="flex justify-between items-start">
+              <div>
+                <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Pedidos</p>
+                <p className="text-2xl font-bold mt-1 text-foreground">{numClientes}</p>
+              </div>
+              <div className="p-2 bg-secondary rounded-lg"><ShoppingCart className="w-5 h-5 text-muted-foreground" /></div>
+            </div>
+          </GlowCard>
+        </div>
+
+        <div className="mt-8">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-bold flex items-center gap-2">
+              <FileText className="w-5 h-5 text-primary" />
+              Pedidos e Notas Fiscais
+            </h2>
             
-            <Button onClick={() => loadAllData(true)} variant="outline" size="sm" className="h-9 gap-2">
-              <RefreshCw className="w-4 h-4" />
-              Atualizar
-            </Button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-            <GlowCard color="primary">
-              <div className="flex justify-between items-start">
-                <div>
-                  <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Faturado</p>
-                  <p className="text-2xl font-bold mt-1 text-primary">{formatCurrency(totalFaturada)}</p>
-                </div>
-                <div className="p-2 bg-primary/10 rounded-lg"><DollarSign className="w-5 h-5 text-primary" /></div>
+            <div className="flex gap-2">
+              <div className="relative">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <Input 
+                  value={tableSearch} 
+                  onChange={e => { setTableSearch(e.target.value); setTablePage(0); }} 
+                  placeholder="Buscar na tabela..." 
+                  className="pl-9 h-9 w-64 text-sm"
+                />
               </div>
-            </GlowCard>
-            <GlowCard color="destructive">
-              <div className="flex justify-between items-start">
-                <div>
-                  <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Cancelado</p>
-                  <p className="text-2xl font-bold mt-1 text-destructive">{formatCurrency(totalCancelada)}</p>
-                </div>
-                <div className="p-2 bg-destructive/10 rounded-lg"><XCircle className="w-5 h-5 text-destructive" /></div>
-              </div>
-            </GlowCard>
-            <GlowCard color="accent">
-              <div className="flex justify-between items-start">
-                <div>
-                  <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Devoluções</p>
-                  <p className="text-2xl font-bold mt-1 text-accent">{formatCurrency(totalDevolvida)}</p>
-                </div>
-                <div className="p-2 bg-accent/10 rounded-lg"><RotateCcw className="w-5 h-5 text-accent" /></div>
-              </div>
-            </GlowCard>
-            <GlowCard>
-              <div className="flex justify-between items-start">
-                <div>
-                  <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Pedidos</p>
-                  <p className="text-2xl font-bold mt-1 text-foreground">{numClientes}</p>
-                </div>
-                <div className="p-2 bg-secondary rounded-lg"><ShoppingCart className="w-5 h-5 text-muted-foreground" /></div>
-              </div>
-            </GlowCard>
-          </div>
-
-          <div className="mt-8">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold flex items-center gap-2">
-                <FileText className="w-5 h-5 text-primary" />
-                Pedidos e Notas Fiscais
-              </h2>
-              
-              <div className="flex gap-2">
-                <div className="relative">
-                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                  <Input 
-                    value={tableSearch} 
-                    onChange={e => { setTableSearch(e.target.value); setTablePage(0); }} 
-                    placeholder="Buscar na tabela..." 
-                    className="pl-9 h-9 w-64 text-sm"
-                  />
-                </div>
-                <Select value={validationTab} onValueChange={(v: any) => { setValidationTab(v); setTablePage(0); }}>
-                  <SelectTrigger className="w-[180px] h-9">
-                    <SelectValue placeholder="Validação" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Todos os Pedidos</SelectItem>
-                    <SelectItem value="pending">Pendentes de Validação</SelectItem>
-                    <SelectItem value="validated">Validados</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              <Select value={validationTab} onValueChange={(v: any) => { setValidationTab(v); setTablePage(0); }}>
+                <SelectTrigger className="w-[180px] h-9">
+                  <SelectValue placeholder="Validação" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos os Pedidos</SelectItem>
+                  <SelectItem value="pending">Pendentes de Validação</SelectItem>
+                  <SelectItem value="validated">Validados</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
+          </div>
 
-            <div className="rounded-xl border border-border bg-card overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="bg-secondary/50 border-b border-border">
+          <div className="rounded-xl border border-border bg-card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-secondary/50 border-b border-border">
+                  <tr>
+                    <th className="text-left px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">Data/Hora</th>
+                    <th className="text-left px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">NF / Pedido</th>
+                    <th className="text-left px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">Magento</th>
+                    <th className="text-left px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">Vendedora</th>
+                    <th className="text-left px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">Cliente</th>
+                    <th className="text-left px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">Status</th>
+                    <th className="text-right px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">Total</th>
+                    <th className="text-center px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">Validação</th>
+                    <th className="text-center px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">Ações</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tablePaged.length === 0 ? (
                     <tr>
-                      <th className="text-left px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">Data/Hora</th>
-                      <th className="text-left px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">NF / Pedido</th>
-                      <th className="text-left px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">Magento</th>
-                      <th className="text-left px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">Vendedora</th>
-                      <th className="text-left px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">Cliente</th>
-                      <th className="text-left px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">Status</th>
-                      <th className="text-right px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">Total</th>
-                      <th className="text-center px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">Validação</th>
-                      <th className="text-center px-4 py-3 font-mono text-[10px] uppercase text-muted-foreground">Ações</th>
+                      <td colSpan={9} className="px-4 py-8 text-center text-muted-foreground italic">
+                        Nenhum pedido encontrado.
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {tablePaged.length === 0 ? (
-                      <tr>
-                        <td colSpan={9} className="px-4 py-8 text-center text-muted-foreground italic">
-                          Nenhum pedido encontrado.
+                  ) : tablePaged.map((row: any) => {
+                    const reqParc = (row.requisicao_parceiro || "").toString().trim();
+                    const mInfo = reqParc ? magentoInfo.get(reqParc) : undefined;
+                    const isTeleVendas = (row.categoria || "").toString().trim().toLowerCase() === "tele vendas";
+                    const pulledFromMagento = isTeleVendas && !!reqParc && !!row.vendedora && row.vendedora.trim().toUpperCase() !== "HF";
+                    const hasCoupon = isTeleVendas && !!mInfo?.coupon_code;
+                    const hasNote = isTeleVendas && !!mInfo?.customer_note;
+                    
+                    const needsValidation = pulledFromMagento || hasCoupon || hasNote;
+                    const key = (row.numero_pedido ?? "").toString().trim();
+                    const validation = key ? validations.get(key) : undefined;
+                    const isValidated = !!validation;
+
+                    return (
+                      <tr key={row.id || row.numero_pedido} className={cn("border-b border-border/50 hover:bg-secondary/30", needsValidation && !isValidated ? "bg-yellow-500/5 hover:bg-yellow-500/10" : "")}>
+                        <td className="px-4 py-2 font-mono text-muted-foreground whitespace-nowrap">
+                          {row.data_pedido ? format(new Date(row.data_pedido), "dd/MM/yyyy") : "—"}
+                        </td>
+                        <td className="px-4 py-2 font-mono text-primary font-bold">{row.numero_pedido || "—"}</td>
+                        <td className="px-4 py-2 font-mono text-accent">
+                          {row.requisicao_parceiro || "—"}
+                          {mInfo?.coupon_code && (
+                            <span className="ml-2 px-1.5 py-0.5 rounded text-[9px] bg-green-500/10 text-green-500 border border-green-500/20" title={`Cupom: ${mInfo.coupon_code}`}>
+                              Cupom
+                            </span>
+                          )}
+                          {mInfo?.customer_note && (
+                            <span className="ml-1 px-1.5 py-0.5 rounded text-[9px] bg-blue-500/10 text-blue-500 border border-blue-500/20" title="Possui observação do cliente">
+                              Obs
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2">
+                          <span className={cn(pulledFromMagento && "text-yellow-600 dark:text-yellow-400 font-bold")}>
+                            {row.vendedora || "—"}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2 truncate max-w-[200px]" title={row.nome_cliente || row.cliente}>
+                          {row.nome_cliente || row.cliente || "—"}
+                        </td>
+                        <td className="px-4 py-2">
+                          <span className="text-xs">{row.status || "—"}</span>
+                        </td>
+                        <td className="px-4 py-2 text-right font-mono font-bold">
+                          {formatCurrencyShort(row.valor_sem_frete ?? row.valor_total ?? 0)}
+                        </td>
+                        <td className="px-4 py-2 text-center">
+                          {isValidated ? (
+                            <div className="flex flex-col items-center">
+                              <CheckCircle className="w-4 h-4 text-emerald-500 mb-0.5" />
+                              <span className="text-[9px] text-muted-foreground truncate w-20" title={validation.by_name || validation.by_email || ""}>
+                                {validation.by_name?.split(" ")[0] || "Validado"}
+                              </span>
+                            </div>
+                          ) : needsValidation ? (
+                            <Button 
+                              variant="outline" 
+                              size="sm" 
+                              className="h-7 text-[10px] bg-yellow-500/10 text-yellow-600 border-yellow-500/30 hover:bg-yellow-500/20"
+                              onClick={() => handleValidate(key)}
+                            >
+                              Validar
+                            </Button>
+                          ) : (
+                            <span className="text-[10px] text-muted-foreground">—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2 text-center">
+                          <Button variant="ghost" size="sm" onClick={() => setSaleDetail(row)}>
+                            Detalhes
+                          </Button>
                         </td>
                       </tr>
-                    ) : tablePaged.map((row: any) => {
-                      const reqParc = (row.requisicao_parceiro || "").toString().trim();
-                      const mInfo = reqParc ? magentoInfo.get(reqParc) : undefined;
-                      const isTeleVendas = (row.categoria || "").toString().trim().toLowerCase() === "tele vendas";
-                      const pulledFromMagento = isTeleVendas && !!reqParc && !!row.vendedora && row.vendedora.trim().toUpperCase() !== "HF";
-                      const hasCoupon = isTeleVendas && !!mInfo?.coupon_code;
-                      const hasNote = isTeleVendas && !!mInfo?.customer_note;
-                      
-                      const needsValidation = pulledFromMagento || hasCoupon || hasNote;
-                      const key = (row.numero_pedido ?? "").toString().trim();
-                      const validation = key ? validations.get(key) : undefined;
-                      const isValidated = !!validation;
-
-                      return (
-                        <tr key={row.id || row.numero_pedido} className={cn("border-b border-border/50 hover:bg-secondary/30", needsValidation && !isValidated ? "bg-yellow-500/5 hover:bg-yellow-500/10" : "")}>
-                          <td className="px-4 py-2 font-mono text-muted-foreground whitespace-nowrap">
-                            {row.data_pedido ? format(new Date(row.data_pedido), "dd/MM/yyyy") : "—"}
-                          </td>
-                          <td className="px-4 py-2 font-mono text-primary font-bold">{row.numero_pedido || "—"}</td>
-                          <td className="px-4 py-2 font-mono text-accent">
-                            {row.requisicao_parceiro || "—"}
-                            {mInfo?.coupon_code && (
-                              <span className="ml-2 px-1.5 py-0.5 rounded text-[9px] bg-green-500/10 text-green-500 border border-green-500/20" title={`Cupom: ${mInfo.coupon_code}`}>
-                                Cupom
-                              </span>
-                            )}
-                            {mInfo?.customer_note && (
-                              <span className="ml-1 px-1.5 py-0.5 rounded text-[9px] bg-blue-500/10 text-blue-500 border border-blue-500/20" title="Possui observação do cliente">
-                                Obs
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-4 py-2">
-                            <span className={cn(pulledFromMagento && "text-yellow-600 dark:text-yellow-400 font-bold")}>
-                              {row.vendedora || "—"}
-                            </span>
-                          </td>
-                          <td className="px-4 py-2 truncate max-w-[200px]" title={row.nome_cliente || row.cliente}>
-                            {row.nome_cliente || row.cliente || "—"}
-                          </td>
-                          <td className="px-4 py-2">
-                            <span className="text-xs">{row.status || "—"}</span>
-                          </td>
-                          <td className="px-4 py-2 text-right font-mono font-bold">
-                            {formatCurrencyShort(row.valor_sem_frete ?? row.valor_total ?? 0)}
-                          </td>
-                          <td className="px-4 py-2 text-center">
-                            {isValidated ? (
-                              <div className="flex flex-col items-center">
-                                <CheckCircle className="w-4 h-4 text-emerald-500 mb-0.5" />
-                                <span className="text-[9px] text-muted-foreground truncate w-20" title={validation.by_name || validation.by_email || ""}>
-                                  {validation.by_name?.split(" ")[0] || "Validado"}
-                                </span>
-                              </div>
-                            ) : needsValidation ? (
-                              <Button 
-                                variant="outline" 
-                                size="sm" 
-                                className="h-7 text-[10px] bg-yellow-500/10 text-yellow-600 border-yellow-500/30 hover:bg-yellow-500/20"
-                                onClick={() => handleValidate(key)}
-                              >
-                                Validar
-                              </Button>
-                            ) : (
-                              <span className="text-[10px] text-muted-foreground">—</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-2 text-center">
-                            <Button variant="ghost" size="sm" onClick={() => setSaleDetail(row)}>
-                              Detalhes
-                            </Button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {tableTotalPages > 1 && (
-                <div className="flex items-center justify-between p-4 border-t border-border bg-secondary/20">
-                  <span className="text-xs font-mono text-muted-foreground">
-                    Página {tablePage + 1} de {tableTotalPages} ({tableFiltered.length} registros)
-                  </span>
-                  <div className="flex gap-2">
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      onClick={() => setTablePage(p => Math.max(0, p - 1))}
-                      disabled={tablePage === 0}
-                    >
-                      Anterior
-                    </Button>
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      onClick={() => setTablePage(p => Math.min(tableTotalPages - 1, p + 1))}
-                      disabled={tablePage >= tableTotalPages - 1}
-                    >
-                      Próxima
-                    </Button>
-                  </div>
-                </div>
-              )}
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          </div>
 
-          <SaleDetailDialog sale={saleDetail} onClose={() => setSaleDetail(null)} />
-        </AnimatedPage>
-      </main>
+            {tableTotalPages > 1 && (
+              <div className="flex items-center justify-between p-4 border-t border-border bg-secondary/20">
+                <span className="text-xs font-mono text-muted-foreground">
+                  Página {tablePage + 1} de {tableTotalPages} ({tableFiltered.length} registros)
+                </span>
+                <div className="flex gap-2">
+                  <Button 
+                    variant="outline" 
+                    size="sm" 
+                    onClick={() => setTablePage(p => Math.max(0, p - 1))}
+                    disabled={tablePage === 0}
+                  >
+                    Anterior
+                  </Button>
+                  <Button 
+                    variant="outline" 
+                    size="sm" 
+                    onClick={() => setTablePage(p => Math.min(tableTotalPages - 1, p + 1))}
+                    disabled={tablePage >= tableTotalPages - 1}
+                  >
+                    Próxima
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <SaleDetailDialog sale={saleDetail} onClose={() => setSaleDetail(null)} />
+      </AnimatedPage>
     </div>
   );
 };
