@@ -2,7 +2,7 @@
 // catalog-ai: PIM + SEO com IA
 // Actions: list | generate | preview | bulk-update
 // ============================================
-import { createClient } from "@supabase/supabase-js";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -34,6 +34,38 @@ async function getMagentoAuth(cfg: any) {
     return { url, headers, mode: "admin_token" };
   }
   throw new Error("Nenhuma credencial Magento válida");
+}
+
+async function getAdminHeaders(cfg: any): Promise<Record<string, string> | null> {
+  if (!cfg.magento_username || !cfg.magento_password) return null;
+  const base = cfg.magento_url.trim().replace(/\/+$/, "") + "/rest";
+  const resp = await fetch(`${base}/V1/integration/admin/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: cfg.magento_username, password: cfg.magento_password }),
+  });
+  if (!resp.ok) return null;
+  const token = await resp.json();
+  return { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
+}
+
+// Faz a requisição e, em caso de 401/403, tenta novamente com token de admin
+function makeFetcher(cfg: any, headers: Record<string, string>) {
+  let adminHeaders: Record<string, string> | null = null;
+  let adminTried = false;
+  return async function magentoFetch(input: string, init: RequestInit = {}): Promise<Response> {
+    let resp = await fetch(input, { ...init, headers: adminHeaders || headers });
+    if ((resp.status === 401 || resp.status === 403) && !adminHeaders) {
+      if (!adminTried) {
+        adminTried = true;
+        adminHeaders = await getAdminHeaders(cfg);
+      }
+      if (adminHeaders) {
+        resp = await fetch(input, { ...init, headers: adminHeaders });
+      }
+    }
+    return resp;
+  };
 }
 
 async function getAiConfig(supabase: any) {
@@ -129,12 +161,13 @@ Deno.serve(async (req: Request) => {
     if (!cfg.magento_url) throw new Error("Magento URL não configurada");
 
     const { url, headers } = await getMagentoAuth(cfg);
+    const magentoFetch = makeFetcher(cfg, headers);
     const ai = await getAiConfig(supabase);
 
     // ─── LIST ───
     if (action === "list") {
       const listUrl = `${url}/V1/products?searchCriteria[pageSize]=${pageSize}&searchCriteria[currentPage]=${currentPage}`;
-      const resp = await fetch(listUrl, { headers });
+      const resp = await magentoFetch(listUrl);
       if (!resp.ok) throw new Error(`Magento products ${resp.status}: ${await resp.text()}`);
       const data = await resp.json();
 
@@ -164,8 +197,16 @@ Deno.serve(async (req: Request) => {
 
     // ─── PREVIEW (gerar IA para 1 produto) ───
     if (action === "preview" && sku) {
-      const resp = await fetch(`${url}/V1/products/${encodeURIComponent(sku)}`, { headers });
-      if (!resp.ok) throw new Error(`Magento product ${resp.status}`);
+      const resp = await magentoFetch(`${url}/V1/products/${encodeURIComponent(sku)}`);
+      if (!resp.ok) {
+        const detail = await resp.text().catch(() => "");
+        if (resp.status === 401 || resp.status === 403) {
+          throw new Error(
+            "Sem permissão no Magento para ler produtos (Magento_Catalog::products). Configure usuário/senha de admin ou libere o recurso no token de integração.",
+          );
+        }
+        throw new Error(`Magento product ${resp.status}: ${detail.substring(0, 200)}`);
+      }
       const p = await resp.json();
       const ca: Record<string, string> = {};
       (p.custom_attributes || []).forEach((a: any) => { ca[a.attribute_code] = a.value; });
@@ -204,9 +245,8 @@ Deno.serve(async (req: Request) => {
               ],
             },
           };
-          const putResp = await fetch(`${url}/V1/products/${encodeURIComponent(sku)}`, {
+          const putResp = await magentoFetch(`${url}/V1/products/${encodeURIComponent(sku)}`, {
             method: "PUT",
-            headers,
             body: JSON.stringify(payload),
           });
           if (!putResp.ok) {
