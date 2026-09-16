@@ -167,7 +167,7 @@ Deno.serve(async (req: Request) => {
     // ─── LIST ───
     if (action === "list") {
       const listUrl = `${url}/V1/products?searchCriteria[pageSize]=${pageSize}&searchCriteria[currentPage]=${currentPage}`;
-      const resp = await fetch(listUrl, { headers });
+      const resp = await magentoFetch(listUrl);
       if (!resp.ok) throw new Error(`Magento products ${resp.status}: ${await resp.text()}`);
       const data = await resp.json();
 
