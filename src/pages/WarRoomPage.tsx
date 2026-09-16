@@ -438,8 +438,9 @@ const WarRoomPage = () => {
   const [commissionRates, setCommissionRates] = useState<Array<{ vendedor: string; canal: string; percentual: number; pct_start: number; pct_media: number; pct_top: number; pct_bonus: number }>>([]);
   const [freightProfit, setFreightProfit] = useState<{ receita: number; custo: number }>({ receita: 0, custo: 0 });
 
-  const [rankingYear, setRankingYear] = useState(now.getFullYear());
-  const [rankingMonth, setRankingMonth] = useState(7);
+  // Ranking/Metas seguem sempre o mês selecionado no filtro principal
+  const rankingYear = filterMode === "month" ? selectedYear : customFrom.getFullYear();
+  const rankingMonth = filterMode === "month" ? selectedMonth : customFrom.getMonth();
   const [rankingGoals, setRankingGoals] = useState<Array<{ vendedor: string; meta_valor: number; meta_semanal: number; bonus_semanal: number; canal: string }>>([]);
 
   // Magento BI States
