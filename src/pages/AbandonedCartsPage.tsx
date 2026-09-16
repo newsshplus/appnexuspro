@@ -118,7 +118,8 @@ const AbandonedCartsPage = () => {
       const { data } = await supabase.from("whatsapp_inboxes").select("id, name, instance_name").eq("status", "connected");
       if (data) {
         setInboxes(data);
-        if (data.length > 0) setSelectedInboxId(data[0].id);
+        const first = data[0];
+        if (first) setSelectedInboxId(first.id);
       }
     };
     loadInboxes();
@@ -749,7 +750,7 @@ const AbandonedCartsPage = () => {
                     const shippingAlert = shipping > (subtotal * 0.2) && shipping > 0;
                     const highTicket = calculatedTotal > 2000;
 
-                    const hasCoupon = cart.items?.some((i: any) => i.applied_rule_ids) || false; // Mocking coupon detection
+                    const hasCoupon = cart.items?.some((i: any) => i.applied_rule_ids) || false;
 
                     return (
                       <AnimatedCard key={cart.id} delay={index * 0.05} hover={false} className="border border-border bg-card overflow-hidden">
