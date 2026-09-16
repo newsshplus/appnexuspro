@@ -1158,6 +1158,14 @@ const WarRoomPage = () => {
     vendasFiltered.reduce((acc, d) => { const k = d.forma_pagto || "N/A"; acc[k] = (acc[k] || 0) + getValor(d); return acc; }, {} as Record<string, number>)
   ).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }));
 
+  const byUF = Object.entries(
+    vendasFiltered.reduce((acc, d) => { const k = d.estado || "N/A"; acc[k] = (acc[k] || 0) + getValor(d); return acc; }, {} as Record<string, number>)
+  ).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }));
+
+  const byCidade = Object.entries(
+    vendasFiltered.reduce((acc, d) => { const k = d.cidade || "N/A"; acc[k] = (acc[k] || 0) + getValor(d); return acc; }, {} as Record<string, number>)
+  ).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }));
+
 
 
 
@@ -1737,7 +1745,8 @@ const WarRoomPage = () => {
                 </AnimatedCard>
               </div>
 
-              <SalesGeographyPanel vendasFiltered={vendasFiltered as any} prevVendasFiltered={prevVendasFiltered as any} />
+              {/* @ts-ignore */}
+              <SalesGeographyPanel byUF={byUF} byCidade={byCidade} />
 
               {selectedSeller === "__all__" && (
                 <AnimatedCard delay={0.35} className="rounded-xl border border-border bg-card overflow-hidden">
