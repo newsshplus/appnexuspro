@@ -1,12 +1,12 @@
 import { Suspense } from "react";
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
+import { BrowserRouter, Route, Routes, Navigate, Outlet } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-import { AuthProvider } from "@/hooks/useAuth";
+import { AuthProvider, useAuth } from "@/hooks/useAuth";
 import { ThemeProvider } from "@/hooks/useTheme";
 import { I18nProvider } from "@/contexts/I18nContext";
 import { DataProvider } from "@/contexts/DataContext";
@@ -27,6 +27,7 @@ import OperacoesHub from "./pages/hubs/OperacoesHub";
 import IAHub from "./pages/hubs/IAHub";
 import ContaHub from "./pages/hubs/ContaHub";
 
+
 const FiscalPage = lazy(() => import("./pages/FiscalPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 const CustomLinkPage = lazy(() => import("./pages/CustomLinkPage"));
@@ -40,9 +41,14 @@ const AuditToolsPage = lazy(() => import("./pages/AuditToolsPage"));
 const ModuleCardPreview = lazy(() => import("./pages/dev/ModuleCardPreview"));
 const EcommerceNavPreview = lazy(() => import("./pages/dev/EcommerceNavPreview"));
 
+
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      // Cache agressivo: dados permanecem "frescos" por 30min e vivos por 2h.
+      // Isso evita refetch ao trocar de tela — só busca novamente após 30min,
+      // ao clicar em "Atualizar Tudo" ou ao invalidar manualmente.
       staleTime: 30 * 60 * 1000,
       gcTime: 2 * 60 * 60 * 1000,
       refetchOnWindowFocus: false,
@@ -52,6 +58,21 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!user) return <Navigate to="/login" replace />;
+  return <>{children}</>;
+};
 
 const ActivityLogger = ({ children }: { children: React.ReactNode }) => {
   useActivityLog();
@@ -66,15 +87,16 @@ const RouteLoader = () => (
 
 const AppRoutes = () => (
   <ActivityLogger>
+    
     <Suspense fallback={<RouteLoader />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
 
-        {/* Todas as rotas protegidas sob o mesmo layout para evitar duplicidade de Sidebar */}
+        {/* All protected routes with sidebar */}
         <Route element={<ProtectedLayout />}>
           <Route path="/" element={<WarRoomPage />} />
           <Route path="/war-room" element={<WarRoomPage />} />
-          
+
           {/* Hubs */}
           <Route path="/vendas" element={<VendasHub />} />
           <Route path="/fiscal" element={<FiscalPage />} />
@@ -85,7 +107,6 @@ const AppRoutes = () => (
 
           <Route path="/admin" element={<AdminPage />} />
           <Route path="/link/:linkId" element={<CustomLinkPage />} />
-          
           <Route path="/ai-insights" element={<AIInsightsPage />} />
           <Route path="/whatsapp" element={<WhatsAppPage />} />
           <Route path="/whatsapp-inbox" element={<WhatsAppInboxPage />} />
@@ -133,11 +154,14 @@ const AppRoutes = () => (
         {/* Legacy redirects → WarRoom */}
         <Route path="/analytics"           element={<Navigate to="/" replace />} />
 
+
+
         <Route path="*" element={<NotFound />} />
       </Routes>
     </Suspense>
     <HelpFab />
   </ActivityLogger>
+
 );
 
 const App = () => (
