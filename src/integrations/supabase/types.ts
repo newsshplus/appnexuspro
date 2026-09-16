@@ -1553,6 +1553,8 @@ export type Database = {
         Row: {
           cliente_cpf_cnpj: string | null
           cliente_email: string | null
+          cliente_nome: string | null
+          cliente_telefone: string | null
           created_at: string | null
           id: number
           itens: Json
@@ -1565,6 +1567,8 @@ export type Database = {
         Insert: {
           cliente_cpf_cnpj?: string | null
           cliente_email?: string | null
+          cliente_nome?: string | null
+          cliente_telefone?: string | null
           created_at?: string | null
           id: number
           itens: Json
@@ -1577,6 +1581,8 @@ export type Database = {
         Update: {
           cliente_cpf_cnpj?: string | null
           cliente_email?: string | null
+          cliente_nome?: string | null
+          cliente_telefone?: string | null
           created_at?: string | null
           id?: number
           itens?: Json
@@ -2365,6 +2371,8 @@ export type Database = {
       whatsapp_messages: {
         Row: {
           content: string | null
+          context_id: string | null
+          context_type: string | null
           conversation_id: string
           created_at: string | null
           direction: string
@@ -2378,6 +2386,8 @@ export type Database = {
         }
         Insert: {
           content?: string | null
+          context_id?: string | null
+          context_type?: string | null
           conversation_id: string
           created_at?: string | null
           direction: string
@@ -2391,6 +2401,8 @@ export type Database = {
         }
         Update: {
           content?: string | null
+          context_id?: string | null
+          context_type?: string | null
           conversation_id?: string
           created_at?: string | null
           direction?: string
