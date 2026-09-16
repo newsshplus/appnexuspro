@@ -14,72 +14,138 @@ export type Database = {
   }
   public: {
     Tables: {
+      abandoned_cart_triggers: {
+        Row: {
+          created_at: string
+          delay_minutes: number
+          id: string
+          is_active: boolean
+          message_template: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          delay_minutes?: number
+          id?: string
+          is_active?: boolean
+          message_template: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          delay_minutes?: number
+          id?: string
+          is_active?: boolean
+          message_template?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       abandoned_carts: {
         Row: {
           assigned_seller_id: string | null
+          billing_address: Json | null
+          cart_created_at: string | null
           checkout_step: string | null
+          coupon_code: string | null
           customer_email: string | null
+          customer_group_id: number | null
           customer_name: string | null
+          discount_amount: number | null
           id: string
+          is_guest: boolean | null
           is_returning: boolean | null
           items: Json | null
           items_count: number | null
+          last_synced_at: string | null
           magento_customer_id: string | null
           magento_order_id: string | null
           magento_quote_id: string
+          magento_store_id: number | null
           order_status: string | null
+          payment_method: string | null
           phone: string | null
           recovered_at: string | null
           recovered_value: number | null
           recovery_email_sent_at: string | null
           recovery_status: string | null
+          shipping_address: Json | null
+          shipping_method: string | null
           source_type: string | null
+          store_id: number | null
+          subtotal: number | null
           synced_at: string | null
           total_value: number | null
           updated_at: string | null
         }
         Insert: {
           assigned_seller_id?: string | null
+          billing_address?: Json | null
+          cart_created_at?: string | null
           checkout_step?: string | null
+          coupon_code?: string | null
           customer_email?: string | null
+          customer_group_id?: number | null
           customer_name?: string | null
+          discount_amount?: number | null
           id?: string
+          is_guest?: boolean | null
           is_returning?: boolean | null
           items?: Json | null
           items_count?: number | null
+          last_synced_at?: string | null
           magento_customer_id?: string | null
           magento_order_id?: string | null
           magento_quote_id: string
+          magento_store_id?: number | null
           order_status?: string | null
+          payment_method?: string | null
           phone?: string | null
           recovered_at?: string | null
           recovered_value?: number | null
           recovery_email_sent_at?: string | null
           recovery_status?: string | null
+          shipping_address?: Json | null
+          shipping_method?: string | null
           source_type?: string | null
+          store_id?: number | null
+          subtotal?: number | null
           synced_at?: string | null
           total_value?: number | null
           updated_at?: string | null
         }
         Update: {
           assigned_seller_id?: string | null
+          billing_address?: Json | null
+          cart_created_at?: string | null
           checkout_step?: string | null
+          coupon_code?: string | null
           customer_email?: string | null
+          customer_group_id?: number | null
           customer_name?: string | null
+          discount_amount?: number | null
           id?: string
+          is_guest?: boolean | null
           is_returning?: boolean | null
           items?: Json | null
           items_count?: number | null
+          last_synced_at?: string | null
           magento_customer_id?: string | null
           magento_order_id?: string | null
           magento_quote_id?: string
+          magento_store_id?: number | null
           order_status?: string | null
+          payment_method?: string | null
           phone?: string | null
           recovered_at?: string | null
           recovered_value?: number | null
           recovery_email_sent_at?: string | null
           recovery_status?: string | null
+          shipping_address?: Json | null
+          shipping_method?: string | null
           source_type?: string | null
+          store_id?: number | null
+          subtotal?: number | null
           synced_at?: string | null
           total_value?: number | null
           updated_at?: string | null
@@ -544,6 +610,81 @@ export type Database = {
         }
         Relationships: []
       }
+      crm_customers: {
+        Row: {
+          addresses: Json | null
+          created_at: string
+          date_of_birth: string | null
+          default_billing_address_id: string | null
+          default_shipping_address_id: string | null
+          email: string | null
+          first_name: string | null
+          gender: number | null
+          id: string
+          last_name: string | null
+          last_synced_at: string | null
+          magento_customer_id: string | null
+          magento_group_id: number | null
+          magento_store_id: number | null
+          magento_website_id: number | null
+          phone: string | null
+          sync_direction: string | null
+          sync_status: string | null
+          tax_vat: string | null
+          updated_at: string
+          user_id: string | null
+          whatsapp_phone: string | null
+        }
+        Insert: {
+          addresses?: Json | null
+          created_at?: string
+          date_of_birth?: string | null
+          default_billing_address_id?: string | null
+          default_shipping_address_id?: string | null
+          email?: string | null
+          first_name?: string | null
+          gender?: number | null
+          id?: string
+          last_name?: string | null
+          last_synced_at?: string | null
+          magento_customer_id?: string | null
+          magento_group_id?: number | null
+          magento_store_id?: number | null
+          magento_website_id?: number | null
+          phone?: string | null
+          sync_direction?: string | null
+          sync_status?: string | null
+          tax_vat?: string | null
+          updated_at?: string
+          user_id?: string | null
+          whatsapp_phone?: string | null
+        }
+        Update: {
+          addresses?: Json | null
+          created_at?: string
+          date_of_birth?: string | null
+          default_billing_address_id?: string | null
+          default_shipping_address_id?: string | null
+          email?: string | null
+          first_name?: string | null
+          gender?: number | null
+          id?: string
+          last_name?: string | null
+          last_synced_at?: string | null
+          magento_customer_id?: string | null
+          magento_group_id?: number | null
+          magento_store_id?: number | null
+          magento_website_id?: number | null
+          phone?: string | null
+          sync_direction?: string | null
+          sync_status?: string | null
+          tax_vat?: string | null
+          updated_at?: string
+          user_id?: string | null
+          whatsapp_phone?: string | null
+        }
+        Relationships: []
+      }
       custom_links: {
         Row: {
           created_at: string
@@ -826,6 +967,13 @@ export type Database = {
             referencedRelation: "magento_abandoned_carts"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "fk_follow_ups_cart"
+            columns: ["cart_id"]
+            isOneToOne: false
+            referencedRelation: "vw_unified_abandoned_carts"
+            referencedColumns: ["id"]
+          },
         ]
       }
       freight_edit_logs: {
@@ -1064,6 +1212,87 @@ export type Database = {
         }
         Relationships: []
       }
+      magento_api_health_logs: {
+        Row: {
+          created_at: string
+          endpoint: string
+          error_message: string | null
+          id: string
+          response_time_ms: number | null
+          status_code: number | null
+        }
+        Insert: {
+          created_at?: string
+          endpoint: string
+          error_message?: string | null
+          id?: string
+          response_time_ms?: number | null
+          status_code?: number | null
+        }
+        Update: {
+          created_at?: string
+          endpoint?: string
+          error_message?: string | null
+          id?: string
+          response_time_ms?: number | null
+          status_code?: number | null
+        }
+        Relationships: []
+      }
+      magento_api_tokens: {
+        Row: {
+          access_token: string | null
+          access_token_secret: string | null
+          consumer_key: string | null
+          consumer_secret: string | null
+          created_at: string
+          expires_at: string | null
+          id: string
+          is_active: boolean | null
+          last_error: string | null
+          last_verified_at: string | null
+          metadata: Json | null
+          store_url: string
+          token_type: string
+          token_value: string
+          updated_at: string
+        }
+        Insert: {
+          access_token?: string | null
+          access_token_secret?: string | null
+          consumer_key?: string | null
+          consumer_secret?: string | null
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          is_active?: boolean | null
+          last_error?: string | null
+          last_verified_at?: string | null
+          metadata?: Json | null
+          store_url: string
+          token_type: string
+          token_value: string
+          updated_at?: string
+        }
+        Update: {
+          access_token?: string | null
+          access_token_secret?: string | null
+          consumer_key?: string | null
+          consumer_secret?: string | null
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          is_active?: boolean | null
+          last_error?: string | null
+          last_verified_at?: string | null
+          metadata?: Json | null
+          store_url?: string
+          token_type?: string
+          token_value?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       magento_competitor_prices: {
         Row: {
           competitor_name: string | null
@@ -1145,6 +1374,47 @@ export type Database = {
         }
         Relationships: []
       }
+      magento_customer_sync_log: {
+        Row: {
+          changes_applied: Json | null
+          created_at: string
+          crm_customer_id: string | null
+          direction: string
+          error_message: string | null
+          id: string
+          magento_customer_id: string | null
+          status: string
+        }
+        Insert: {
+          changes_applied?: Json | null
+          created_at?: string
+          crm_customer_id?: string | null
+          direction: string
+          error_message?: string | null
+          id?: string
+          magento_customer_id?: string | null
+          status?: string
+        }
+        Update: {
+          changes_applied?: Json | null
+          created_at?: string
+          crm_customer_id?: string | null
+          direction?: string
+          error_message?: string | null
+          id?: string
+          magento_customer_id?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "magento_customer_sync_log_crm_customer_id_fkey"
+            columns: ["crm_customer_id"]
+            isOneToOne: false
+            referencedRelation: "crm_customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       magento_inventory: {
         Row: {
           id: string
@@ -1197,38 +1467,62 @@ export type Database = {
         Row: {
           base_cost: number | null
           created_at: string | null
+          discount_amount: number | null
+          discount_percent: number | null
           id: string
           magento_item_id: string
           name: string
           order_id: string | null
+          original_price: number | null
+          parent_item_id: string | null
           price: number
+          product_type: string | null
           qty_ordered: number
           row_total: number
           sku: string
+          tax_amount: number | null
+          tax_percent: number | null
+          weight: number | null
         }
         Insert: {
           base_cost?: number | null
           created_at?: string | null
+          discount_amount?: number | null
+          discount_percent?: number | null
           id?: string
           magento_item_id: string
           name: string
           order_id?: string | null
+          original_price?: number | null
+          parent_item_id?: string | null
           price: number
+          product_type?: string | null
           qty_ordered: number
           row_total: number
           sku: string
+          tax_amount?: number | null
+          tax_percent?: number | null
+          weight?: number | null
         }
         Update: {
           base_cost?: number | null
           created_at?: string | null
+          discount_amount?: number | null
+          discount_percent?: number | null
           id?: string
           magento_item_id?: string
           name?: string
           order_id?: string | null
+          original_price?: number | null
+          parent_item_id?: string | null
           price?: number
+          product_type?: string | null
           qty_ordered?: number
           row_total?: number
           sku?: string
+          tax_amount?: number | null
+          tax_percent?: number | null
+          weight?: number | null
         }
         Relationships: [
           {
@@ -1238,76 +1532,184 @@ export type Database = {
             referencedRelation: "magento_orders"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "fk_magento_order_items_order"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "vw_magento_orders_timeline"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      magento_order_status_history: {
+        Row: {
+          changed_at: string
+          comment: string | null
+          created_at: string
+          id: string
+          increment_id: string | null
+          magento_order_id: string
+          new_status: string
+          notified_customer: boolean | null
+          order_id: string | null
+          previous_status: string | null
+          synced_at: string | null
+        }
+        Insert: {
+          changed_at?: string
+          comment?: string | null
+          created_at?: string
+          id?: string
+          increment_id?: string | null
+          magento_order_id: string
+          new_status: string
+          notified_customer?: boolean | null
+          order_id?: string | null
+          previous_status?: string | null
+          synced_at?: string | null
+        }
+        Update: {
+          changed_at?: string
+          comment?: string | null
+          created_at?: string
+          id?: string
+          increment_id?: string | null
+          magento_order_id?: string
+          new_status?: string
+          notified_customer?: boolean | null
+          order_id?: string | null
+          previous_status?: string | null
+          synced_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "magento_order_status_history_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "magento_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "magento_order_status_history_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "vw_magento_orders_timeline"
+            referencedColumns: ["id"]
+          },
         ]
       }
       magento_orders: {
         Row: {
+          billing_address: Json | null
           canal: string | null
           coupon_code: string | null
           created_at: string | null
           customer_email: string | null
+          customer_group_id: number | null
           customer_id: string | null
           customer_name: string | null
           customer_note: string | null
+          customer_phone: string | null
           discount_amount: number | null
           id: string
           increment_id: string
+          items_payload: Json | null
+          last_status_synced_at: string | null
           magento_order_id: string
+          magento_store_id: number | null
           order_date: string
+          origin: string | null
           payment_method: string | null
+          pdv_pedido_id: number | null
+          shipping_address: Json | null
           shipping_amount: number | null
+          shipping_method: string | null
           source_platform: string | null
           status: string
           subtotal: number | null
           tax_amount: number | null
           total_amount: number
+          total_qty_ordered: number | null
           updated_at: string | null
+          weight: number | null
         }
         Insert: {
+          billing_address?: Json | null
           canal?: string | null
           coupon_code?: string | null
           created_at?: string | null
           customer_email?: string | null
+          customer_group_id?: number | null
           customer_id?: string | null
           customer_name?: string | null
           customer_note?: string | null
+          customer_phone?: string | null
           discount_amount?: number | null
           id?: string
           increment_id: string
+          items_payload?: Json | null
+          last_status_synced_at?: string | null
           magento_order_id: string
+          magento_store_id?: number | null
           order_date: string
+          origin?: string | null
           payment_method?: string | null
+          pdv_pedido_id?: number | null
+          shipping_address?: Json | null
           shipping_amount?: number | null
+          shipping_method?: string | null
           source_platform?: string | null
           status: string
           subtotal?: number | null
           tax_amount?: number | null
           total_amount: number
+          total_qty_ordered?: number | null
           updated_at?: string | null
+          weight?: number | null
         }
         Update: {
+          billing_address?: Json | null
           canal?: string | null
           coupon_code?: string | null
           created_at?: string | null
           customer_email?: string | null
+          customer_group_id?: number | null
           customer_id?: string | null
           customer_name?: string | null
           customer_note?: string | null
+          customer_phone?: string | null
           discount_amount?: number | null
           id?: string
           increment_id?: string
+          items_payload?: Json | null
+          last_status_synced_at?: string | null
           magento_order_id?: string
+          magento_store_id?: number | null
           order_date?: string
+          origin?: string | null
           payment_method?: string | null
+          pdv_pedido_id?: number | null
+          shipping_address?: Json | null
           shipping_amount?: number | null
+          shipping_method?: string | null
           source_platform?: string | null
           status?: string
           subtotal?: number | null
           tax_amount?: number | null
           total_amount?: number
+          total_qty_ordered?: number | null
           updated_at?: string | null
+          weight?: number | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "magento_orders_pdv_pedido_id_fkey"
+            columns: ["pdv_pedido_id"]
+            isOneToOne: false
+            referencedRelation: "pdv_pedidos_assistidos"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       magento_product_reports: {
         Row: {
@@ -1375,6 +1777,153 @@ export type Database = {
           term?: string
           updated_at?: string | null
           uses_count?: number | null
+        }
+        Relationships: []
+      }
+      magento_stock_sync_log: {
+        Row: {
+          created_at: string
+          error_message: string | null
+          id: string
+          new_qty: number
+          previous_qty: number | null
+          sku: string
+          source: string
+          status: string
+          sync_direction: string
+        }
+        Insert: {
+          created_at?: string
+          error_message?: string | null
+          id?: string
+          new_qty: number
+          previous_qty?: number | null
+          sku: string
+          source: string
+          status?: string
+          sync_direction: string
+        }
+        Update: {
+          created_at?: string
+          error_message?: string | null
+          id?: string
+          new_qty?: number
+          previous_qty?: number | null
+          sku?: string
+          source?: string
+          status?: string
+          sync_direction?: string
+        }
+        Relationships: []
+      }
+      magento_sync_config: {
+        Row: {
+          config_key: string
+          config_value: string | null
+          created_at: string
+          description: string | null
+          id: string
+          is_encrypted: boolean | null
+          updated_at: string
+        }
+        Insert: {
+          config_key: string
+          config_value?: string | null
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_encrypted?: boolean | null
+          updated_at?: string
+        }
+        Update: {
+          config_key?: string
+          config_value?: string | null
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_encrypted?: boolean | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      magento_sync_schedule: {
+        Row: {
+          created_at: string
+          id: string
+          interval_seconds: number
+          is_enabled: boolean | null
+          items_processed: number | null
+          last_error: string | null
+          last_run_at: string | null
+          last_success_at: string | null
+          run_count: number | null
+          sync_type: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          interval_seconds?: number
+          is_enabled?: boolean | null
+          items_processed?: number | null
+          last_error?: string | null
+          last_run_at?: string | null
+          last_success_at?: string | null
+          run_count?: number | null
+          sync_type: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          interval_seconds?: number
+          is_enabled?: boolean | null
+          items_processed?: number | null
+          last_error?: string | null
+          last_run_at?: string | null
+          last_success_at?: string | null
+          run_count?: number | null
+          sync_type?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      magento_webhook_events: {
+        Row: {
+          created_at: string
+          entity_id: string | null
+          entity_type: string | null
+          error_message: string | null
+          event_type: string
+          id: string
+          payload: Json | null
+          processed: boolean | null
+          processed_at: string | null
+          retry_count: number | null
+        }
+        Insert: {
+          created_at?: string
+          entity_id?: string | null
+          entity_type?: string | null
+          error_message?: string | null
+          event_type: string
+          id?: string
+          payload?: Json | null
+          processed?: boolean | null
+          processed_at?: string | null
+          retry_count?: number | null
+        }
+        Update: {
+          created_at?: string
+          entity_id?: string | null
+          entity_type?: string | null
+          error_message?: string | null
+          event_type?: string
+          id?: string
+          payload?: Json | null
+          processed?: boolean | null
+          processed_at?: string | null
+          retry_count?: number | null
         }
         Relationships: []
       }
@@ -1531,6 +2080,7 @@ export type Database = {
           original_price: number
           pdv_pedido_id: number | null
           requested_by: string | null
+          sku: string | null
           status: string | null
         }
         Insert: {
@@ -1543,6 +2093,7 @@ export type Database = {
           original_price: number
           pdv_pedido_id?: number | null
           requested_by?: string | null
+          sku?: string | null
           status?: string | null
         }
         Update: {
@@ -1555,11 +2106,80 @@ export type Database = {
           original_price?: number
           pdv_pedido_id?: number | null
           requested_by?: string | null
+          sku?: string | null
           status?: string | null
         }
         Relationships: [
           {
             foreignKeyName: "pdv_discount_authorizations_pdv_pedido_id_fkey"
+            columns: ["pdv_pedido_id"]
+            isOneToOne: false
+            referencedRelation: "pdv_pedidos_assistidos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pdv_orders_magento_queue: {
+        Row: {
+          created_at: string
+          customer_data: Json | null
+          discount_data: Json | null
+          error_message: string | null
+          id: string
+          magento_increment_id: string | null
+          magento_order_id: string | null
+          max_retries: number | null
+          next_retry_at: string | null
+          payload: Json
+          payment_data: Json | null
+          pdv_pedido_id: number
+          retry_count: number | null
+          sent_at: string | null
+          shipping_data: Json | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          customer_data?: Json | null
+          discount_data?: Json | null
+          error_message?: string | null
+          id?: string
+          magento_increment_id?: string | null
+          magento_order_id?: string | null
+          max_retries?: number | null
+          next_retry_at?: string | null
+          payload: Json
+          payment_data?: Json | null
+          pdv_pedido_id: number
+          retry_count?: number | null
+          sent_at?: string | null
+          shipping_data?: Json | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          customer_data?: Json | null
+          discount_data?: Json | null
+          error_message?: string | null
+          id?: string
+          magento_increment_id?: string | null
+          magento_order_id?: string | null
+          max_retries?: number | null
+          next_retry_at?: string | null
+          payload?: Json
+          payment_data?: Json | null
+          pdv_pedido_id?: number
+          retry_count?: number | null
+          sent_at?: string | null
+          shipping_data?: Json | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pdv_orders_magento_queue_pdv_pedido_id_fkey"
             columns: ["pdv_pedido_id"]
             isOneToOne: false
             referencedRelation: "pdv_pedidos_assistidos"
@@ -1695,43 +2315,100 @@ export type Database = {
       }
       products: {
         Row: {
+          attribute_set_id: number | null
           average_cost_brl: number | null
+          configurable_children: Json | null
           created_at: string | null
+          discount_rules: Json | null
           is_imported: boolean
+          is_in_stock: boolean | null
+          last_magento_sync_at: string | null
           last_priced_at: string | null
           last_sale_price_brl: number | null
+          magento_categories: Json | null
+          magento_media_gallery: Json | null
+          magento_product_id: string | null
+          magento_status: number | null
+          magento_visibility: number | null
+          manage_stock: boolean | null
           name: string
+          parent_sku: string | null
+          product_type: string | null
           reference_cost_brl: number | null
           reference_exchange_rate: number | null
           sku: string
+          special_price: number | null
+          special_price_from_date: string | null
+          special_price_to_date: string | null
           stock_available: number | null
+          stock_qty: number | null
+          tier_prices: Json | null
           updated_at: string | null
+          weight: number | null
         }
         Insert: {
+          attribute_set_id?: number | null
           average_cost_brl?: number | null
+          configurable_children?: Json | null
           created_at?: string | null
+          discount_rules?: Json | null
           is_imported: boolean
+          is_in_stock?: boolean | null
+          last_magento_sync_at?: string | null
           last_priced_at?: string | null
           last_sale_price_brl?: number | null
+          magento_categories?: Json | null
+          magento_media_gallery?: Json | null
+          magento_product_id?: string | null
+          magento_status?: number | null
+          magento_visibility?: number | null
+          manage_stock?: boolean | null
           name: string
+          parent_sku?: string | null
+          product_type?: string | null
           reference_cost_brl?: number | null
           reference_exchange_rate?: number | null
           sku: string
+          special_price?: number | null
+          special_price_from_date?: string | null
+          special_price_to_date?: string | null
           stock_available?: number | null
+          stock_qty?: number | null
+          tier_prices?: Json | null
           updated_at?: string | null
+          weight?: number | null
         }
         Update: {
+          attribute_set_id?: number | null
           average_cost_brl?: number | null
+          configurable_children?: Json | null
           created_at?: string | null
+          discount_rules?: Json | null
           is_imported?: boolean
+          is_in_stock?: boolean | null
+          last_magento_sync_at?: string | null
           last_priced_at?: string | null
           last_sale_price_brl?: number | null
+          magento_categories?: Json | null
+          magento_media_gallery?: Json | null
+          magento_product_id?: string | null
+          magento_status?: number | null
+          magento_visibility?: number | null
+          manage_stock?: boolean | null
           name?: string
+          parent_sku?: string | null
+          product_type?: string | null
           reference_cost_brl?: number | null
           reference_exchange_rate?: number | null
           sku?: string
+          special_price?: number | null
+          special_price_from_date?: string | null
+          special_price_to_date?: string | null
           stock_available?: number | null
+          stock_qty?: number | null
+          tier_prices?: Json | null
           updated_at?: string | null
+          weight?: number | null
         }
         Relationships: []
       }
@@ -1895,19 +2572,28 @@ export type Database = {
           cidade: string | null
           cliente: string
           created_at: string
+          crm_customer_id: string | null
+          customer_email: string | null
+          customer_phone: string | null
           data_pedido: string
           descricao: string
+          discount_applied: number | null
           empresa: string | null
           estado: string | null
           forma_pagto: string | null
           icms_uf_destino: number | null
           id: string
+          magento_order_id: string | null
+          magento_status: string | null
+          magento_synced_at: string | null
           matriz_filial: string | null
           nome_cliente: string | null
           numero_pedido: string
           observacoes: string | null
+          payment_method: string | null
           quantidade: number
           requisicao_parceiro: string | null
+          shipping_method: string | null
           sku: string
           status: string
           tipo_cliente: string | null
@@ -1925,19 +2611,28 @@ export type Database = {
           cidade?: string | null
           cliente: string
           created_at?: string
+          crm_customer_id?: string | null
+          customer_email?: string | null
+          customer_phone?: string | null
           data_pedido: string
           descricao: string
+          discount_applied?: number | null
           empresa?: string | null
           estado?: string | null
           forma_pagto?: string | null
           icms_uf_destino?: number | null
           id?: string
+          magento_order_id?: string | null
+          magento_status?: string | null
+          magento_synced_at?: string | null
           matriz_filial?: string | null
           nome_cliente?: string | null
           numero_pedido: string
           observacoes?: string | null
+          payment_method?: string | null
           quantidade: number
           requisicao_parceiro?: string | null
+          shipping_method?: string | null
           sku: string
           status: string
           tipo_cliente?: string | null
@@ -1955,19 +2650,28 @@ export type Database = {
           cidade?: string | null
           cliente?: string
           created_at?: string
+          crm_customer_id?: string | null
+          customer_email?: string | null
+          customer_phone?: string | null
           data_pedido?: string
           descricao?: string
+          discount_applied?: number | null
           empresa?: string | null
           estado?: string | null
           forma_pagto?: string | null
           icms_uf_destino?: number | null
           id?: string
+          magento_order_id?: string | null
+          magento_status?: string | null
+          magento_synced_at?: string | null
           matriz_filial?: string | null
           nome_cliente?: string | null
           numero_pedido?: string
           observacoes?: string | null
+          payment_method?: string | null
           quantidade?: number
           requisicao_parceiro?: string | null
+          shipping_method?: string | null
           sku?: string
           status?: string
           tipo_cliente?: string | null
@@ -1979,7 +2683,15 @@ export type Database = {
           valor_unitario?: number
           vendedora?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "sales_orders_crm_customer_id_fkey"
+            columns: ["crm_customer_id"]
+            isOneToOne: false
+            referencedRelation: "crm_customers"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       sales_validations: {
         Row: {
@@ -2328,6 +3040,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "whatsapp_conversations_cart_id_fkey"
+            columns: ["cart_id"]
+            isOneToOne: false
+            referencedRelation: "vw_unified_abandoned_carts"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "whatsapp_conversations_pdv_pedido_id_fkey"
             columns: ["pdv_pedido_id"]
             isOneToOne: false
@@ -2564,9 +3283,127 @@ export type Database = {
         }
         Relationships: []
       }
+      vw_magento_orders_timeline: {
+        Row: {
+          coupon_code: string | null
+          customer_email: string | null
+          customer_name: string | null
+          customer_phone: string | null
+          discount_amount: number | null
+          id: string | null
+          increment_id: string | null
+          last_status_synced_at: string | null
+          magento_order_id: string | null
+          order_date: string | null
+          origin: string | null
+          payment_method: string | null
+          pdv_pedido_id: number | null
+          shipping_amount: number | null
+          shipping_method: string | null
+          status: string | null
+          status_timeline: Json | null
+          subtotal: number | null
+          total_amount: number | null
+        }
+        Insert: {
+          coupon_code?: string | null
+          customer_email?: string | null
+          customer_name?: string | null
+          customer_phone?: string | null
+          discount_amount?: number | null
+          id?: string | null
+          increment_id?: string | null
+          last_status_synced_at?: string | null
+          magento_order_id?: string | null
+          order_date?: string | null
+          origin?: string | null
+          payment_method?: string | null
+          pdv_pedido_id?: number | null
+          shipping_amount?: number | null
+          shipping_method?: string | null
+          status?: string | null
+          status_timeline?: never
+          subtotal?: number | null
+          total_amount?: number | null
+        }
+        Update: {
+          coupon_code?: string | null
+          customer_email?: string | null
+          customer_name?: string | null
+          customer_phone?: string | null
+          discount_amount?: number | null
+          id?: string | null
+          increment_id?: string | null
+          last_status_synced_at?: string | null
+          magento_order_id?: string | null
+          order_date?: string | null
+          origin?: string | null
+          payment_method?: string | null
+          pdv_pedido_id?: number | null
+          shipping_amount?: number | null
+          shipping_method?: string | null
+          status?: string | null
+          status_timeline?: never
+          subtotal?: number | null
+          total_amount?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "magento_orders_pdv_pedido_id_fkey"
+            columns: ["pdv_pedido_id"]
+            isOneToOne: false
+            referencedRelation: "pdv_pedidos_assistidos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      vw_unified_abandoned_carts: {
+        Row: {
+          assigned_seller_id: string | null
+          cart_created_at: string | null
+          checkout_step: string | null
+          coupon_code: string | null
+          crm_first_name: string | null
+          crm_last_name: string | null
+          crm_whatsapp_phone: string | null
+          customer_email: string | null
+          customer_name: string | null
+          id: string | null
+          is_returning: boolean | null
+          items: Json | null
+          items_count: number | null
+          last_synced_at: string | null
+          magento_customer_id: string | null
+          magento_quote_id: string | null
+          phone: string | null
+          recovered_at: string | null
+          recovered_value: number | null
+          recovery_email_sent_at: string | null
+          recovery_status: string | null
+          seller_name: string | null
+          source_type: string | null
+          total_value: number | null
+          updated_at: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
+      enqueue_pdv_order_to_magento: {
+        Args: { p_pdv_pedido_id: number }
+        Returns: string
+      }
+      fn_process_webhook_event: {
+        Args: { p_event_id: string }
+        Returns: undefined
+      }
+      get_active_magento_token: { Args: never; Returns: string }
+      get_magento_config: { Args: { p_key: string }; Returns: string }
       has_role: { Args: { role_name: string }; Returns: boolean }
+      update_magento_sync_timestamp: {
+        Args: { p_key: string }
+        Returns: undefined
+      }
     }
     Enums: {
       app_role: "admin" | "seller" | "user"
