@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
 import MagentoSeoAuditor from "@/components/MagentoSeoAuditor";
+import { useNavigate } from "react-router-dom";
 
 interface Product {
   id: string;
@@ -120,33 +121,20 @@ function PDVTabContent({ products, fiscalMap }: any) {
   );
 }
 
-function AbandonadosTabContent() {
-  const [loading, setLoading] = useState(false);
+/**
+ * Aba "Abandonados" redireciona para a tela unificada de carrinhos abandonados
+ * dentro do VendasHub (aba "carrinhos"). A fonte única de dados é useAbandonedCartsPeriod.
+ */
+function AbandonadosTabRedirect() {
+  const navigate = useNavigate();
 
-  const fetchAbandoned = async () => {
-    setLoading(true);
-    try {
-      const { data, error } = await supabase.functions.invoke("magento-pdv", { body: { action: "get_abandoned_carts", hours: 48 } });
-      if (error || data?.error) throw new Error(data?.error || error?.message);
-    } catch (e: any) { toast(e.message); }
-    finally { setLoading(false); }
-  };
-
-  useEffect(() => { fetchAbandoned(); }, []);
+  useEffect(() => {
+    navigate("/vendas?tab=carrinhos", { replace: true });
+  }, [navigate]);
 
   return (
-    <div className="p-3 sm:p-6 lg:p-8">
-      <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
-        <div>
-          <h1 className="text-2xl font-black flex items-center gap-2"><PackageSearch className="h-6 w-6 text-primary" /> Carrinhos Abandonados</h1>
-        </div>
-        <Button onClick={() => {}} disabled={loading}>Buscar</Button>
-      </div>
-      <Card className="p-4 space-y-3">
-        <Input placeholder="Buscar..." className="w-64 h-8 text-xs" />
-        {loading ? <div className="flex justify-center py-12"><div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" /></div> :
-        <p className="text-sm text-muted-foreground py-6 text-center">Nenhum carrinho localizado.</p>}
-      </Card>
+    <div className="flex items-center justify-center p-12 text-sm text-muted-foreground font-mono">
+      Redirecionando para a interface unificada de carrinhos abandonados...
     </div>
   );
 }
@@ -321,7 +309,7 @@ const CatalogoPage = () => {
                   {brands.slice(0, 50).map(b => <option key={b} value={b}>{b}</option>)}
                 </select>
                 <div className="flex rounded-lg border border-border overflow-hidden">
-                  {([["all", "Todos"], ["matched", "Com IPI"], ["unmatched", "Sem IPI"]] as const).map(([key, label]) => (
+                  {(([["all", "Todos"], ["matched", "Com IPI"], ["unmatched", "Sem IPI"]] as const)).map(([key, label]) => (
                     <button key={key} onClick={() => setViewMode(key)} className={`px-3 py-2 text-xs font-mono transition-colors ${viewMode === key ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground hover:bg-secondary/80"}`}>{label}</button>
                   ))}
                 </div>
@@ -462,7 +450,7 @@ const CatalogoPage = () => {
             <PDVTabContent products={filtered} fiscalMap={fiscalMap} />
           </TabsContent>
           <TabsContent value="abandonados" className="mt-4">
-            <AbandonadosTabContent />
+            <AbandonadosTabRedirect />
           </TabsContent>
           <TabsContent value="historico" className="mt-4">
             <HistoricoTabContent />

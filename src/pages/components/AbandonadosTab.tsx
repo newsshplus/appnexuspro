@@ -1,6 +1,11 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 
+/**
+ * AbandonadosTab redireciona para a interface unificada de carrinhos abandonados
+ * no VendasHub (aba "carrinhos"), que usa AbandonedCartsPage como componente
+ * e useAbandonedCartsPeriod como fonte única de dados.
+ */
 export function AbandonadosTab() {
   const navigate = useNavigate();
 

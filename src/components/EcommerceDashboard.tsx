@@ -52,15 +52,11 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
   const [searchTerms, setSearchTerms] = useState<any[]>([]);
   
   const [productReports, setProductReports] = useState<any[]>([]);
-  // couponsUsage removido: agregação centralizada em useCouponPerformance (hooks/useCouponPerformance)
   const [loading, setLoading] = useState(true);
   
   const [filterYear, setFilterYear] = useState(new Date().getFullYear());
   const [filterMonth, setFilterMonth] = useState(new Date().getMonth());
   const [filterDay, setFilterMonthDay] = useState<string>("all");
-  const [abandonedCustomerType, setAbandonedCustomerType] = useState<"all" | "registered" | "guest">("all");
-  const [cartMinTotal, setCartMinTotal] = useState<string>("");
-  const [cartMaxTotal, setCartMaxTotal] = useState<string>("");
   const [skuFilter, setSkuFilter] = useState("");
 
   const fetchDashboardData = async () => {
@@ -168,7 +164,6 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
   const runAiAnalysis = async () => {
     setAnalyzing(true);
     try {
-      // Get inventory from health component (simplification for this draft)
       const { data: { session } } = await supabase.auth.getSession();
       const healthData = await supabase.functions.invoke("magento-products", {
         body: { page: 1, pageSize: 100 },
@@ -185,7 +180,6 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
 
       if (error) throw error;
       
-      // Upsert forecasts to DB
       if (data.forecasts) {
         for (const f of data.forecasts) {
           await supabase.from("ecommerce_ai_forecasts").upsert(f, { onConflict: 'sku' });
@@ -320,7 +314,6 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
                       <p className="text-[10px] text-muted-foreground mt-1">{orders.length} pedidos no período</p>
                     </CardContent>
                   </Card>
-                  {/* Status Summary */}
                   <Card>
                     <CardContent className="p-6">
                       <p className="text-sm font-medium text-muted-foreground">Status do Pedido</p>
@@ -334,7 +327,6 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
                       </div>
                     </CardContent>
                   </Card>
-                  {/* Platform Summary */}
                   <Card>
                     <CardContent className="p-6">
                       <p className="text-sm font-medium text-muted-foreground">Plataforma</p>
@@ -348,7 +340,6 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
                       </div>
                     </CardContent>
                   </Card>
-                  {/* Payment Summary */}
                   <Card>
                     <CardContent className="p-6">
                       <p className="text-sm font-medium text-muted-foreground">Método de pagamento</p>
@@ -462,10 +453,6 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
             );
           })()}
         </TabsContent>
-
-
-
-
       </Tabs>
     </div>
   );
