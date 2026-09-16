@@ -1345,12 +1345,12 @@ const WarRoomPage = () => {
         const weekMeta = goal.meta_semanal || 0;
         const weekPct = weekMeta > 0 ? Math.round((weekReal / weekMeta) * 100) : 0;
 
-        const commissionMatch = commissions.find(
+        const commissionMatch = commissionRates.find(
           (comm) =>
             comm.vendedor === goal.vendedor &&
             (comm.canal || "").trim().toLowerCase() === normalizedCanal,
         );
-        const defaultCommission = commissions.find(
+        const defaultCommission = commissionRates.find(
           (comm) => comm.vendedor === goal.vendedor && !(comm.canal || "").trim()
         );
         const comm = commissionMatch || defaultCommission || null;
@@ -1373,7 +1373,7 @@ const WarRoomPage = () => {
         };
       })
       .sort((a, b) => b.pct - a.pct);
-  }, [filteredRankingGoals, rankingVendasFiltered, commissions, rankingYear, rankingMonth]);
+  }, [filteredRankingGoals, rankingVendasFiltered, commissionRates, rankingYear, rankingMonth]);
 
   return (
     <div className="flex min-h-screen bg-background">
