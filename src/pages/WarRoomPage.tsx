@@ -1347,14 +1347,255 @@ const WarRoomPage = () => {
       .sort((a, b) => b.pct - a.pct);
   }, [filteredRankingGoals, rankingVendasFiltered, rankingYear, rankingMonth]);
 
-  // The rest of the render would go here — since the file was truncated in input,
-  // we keep only the data/logic part that was provided and add a minimal render.
-  // The actual JSX rendering continues from the original file.
   return (
     <div className="p-3 sm:p-6 lg:p-8 overflow-auto">
       <AnimatedPage>
         <DashboardHeader title="War Room" subtitle="Painel estratégico de vendas em tempo real" />
-        <div className="text-sm text-muted-foreground">Carregando dados... ({allData.length} registros)</div>
+        
+        {/* Render filters */}
+        <div className="flex flex-col md:flex-row gap-4 mb-6 items-end bg-card p-4 rounded-xl border border-border">
+          <div className="flex-1">
+            <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Filtro Rápido</Label>
+            <div className="flex gap-2">
+              <Button 
+                variant={filterMode === "month" ? "default" : "outline"} 
+                onClick={() => setFilterMode("month")}
+                size="sm"
+              >
+                Mensal
+              </Button>
+              <Button 
+                variant={filterMode === "custom" ? "default" : "outline"} 
+                onClick={() => setFilterMode("custom")}
+                size="sm"
+              >
+                Personalizado
+              </Button>
+            </div>
+          </div>
+          
+          {filterMode === "month" ? (
+            <>
+              <div>
+                <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Mês</Label>
+                <Select value={selectedMonth.toString()} onValueChange={(v) => setSelectedMonth(Number(v))}>
+                  <SelectTrigger className="w-[140px] h-9"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {MONTHS.map((m, i) => <SelectItem key={i} value={i.toString()}>{m}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Ano</Label>
+                <Select value={selectedYear.toString()} onValueChange={(v) => setSelectedYear(Number(v))}>
+                  <SelectTrigger className="w-[100px] h-9"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {YEARS.map((y) => <SelectItem key={y} value={y.toString()}>{y}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </>
+          ) : (
+             <>
+               <div>
+                 <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">De</Label>
+                 <Input type="date" value={format(customFrom, "yyyy-MM-dd")} onChange={(e) => setCustomFrom(new Date(e.target.value))} className="h-9" />
+               </div>
+               <div>
+                 <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Até</Label>
+                 <Input type="date" value={format(customTo, "yyyy-MM-dd")} onChange={(e) => setCustomTo(new Date(e.target.value))} className="h-9" />
+               </div>
+             </>
+          )}
+
+          <div>
+            <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Vendedor</Label>
+            <Select value={selectedSeller} onValueChange={setSelectedSeller}>
+              <SelectTrigger className="w-[180px] h-9"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">Todos</SelectItem>
+                {availableSellers.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex gap-2">
+            <Button onClick={() => loadData(true)} variant="outline" size="sm" className="h-9" disabled={syncing}>
+              {syncing ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <RefreshCw className="w-4 h-4 mr-2" />}
+              Atualizar
+            </Button>
+          </div>
+        </div>
+
+        {/* KPIs */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+          <AnimatedCard className="p-4 bg-card border rounded-xl">
+            <p className="text-xs text-muted-foreground uppercase tracking-wider">Faturado</p>
+            <p className="text-2xl font-bold text-emerald-500">{formatCurrency(totalFaturada)}</p>
+            <p className="text-xs text-muted-foreground mt-1">{numPedidos} pedidos</p>
+          </AnimatedCard>
+          <AnimatedCard delay={0.1} className="p-4 bg-card border rounded-xl">
+            <p className="text-xs text-muted-foreground uppercase tracking-wider">Cancelado/Devolvido</p>
+            <p className="text-2xl font-bold text-destructive">{formatCurrency(totalCancelada + totalDevolvida)}</p>
+          </AnimatedCard>
+          <AnimatedCard delay={0.2} className="p-4 bg-card border rounded-xl">
+            <p className="text-xs text-muted-foreground uppercase tracking-wider">Ticket Médio</p>
+            <p className="text-2xl font-bold text-primary">{formatCurrency(ticketMedio)}</p>
+          </AnimatedCard>
+          <AnimatedCard delay={0.3} className="p-4 bg-card border rounded-xl">
+            <p className="text-xs text-muted-foreground uppercase tracking-wider">Hoje ({format(new Date(todayViewDate + "T00:00:00"), "dd/MM")})</p>
+            <p className="text-2xl font-bold text-accent">{formatCurrency(vendaHoje)}</p>
+            <p className="text-xs text-muted-foreground mt-1">{pedidosHoje} pedidos</p>
+          </AnimatedCard>
+        </div>
+
+        <Tabs defaultValue="vendas">
+          <TabsList className="mb-4">
+            <TabsTrigger value="vendas">Visão de Vendas</TabsTrigger>
+            <TabsTrigger value="ranking">Ranking & Metas</TabsTrigger>
+            <TabsTrigger value="ai">Análises IA</TabsTrigger>
+          </TabsList>
+          
+          <TabsContent value="vendas" className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <AnimatedCard className="p-4 bg-card border rounded-xl h-[350px]">
+                <h3 className="text-sm font-bold mb-4">Vendas por Dia</h3>
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={byDia}>
+                    <defs>
+                      <linearGradient id="colorDia" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.8}/>
+                        <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0}/>
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+                    <XAxis dataKey="day" fontSize={10} tickLine={false} axisLine={false} />
+                    <YAxis fontSize={10} tickLine={false} axisLine={false} tickFormatter={formatCurrencyShort} />
+                    <Tooltip contentStyle={tooltipStyle} formatter={(val: number) => formatCurrency(val)} />
+                    <Area type="monotone" dataKey="total" stroke="hsl(var(--primary))" fillOpacity={1} fill="url(#colorDia)" />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </AnimatedCard>
+
+              <AnimatedCard delay={0.1} className="p-4 bg-card border rounded-xl h-[350px]">
+                <h3 className="text-sm font-bold mb-4">Top Vendedores</h3>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={byVendedora} layout="vertical">
+                    <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="hsl(var(--border))" />
+                    <XAxis type="number" fontSize={10} tickFormatter={formatCurrencyShort} />
+                    <YAxis type="category" dataKey="name" width={100} fontSize={10} />
+                    <Tooltip contentStyle={tooltipStyle} formatter={(val: number) => formatCurrency(val)} />
+                    <Bar dataKey="value" fill="hsl(var(--primary))" radius={[0, 4, 4, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </AnimatedCard>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <AnimatedCard className="p-4 bg-card border rounded-xl h-[300px]">
+                <h3 className="text-sm font-bold mb-4">Por Canal</h3>
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={byCanal} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label={false}>
+                      {byCanal.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
+                    </Pie>
+                    <Tooltip contentStyle={tooltipStyle} formatter={(val: number) => formatCurrency(val)} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </AnimatedCard>
+
+              <AnimatedCard delay={0.1} className="p-4 bg-card border rounded-xl h-[300px]">
+                <h3 className="text-sm font-bold mb-4">Por Tipo de Cliente</h3>
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={byTipoCliente} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label={false}>
+                      {byTipoCliente.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
+                    </Pie>
+                    <Tooltip contentStyle={tooltipStyle} formatter={(val: number) => formatCurrency(val)} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </AnimatedCard>
+
+              <AnimatedCard delay={0.2} className="p-4 bg-card border rounded-xl h-[300px]">
+                <h3 className="text-sm font-bold mb-4">Forma de Pagamento</h3>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={byFormaPagto}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+                    <XAxis dataKey="name" fontSize={10} tickLine={false} axisLine={false} />
+                    <YAxis fontSize={10} tickLine={false} axisLine={false} tickFormatter={formatCurrencyShort} />
+                    <Tooltip contentStyle={tooltipStyle} formatter={(val: number) => formatCurrency(val)} />
+                    <Bar dataKey="value" fill="hsl(var(--accent))" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </AnimatedCard>
+            </div>
+          </TabsContent>
+
+          <TabsContent value="ranking" className="space-y-6">
+            <AnimatedCard className="p-4 bg-card border rounded-xl">
+              <h3 className="text-sm font-bold mb-4">Atingimento de Metas ({rankingPeriodLabel})</h3>
+              <div className="space-y-4">
+                {rankingByChannel.map((g, i) => (
+                  <div key={`${g.vendedor}-${g.canal}`} className="space-y-2">
+                    <div className="flex justify-between text-sm">
+                      <span><span className="font-bold">{g.vendedor}</span> ({g.canal})</span>
+                      <span>{formatCurrency(g.realizado)} / {formatCurrency(g.meta)}</span>
+                    </div>
+                    <div className="h-4 w-full bg-secondary rounded-full overflow-hidden">
+                      <div 
+                        className={cn("h-full", g.pct >= 100 ? "bg-emerald-500" : g.pct >= 80 ? "bg-primary" : "bg-amber-500")} 
+                        style={{ width: `${Math.min(100, g.pct)}%` }} 
+                      />
+                    </div>
+                    <div className="flex justify-between text-xs text-muted-foreground">
+                      <span>{g.pct}% atingido</span>
+                      <span>Falta: {formatCurrency(g.falta)}</span>
+                    </div>
+                  </div>
+                ))}
+                {rankingByChannel.length === 0 && (
+                  <p className="text-center text-muted-foreground text-sm py-4">Sem metas configuradas ou sem vendas para exibir ranking.</p>
+                )}
+              </div>
+            </AnimatedCard>
+          </TabsContent>
+
+          <TabsContent value="ai" className="space-y-6">
+            <div className="flex gap-2">
+              <Button onClick={handleAiAnalysis} disabled={aiLoading} className="gap-2">
+                {aiLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Brain className="w-4 h-4" />}
+                Análise Geral IA
+              </Button>
+              <Button onClick={handleCoachAnalysis} disabled={coachLoading} variant="outline" className="gap-2">
+                {coachLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Brain className="w-4 h-4" />}
+                Coach de Vendas
+              </Button>
+              <Button onClick={handleCeoAnalysis} disabled={ceoLoading} variant="outline" className="gap-2">
+                {ceoLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Brain className="w-4 h-4" />}
+                Visão CEO
+              </Button>
+            </div>
+
+            {aiAnalysis && (
+              <AnimatedCard className="p-6 bg-card border rounded-xl prose prose-sm dark:prose-invert max-w-none">
+                <ReactMarkdown>{aiAnalysis}</ReactMarkdown>
+              </AnimatedCard>
+            )}
+            
+            {coachAnalysis && (
+              <AnimatedCard className="p-6 bg-card border rounded-xl prose prose-sm dark:prose-invert max-w-none">
+                <ReactMarkdown>{coachAnalysis}</ReactMarkdown>
+              </AnimatedCard>
+            )}
+
+            {ceoAnalysis && (
+              <AnimatedCard className="p-6 bg-card border rounded-xl prose prose-sm dark:prose-invert max-w-none">
+                <ReactMarkdown>{ceoAnalysis}</ReactMarkdown>
+              </AnimatedCard>
+            )}
+          </TabsContent>
+        </Tabs>
+
       </AnimatedPage>
     </div>
   );
