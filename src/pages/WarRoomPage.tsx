@@ -1737,7 +1737,7 @@ const WarRoomPage = () => {
                 </AnimatedCard>
               </div>
 
-              <SalesGeographyPanel byUF={byUF} byCidade={byCidade} />
+              <SalesGeographyPanel vendasFiltered={vendasFiltered as any} prevVendasFiltered={prevVendasFiltered as any} />
 
               {selectedSeller === "__all__" && (
                 <AnimatedCard delay={0.35} className="rounded-xl border border-border bg-card overflow-hidden">
