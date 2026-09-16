@@ -1079,11 +1079,17 @@ const AdminPage = () => {
           </TabsContent>
           
           <TabsContent value="notifications">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><AdminNotifications /></AnimatedCard>
+             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+               <AdminNotifications />
+             </AnimatedCard>
           </TabsContent>
+
           <TabsContent value="logs">
-             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><ActivityLogPanel /></AnimatedCard>
+             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+               <ActivityLogPanel />
+             </AnimatedCard>
           </TabsContent>
+
           <TabsContent value="transportadoras">
              <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
                <h3 className="text-sm font-mono font-bold mb-4">Transportadoras</h3>
@@ -1119,9 +1125,15 @@ const AdminPage = () => {
              </AnimatedCard>
           </TabsContent>
           
-          <TabsContent value="colunas">
+          <TabsContent value="ecommerce">
              <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-               <ColumnMappingPanel />
+               <p className="text-sm text-muted-foreground">Configurações de E-commerce</p>
+             </AnimatedCard>
+          </TabsContent>
+          
+          <TabsContent value="cambio">
+             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+               <p className="text-sm text-muted-foreground">Configurações de Câmbio</p>
              </AnimatedCard>
           </TabsContent>
           
@@ -1131,6 +1143,18 @@ const AdminPage = () => {
              </AnimatedCard>
           </TabsContent>
           
+          <TabsContent value="colunas">
+             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+               <ColumnMappingPanel />
+             </AnimatedCard>
+          </TabsContent>
+          
+          <TabsContent value="links">
+             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+               <p className="text-sm text-muted-foreground">Configurações de Links Personalizados</p>
+             </AnimatedCard>
+          </TabsContent>
+
         </Tabs>
       </AnimatedPage>
     </div>
