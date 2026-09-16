@@ -1,6 +1,7 @@
 import { useMemo, useEffect, useState, useRef, useCallback } from "react";
 import { useAuth } from "./useAuth";
 import { supabase } from "@/integrations/supabase/client";
+import { startOfDay, endOfDay, subDays, startOfMonth } from "date-fns";
 
 /**
  * Returns a filter function and metadata for filtering sales based on user role.
@@ -11,6 +12,25 @@ import { supabase } from "@/integrations/supabase/client";
 export function useSalesFilter() {
   const { isAdmin, isFinanceiro, sellerAssignment, accessReady } = useAuth();
   const [categorySellers, setCategorySellers] = useState<string[]>([]);
+
+  const [period, setPeriod] = useState<"hoje" | "7d" | "30d" | "custom">("30d");
+  const [dateFrom, setDateFrom] = useState<Date>(() => startOfMonth(new Date()));
+  const [dateTo, setDateTo] = useState<Date>(() => new Date());
+  const [channel, setChannel] = useState<string>("all");
+
+  useEffect(() => {
+    const now = new Date();
+    if (period === "hoje") {
+      setDateFrom(startOfDay(now));
+      setDateTo(endOfDay(now));
+    } else if (period === "7d") {
+      setDateFrom(subDays(now, 7));
+      setDateTo(now);
+    } else if (period === "30d") {
+      setDateFrom(subDays(now, 30));
+      setDateTo(now);
+    }
+  }, [period]);
 
   useEffect(() => {
     if (isAdmin || isFinanceiro || !sellerAssignment?.category_ids?.length) return;
@@ -52,12 +72,39 @@ export function useSalesFilter() {
   }, [canSeeAll, sellerAssignment, categorySellers]);
 
   const filterSales = useMemo(() => {
-    if (canSeeAll) return <T extends { vendedora: string }>(sales: T[]) => sales;
-    if (!allowedSellers || allowedSellers.length === 0) return <T extends { vendedora: string }>(_sales: T[]) => [] as T[];
-    const allowed = new Set(allowedSellers.map(s => s.trim().toLowerCase()));
-    return <T extends { vendedora: string }>(sales: T[]) =>
-      sales.filter(s => allowed.has(s.vendedora.trim().toLowerCase()));
-  }, [canSeeAll, allowedSellers]);
+    return <T extends { vendedora?: string; data_pedido?: string; canal?: string; categoria?: string }>(
+      sales: T[],
+      options?: { applyDateFilter?: boolean; applyChannelFilter?: boolean }
+    ) => {
+      let result = sales;
+
+      if (!canSeeAll) {
+        if (!allowedSellers || allowedSellers.length === 0) return [] as T[];
+        const allowed = new Set(allowedSellers.map(s => s.trim().toLowerCase()));
+        result = result.filter(s => s.vendedora && allowed.has(s.vendedora.trim().toLowerCase()));
+      }
+
+      if (options?.applyDateFilter && dateFrom && dateTo) {
+        const fromStr = dateFrom.toISOString().substring(0, 10);
+        const toStr = dateTo.toISOString().substring(0, 10);
+        result = result.filter(s => {
+          if (!s.data_pedido) return false;
+          const d = s.data_pedido.substring(0, 10);
+          return d >= fromStr && d <= toStr;
+        });
+      }
+
+      if (options?.applyChannelFilter && channel && channel !== "all") {
+        const cLower = channel.toLowerCase();
+        result = result.filter(s => 
+          (s.canal && s.canal.toLowerCase() === cLower) || 
+          (s.categoria && s.categoria.toLowerCase() === cLower)
+        );
+      }
+
+      return result;
+    };
+  }, [canSeeAll, allowedSellers, dateFrom, dateTo, channel]);
 
   // Stable ref so consumers don't re-render / re-fetch when the function identity changes
   const filterSalesRef = useRef(filterSales);
@@ -67,9 +114,21 @@ export function useSalesFilter() {
   }, [filterSales]);
 
   const stableFilterSales = useCallback(
-    <T extends { vendedora: string }>(sales: T[]): T[] => filterSalesRef.current(sales),
+    <T extends { vendedora?: string; data_pedido?: string; canal?: string; categoria?: string }>(
+      sales: T[],
+      options?: { applyDateFilter?: boolean; applyChannelFilter?: boolean }
+    ): T[] => filterSalesRef.current(sales, options),
     []
   );
 
-  return { filterSales: stableFilterSales, canSeeAll, allowedSellers, filterReady };
+  return { 
+    filterSales: stableFilterSales, 
+    canSeeAll, 
+    allowedSellers, 
+    filterReady,
+    period, setPeriod,
+    dateFrom, setDateFrom,
+    dateTo, setDateTo,
+    channel, setChannel
+  };
 }
