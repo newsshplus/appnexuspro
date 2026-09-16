@@ -197,8 +197,16 @@ Deno.serve(async (req: Request) => {
 
     // ─── PREVIEW (gerar IA para 1 produto) ───
     if (action === "preview" && sku) {
-      const resp = await fetch(`${url}/V1/products/${encodeURIComponent(sku)}`, { headers });
-      if (!resp.ok) throw new Error(`Magento product ${resp.status}`);
+      const resp = await magentoFetch(`${url}/V1/products/${encodeURIComponent(sku)}`);
+      if (!resp.ok) {
+        const detail = await resp.text().catch(() => "");
+        if (resp.status === 401 || resp.status === 403) {
+          throw new Error(
+            "Sem permissão no Magento para ler produtos (Magento_Catalog::products). Configure usuário/senha de admin ou libere o recurso no token de integração.",
+          );
+        }
+        throw new Error(`Magento product ${resp.status}: ${detail.substring(0, 200)}`);
+      }
       const p = await resp.json();
       const ca: Record<string, string> = {};
       (p.custom_attributes || []).forEach((a: any) => { ca[a.attribute_code] = a.value; });
