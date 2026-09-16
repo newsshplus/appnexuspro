@@ -5,7 +5,6 @@ import { Loader2, LayoutGrid, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ModuleCard } from "@/components/ui/module-card";
 import { BreadcrumbNav } from "@/components/BreadcrumbNav";
-import AppSidebar from "@/components/AppSidebar";
 
 export interface HubTab {
   value: string;
@@ -49,10 +48,8 @@ export function HubTabs({ title, description, tabs, defaultTab, className }: Hub
   };
 
   return (
-    <div className={cn("flex min-h-screen bg-background", className)}>
-      <AppSidebar />
-      <div className="flex-1 overflow-auto">
-        <div className="max-w-[1600px] mx-auto px-3 sm:px-4 md:px-8 pt-16 md:pt-6 pb-4">
+    <div className={cn("w-full min-h-full bg-background flex flex-col", className)}>
+      <div className="max-w-[1600px] w-full mx-auto px-3 sm:px-4 md:px-8 pt-16 md:pt-6 pb-4">
         <div className="mb-3 sm:mb-4">
           <BreadcrumbNav items={[{ label: title }, ...(active ? [{ label: active.label }] : [])]} className="mb-2" />
           <h1 className="text-xl sm:text-2xl md:text-3xl font-semibold tracking-tight text-foreground">{title}</h1>
@@ -90,12 +87,10 @@ export function HubTabs({ title, description, tabs, defaultTab, className }: Hub
         </Tabs>
       </div>
 
-
-
       {visibleTabs.filter((tab) => visitedTabs.has(tab.value)).map((tab) => (
         <div
           key={tab.value}
-          className={cn("animate-in fade-in-50 duration-200", tab.value !== active?.value && "hidden")}
+          className={cn("animate-in fade-in-50 duration-200 flex-1", tab.value !== active?.value && "hidden")}
         >
           <Suspense fallback={
             <div className="flex items-center justify-center py-24">
@@ -106,7 +101,6 @@ export function HubTabs({ title, description, tabs, defaultTab, className }: Hub
           </Suspense>
         </div>
       ))}
-      </div>
     </div>
   );
 }
