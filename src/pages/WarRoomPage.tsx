@@ -1368,7 +1368,7 @@ const WarRoomPage = () => {
   return (
     <div className="flex min-h-screen bg-background">
       <AppSidebar />
-      <main className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
+      <main id="warroom-content" className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
         <AnimatedPage>
           <DashboardHeader title="War Room" subtitle="Visão Executiva e Análise Estratégica" />
 
@@ -1437,7 +1437,7 @@ const WarRoomPage = () => {
             )}
 
             <div className="ml-auto flex gap-2 w-full lg:w-auto justify-end">
-              <ExportPageButton filename={`WarRoom_${selectedSeller}_${filterMode === "month" ? `${MONTHS[selectedMonth]}_${selectedYear}` : "Periodo"}`} />
+              <ExportPageButton targetId="warroom-content" filename={`WarRoom_${selectedSeller}_${filterMode === "month" ? `${MONTHS[selectedMonth]}_${selectedYear}` : "Periodo"}`} />
               <Button onClick={() => loadData(true)} variant="outline" size="sm" disabled={loading} className="gap-2 font-mono h-9">
                 {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
                 <span className="hidden sm:inline">Atualizar</span>
@@ -1520,14 +1520,8 @@ const WarRoomPage = () => {
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <BusinessHealthCard 
-                  totalFaturada={totalFaturada} 
-                  totalCancelada={totalCancelada} 
-                  totalDevolvida={totalDevolvida} 
-                  totalCalculada={totalCalculada} 
-                  freightProfit={freightProfit} 
-                />
-                <SalesGeographyPanel sales={vendasFiltered} />
+                <BusinessHealthCard />
+                <SalesGeographyPanel vendasFiltered={vendasFiltered} prevVendasFiltered={prevVendasFiltered} />
               </div>
             </TabsContent>
 
