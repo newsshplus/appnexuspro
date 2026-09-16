@@ -1,7 +1,7 @@
 import { useMemo, useEffect, useState, useRef, useCallback } from "react";
 import { useAuth } from "./useAuth";
 import { supabase } from "@/integrations/supabase/client";
-import { startOfDay, endOfDay, subDays, startOfMonth } from "date-fns";
+import { startOfDay, endOfDay, subDays, startOfMonth, format } from "date-fns";
 
 /**
  * Returns a filter function and metadata for filtering sales based on user role.
@@ -14,8 +14,8 @@ export function useSalesFilter() {
   const [categorySellers, setCategorySellers] = useState<string[]>([]);
 
   const [period, setPeriod] = useState<"hoje" | "7d" | "30d" | "custom">("30d");
-  const [dateFrom, setDateFrom] = useState<Date>(() => startOfMonth(new Date()));
-  const [dateTo, setDateTo] = useState<Date>(() => new Date());
+  const [dateFrom, setDateFrom] = useState<Date>(() => startOfDay(subDays(new Date(), 30)));
+  const [dateTo, setDateTo] = useState<Date>(() => endOfDay(new Date()));
   const [channel, setChannel] = useState<string>("all");
 
   useEffect(() => {
@@ -24,11 +24,11 @@ export function useSalesFilter() {
       setDateFrom(startOfDay(now));
       setDateTo(endOfDay(now));
     } else if (period === "7d") {
-      setDateFrom(subDays(now, 7));
-      setDateTo(now);
+      setDateFrom(startOfDay(subDays(now, 7)));
+      setDateTo(endOfDay(now));
     } else if (period === "30d") {
-      setDateFrom(subDays(now, 30));
-      setDateTo(now);
+      setDateFrom(startOfDay(subDays(now, 30)));
+      setDateTo(endOfDay(now));
     }
   }, [period]);
 
@@ -85,8 +85,8 @@ export function useSalesFilter() {
       }
 
       if (options?.applyDateFilter && dateFrom && dateTo) {
-        const fromStr = dateFrom.toISOString().substring(0, 10);
-        const toStr = dateTo.toISOString().substring(0, 10);
+        const fromStr = format(dateFrom, "yyyy-MM-dd");
+        const toStr = format(dateTo, "yyyy-MM-dd");
         result = result.filter(s => {
           if (!s.data_pedido) return false;
           const d = s.data_pedido.substring(0, 10);

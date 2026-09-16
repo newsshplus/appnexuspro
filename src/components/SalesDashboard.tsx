@@ -6,7 +6,7 @@ import {
 } from "recharts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { SalesRow } from "@/lib/google-sheets";
-import { startOfDay, endOfDay, subDays, startOfMonth } from "date-fns";
+import { startOfDay, endOfDay, subDays, startOfMonth, format } from "date-fns";
 
 const tooltipStyle = {
   backgroundColor: "hsl(220 18% 13%)",
@@ -53,11 +53,11 @@ const SalesDashboard = ({ data }: SalesDashboardProps) => {
     const now = new Date();
     let fromDate: string | null = null;
     if (period === "hoje") {
-      fromDate = now.toISOString().slice(0, 10);
+      fromDate = format(now, "yyyy-MM-dd");
     } else if (period === "7d") {
-      fromDate = subDays(now, 7).toISOString().slice(0, 10);
+      fromDate = format(subDays(now, 7), "yyyy-MM-dd");
     } else if (period === "30d") {
-      fromDate = subDays(now, 30).toISOString().slice(0, 10);
+      fromDate = format(subDays(now, 30), "yyyy-MM-dd");
     }
     
     if (fromDate) {
@@ -83,9 +83,9 @@ const SalesDashboard = ({ data }: SalesDashboardProps) => {
     const now = new Date();
     let fromDate: string | null = null;
     
-    if (period === "hoje") fromDate = now.toISOString().slice(0, 10);
-    else if (period === "7d") fromDate = subDays(now, 7).toISOString().slice(0, 10);
-    else if (period === "30d") fromDate = subDays(now, 30).toISOString().slice(0, 10);
+    if (period === "hoje") fromDate = format(now, "yyyy-MM-dd");
+    else if (period === "7d") fromDate = format(subDays(now, 7), "yyyy-MM-dd");
+    else if (period === "30d") fromDate = format(subDays(now, 30), "yyyy-MM-dd");
     
     if (fromDate) chartData = chartData.filter((r: any) => { const d = (r.data || r.data_pedido)?.slice(0,10); return d && d >= fromDate; });
     if (channel !== "all") chartData = chartData.filter((r: any) => (r.canal || r.categoria) === channel);
