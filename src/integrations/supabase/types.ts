@@ -17,6 +17,7 @@ export type Database = {
       abandoned_carts: {
         Row: {
           assigned_seller_id: string | null
+          checkout_step: string | null
           customer_email: string | null
           customer_name: string | null
           id: string
@@ -28,6 +29,10 @@ export type Database = {
           magento_quote_id: string
           order_status: string | null
           phone: string | null
+          recovered_at: string | null
+          recovered_value: number | null
+          recovery_email_sent_at: string | null
+          recovery_status: string | null
           source_type: string | null
           synced_at: string | null
           total_value: number | null
@@ -35,6 +40,7 @@ export type Database = {
         }
         Insert: {
           assigned_seller_id?: string | null
+          checkout_step?: string | null
           customer_email?: string | null
           customer_name?: string | null
           id?: string
@@ -46,6 +52,10 @@ export type Database = {
           magento_quote_id: string
           order_status?: string | null
           phone?: string | null
+          recovered_at?: string | null
+          recovered_value?: number | null
+          recovery_email_sent_at?: string | null
+          recovery_status?: string | null
           source_type?: string | null
           synced_at?: string | null
           total_value?: number | null
@@ -53,6 +63,7 @@ export type Database = {
         }
         Update: {
           assigned_seller_id?: string | null
+          checkout_step?: string | null
           customer_email?: string | null
           customer_name?: string | null
           id?: string
@@ -64,6 +75,10 @@ export type Database = {
           magento_quote_id?: string
           order_status?: string | null
           phone?: string | null
+          recovered_at?: string | null
+          recovered_value?: number | null
+          recovery_email_sent_at?: string | null
+          recovery_status?: string | null
           source_type?: string | null
           synced_at?: string | null
           total_value?: number | null
@@ -804,6 +819,13 @@ export type Database = {
             referencedRelation: "abandoned_carts"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "fk_follow_ups_cart"
+            columns: ["cart_id"]
+            isOneToOne: false
+            referencedRelation: "magento_abandoned_carts"
+            referencedColumns: ["id"]
+          },
         ]
       }
       freight_edit_logs: {
@@ -1038,57 +1060,6 @@ export type Database = {
         Update: {
           default_profit_margin_pct?: number | null
           id?: string
-          updated_at?: string | null
-        }
-        Relationships: []
-      }
-      magento_abandoned_carts: {
-        Row: {
-          checkout_step: string | null
-          created_at: string | null
-          customer_email: string | null
-          customer_name: string | null
-          customer_phone: string | null
-          id: string
-          items: Json
-          quote_id: string
-          recovered_at: string | null
-          recovered_value: number | null
-          recovery_email_sent_at: string | null
-          recovery_status: string | null
-          total_value: number | null
-          updated_at: string | null
-        }
-        Insert: {
-          checkout_step?: string | null
-          created_at?: string | null
-          customer_email?: string | null
-          customer_name?: string | null
-          customer_phone?: string | null
-          id?: string
-          items: Json
-          quote_id: string
-          recovered_at?: string | null
-          recovered_value?: number | null
-          recovery_email_sent_at?: string | null
-          recovery_status?: string | null
-          total_value?: number | null
-          updated_at?: string | null
-        }
-        Update: {
-          checkout_step?: string | null
-          created_at?: string | null
-          customer_email?: string | null
-          customer_name?: string | null
-          customer_phone?: string | null
-          id?: string
-          items?: Json
-          quote_id?: string
-          recovered_at?: string | null
-          recovered_value?: number | null
-          recovery_email_sent_at?: string | null
-          recovery_status?: string | null
-          total_value?: number | null
           updated_at?: string | null
         }
         Relationships: []
@@ -1548,6 +1519,53 @@ export type Database = {
           title?: string
         }
         Relationships: []
+      }
+      pdv_discount_authorizations: {
+        Row: {
+          authorized_at: string | null
+          authorized_by: string | null
+          created_at: string | null
+          discount_percentage: number | null
+          discounted_price: number
+          id: string
+          original_price: number
+          pdv_pedido_id: number | null
+          requested_by: string | null
+          status: string | null
+        }
+        Insert: {
+          authorized_at?: string | null
+          authorized_by?: string | null
+          created_at?: string | null
+          discount_percentage?: number | null
+          discounted_price: number
+          id?: string
+          original_price: number
+          pdv_pedido_id?: number | null
+          requested_by?: string | null
+          status?: string | null
+        }
+        Update: {
+          authorized_at?: string | null
+          authorized_by?: string | null
+          created_at?: string | null
+          discount_percentage?: number | null
+          discounted_price?: number
+          id?: string
+          original_price?: number
+          pdv_pedido_id?: number | null
+          requested_by?: string | null
+          status?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pdv_discount_authorizations_pdv_pedido_id_fkey"
+            columns: ["pdv_pedido_id"]
+            isOneToOne: false
+            referencedRelation: "pdv_pedidos_assistidos"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       pdv_pedidos_assistidos: {
         Row: {
@@ -2240,6 +2258,7 @@ export type Database = {
       }
       whatsapp_conversations: {
         Row: {
+          cart_id: string | null
           contact_avatar: string | null
           contact_name: string | null
           contact_phone: string
@@ -2249,11 +2268,13 @@ export type Database = {
           last_message_at: string | null
           last_message_preview: string | null
           organization_id: string
+          pdv_pedido_id: number | null
           status: string | null
           unread_count: number | null
           updated_at: string | null
         }
         Insert: {
+          cart_id?: string | null
           contact_avatar?: string | null
           contact_name?: string | null
           contact_phone: string
@@ -2263,11 +2284,13 @@ export type Database = {
           last_message_at?: string | null
           last_message_preview?: string | null
           organization_id: string
+          pdv_pedido_id?: number | null
           status?: string | null
           unread_count?: number | null
           updated_at?: string | null
         }
         Update: {
+          cart_id?: string | null
           contact_avatar?: string | null
           contact_name?: string | null
           contact_phone?: string
@@ -2277,6 +2300,7 @@ export type Database = {
           last_message_at?: string | null
           last_message_preview?: string | null
           organization_id?: string
+          pdv_pedido_id?: number | null
           status?: string | null
           unread_count?: number | null
           updated_at?: string | null
@@ -2287,6 +2311,27 @@ export type Database = {
             columns: ["inbox_id"]
             isOneToOne: false
             referencedRelation: "whatsapp_inboxes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_conversations_cart_id_fkey"
+            columns: ["cart_id"]
+            isOneToOne: false
+            referencedRelation: "abandoned_carts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_conversations_cart_id_fkey"
+            columns: ["cart_id"]
+            isOneToOne: false
+            referencedRelation: "magento_abandoned_carts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_conversations_pdv_pedido_id_fkey"
+            columns: ["pdv_pedido_id"]
+            isOneToOne: false
+            referencedRelation: "pdv_pedidos_assistidos"
             referencedColumns: ["id"]
           },
         ]
@@ -2433,6 +2478,78 @@ export type Database = {
       }
     }
     Views: {
+      magento_abandoned_carts: {
+        Row: {
+          assigned_seller_id: string | null
+          checkout_step: string | null
+          customer_email: string | null
+          customer_name: string | null
+          id: string | null
+          is_returning: boolean | null
+          items: Json | null
+          items_count: number | null
+          magento_customer_id: string | null
+          magento_order_id: string | null
+          magento_quote_id: string | null
+          order_status: string | null
+          phone: string | null
+          recovered_at: string | null
+          recovered_value: number | null
+          recovery_email_sent_at: string | null
+          recovery_status: string | null
+          source_type: string | null
+          synced_at: string | null
+          total_value: number | null
+          updated_at: string | null
+        }
+        Insert: {
+          assigned_seller_id?: string | null
+          checkout_step?: string | null
+          customer_email?: string | null
+          customer_name?: string | null
+          id?: string | null
+          is_returning?: boolean | null
+          items?: Json | null
+          items_count?: number | null
+          magento_customer_id?: string | null
+          magento_order_id?: string | null
+          magento_quote_id?: string | null
+          order_status?: string | null
+          phone?: string | null
+          recovered_at?: string | null
+          recovered_value?: number | null
+          recovery_email_sent_at?: string | null
+          recovery_status?: string | null
+          source_type?: string | null
+          synced_at?: string | null
+          total_value?: number | null
+          updated_at?: string | null
+        }
+        Update: {
+          assigned_seller_id?: string | null
+          checkout_step?: string | null
+          customer_email?: string | null
+          customer_name?: string | null
+          id?: string | null
+          is_returning?: boolean | null
+          items?: Json | null
+          items_count?: number | null
+          magento_customer_id?: string | null
+          magento_order_id?: string | null
+          magento_quote_id?: string | null
+          order_status?: string | null
+          phone?: string | null
+          recovered_at?: string | null
+          recovered_value?: number | null
+          recovery_email_sent_at?: string | null
+          recovery_status?: string | null
+          source_type?: string | null
+          synced_at?: string | null
+          total_value?: number | null
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       vw_magento_coupons_report: {
         Row: {
           coupon_code: string | null
