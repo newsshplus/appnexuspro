@@ -161,6 +161,7 @@ Deno.serve(async (req: Request) => {
     if (!cfg.magento_url) throw new Error("Magento URL não configurada");
 
     const { url, headers } = await getMagentoAuth(cfg);
+    const magentoFetch = makeFetcher(cfg, headers);
     const ai = await getAiConfig(supabase);
 
     // ─── LIST ───
