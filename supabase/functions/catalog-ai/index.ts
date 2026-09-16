@@ -137,7 +137,12 @@ Deno.serve(async (req: Request) => {
 
   try {
     const body = await req.json().catch(() => ({}));
-    const { action, pageSize = 20, currentPage = 1, products, sku } = body;
+    const qs = new URL(req.url).searchParams;
+    const action = body.action ?? qs.get("action");
+    const pageSize = Number(body.pageSize ?? qs.get("pageSize") ?? 20);
+    const currentPage = Number(body.currentPage ?? qs.get("currentPage") ?? 1);
+    const sku = body.sku ?? qs.get("sku") ?? undefined;
+    const products = body.products;
 
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL")!,
