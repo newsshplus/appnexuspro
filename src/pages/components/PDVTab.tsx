@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Search, ShoppingCart, Plus, Minus, Trash2, Send, CheckCircle, ShieldAlert, Calculator, TrendingUp, MessageCircle, Barcode, AlertTriangle } from "lucide-react";
+import { Search, ShoppingCart, Plus, Minus, Trash2, Send, CheckCircle, ShieldAlert, Calculator, TrendingUp, MessageCircle, Barcode, AlertTriangle, Truck, DollarSign, Tag } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,6 +38,8 @@ interface CartItem {
   product: Product;
   fiscal?: FiscalItem;
   quantity: number;
+  discountPct: number;
+  shippingValue: number;
 }
 
 interface PDVTabProps {
@@ -100,9 +102,10 @@ export function PDVTab({
   const [loadingRisk, setLoadingRisk] = useState(false);
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
   const [discountAuthorized, setDiscountAuthorized] = useState(false);
+  const [globalShipping, setGlobalShipping] = useState<string>("");
+  const [shippingMethod, setShippingMethod] = useState<string>("correios");
 
   useEffect(() => {
-    // Reseta autorização se o carrinho mudar
     setDiscountAuthorized(false);
   }, [cart]);
 
@@ -112,19 +115,41 @@ export function PDVTab({
     return ((eff - cost) / eff) * 100;
   };
 
+  const getItemSalePrice = (item: CartItem): number => {
+    if (item.fiscal) {
+      return parseLocalizedNumber(item.fiscal.valor_promo_vista) ??
+        parseLocalizedNumber(item.product.sale_price) ??
+        (item.fiscal ? applyVistaDiscount(
+          parseLocalizedNumber(item.fiscal.valor_promo_prazo) ??
+          parseLocalizedNumber(item.fiscal.valor_prazo) ?? 0
+        ) : 0);
+    }
+    return parseLocalizedNumber(item.product.sale_price) ?? 0;
+  };
+
   const marginBlocked = cart.some((item) => {
     const cost = costBySku[item.product.product_id] || 0;
-    const disc = 0;
     if (!cost) return false;
-    const sale = item.fiscal ? (parseLocalizedNumber(item.fiscal.valor_promo_vista) ?? parseLocalizedNumber(item.product.sale_price) ?? (item.fiscal ? applyVistaDiscount(parseLocalizedNumber(item.fiscal.valor_promo_prazo) ?? parseLocalizedNumber(item.fiscal.valor_prazo) ?? 0) : 0)) : 0;
+    const sale = getItemSalePrice(item);
     if (!sale) return false;
-    return calcMargin(sale, cost, 0) < marginThreshold;
+    return calcMargin(sale, cost, item.discountPct || 0) < marginThreshold;
   });
 
-  const totalCartValue = cart.reduce((sum, item) => {
-    const sale = item.fiscal ? (parseLocalizedNumber(item.fiscal.valor_promo_vista) ?? parseLocalizedNumber(item.product.sale_price) ?? (item.fiscal ? applyVistaDiscount(parseLocalizedNumber(item.fiscal.valor_promo_prazo) ?? parseLocalizedNumber(item.fiscal.valor_prazo) ?? 0) : 0)) : 0;
-    return sum + (sale || 0) * item.quantity;
+  const subtotalCart = cart.reduce((sum, item) => {
+    const sale = getItemSalePrice(item);
+    const discounted = sale * (1 - (item.discountPct || 0) / 100);
+    return sum + discounted * item.quantity;
   }, 0);
+
+  const totalShipping = cart.reduce((sum, item) => sum + (item.shippingValue || 0), 0) + (parseFloat(globalShipping) || 0);
+
+  const totalDiscountValue = cart.reduce((sum, item) => {
+    const sale = getItemSalePrice(item);
+    const discountVal = sale * ((item.discountPct || 0) / 100) * item.quantity;
+    return sum + discountVal;
+  }, 0);
+
+  const totalCartValue = subtotalCart + totalShipping;
 
   const fetchCost = async (sku: string) => {
     if (!sku) return;
@@ -159,7 +184,6 @@ export function PDVTab({
   };
 
   const addToCart = (product: Product) => {
-    const fiscal = fiscalMap.get(product.product_id.trim().toLowerCase());
     setCart((prev) => {
       const existing = prev.find((item) => item.product.product_id === product.product_id);
       if (existing) {
@@ -169,7 +193,7 @@ export function PDVTab({
             : item
         );
       }
-      return [...prev, { product, fiscal: fiscalMap.get(product.product_id.trim().toLowerCase()), quantity: 1 }];
+      return [...prev, { product, fiscal: fiscalMap.get(product.product_id.trim().toLowerCase()), quantity: 1, discountPct: 0, shippingValue: 0 }];
     });
   };
 
@@ -187,24 +211,24 @@ export function PDVTab({
     );
   };
 
-  const removeFromCart = (sku: string) => {
-    setCart((prev) => prev.filter((item) => item.product.product_id !== sku));
+  const updateItemDiscount = (sku: string, pct: number) => {
+    setCart((prev) =>
+      prev.map((item) =>
+        item.product.product_id === sku ? { ...item, discountPct: Math.max(0, Math.min(100, pct)) } : item
+      )
+    );
   };
 
-  const fetchRisk = async () => {
-    const customerEmail = "";
-    setLoadingRisk(true);
-    try {
-      const { data, error } = await supabase.functions.invoke("magento-pdv", {
-        body: { action: "risk_score", total_value: 0, customer_email: "" },
-      });
-      if (error || data?.error) throw new Error(data?.error || error?.message);
-      setRiskResult(data);
-    } catch (e: any) {
-      console.error("Erro no antifraude:", e);
-    } finally {
-      setLoadingRisk(false);
-    }
+  const updateItemShipping = (sku: string, value: number) => {
+    setCart((prev) =>
+      prev.map((item) =>
+        item.product.product_id === sku ? { ...item, shippingValue: Math.max(0, value) } : item
+      )
+    );
+  };
+
+  const removeFromCart = (sku: string) => {
+    setCart((prev) => prev.filter((item) => item.product.product_id !== sku));
   };
 
   const handleSendOrder = async () => {
@@ -220,9 +244,25 @@ export function PDVTab({
       const { data, error } = await supabase.functions.invoke("magento-pdv", {
         body: {
           action: "create_checkout_link",
-          items: cart.map((i) => ({ sku: i.product.product_id, quantity: i.quantity, name: i.product.title })),
+          items: cart.map((i) => ({
+            sku: i.product.product_id,
+            quantity: i.quantity,
+            name: i.product.title,
+            discount_percent: i.discountPct || 0,
+            shipping_value: i.shippingValue || 0,
+          })),
           customer: { name: customerName, email: customerEmail, phone: customerPhone },
           seller_id: (await supabase.auth.getUser()).data.user?.id,
+          shipping: {
+            method: shippingMethod,
+            total: totalShipping,
+          },
+          totals: {
+            subtotal: subtotalCart,
+            discount: totalDiscountValue,
+            shipping: totalShipping,
+            grand_total: totalCartValue,
+          },
         },
       });
       if (error || data?.error) throw new Error(data?.error || error?.message);
@@ -234,8 +274,6 @@ export function PDVTab({
       setCheckoutLoading(false);
     }
   };
-
-  const waLink = (phone: string, msg: string) => `https://api.whatsapp.com/send?phone=${phone.replace(/\D/g, '')}&text=${encodeURIComponent(msg)}`;
 
   return (
     <div className="p-3 sm:p-6 lg:p-8">
@@ -296,8 +334,6 @@ export function PDVTab({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 max-h-[500px] overflow-y-auto pr-1">
             {products.slice(0, 20).map((p) => {
-              const fiscal = fiscalMap.get(p.product_id.trim().toLowerCase());
-              const inStock = p.availability === "in_stock" || p.availability === "in stock";
               const salePrice = parseLocalizedNumber(p.sale_price) ?? 0;
               return (
                 <Card key={p.product_id} className="p-3 flex flex-col justify-between hover:border-primary/50 transition-colors">
@@ -317,44 +353,82 @@ export function PDVTab({
                     <Button size="sm" onClick={() => addToCart(p)} className="h-8 gap-1 shrink-0"><Plus size={14} /> Adicionar</Button>
                   </div>
                 </Card>
-              )
+              );
             })}
           </div>
         </div>
 
         {/* Carrinho & Checkout */}
         <div className="space-y-4">
-          <Card className="p-4 space-y-4 flex flex-col justify-between h-[700px]">
+          <Card className="p-4 space-y-4 flex flex-col justify-between">
             <div>
               <h2 className="text-base font-bold flex items-center gap-2 border-b pb-2">
                 <ShoppingCart size={18} /> Carrinho Atual ({cart.reduce((acc, i) => acc + i.quantity, 0)})
               </h2>
 
-              <div className="space-y-3 mt-3 max-h-[300px] overflow-y-auto pr-1">
+              <div className="space-y-3 mt-3 max-h-[350px] overflow-y-auto pr-1">
                 {cart.length === 0 ? (
                   <p className="text-xs text-muted-foreground text-center py-6">O carrinho está vazio.</p>
                 ) : (
                   cart.map((item) => {
-                    const fiscal = item.fiscal;
-                    const salePrice = fiscal ? (parseLocalizedNumber(fiscal.valor_promo_vista) ?? parseLocalizedNumber(item.product.sale_price) ?? 0) : 0;
+                    const salePrice = getItemSalePrice(item);
                     const cost = costBySku[item.product.product_id] || 0;
-                    const margin = cost ? ((salePrice * (1 - 0) - cost) / salePrice) * 100 : null;
+                    const effectivePrice = salePrice * (1 - (item.discountPct || 0) / 100);
+                    const margin = cost ? ((effectivePrice - cost) / effectivePrice) * 100 : null;
                     const bad = margin !== null && margin < marginThreshold;
 
                     return (
-                      <div key={item.product.product_id} className={`flex items-center justify-between gap-2 border rounded-lg p-2 ${bad ? 'border-red-500/50 bg-red-500/5' : ''}`}>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold truncate">{item.product.title}</p>
-                          <p className="text-[10px] text-muted-foreground">R$ {salePrice.toFixed(2)} un · SKU {item.product.product_id}</p>
+                      <div key={item.product.product_id} className={`border rounded-lg p-2.5 space-y-2 ${bad ? 'border-red-500/50 bg-red-500/5' : ''}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold truncate">{item.product.title}</p>
+                            <p className="text-[10px] text-muted-foreground">SKU {item.product.product_id}</p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button onClick={() => updateQuantity(item.product.product_id, -1)} className="p-1 rounded hover:bg-muted"><Minus size={12} /></button>
+                            <span className="text-xs font-bold w-5 text-center">{item.quantity}</span>
+                            <button onClick={() => updateQuantity(item.product.product_id, 1)} className="p-1 rounded hover:bg-muted"><Plus size={12} /></button>
+                            <button onClick={() => removeFromCart(item.product.product_id)} className="p-1 rounded hover:bg-muted text-destructive"><Trash2 size={12} /></button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button onClick={() => updateQuantity(item.product.product_id, -1)} className="p-1 rounded hover:bg-muted"><Minus size={12} /></button>
-                          <span className="text-xs font-bold w-5 text-center">{item.quantity}</span>
-                          <button onClick={() => updateQuantity(item.product.product_id, 1)} className="p-1 rounded hover:bg-muted"><Plus size={12} /></button>
-                          <button onClick={() => removeFromCart(item.product.product_id)} className="p-1 rounded hover:bg-muted text-destructive"><Trash2 size={12} /></button>
+
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <div className="flex flex-col gap-0.5">
+                            <span className="text-[9px] text-muted-foreground uppercase">Preço un.</span>
+                            <span className="text-[11px] font-mono font-bold">R$ {salePrice.toFixed(2)}</span>
+                          </div>
+                          <div className="flex flex-col gap-0.5">
+                            <span className="text-[9px] text-muted-foreground uppercase flex items-center gap-0.5"><Tag size={8} /> Desc.%</span>
+                            <Input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step={0.5}
+                              value={item.discountPct || ""}
+                              onChange={(e) => updateItemDiscount(item.product.product_id, parseFloat(e.target.value) || 0)}
+                              className="h-6 text-[10px] px-1 w-full"
+                              placeholder="0"
+                            />
+                          </div>
+                          <div className="flex flex-col gap-0.5">
+                            <span className="text-[9px] text-muted-foreground uppercase flex items-center gap-0.5"><Truck size={8} /> Frete</span>
+                            <Input
+                              type="number"
+                              min={0}
+                              step={0.01}
+                              value={item.shippingValue || ""}
+                              onChange={(e) => updateItemShipping(item.product.product_id, parseFloat(e.target.value) || 0)}
+                              className="h-6 text-[10px] px-1 w-full"
+                              placeholder="0,00"
+                            />
+                          </div>
                         </div>
-                        <div className={`flex items-center justify-center rounded text-[10px] font-black ${margin === null ? 'bg-muted text-muted-foreground' : bad ? 'bg-red-500 text-white' : 'bg-emerald-500 text-white'}`}>
-                          {margin === null ? '—' : `${margin.toFixed(1)}%`}
+
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="text-muted-foreground">Líquido: R$ {effectivePrice.toFixed(2)} × {item.quantity}</span>
+                          <div className={`px-1.5 py-0.5 rounded font-black ${margin === null ? 'bg-muted text-muted-foreground' : bad ? 'bg-red-500 text-white' : 'bg-emerald-500 text-white'}`}>
+                            {margin === null ? '—' : `${margin.toFixed(1)}%`}
+                          </div>
                         </div>
                       </div>
                     );
@@ -369,6 +443,54 @@ export function PDVTab({
                 <Input placeholder="Nome" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="h-8 text-xs" />
                 <Input placeholder="E-mail" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} className="h-8 text-xs" />
                 <Input placeholder="WhatsApp" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} className="h-8 text-xs" />
+              </div>
+
+              {/* Shipping & Totals Summary */}
+              <div className="rounded-xl border bg-muted/30 p-3 space-y-2">
+                <p className="text-[11px] font-black uppercase tracking-widest flex items-center gap-1"><Truck size={12} /> Frete & Totais</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[9px] text-muted-foreground uppercase">Método de envio</span>
+                    <select
+                      value={shippingMethod}
+                      onChange={(e) => setShippingMethod(e.target.value)}
+                      className="h-7 px-1 text-[10px] bg-secondary border border-border rounded font-mono"
+                    >
+                      <option value="correios">Correios</option>
+                      <option value="transportadora">Transportadora</option>
+                      <option value="retirada">Retirada</option>
+                      <option value="motoboy">Motoboy</option>
+                    </select>
+                  </div>
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[9px] text-muted-foreground uppercase">Frete global (R$)</span>
+                    <Input
+                      type="number"
+                      min={0}
+                      step={0.01}
+                      value={globalShipping}
+                      onChange={(e) => setGlobalShipping(e.target.value)}
+                      className="h-7 text-[10px] px-1"
+                      placeholder="0,00"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1 pt-1 border-t border-border/30">
+                  <div className="flex justify-between text-[10px] font-mono">
+                    <span className="text-muted-foreground">Subtotal itens:</span>
+                    <span>R$ {subtotalCart.toFixed(2)}</span>
+                  </div>
+                  {totalDiscountValue > 0 && (
+                    <div className="flex justify-between text-[10px] font-mono text-amber-500">
+                      <span>Descontos:</span>
+                      <span>- R$ {totalDiscountValue.toFixed(2)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-[10px] font-mono">
+                    <span className="text-muted-foreground">Frete total:</span>
+                    <span>R$ {totalShipping.toFixed(2)}</span>
+                  </div>
+                </div>
               </div>
 
               <div className="rounded-xl border bg-muted/30 p-3 space-y-2">

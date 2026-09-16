@@ -32,7 +32,11 @@ import {
   Brain,
   Store,
   Send,
-  Settings
+  Settings,
+  Zap,
+  Eye,
+  Play,
+  Pause
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAbandonedCartsPeriod } from "@/hooks/useAbandonedCartsPeriod";
@@ -73,6 +77,12 @@ import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { AbandonedCartAuditPanel } from "@/components/bi/AbandonedCartAuditPanel";
 
+const TRIGGER_STEPS = [
+  { id: 1, label: "1ª Mensagem", defaultDelay: 30, icon: MessageCircle },
+  { id: 2, label: "2ª Mensagem", defaultDelay: 120, icon: Zap },
+  { id: 3, label: "3ª Mensagem", defaultDelay: 1440, icon: Send },
+];
+
 const AbandonedCartsPage = () => {
   const [carts, setCarts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -103,6 +113,7 @@ const AbandonedCartsPage = () => {
   const [triggerModalOpen, setTriggerModalOpen] = useState(false);
   const [triggerConfig, setTriggerConfig] = useState({ delay: 30, template: "", active: true });
   const [savingTrigger, setSavingTrigger] = useState(false);
+  const [triggerPreviewOpen, setTriggerPreviewOpen] = useState(false);
 
   const [followUp, setFollowUp] = useState({
     contacted: false,
@@ -496,6 +507,16 @@ const AbandonedCartsPage = () => {
 
   const conversionRate = stats.total > 0 ? ((stats.converted / stats.total) * 100).toFixed(1) : "0";
 
+  const renderTriggerPreview = () => {
+    const sampleName = "João";
+    const sampleProducts = "Furadeira Bosch + Jogo de Brocas";
+    const sampleUrl = "https://www.hfmultiferramentas.com.br/checkout/cart/resume/id/12345";
+    return (triggerConfig.template || "")
+      .replace(/\{\{name\}\}/g, sampleName)
+      .replace(/\{\{products\}\}/g, sampleProducts)
+      .replace(/\{\{checkout_url\}\}/g, sampleUrl) || "(Template vazio — configure a mensagem acima)";
+  };
+
   return (
     <div className="p-3 sm:p-6 lg:p-8">
       <AnimatedPage>
@@ -865,28 +886,37 @@ const AbandonedCartsPage = () => {
             </TabsContent>
           </Tabs>
 
-        {/* Trigger Config Modal */}
+        {/* Enhanced Trigger Config Modal */}
         <Dialog open={triggerModalOpen} onOpenChange={setTriggerModalOpen}>
-          <DialogContent className="max-w-md">
+          <DialogContent className="max-w-lg">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <Settings className="w-5 h-5 text-primary" />
-                Gatilho Automático WhatsApp
+                Régua de Mensagens Automáticas (WhatsApp)
               </DialogTitle>
               <DialogDescription>
-                Configure o envio automático de mensagens para carrinhos abandonados.
+                Configure o fluxo automático de recuperação de carrinhos abandonados via WhatsApp CRM.
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-4 py-4">
-              <div className="flex items-center justify-between">
-                <Label>Ativar Gatilho Automático</Label>
+            <div className="space-y-5 py-4">
+              {/* Status Toggle */}
+              <div className="flex items-center justify-between p-3 rounded-lg bg-secondary/50 border border-border">
+                <div className="flex items-center gap-3">
+                  {triggerConfig.active ? <Play className="w-4 h-4 text-emerald-500" /> : <Pause className="w-4 h-4 text-muted-foreground" />}
+                  <div>
+                    <Label className="text-sm font-bold">Ativar Régua Automática</Label>
+                    <p className="text-[10px] text-muted-foreground">Dispara mensagens automaticamente quando um carrinho é abandonado.</p>
+                  </div>
+                </div>
                 <Switch 
                   checked={triggerConfig.active} 
                   onCheckedChange={(v) => setTriggerConfig({ ...triggerConfig, active: v })}
                 />
               </div>
+
+              {/* Delay config */}
               <div className="space-y-2">
-                <Label>Tempo para disparo (minutos)</Label>
+                <Label className="text-xs font-mono uppercase tracking-wider text-muted-foreground">Tempo para 1º disparo (minutos)</Label>
                 <Input 
                   type="number"
                   value={triggerConfig.delay}
@@ -894,20 +924,86 @@ const AbandonedCartsPage = () => {
                 />
                 <p className="text-[10px] text-muted-foreground">Tempo após o carrinho ser considerado abandonado (sem atualizações).</p>
               </div>
+
+              {/* Flow visual */}
               <div className="space-y-2">
-                <Label>Template da Mensagem</Label>
+                <Label className="text-xs font-mono uppercase tracking-wider text-muted-foreground">Fluxo de Disparos</Label>
+                <div className="flex items-center gap-2 overflow-x-auto py-2">
+                  {TRIGGER_STEPS.map((step, idx) => (
+                    <div key={step.id} className="flex items-center gap-2">
+                      <div className="flex flex-col items-center gap-1 min-w-[90px]">
+                        <div className={cn(
+                          "w-10 h-10 rounded-full flex items-center justify-center border-2",
+                          idx === 0 ? "border-emerald-500 bg-emerald-500/10" :
+                          idx === 1 ? "border-blue-500 bg-blue-500/10" :
+                          "border-purple-500 bg-purple-500/10"
+                        )}>
+                          <step.icon className={cn(
+                            "w-4 h-4",
+                            idx === 0 ? "text-emerald-500" :
+                            idx === 1 ? "text-blue-500" :
+                            "text-purple-500"
+                          )} />
+                        </div>
+                        <span className="text-[9px] font-mono font-bold text-center">{step.label}</span>
+                        <span className="text-[8px] text-muted-foreground">
+                          {idx === 0 ? `${triggerConfig.delay} min` : `${step.defaultDelay} min`}
+                        </span>
+                      </div>
+                      {idx < TRIGGER_STEPS.length - 1 && (
+                        <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Template */}
+              <div className="space-y-2">
+                <Label className="text-xs font-mono uppercase tracking-wider text-muted-foreground">Template da 1ª Mensagem</Label>
                 <Textarea 
-                  className="min-h-[100px]"
+                  className="min-h-[100px] font-mono text-xs"
                   value={triggerConfig.template}
                   onChange={(e) => setTriggerConfig({ ...triggerConfig, template: e.target.value })}
+                  placeholder="Olá {{name}}, vi que você deixou o {{products}} no carrinho..."
                 />
-                <p className="text-[10px] text-muted-foreground">Tags suportadas: <code className="bg-secondary px-1">{`{{name}}`}</code>, <code className="bg-secondary px-1">{`{{checkout_url}}`}</code>, <code className="bg-secondary px-1">{`{{products}}`}</code></p>
+                <div className="flex flex-wrap gap-1">
+                  <span className="text-[9px] text-muted-foreground">Tags disponíveis:</span>
+                  {["{{name}}", "{{checkout_url}}", "{{products}}"].map(tag => (
+                    <button
+                      key={tag}
+                      type="button"
+                      className="px-1.5 py-0.5 bg-secondary border border-border rounded text-[9px] font-mono hover:bg-primary/10 hover:text-primary transition-colors"
+                      onClick={() => setTriggerConfig(prev => ({ ...prev, template: prev.template + ` ${tag}` }))}
+                    >
+                      {tag}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Preview */}
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-primary hover:underline"
+                  onClick={() => setTriggerPreviewOpen(!triggerPreviewOpen)}
+                >
+                  <Eye className="w-3 h-3" />
+                  {triggerPreviewOpen ? "Ocultar Preview" : "Ver Preview da Mensagem"}
+                </button>
+                {triggerPreviewOpen && (
+                  <div className="p-3 rounded-lg bg-emerald-500/5 border border-emerald-500/20 animate-in fade-in slide-in-from-top-2 duration-200">
+                    <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider mb-1">Exemplo de envio:</p>
+                    <p className="text-xs text-foreground/80 whitespace-pre-wrap">{renderTriggerPreview()}</p>
+                  </div>
+                )}
               </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setTriggerModalOpen(false)}>Cancelar</Button>
-              <Button onClick={handleSaveTrigger} disabled={savingTrigger}>
-                {savingTrigger ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4 mr-2" />} Salvar
+              <Button onClick={handleSaveTrigger} disabled={savingTrigger} className="gap-2">
+                {savingTrigger ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} Salvar Régua
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1113,11 +1209,16 @@ const AbandonedCartsPage = () => {
         </Dialog>
 
         {/* Audit Panel */}
-        <AbandonedCartAuditPanel
-          carts={filteredCarts}
-          open={auditOpen}
-          onOpenChange={setAuditOpen}
-        />
+        {auditOpen && (
+          <Dialog open={auditOpen} onOpenChange={setAuditOpen}>
+            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>Auditoria IA de Carrinhos</DialogTitle>
+              </DialogHeader>
+              <AbandonedCartAuditPanel />
+            </DialogContent>
+          </Dialog>
+        )}
       </AnimatedPage>
     </div>
   );
