@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
-import AppSidebar from "@/components/AppSidebar";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { useAuth } from "@/hooks/useAuth";
@@ -858,7 +857,6 @@ const AdminPage = () => {
   if (!isAdmin) {
     return (
       <div className="flex min-h-screen bg-background">
-        <AppSidebar />
         <main className="flex-1 p-6 lg:p-8 flex items-center justify-center">
           <p className="text-muted-foreground font-mono">Acesso restrito a administradores.</p>
         </main>
@@ -867,250 +865,274 @@ const AdminPage = () => {
   }
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
-        <AnimatedPage>
-          <DashboardHeader title="Painel Administrativo" subtitle="Usuários, notificações, logs e configurações" />
+    <div className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
+      <AnimatedPage>
+        <DashboardHeader title="Painel Administrativo" subtitle="Usuários, notificações, logs e configurações" />
 
-          <div className="mt-3 mb-2 rounded-lg border border-primary/30 bg-primary/5 p-3 text-xs text-foreground/90 flex gap-2">
-            <span className="text-base leading-none">🛡️</span>
-            <div className="space-y-1">
-              <p className="font-semibold">Score de Crédito & Créditos de IA</p>
-              <p className="text-muted-foreground">
-                <strong>Administradores</strong> podem realizar análises ilimitadas para testes e auditoria.
-                <strong>Usuários do sistema</strong> consomem créditos mensais configurados abaixo.
-                A análise usa fontes reais: <strong>BrasilAPI</strong>, <strong>ReceitaWS</strong> e <strong>Reclame Aqui</strong>.
-                Se a IA (Groq/Llama) ficar sem créditos, o sistema alertará o usuário para entrar em contato com você.
-              </p>
-            </div>
+        <div className="mt-3 mb-2 rounded-lg border border-primary/30 bg-primary/5 p-3 text-xs text-foreground/90 flex gap-2">
+          <span className="text-base leading-none">🛡️</span>
+          <div className="space-y-1">
+            <p className="font-semibold">Score de Crédito & Créditos de IA</p>
+            <p className="text-muted-foreground">
+              <strong>Administradores</strong> podem realizar análises ilimitadas para testes e auditoria.
+              <strong>Usuários do sistema</strong> consomem créditos mensais configurados abaixo.
+              A análise usa fontes reais: <strong>BrasilAPI</strong>, <strong>ReceitaWS</strong> e <strong>Reclame Aqui</strong>.
+              Se a IA (Groq/Llama) ficar sem créditos, o sistema alertará o usuário para entrar em contato com você.
+            </p>
           </div>
+        </div>
 
-          <Tabs defaultValue="users" className="mt-2">
-            <TabsList className="bg-secondary/50 border border-border mb-4 flex flex-wrap h-auto gap-1 p-1">
-              <TabsTrigger value="users" className="gap-1.5 text-xs font-mono">
-                <Users className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Usuários</span>
-              </TabsTrigger>
-              <TabsTrigger value="notifications" className="gap-1.5 text-xs font-mono">
-                <Bell className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Notificações</span>
-              </TabsTrigger>
-              <TabsTrigger value="logs" className="gap-1.5 text-xs font-mono">
-                <Activity className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Logs</span>
-              </TabsTrigger>
-              <TabsTrigger value="transportadoras" className="gap-1.5 text-xs font-mono">
-                <Truck className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Transp.</span>
-              </TabsTrigger>
-              <TabsTrigger value="ia" className="gap-1.5 text-xs font-mono">
-                <Brain className="w-3.5 h-3.5" /> <span className="hidden sm:inline">IA</span>
-              </TabsTrigger>
-              <TabsTrigger value="repositorio" className="gap-1.5 text-xs font-mono">
-                <HardDrive className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Repositório</span>
-              </TabsTrigger>
-              <TabsTrigger value="ecommerce" className="gap-1.5 text-xs font-mono">
-                <ShoppingBag className="w-3.5 h-3.5" /> <span className="hidden sm:inline">E-commerce</span>
-              </TabsTrigger>
-              <TabsTrigger value="cambio" className="gap-1.5 text-xs font-mono">
-                <Euro className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Câmbio</span>
-              </TabsTrigger>
-              <TabsTrigger value="whatsapp" className="gap-1.5 text-xs font-mono">
-                <MessageSquare className="w-3.5 h-3.5" /> <span className="hidden sm:inline">WhatsApp</span>
-              </TabsTrigger>
-              <TabsTrigger value="colunas" className="gap-1.5 text-xs font-mono">
-                <FileSpreadsheet className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Colunas</span>
-              </TabsTrigger>
-              <TabsTrigger value="links" className="gap-1.5 text-xs font-mono">
-                <ExternalLink className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Links</span>
-              </TabsTrigger>
-              <TabsTrigger value="alertas" className="gap-1.5 text-xs font-mono">
-                <BellRing className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Alertas</span>
-              </TabsTrigger>
-              <TabsTrigger value="health" className="gap-1.5 text-xs font-mono">
-                <Activity className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Diagnóstico</span>
-              </TabsTrigger>
-            </TabsList>
+        <Tabs defaultValue="users" className="mt-2">
+          <TabsList className="bg-secondary/50 border border-border mb-4 flex flex-wrap h-auto gap-1 p-1">
+            <TabsTrigger value="users" className="gap-1.5 text-xs font-mono">
+              <Users className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Usuários</span>
+            </TabsTrigger>
+            <TabsTrigger value="notifications" className="gap-1.5 text-xs font-mono">
+              <Bell className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Notificações</span>
+            </TabsTrigger>
+            <TabsTrigger value="logs" className="gap-1.5 text-xs font-mono">
+              <Activity className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Logs</span>
+            </TabsTrigger>
+            <TabsTrigger value="transportadoras" className="gap-1.5 text-xs font-mono">
+              <Truck className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Transp.</span>
+            </TabsTrigger>
+            <TabsTrigger value="ia" className="gap-1.5 text-xs font-mono">
+              <Brain className="w-3.5 h-3.5" /> <span className="hidden sm:inline">IA</span>
+            </TabsTrigger>
+            <TabsTrigger value="repositorio" className="gap-1.5 text-xs font-mono">
+              <HardDrive className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Repositório</span>
+            </TabsTrigger>
+            <TabsTrigger value="ecommerce" className="gap-1.5 text-xs font-mono">
+              <ShoppingBag className="w-3.5 h-3.5" /> <span className="hidden sm:inline">E-commerce</span>
+            </TabsTrigger>
+            <TabsTrigger value="cambio" className="gap-1.5 text-xs font-mono">
+              <Euro className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Câmbio</span>
+            </TabsTrigger>
+            <TabsTrigger value="whatsapp" className="gap-1.5 text-xs font-mono">
+              <MessageSquare className="w-3.5 h-3.5" /> <span className="hidden sm:inline">WhatsApp</span>
+            </TabsTrigger>
+            <TabsTrigger value="colunas" className="gap-1.5 text-xs font-mono">
+              <FileSpreadsheet className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Colunas</span>
+            </TabsTrigger>
+            <TabsTrigger value="links" className="gap-1.5 text-xs font-mono">
+              <ExternalLink className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Links</span>
+            </TabsTrigger>
+            <TabsTrigger value="alertas" className="gap-1.5 text-xs font-mono">
+              <BellRing className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Alertas</span>
+            </TabsTrigger>
+            <TabsTrigger value="health" className="gap-1.5 text-xs font-mono">
+              <Activity className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Diagnóstico</span>
+            </TabsTrigger>
+          </TabsList>
 
-            <TabsContent value="alertas">
-              <AnimatedCard delay={0.02} className="rounded-xl border border-border bg-card p-6">
-                <AlertRulesManager />
-              </AnimatedCard>
-            </TabsContent>
+          <TabsContent value="alertas">
+            <AnimatedCard delay={0.02} className="rounded-xl border border-border bg-card p-6">
+              <AlertRulesManager />
+            </AnimatedCard>
+          </TabsContent>
 
-            <TabsContent value="health">
-              <HealthCheck />
-            </TabsContent>
+          <TabsContent value="health">
+            <HealthCheck />
+          </TabsContent>
 
-            <TabsContent value="users">
-              {/* Google Sheets Settings */}
-              <AnimatedCard delay={0.02} className="rounded-xl border border-border bg-card p-6 mb-6">
+          <TabsContent value="users">
+            {/* Google Sheets Settings */}
+            <AnimatedCard delay={0.02} className="rounded-xl border border-border bg-card p-6 mb-6">
+              <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-4">
+                <FileSpreadsheet className="w-4 h-4 text-primary" /> Google Sheets — Link da Planilha
+              </h3>
+              <div className="flex flex-col sm:flex-row gap-3">
+                <div className="flex-1 relative">
+                  <Link2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                  <Input value={sheetsUrl} onChange={e => setSheetsUrl(e.target.value)}
+                    placeholder="https://docs.google.com/spreadsheets/d/..."
+                    className="pl-10 h-10 bg-secondary/50" />
+                </div>
+                <Input value={sheetsGid} onChange={e => setSheetsGid(e.target.value)} placeholder="gid"
+                  className="w-20 h-10 bg-secondary/50 text-center font-mono" />
+                <Button onClick={handleSaveSheetsUrl} disabled={savingSheetsUrl} className="gap-2 font-mono">
+                  {savingSheetsUrl ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                  Salvar
+                </Button>
+              </div>
+              <p className="text-[10px] text-muted-foreground mt-2 font-mono">Este link será usado para sincronizar os dados de vendas automaticamente.</p>
+            </AnimatedCard>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+              {/* Categories / Sectors */}
+              <AnimatedCard delay={0.05} className="rounded-xl border border-border bg-card p-6">
                 <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-4">
-                  <FileSpreadsheet className="w-4 h-4 text-primary" /> Google Sheets — Link da Planilha
+                  <FolderTree className="w-4 h-4 text-primary" /> Setores / Categorias
                 </h3>
-                <div className="flex flex-col sm:flex-row gap-3">
-                  <div className="flex-1 relative">
-                    <Link2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                    <Input value={sheetsUrl} onChange={e => setSheetsUrl(e.target.value)}
-                      placeholder="https://docs.google.com/spreadsheets/d/..."
-                      className="pl-10 h-10 bg-secondary/50" />
-                  </div>
-                  <Input value={sheetsGid} onChange={e => setSheetsGid(e.target.value)} placeholder="gid"
-                    className="w-20 h-10 bg-secondary/50 text-center font-mono" />
-                  <Button onClick={handleSaveSheetsUrl} disabled={savingSheetsUrl} className="gap-2 font-mono">
-                    {savingSheetsUrl ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                    Salvar
+                <div className="flex gap-2 mb-4">
+                  <Input value={newCatName} onChange={e => setNewCatName(e.target.value)} placeholder="Nome do setor" className="h-9 bg-secondary/50 text-sm" />
+                  <Button size="sm" onClick={handleCreateCategory} disabled={!newCatName.trim()} className="font-mono text-xs">Criar</Button>
+                  <Button size="sm" variant="outline" onClick={handleSyncCategoriesFromOrders} disabled={syncingCategories} className="font-mono text-xs gap-1">
+                    {syncingCategories ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                    Importar
                   </Button>
                 </div>
-                <p className="text-[10px] text-muted-foreground mt-2 font-mono">Este link será usado para sincronizar os dados de vendas automaticamente.</p>
-              </AnimatedCard>
-
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-                {/* Categories / Sectors */}
-                <AnimatedCard delay={0.05} className="rounded-xl border border-border bg-card p-6">
-                  <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-4">
-                    <FolderTree className="w-4 h-4 text-primary" /> Setores / Categorias
-                  </h3>
-                  <div className="flex gap-2 mb-4">
-                    <Input value={newCatName} onChange={e => setNewCatName(e.target.value)} placeholder="Nome do setor" className="h-9 bg-secondary/50 text-sm" />
-                    <Button size="sm" onClick={handleCreateCategory} disabled={!newCatName.trim()} className="font-mono text-xs">Criar</Button>
-                    <Button size="sm" variant="outline" onClick={handleSyncCategoriesFromOrders} disabled={syncingCategories} className="font-mono text-xs gap-1">
-                      {syncingCategories ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
-                      Importar
-                    </Button>
-                  </div>
-                  <div className="space-y-2 max-h-48 overflow-y-auto">
-                    {categories.map(c => (
-                      <div key={c.id} className="flex items-center justify-between px-3 py-2 rounded-lg bg-secondary/40 border border-border">
-                        <span className="text-xs font-mono text-foreground">{c.name}</span>
-                        <button onClick={() => handleDeleteCategory(c.id)} className="text-destructive/60 hover:text-destructive text-xs">✕</button>
-                      </div>
-                    ))}
-                    {categories.length === 0 && <p className="text-xs text-muted-foreground text-center py-4">Nenhum setor cadastrado</p>}
-                  </div>
-                </AnimatedCard>
-
-                {/* Role legend */}
-                <AnimatedCard delay={0.08} className="rounded-xl border border-border bg-card p-6 lg:col-span-2">
-                  <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-4">
-                    <Shield className="w-4 h-4 text-primary" /> Perfis de Acesso
-                  </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="p-4 rounded-lg bg-primary/5 border border-primary/20">
-                      <div className="flex items-center gap-2 mb-2">
-                        <Shield className="w-4 h-4 text-primary" />
-                        <span className="text-xs font-mono font-bold text-primary">Administrador</span>
-                      </div>
-                      <p className="text-[10px] text-muted-foreground">Acesso total. Gerencia usuários, setores e todas as vendas.</p>
+                <div className="space-y-2 max-h-48 overflow-y-auto">
+                  {categories.map(c => (
+                    <div key={c.id} className="flex items-center justify-between px-3 py-2 rounded-lg bg-secondary/40 border border-border">
+                      <span className="text-xs font-mono text-foreground">{c.name}</span>
+                      <button onClick={() => handleDeleteCategory(c.id)} className="text-destructive/60 hover:text-destructive text-xs">✕</button>
                     </div>
-                    <div className="p-4 rounded-lg bg-accent/5 border border-accent/20">
-                      <div className="flex items-center gap-2 mb-2">
-                        <DollarSign className="w-4 h-4 text-accent" />
-                        <span className="text-xs font-mono font-bold text-accent">Financeiro</span>
-                      </div>
-                      <p className="text-[10px] text-muted-foreground">Visualiza vendas de todos os vendedores. Sem gestão de usuários.</p>
-                    </div>
-                    <div className="p-4 rounded-lg bg-secondary border border-border">
-                      <div className="flex items-center gap-2 mb-2">
-                        <Users className="w-4 h-4 text-foreground" />
-                        <span className="text-xs font-mono font-bold text-foreground">Vendedor</span>
-                      </div>
-                      <p className="text-[10px] text-muted-foreground">Vê apenas suas vendas e as vendas do seu setor (Canais de venda como Mercado Livre HF, Site, Tele Vendas, etc.).</p>
-                    </div>
-                  </div>
-                </AnimatedCard>
-              </div>
-
-              {/* Create User */}
-              <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6 mb-6">
-                <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-5">
-                  <UserPlus className="w-4 h-4 text-primary" /> Criar Novo Usuário
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-                  <div>
-                    <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">Nome</label>
-                    <Input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Nome completo" className="h-10 bg-secondary/50" />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">E-mail</label>
-                    <Input type="email" value={newEmail} onChange={e => setNewEmail(e.target.value)} placeholder="email@exemplo.com" className="h-10 bg-secondary/50" />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">Senha</label>
-                    <Input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Senha segura" className="h-10 bg-secondary/50" />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">Perfil</label>
-                    <Select value={newRole} onValueChange={(v: any) => setNewRole(v)}>
-                      <SelectTrigger className="h-10 bg-secondary/50"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="user">Vendedor</SelectItem>
-                        <SelectItem value="financeiro">Financeiro</SelectItem>
-                        <SelectItem value="admin">Administrador</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="lg:col-span-4 flex justify-end mt-2">
-                    <Button onClick={handleCreateUser} disabled={creating || !newEmail || !newPassword}>
-                      {creating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <UserPlus className="w-4 h-4 mr-2" />}
-                      Criar Usuário
-                    </Button>
-                  </div>
+                  ))}
+                  {categories.length === 0 && <p className="text-xs text-muted-foreground text-center py-4">Nenhum setor cadastrado</p>}
                 </div>
               </AnimatedCard>
 
-              <AnimatedCard delay={0.15} className="rounded-xl border border-border bg-card p-6">
-                <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-5">Lista de Usuários</h3>
-                {loading ? (
-                   <div className="flex items-center justify-center py-10"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>
-                ) : (
-                   <div className="space-y-4">
-                     {users.map(u => (
-                       <div key={u.id} className="p-4 rounded-xl border border-border bg-secondary/20 flex flex-col gap-4">
-                         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                           <div>
-                             <p className="font-bold text-sm text-foreground">{u.full_name || "Sem nome"}</p>
-                             <p className="text-xs text-muted-foreground font-mono">{u.email}</p>
-                           </div>
-                           <div className="flex gap-2">
-                             <span className={cn("px-2 py-1 rounded text-[10px] font-bold uppercase", u.role === "admin" ? "bg-primary/20 text-primary" : "bg-secondary text-foreground")}>
-                               {u.role}
-                             </span>
-                           </div>
+              {/* Role legend */}
+              <AnimatedCard delay={0.08} className="rounded-xl border border-border bg-card p-6 lg:col-span-2">
+                <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-4">
+                  <Shield className="w-4 h-4 text-primary" /> Perfis de Acesso
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="p-4 rounded-lg bg-primary/5 border border-primary/20">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Shield className="w-4 h-4 text-primary" />
+                      <span className="text-xs font-mono font-bold text-primary">Administrador</span>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">Acesso total. Gerencia usuários, setores e todas as vendas.</p>
+                  </div>
+                  <div className="p-4 rounded-lg bg-accent/5 border border-accent/20">
+                    <div className="flex items-center gap-2 mb-2">
+                      <DollarSign className="w-4 h-4 text-accent" />
+                      <span className="text-xs font-mono font-bold text-accent">Financeiro</span>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">Visualiza vendas de todos os vendedores. Sem gestão de usuários.</p>
+                  </div>
+                  <div className="p-4 rounded-lg bg-secondary border border-border">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Users className="w-4 h-4 text-foreground" />
+                      <span className="text-xs font-mono font-bold text-foreground">Vendedor</span>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">Vê apenas suas vendas e as vendas do seu setor (Canais de venda como Mercado Livre HF, Site, Tele Vendas, etc.).</p>
+                  </div>
+                </div>
+              </AnimatedCard>
+            </div>
+
+            {/* Create User */}
+            <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6 mb-6">
+              <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-5">
+                <UserPlus className="w-4 h-4 text-primary" /> Criar Novo Usuário
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+                <div>
+                  <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">Nome</label>
+                  <Input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Nome completo" className="h-10 bg-secondary/50" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">E-mail</label>
+                  <Input type="email" value={newEmail} onChange={e => setNewEmail(e.target.value)} placeholder="email@exemplo.com" className="h-10 bg-secondary/50" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">Senha</label>
+                  <Input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Senha segura" className="h-10 bg-secondary/50" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">Perfil</label>
+                  <Select value={newRole} onValueChange={(v: any) => setNewRole(v)}>
+                    <SelectTrigger className="h-10 bg-secondary/50"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="user">Vendedor</SelectItem>
+                      <SelectItem value="financeiro">Financeiro</SelectItem>
+                      <SelectItem value="admin">Administrador</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="lg:col-span-4 flex justify-end mt-2">
+                  <Button onClick={handleCreateUser} disabled={creating || !newEmail || !newPassword}>
+                    {creating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <UserPlus className="w-4 h-4 mr-2" />}
+                    Criar Usuário
+                  </Button>
+                </div>
+              </div>
+            </AnimatedCard>
+
+            <AnimatedCard delay={0.15} className="rounded-xl border border-border bg-card p-6">
+              <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-5">Lista de Usuários</h3>
+              {loading ? (
+                 <div className="flex items-center justify-center py-10"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>
+              ) : (
+                 <div className="space-y-4">
+                   {users.map(u => (
+                     <div key={u.id} className="p-4 rounded-xl border border-border bg-secondary/20 flex flex-col gap-4">
+                       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                         <div>
+                           <p className="font-bold text-sm text-foreground">{u.full_name || "Sem nome"}</p>
+                           <p className="text-xs text-muted-foreground font-mono">{u.email}</p>
+                         </div>
+                         <div className="flex gap-2">
+                           <span className={cn("px-2 py-1 rounded text-[10px] font-bold uppercase", u.role === "admin" ? "bg-primary/20 text-primary" : "bg-secondary text-foreground")}>
+                             {u.role}
+                           </span>
                          </div>
                        </div>
-                     ))}
-                   </div>
-                )}
-              </AnimatedCard>
-            </TabsContent>
-            
-            <TabsContent value="notifications">
-               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><AdminNotifications /></AnimatedCard>
-            </TabsContent>
-            <TabsContent value="logs">
-               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><ActivityLogPanel /></AnimatedCard>
-            </TabsContent>
-            <TabsContent value="transportadoras">
-               <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
-                 <h3 className="text-sm font-mono font-bold mb-4">Transportadoras</h3>
-                 <div className="flex gap-2 mb-4">
-                    <Input value={newTranspName} onChange={e => setNewTranspName(e.target.value)} placeholder="Nova transportadora" />
-                    <Button onClick={handleCreateTransp}>Adicionar</Button>
-                    <Button variant="outline" onClick={handleSyncTranspFromNFs} disabled={syncingTransp}>
-                      {syncingTransp ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <RefreshCw className="w-4 h-4 mr-2" />} Sincronizar
-                    </Button>
-                 </div>
-                 <div className="space-y-2 max-h-64 overflow-y-auto">
-                   {transpCatalog.map(t => (
-                      <div key={t.id} className="flex justify-between items-center p-2 bg-secondary/50 rounded">
-                        <span className="text-sm font-mono">{t.nome}</span>
-                        <Button variant="ghost" size="sm" onClick={() => handleDeleteTransp(t.id)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
-                      </div>
+                     </div>
                    ))}
                  </div>
-               </AnimatedCard>
-            </TabsContent>
-          </Tabs>
-        </AnimatedPage>
-      </main>
+              )}
+            </AnimatedCard>
+          </TabsContent>
+          
+          <TabsContent value="notifications">
+             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><AdminNotifications /></AnimatedCard>
+          </TabsContent>
+          <TabsContent value="logs">
+             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6"><ActivityLogPanel /></AnimatedCard>
+          </TabsContent>
+          <TabsContent value="transportadoras">
+             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+               <h3 className="text-sm font-mono font-bold mb-4">Transportadoras</h3>
+               <div className="flex gap-2 mb-4">
+                  <Input value={newTranspName} onChange={e => setNewTranspName(e.target.value)} placeholder="Nova transportadora" />
+                  <Button onClick={handleCreateTransp}>Adicionar</Button>
+                  <Button variant="outline" onClick={handleSyncTranspFromNFs} disabled={syncingTransp}>
+                    {syncingTransp ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <RefreshCw className="w-4 h-4 mr-2" />} Sincronizar
+                  </Button>
+               </div>
+               <div className="space-y-2 max-h-64 overflow-y-auto">
+                 {transpCatalog.map(t => (
+                    <div key={t.id} className="flex justify-between items-center p-2 bg-secondary/50 rounded">
+                      <span className="text-sm font-mono">{t.nome}</span>
+                      <Button variant="ghost" size="sm" onClick={() => handleDeleteTransp(t.id)}>
+                        <Trash2 className="w-4 h-4 text-destructive" />
+                      </Button>
+                    </div>
+                 ))}
+               </div>
+             </AnimatedCard>
+          </TabsContent>
+          
+          <TabsContent value="ia">
+             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+               <AiProvidersManager />
+             </AnimatedCard>
+          </TabsContent>
+          
+          <TabsContent value="repositorio">
+             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+               <RepositorioFiscal />
+             </AnimatedCard>
+          </TabsContent>
+          
+          <TabsContent value="colunas">
+             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+               <ColumnMappingPanel />
+             </AnimatedCard>
+          </TabsContent>
+          
+          <TabsContent value="whatsapp">
+             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+               <WhatsAppInboxesManager />
+             </AnimatedCard>
+          </TabsContent>
+          
+        </Tabs>
+      </AnimatedPage>
     </div>
   );
 };

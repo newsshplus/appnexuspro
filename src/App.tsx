@@ -1,12 +1,12 @@
 import { Suspense } from "react";
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes, Navigate, Outlet } from "react-router-dom";
+import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-import { AuthProvider, useAuth } from "@/hooks/useAuth";
+import { AuthProvider } from "@/hooks/useAuth";
 import { ThemeProvider } from "@/hooks/useTheme";
 import { I18nProvider } from "@/contexts/I18nContext";
 import { DataProvider } from "@/contexts/DataContext";
@@ -18,7 +18,6 @@ import LoginPage from "./pages/LoginPage";
 import NotFound from "./pages/NotFound";
 import { Loader2 } from "lucide-react";
 import { useActivityLog } from "@/hooks/useActivityLog";
-import AppSidebar from "@/components/AppSidebar";
 import ProtectedLayout from "@/components/LayoutWithSidebar";
 import { WebViewManager } from "@/components/WebViewManager";
 import { HelpFab } from "@/components/help/HelpFab";
@@ -27,7 +26,6 @@ import VendasHub from "./pages/hubs/VendasHub";
 import OperacoesHub from "./pages/hubs/OperacoesHub";
 import IAHub from "./pages/hubs/IAHub";
 import ContaHub from "./pages/hubs/ContaHub";
-
 
 const FiscalPage = lazy(() => import("./pages/FiscalPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
@@ -42,14 +40,9 @@ const AuditToolsPage = lazy(() => import("./pages/AuditToolsPage"));
 const ModuleCardPreview = lazy(() => import("./pages/dev/ModuleCardPreview"));
 const EcommerceNavPreview = lazy(() => import("./pages/dev/EcommerceNavPreview"));
 
-
-
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      // Cache agressivo: dados permanecem "frescos" por 30min e vivos por 2h.
-      // Isso evita refetch ao trocar de tela — só busca novamente após 30min,
-      // ao clicar em "Atualizar Tudo" ou ao invalidar manualmente.
       staleTime: 30 * 60 * 1000,
       gcTime: 2 * 60 * 60 * 1000,
       refetchOnWindowFocus: false,
@@ -59,21 +52,6 @@ const queryClient = new QueryClient({
     },
   },
 });
-
-const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
-  const { user, loading } = useAuth();
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    );
-  }
-
-  if (!user) return <Navigate to="/login" replace />;
-  return <>{children}</>;
-};
 
 const ActivityLogger = ({ children }: { children: React.ReactNode }) => {
   useActivityLog();
@@ -88,33 +66,35 @@ const RouteLoader = () => (
 
 const AppRoutes = () => (
   <ActivityLogger>
-    
     <Suspense fallback={<RouteLoader />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/" element={<ProtectedRoute><WarRoomPage /></ProtectedRoute>} />
-        <Route path="/war-room" element={<ProtectedRoute><WarRoomPage /></ProtectedRoute>} />
 
-        {/* Hubs */}
-        <Route path="/vendas" element={<ProtectedRoute><VendasHub /></ProtectedRoute>} />
-        <Route path="/fiscal" element={<ProtectedRoute><FiscalPage /></ProtectedRoute>} />
-        <Route path="/operacoes" element={<ProtectedRoute><OperacoesHub /></ProtectedRoute>} />
-        <Route path="/ia" element={<ProtectedRoute><IAHub /></ProtectedRoute>} />
-        <Route path="/catalog-ai" element={<ProtectedRoute><CatalogAIPage /></ProtectedRoute>} />
-        <Route path="/conta" element={<ProtectedRoute><ContaHub /></ProtectedRoute>} />
-
-        <Route path="/admin" element={<ProtectedRoute><AdminPage /></ProtectedRoute>} />
-        <Route path="/link/:linkId" element={<ProtectedRoute><CustomLinkPage /></ProtectedRoute>} />
+        {/* Todas as rotas protegidas sob o mesmo layout para evitar duplicidade de Sidebar */}
         <Route element={<ProtectedLayout />}>
+          <Route path="/" element={<WarRoomPage />} />
+          <Route path="/war-room" element={<WarRoomPage />} />
+          
+          {/* Hubs */}
+          <Route path="/vendas" element={<VendasHub />} />
+          <Route path="/fiscal" element={<FiscalPage />} />
+          <Route path="/operacoes" element={<OperacoesHub />} />
+          <Route path="/ia" element={<IAHub />} />
+          <Route path="/catalog-ai" element={<CatalogAIPage />} />
+          <Route path="/conta" element={<ContaHub />} />
+
+          <Route path="/admin" element={<AdminPage />} />
+          <Route path="/link/:linkId" element={<CustomLinkPage />} />
+          
           <Route path="/ai-insights" element={<AIInsightsPage />} />
           <Route path="/whatsapp" element={<WhatsAppPage />} />
           <Route path="/whatsapp-inbox" element={<WhatsAppInboxPage />} />
           <Route path="/audit-tools" element={<AuditToolsPage />} />
-        </Route>
 
-        {/* Dev-only: preview isolado de componentes */}
-        <Route path="/dev/module-card-preview" element={<ProtectedRoute><ModuleCardPreview /></ProtectedRoute>} />
-        <Route path="/dev/ecommerce-nav-preview" element={<ProtectedRoute><EcommerceNavPreview /></ProtectedRoute>} />
+          {/* Dev-only: preview isolado de componentes */}
+          <Route path="/dev/module-card-preview" element={<ModuleCardPreview />} />
+          <Route path="/dev/ecommerce-nav-preview" element={<EcommerceNavPreview />} />
+        </Route>
 
         {/* Legacy redirects → VendasHub */}
         <Route path="/relatorios"          element={<Navigate to="/vendas?tab=relatorios" replace />} />
@@ -153,14 +133,11 @@ const AppRoutes = () => (
         {/* Legacy redirects → WarRoom */}
         <Route path="/analytics"           element={<Navigate to="/" replace />} />
 
-
-
         <Route path="*" element={<NotFound />} />
       </Routes>
     </Suspense>
     <HelpFab />
   </ActivityLogger>
-
 );
 
 const App = () => (
