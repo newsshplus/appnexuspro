@@ -1015,29 +1015,11 @@ const AbandonedCartsPage = () => {
           </Dialog>
 
           {/* Audit Modal */}
-          <Dialog open={auditOpen} onOpenChange={setAuditOpen}>
-            <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto bg-card border-border">
-              <DialogHeader>
-                <DialogTitle className="flex items-center gap-2">
-                  <Brain className="w-5 h-5 text-primary" />
-                  Auditoria de Conversão (IA)
-                </DialogTitle>
-                <DialogDescription>
-                  A IA analisa o comportamento dos usuários, fretes rejeitados e preços dos produtos abandonados para sugerir melhorias estratégicas na loja.
-                </DialogDescription>
-              </DialogHeader>
-              
-              <div className="mt-4">
-                <AbandonedCartAuditPanel />
-              </div>
-              
-              <DialogFooter>
-                <Button onClick={() => setAuditOpen(false)} variant="outline">
-                  Fechar Auditoria
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+          <AbandonedCartAuditPanel
+            carts={filteredCarts}
+            open={auditOpen}
+            onOpenChange={setAuditOpen}
+          />
 
       </AnimatedPage>
     </div>
