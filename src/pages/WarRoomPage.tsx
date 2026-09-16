@@ -451,7 +451,6 @@ const WarRoomPage = () => {
   const [magentoVitals, setMagentoVitals] = useState({ gross: 0, net: 0, ticket: 0, conversion: 0 });
   const [magentoChartData, setMagentoChartData] = useState<any[]>([]);
   const [coupons, setCoupons] = useState<any[]>([]);
-  const [abandonedCarts, setAbandonedCarts] = useState<any[]>([]);
   const [inventory, setInventory] = useState<any[]>([]);
   const [competitors, setCompetitors] = useState<any[]>([]);
   const [productImages, setProductImages] = useState<Record<string, string>>({});
@@ -639,12 +638,6 @@ const WarRoomPage = () => {
             "Novos Promissores": custArray.filter((c: any) => c.count === 1 && c.total > 300)
           });
         }
-
-        const { data: carts } = await supabase.from("magento_abandoned_carts")
-          .select("*")
-          .gte("created_at", fromStr)
-          .lte("created_at", toStr);
-        setAbandonedCarts(carts || []);
 
         const allInv: any[] = [];
         let invFrom = 0;
@@ -1346,1644 +1339,551 @@ const WarRoomPage = () => {
         const weekMeta = goal.meta_semanal || 0;
         const weekPct = weekMeta > 0 ? Math.round((weekReal / weekMeta) * 100) : 0;
 
-        const commissionMatch = commissionRates.find(
-          (comm) =>
-            comm.vendedor === goal.vendedor &&
-            (comm.canal || "").trim().toLowerCase() === normalizedCanal,
-        );
-        const defaultCommission = commissionRates.find(
-          (comm) => comm.vendedor === goal.vendedor && !(comm.canal || "").trim(),
-        );
-        const comm = commissionMatch || defaultCommission;
-
-        const allTiers = [
-          { name: "Start", threshold: 60, commRate: comm?.pct_start || 0 },
-          { name: "Média", threshold: 80, commRate: comm?.pct_media || 0 },
-          { name: "Top", threshold: 100, commRate: comm?.pct_top || 0 },
-          { name: "Bônus", threshold: 101, commRate: (comm?.pct_top || 0) + (comm?.pct_bonus || 0) },
-        ];
-        const tiers = allTiers.filter((tier) => tier.commRate > 0);
-        const displayTiers = allTiers;
-
-        const getTier = (pctValue: number, tierList = tiers) => {
-          for (let index = tierList.length - 1; index >= 0; index -= 1) {
-            if (pctValue >= tierList[index].threshold) {
-              return { ...tierList[index], index };
-            }
-          }
-          return null;
-        };
-
-        const currentTier = getTier(pct);
-        const displayTier = getTier(pct, displayTiers);
-        const projectedTier = getTier(projectedPct, displayTiers);
-        const commPct = currentTier?.commRate || 0;
-        const comissaoValor = commPct > 0 ? realizado * (commPct / 100) : 0;
-
-        const weeklyPeriods: Array<{ atingiu: boolean }> = [];
-        let rollingWeekStart = startOfWeek(periodStart, { weekStartsOn: 1 });
-        while (rollingWeekStart <= periodEnd) {
-          const rollingWeekEnd = addDays(rollingWeekStart, 5);
-          const weekRangeStart = rollingWeekStart < periodStart ? periodStart : rollingWeekStart;
-          const weekRangeEnd = rollingWeekEnd > periodEnd ? periodEnd : rollingWeekEnd;
-
-          if (weekRangeStart <= weekRangeEnd) {
-            const rangeStartStr = format(weekRangeStart, "yyyy-MM-dd");
-            const rangeEndStr = format(weekRangeEnd, "yyyy-MM-dd");
-            const weekRangeReal = canalSales
-              .filter((sale) => {
-                const date = sale.data_pedido?.substring(0, 10);
-                if (!date) return false;
-                return date >= rangeStartStr && date <= rangeEndStr && sale.status === "Faturada";
-              })
-              .reduce((sum, sale) => sum + getValor(sale), 0);
-
-            weeklyPeriods.push({
-              atingiu: weekMeta > 0 && weekRangeReal >= weekMeta,
-            });
-          }
-
-          rollingWeekStart = addDays(rollingWeekStart, 7);
-        }
-
-        const bonusSemanal = goal.bonus_semanal || 0;
-        const semanasAtingidas = weeklyPeriods.filter((week) => week.atingiu).length;
-        const totalBonusSemanal = bonusSemanal * semanasAtingidas;
-
         return {
-          key: `${goal.vendedor}-${normalizedCanal || "geral"}`,
           vendedor: goal.vendedor,
-          canal: goal.canal || "Geral",
+          canal: goal.canal?.trim() || "Geral",
           meta,
           realizado,
           pct,
           falta,
-          weekMeta,
-          weekReal,
-          weekPct,
           projected,
           projectedPct,
           willHit,
-          tiers,
-          currentTier,
-          displayTier,
-          projectedTier,
-          commPct,
-          comissaoValor,
-          bonusSemanal,
-          semanasAtingidas,
-          totalBonusSemanal,
-          valorTotalPagar: comissaoValor + totalBonusSemanal,
+          weekReal,
+          weekMeta,
+          weekPct,
+          dailyAvg
         };
       })
-      .sort((a, b) => b.realizado - a.realizado);
-  }, [filteredRankingGoals, rankingVendasFiltered, commissionRates, rankingYear, rankingMonth]);
+      .sort((a, b) => b.pct - a.pct);
+  }, [filteredRankingGoals, rankingVendasFiltered, rankingYear, rankingMonth]);
 
-  const unifiedPayoutRows = useMemo(
-    () => [...rankingByChannel].sort((a, b) => b.valorTotalPagar - a.valorTotalPagar),
-    [rankingByChannel],
-  );
+
 
   return (
-    <div className="flex h-screen bg-background overflow-hidden font-sans">
+    <div className="flex min-h-screen bg-background">
       <AppSidebar />
-      <div className="flex-1 overflow-auto bg-background/50 backdrop-blur-3xl lg:pl-0">
-        <div className="lg:hidden h-16" /> {/* Spacer for MobileHeader */}
-        
+      <main className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
         <AnimatedPage>
-          <div className="max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-10 space-y-8">
-          <DashboardHeader title="Sales War Room" subtitle={`Dados em tempo real — ${periodLabel}`} />
+          <DashboardHeader title="War Room Executivo" subtitle="Cockpit operacional em tempo real" />
+          
           <BusinessHealthCard />
-          <div className="flex flex-wrap items-center gap-2 -mt-4 mb-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => syncFromSheet(false)}
-              disabled={sheetSyncing || !sheetUrl.trim()}
-              className="flex-1 sm:flex-none gap-1.5 font-mono text-xs h-10 border-primary/30 hover:bg-primary/5"
-            >
-              {sheetSyncing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-              Sincronizar Vendas
-            </Button>
-            <div className="flex-1 sm:flex-none">
-              <ExportPageButton targetId="warroom-content" filename="war-room" />
-            </div>
-          </div>
 
-          <div id="warroom-content" className="space-y-6 sm:space-y-8">
-
-            {/* Filters */}
-            <AnimatedCard delay={0.03} hover={false} className="rounded-xl border border-border bg-card p-4 sm:p-5">
-              <div className="flex flex-col xl:flex-row xl:items-end gap-4">
-                <div>
-                  <label className="text-xs font-mono text-muted-foreground uppercase block mb-1.5">Modo</label>
-                  <div className="flex rounded-lg border border-border overflow-hidden">
-                    <button onClick={() => setFilterMode("month")}
-                      className={cn("px-4 py-2.5 text-sm font-mono transition-colors", filterMode === "month" ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground hover:bg-secondary/80")}>
-                      Mês/Ano
-                    </button>
-                    <button onClick={() => setFilterMode("custom")}
-                      className={cn("px-4 py-2.5 text-sm font-mono transition-colors", filterMode === "custom" ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground hover:bg-secondary/80")}>
-                      Personalizado
-                    </button>
-                  </div>
-                </div>
-
-                {filterMode === "month" ? (
-                  <>
-                    <div>
-                      <label className="text-xs font-mono text-muted-foreground uppercase block mb-1.5">Ano</label>
-                      <select value={selectedYear} onChange={e => setSelectedYear(Number(e.target.value))}
-                        className="px-4 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground focus:ring-1 focus:ring-primary">
-                        {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-xs font-mono text-muted-foreground uppercase block mb-1.5">Mês</label>
-                      <select value={selectedMonth} onChange={e => setSelectedMonth(Number(e.target.value))}
-                        className="px-4 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground focus:ring-1 focus:ring-primary">
-                        {MONTHS.map((m, i) => <option key={i} value={i}>{m}</option>)}
-                      </select>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div>
-                      <label className="text-xs font-mono text-muted-foreground uppercase block mb-1.5">Data Início</label>
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <Button variant="outline" className={cn("w-[170px] justify-start text-left font-mono text-sm h-10")}>
-                            <CalendarIcon className="mr-2 h-4 w-4" />{format(customFrom, "dd/MM/yyyy")}
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-auto p-0" align="start">
-                          <Calendar mode="single" selected={customFrom} onSelect={(d) => d && setCustomFrom(d)} initialFocus className="p-3 pointer-events-auto" />
-                        </PopoverContent>
-                      </Popover>
-                    </div>
-                    <div>
-                      <label className="text-xs font-mono text-muted-foreground uppercase block mb-1.5">Data Fim</label>
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <Button variant="outline" className={cn("w-[170px] justify-start text-left font-mono text-sm h-10")}>
-                            <CalendarIcon className="mr-2 h-4 w-4" />{format(customTo, "dd/MM/yyyy")}
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-auto p-0" align="start">
-                          <Calendar mode="single" selected={customTo} onSelect={(d) => d && setCustomTo(d)} initialFocus className="p-3 pointer-events-auto" />
-                        </PopoverContent>
-                      </Popover>
-                    </div>
-                  </>
-                )}
-
-                {canSeeAll && (
+          <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-[300px_1fr]">
+            <Card className="rounded-xl border border-border bg-card shadow-sm h-fit sticky top-24">
+              <CardContent className="p-4 sm:p-5 flex flex-col gap-5">
+                <div className="space-y-4">
                   <div>
-                    <label className="text-xs font-mono text-muted-foreground uppercase block mb-1.5">Vendedor</label>
-                    <select
-                      value={selectedSeller}
-                      onChange={e => setSelectedSeller(e.target.value)}
-                      className="px-4 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground focus:ring-1 focus:ring-primary"
-                    >
-                      <option value="__all__">Todos</option>
-                      {availableSellers.map(s => (
-                        <option key={s} value={s}>{s}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                <div className="flex-1 xl:flex-none w-full xl:w-auto mt-2 xl:mt-0 flex gap-2">
-                  <button 
-                    onClick={() => syncFromMagento()} 
-                    disabled={magentoSyncing}
-                    className="w-full xl:w-auto flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-mono border border-primary hover:bg-primary/90 disabled:opacity-50 transition-all shadow-sm"
-                  >
-                    {magentoSyncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-                    <span>Sincronizar Período</span>
-                  </button>
-                  <button 
-                    onClick={() => syncFromMagento("2024-01-01")} 
-                    disabled={magentoSyncing}
-                    className="w-full xl:w-auto flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-secondary text-foreground text-sm font-mono border border-border hover:bg-secondary/80 disabled:opacity-50 transition-all shadow-sm"
-                  >
-                    Tudo
-                  </button>
-                </div>
-
-                <button onClick={() => { void loadData(true); toast({ title: "Dados atualizados" }); }}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-secondary text-foreground text-sm font-mono border border-border hover:bg-secondary/80">
-                  <RefreshCw className="w-4 h-4" /> Atualizar Local
-                </button>
-              </div>
-            </AnimatedCard>
-
-            {allData.length === 0 && !loading ? (
-              <AnimatedCard delay={0.1} className="rounded-lg border border-border bg-card p-16 text-center">
-                <BarChart3 className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-                <p className="text-sm font-mono text-muted-foreground">Nenhum dado encontrado para o período selecionado.</p>
-              </AnimatedCard>
-            ) : filtered.length === 0 && allData.length > 0 ? (
-              <AnimatedCard delay={0.1} className="rounded-lg border border-border bg-card p-16 text-center">
-                <BarChart3 className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-                <p className="text-sm font-mono text-muted-foreground">Nenhum dado encontrado para o período selecionado.</p>
-              </AnimatedCard>
-            ) : (
-              <>
-                {/* Venda do Dia */}
-                <AnimatedCard delay={0.02} className="rounded-xl border-2 border-primary/30 bg-gradient-to-r from-primary/5 to-accent/5 p-5 cursor-pointer hover:border-primary/60 transition-colors"
-                  onClick={() => setShowTodayBreakdown(prev => !prev)}>
-                  <div className="flex items-center justify-between gap-4 flex-wrap">
-                    <div>
-                      <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <CalendarIcon className="w-4 h-4 text-primary" />
-                        <span className="text-xs font-mono uppercase tracking-widest text-muted-foreground">
-                          {todayViewDate === format(new Date(), "yyyy-MM-dd") ? "Venda de Hoje" : "Venda do Dia"} — {format(new Date(todayViewDate + "T00:00:00"), "dd/MM/yyyy")}
-                        </span>
-                        <input
-                          type="date"
-                          value={todayViewDate}
-                          max={format(new Date(), "yyyy-MM-dd")}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) => { e.stopPropagation(); if (e.target.value) setTodayViewDate(e.target.value); }}
-                          className="text-[11px] font-mono bg-background/60 border border-border rounded px-2 py-1 text-foreground"
-                        />
-                        {todayViewDate !== format(new Date(), "yyyy-MM-dd") && (
-                          <button
-                            onClick={(e) => { e.stopPropagation(); setTodayViewDate(format(new Date(), "yyyy-MM-dd")); }}
-                            className="text-[10px] font-mono uppercase text-primary hover:underline"
-                          >
-                            Hoje
-                          </button>
-                        )}
-                      </div>
-                      <div className="text-2xl sm:text-3xl lg:text-4xl font-mono font-bold text-primary">{formatCurrency(vendaHoje)}</div>
-                    </div>
-                    <div className="flex items-center gap-4">
-                      <div className="text-right">
-                        <span className="text-[10px] font-mono text-muted-foreground uppercase">Pedidos</span>
-                        <div className="text-xl font-mono font-bold text-foreground">{pedidosHoje}</div>
-                      </div>
-                      {showTodayBreakdown ? <ChevronUp className="w-5 h-5 text-muted-foreground" /> : <ChevronDown className="w-5 h-5 text-muted-foreground" />}
+                    <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1 mb-1.5 block">Modo de Análise</label>
+                    <div className="flex rounded-lg overflow-hidden border border-border bg-secondary/30 p-0.5">
+                      <button
+                        onClick={() => setFilterMode("month")}
+                        className={cn("flex-1 py-1.5 text-xs font-mono transition-all rounded-md", filterMode === "month" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+                      >Mensal</button>
+                      <button
+                        onClick={() => setFilterMode("custom")}
+                        className={cn("flex-1 py-1.5 text-xs font-mono transition-all rounded-md", filterMode === "custom" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+                      >Personalizado</button>
                     </div>
                   </div>
-                </AnimatedCard>
 
-                {showTodayBreakdown && todayBreakdown.rows.length > 0 && (
-                  <AnimatedCard delay={0.05} hover={false} className="rounded-xl border border-border bg-card p-4 sm:p-6 overflow-x-auto scrollbar-thin scrollbar-thumb-border">
-                    <h4 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Detalhamento por Vendedor e Setor — {todayViewDate === format(new Date(), "yyyy-MM-dd") ? "Hoje" : format(new Date(todayViewDate + "T00:00:00"), "dd/MM/yyyy")}</h4>
-                    <table className="w-full text-xs font-mono min-w-[500px]">
-                      <thead>
-                        <tr className="border-b border-border text-[10px] uppercase">
-                          <th className="text-left py-2 px-2 text-muted-foreground">Vendedor</th>
-                          {todayBreakdown.allSetores.map(s => (
-                            <th key={s} className="text-right py-2 px-2 text-muted-foreground">{s}</th>
-                          ))}
-                          <th className="text-right py-2 px-2 text-muted-foreground font-bold">Total</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {todayBreakdown.rows.map(row => (
-                          <tr key={row.vendedor} className="border-b border-border/50 hover:bg-muted/30">
-                            <td className="py-2 px-2 text-foreground font-semibold truncate max-w-[140px]">{row.vendedor}</td>
-                            {todayBreakdown.allSetores.map(s => (
-                              <td key={s} className="text-right py-2 px-2 text-muted-foreground">
-                                {row.setores[s] ? formatCurrency(row.setores[s]) : "—"}
-                              </td>
-                            ))}
-                            <td className="text-right py-2 px-2 text-primary font-bold">{formatCurrency(row.total)}</td>
-                          </tr>
-                        ))}
-                        <tr className="border-t-2 border-primary/30">
-                          <td className="py-2 px-2 text-foreground font-bold">TOTAL</td>
-                          {todayBreakdown.allSetores.map(s => {
-                            const setorTotal = todayBreakdown.rows.reduce((sum, r) => sum + (r.setores[s] || 0), 0);
-                            return <td key={s} className="text-right py-2 px-2 text-foreground font-bold">{setorTotal > 0 ? formatCurrency(setorTotal) : "—"}</td>;
-                          })}
-                          <td className="text-right py-2 px-2 text-primary font-bold">{formatCurrency(todayBreakdown.rows.reduce((s, r) => s + r.total, 0))}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </AnimatedCard>
-                )}
-
-                {/* KPIs - 2 rows of 3 + Projection */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  {(() => {
-                    // Top sellers for cancelada
-                    const canceladaBySeller = filtered.filter(d => d.status === "Cancelada").reduce((acc, d) => {
-                      const k = d.vendedora || "N/A";
-                      acc[k] = (acc[k] || 0) + getValor(d);
-                      return acc;
-                    }, {} as Record<string, number>);
-                    const topCancelada = Object.entries(canceladaBySeller).sort((a, b) => b[1] - a[1]).slice(0, 3);
-
-                    // Top sellers for devolvida
-                    const devolvidaBySeller = filtered.filter(d => ["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status)).reduce((acc, d) => {
-                      const k = d.vendedora || "N/A";
-                      acc[k] = (acc[k] || 0) + getValor(d);
-                      return acc;
-                    }, {} as Record<string, number>);
-                    const topDevolvida = Object.entries(devolvidaBySeller).sort((a, b) => b[1] - a[1]).slice(0, 3);
-
-                    const kpis = [
-                      { title: "Faturada (S/Frete)", value: formatCurrency(totalFaturada), icon: <DollarSign className="w-5 h-5" />, color: "text-accent", sellers: null, subtitle: `${faturadas.length} itens faturados` },
-                      { title: "Cancelada", value: formatCurrency(totalCancelada), icon: <BarChart3 className="w-5 h-5" />, color: "text-destructive", sellers: topCancelada, subtitle: null },
-                      { title: "Devoluções", value: formatCurrency(totalDevolvida), icon: <RefreshCw className="w-5 h-5" />, color: "text-destructive", sellers: topDevolvida, subtitle: null },
-                      { title: "Lucro Transportes", value: formatCurrency(freightProfit.receita - freightProfit.custo), icon: <Truck className="w-5 h-5" />, color: "text-primary", sellers: null, subtitle: `Receita ${formatCurrency(freightProfit.receita)} − Custo ${formatCurrency(freightProfit.custo)} • ${numPedidos} pedidos • ${numClientes} clientes` },
-                    ];
-
-                    return kpis.map((kpi, i) => (
-                      <AnimatedCard key={kpi.title} delay={i * 0.03} className="rounded-xl border border-border bg-card p-4 sm:p-5">
-                        <div className="flex items-center gap-2 mb-2">
-                          <span className="text-[10px] sm:text-xs font-mono uppercase tracking-widest text-muted-foreground">{kpi.title}</span>
-                          <div className={`p-1.5 rounded-lg bg-primary/10 ${kpi.color}`}>{kpi.icon}</div>
-                        </div>
-                        <div className={`text-lg sm:text-2xl lg:text-3xl font-mono font-bold ${kpi.color} break-all`}>{kpi.value}</div>
-                        {kpi.subtitle && (
-                          <p className="text-[10px] font-mono text-muted-foreground mt-1">{kpi.subtitle}</p>
-                        )}
-                        {kpi.sellers && kpi.sellers.length > 0 && (
-                          <div className="mt-2 space-y-1">
-                            {kpi.sellers.map(([name, val]) => (
-                              <div key={name} className="flex items-center justify-between text-[10px] font-mono">
-                                <span className="text-muted-foreground truncate max-w-[60%]">{name}</span>
-                                <span className={`font-bold ${kpi.color}`}>{formatCurrency(val)}</span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </AnimatedCard>
-                    ));
-                  })()}
-                </div>
-
-                {/* Devoluções e Cancelamentos por Vendedor */}
-                {(() => {
-                  const devCancelOrders = filtered.filter(d =>
-                    ["Devolvida", "Dev. Integ.", "Dev. Parc.", "Cancelada"].includes(d.status)
-                  );
-                  if (devCancelOrders.length === 0) return null;
-
-                  const bySellerDev: Record<string, { cancelado: number; devolvido: number; orders: SalesOrder[] }> = {};
-                  devCancelOrders.forEach(d => {
-                    const seller = d.vendedora || "N/A";
-                    if (!bySellerDev[seller]) bySellerDev[seller] = { cancelado: 0, devolvido: 0, orders: [] };
-                    const val = getValor(d);
-                    if (d.status === "Cancelada") {
-                      bySellerDev[seller].cancelado += val;
-                    } else {
-                      bySellerDev[seller].devolvido += val;
-                    }
-                    bySellerDev[seller].orders.push(d);
-                  });
-
-                  const sortedDev = Object.entries(bySellerDev).sort((a, b) => (b[1].cancelado + b[1].devolvido) - (a[1].cancelado + a[1].devolvido));
-
-                  return (
-                    <AnimatedCard delay={0.1} hover={false} className="rounded-xl border border-border bg-card p-6">
-                      <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-2 mb-5">
-                        <AlertTriangle className="w-5 h-5 text-destructive" /> Devoluções e Cancelamentos por Vendedor
-                      </h3>
-                      <div className="space-y-2">
-                        {sortedDev.map(([seller, data]) => {
-                          const total = data.cancelado + data.devolvido;
-                          const isExpanded = expandedDevSeller === seller;
-                          return (
-                            <div key={seller} className="border border-border rounded-lg overflow-hidden">
-                              <button
-                                onClick={() => setExpandedDevSeller(isExpanded ? null : seller)}
-                                className="w-full flex items-center justify-between px-4 py-3 hover:bg-secondary/30 transition-colors text-left"
-                              >
-                                <div className="flex items-center gap-3 flex-1 min-w-0">
-                                  <span className="font-mono font-bold text-sm text-foreground truncate">{seller}</span>
-                                  <div className="flex items-center gap-3 text-xs font-mono">
-                                    {data.cancelado > 0 && (
-                                      <span className="text-destructive">Canc: {formatCurrency(data.cancelado)}</span>
-                                    )}
-                                    {data.devolvido > 0 && (
-                                      <span className="text-amber-500">Dev: {formatCurrency(data.devolvido)}</span>
-                                    )}
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-3">
-                                  <span className="font-mono font-bold text-sm text-destructive">{formatCurrency(total)}</span>
-                                  <span className="text-xs font-mono text-muted-foreground">{data.orders.length} NF(s)</span>
-                                  {isExpanded ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
-                                </div>
-                              </button>
-                              {isExpanded && (
-                                <div className="border-t border-border bg-secondary/10 overflow-x-auto scrollbar-thin scrollbar-thumb-border">
-                                  <table className="w-full text-xs font-mono min-w-[600px]">
-                                    <thead>
-                                      <tr className="text-[10px] uppercase text-muted-foreground border-b border-border/50">
-                                        <th className="text-left px-4 py-2">Pedido</th>
-                                        <th className="text-left px-4 py-2">Data</th>
-                                        <th className="text-left px-4 py-2">Cliente</th>
-                                        <th className="text-left px-4 py-2">Status</th>
-                                        <th className="text-right px-4 py-2">Valor S/Frete</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {data.orders
-                                        .sort((a, b) => (b.data_pedido || "").localeCompare(a.data_pedido || ""))
-                                        .map(order => (
-                                        <tr key={order.id} className="border-b border-border/30 hover:bg-secondary/20">
-                                          <td className="px-4 py-2 text-foreground">{order.numero_pedido}</td>
-                                          <td className="px-4 py-2 text-muted-foreground">
-                                            {order.data_pedido ? format(new Date(order.data_pedido + "T00:00:00"), "dd/MM/yyyy") : "—"}
-                                          </td>
-                                          <td className="px-4 py-2 text-muted-foreground truncate max-w-[200px]">{order.cliente}</td>
-                                          <td className="px-4 py-2">
-                                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                              order.status === "Cancelada"
-                                                ? "bg-destructive/15 text-destructive"
-                                                : "bg-amber-500/15 text-amber-500"
-                                            }`}>
-                                              {order.status}
-                                            </span>
-                                          </td>
-                                          <td className="px-4 py-2 text-right text-destructive font-bold">
-                                            {formatCurrency(getValor(order))}
-                                          </td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                      <div className="mt-4 pt-3 border-t border-border flex justify-between text-sm font-mono">
-                        <span className="text-muted-foreground">Total Geral</span>
-                        <span className="text-destructive font-bold">{formatCurrency(sortedDev.reduce((s, [, d]) => s + d.cancelado + d.devolvido, 0))}</span>
-                      </div>
-                    </AnimatedCard>
-                  );
-                })()}
-
-                {/* Projeção de Faturamento */}
-                {(() => {
-                  const periodStart = filterMode === "month" ? new Date(selectedYear, selectedMonth, 1) : customFrom;
-                  const periodEnd = filterMode === "month" ? endOfMonth(periodStart) : customTo;
-                  const today = new Date();
-                  const totalDays = Math.max(1, Math.ceil((periodEnd.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24)) + 1);
-                  const daysElapsed = Math.max(1, Math.min(totalDays, Math.ceil((Math.min(today.getTime(), periodEnd.getTime()) - periodStart.getTime()) / (1000 * 60 * 60 * 24)) + 1));
-                  const daysRemaining = Math.max(0, totalDays - daysElapsed);
-                  const dailyAvg = totalVendas / daysElapsed;
-                  const projectedTotal = dailyAvg * totalDays;
-                  const projectedPct = totalVendas > 0 ? Math.round((projectedTotal / totalVendas) * 100) : 0;
-                  const totalMetas = sellerGoals.reduce((s, g) => s + (g.meta_valor || 0), 0);
-                  const metaPct = totalMetas > 0 ? Math.round((projectedTotal / totalMetas) * 100) : 0;
-
-                  return (
-                    <AnimatedCard delay={0.09} hover={false} className="rounded-xl border border-border bg-gradient-to-r from-card to-primary/5 p-5 sm:p-6">
-                      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                        <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-2">
-                          <TrendingUpIcon className="w-5 h-5 text-primary" /> Projeção de Faturamento — {periodLabel}
-                        </h3>
-                        <span className="text-xs font-mono text-muted-foreground">{daysElapsed} dias corridos • {daysRemaining} restantes</span>
-                      </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                        <div>
-                          <p className="text-[10px] font-mono uppercase text-muted-foreground mb-1">Realizado</p>
-                          <p className="text-lg sm:text-xl font-mono font-bold text-foreground">{formatCurrency(totalVendas)}</p>
-                        </div>
-                        <div>
-                          <p className="text-[10px] font-mono uppercase text-muted-foreground mb-1">Média Diária</p>
-                          <p className="text-lg sm:text-xl font-mono font-bold text-primary">{formatCurrency(dailyAvg)}</p>
-                        </div>
-                        <div>
-                          <p className="text-[10px] font-mono uppercase text-muted-foreground mb-1">Projeção Mês</p>
-                          <p className="text-lg sm:text-xl font-mono font-bold text-accent">{formatCurrency(projectedTotal)}</p>
-                        </div>
-                        <div>
-                          <p className="text-[10px] font-mono uppercase text-muted-foreground mb-1">{totalMetas > 0 ? "% Meta Total" : "Crescimento"}</p>
-                          <p className={`text-lg sm:text-xl font-mono font-bold ${totalMetas > 0 ? (metaPct >= 100 ? "text-accent" : metaPct >= 80 ? "text-primary" : "text-destructive") : "text-primary"}`}>
-                            {totalMetas > 0 ? `${metaPct}%` : `${projectedPct}%`}
-                          </p>
-                        </div>
-                      </div>
-                      {totalMetas > 0 && (
-                        <div className="mt-4">
-                          <div className="flex justify-between text-xs font-mono text-muted-foreground mb-1">
-                            <span>Meta Total: {formatCurrency(totalMetas)}</span>
-                            <span>{metaPct}%</span>
-                          </div>
-                          <div className="w-full h-3 rounded-full bg-muted overflow-hidden">
-                            <div className={`h-full rounded-full transition-all duration-500 ${metaPct >= 100 ? "bg-accent" : metaPct >= 80 ? "bg-primary" : "bg-destructive"}`} style={{ width: `${Math.min(metaPct, 100)}%` }} />
-                          </div>
-                        </div>
-                      )}
-                    </AnimatedCard>
-                  );
-                })()}
-
-                {/* Vendas por Dia - Hero Chart */}
-                <AnimatedCard delay={0.12} hover={false} className="rounded-xl border border-border bg-card p-6">
-                  <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground mb-4">Valor S/Frete por Dia</h3>
-                  <div className="flex flex-wrap gap-4 mb-4">
-                    {(() => {
-                      const totF = byDia.reduce((s, d) => s + d.faturada, 0);
-                      const totC = byDia.reduce((s, d) => s + d.cancelada, 0);
-                      const totDI = byDia.reduce((s, d) => s + d.devInteg, 0);
-                      const totDP = byDia.reduce((s, d) => s + d.devParc, 0);
-                      return (
-                        <>
-                          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-border bg-accent/10">
-                            <span className="w-3 h-3 rounded-full bg-accent" />
-                            <span className="text-xs font-mono text-muted-foreground">Faturada</span>
-                             <span className="text-sm font-mono font-bold text-accent">{formatCurrency(totF)}</span>
-                          </div>
-                          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-border bg-destructive/10">
-                            <span className="w-3 h-3 rounded-full bg-destructive" />
-                            <span className="text-xs font-mono text-muted-foreground">Cancelada</span>
-                            <span className="text-sm font-mono font-bold text-destructive">{formatCurrency(totC)}</span>
-                          </div>
-                          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-border" style={{ backgroundColor: "hsl(45 80% 55% / 0.1)" }}>
-                            <span className="w-3 h-3 rounded-full" style={{ backgroundColor: "hsl(45 80% 55%)" }} />
-                            <span className="text-xs font-mono text-muted-foreground">Dev. Integral</span>
-                            <span className="text-sm font-mono font-bold" style={{ color: "hsl(45 80% 55%)" }}>{formatCurrency(totDI)}</span>
-                          </div>
-                          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-border" style={{ backgroundColor: "hsl(280 60% 55% / 0.1)" }}>
-                            <span className="w-3 h-3 rounded-full" style={{ backgroundColor: "hsl(280 60% 55%)" }} />
-                            <span className="text-xs font-mono text-muted-foreground">Dev. Parcial</span>
-                            <span className="text-sm font-mono font-bold" style={{ color: "hsl(280 60% 55%)" }}>{formatCurrency(totDP)}</span>
-                          </div>
-                          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-border bg-primary/10">
-                            <span className="w-3 h-3 rounded-full bg-primary" />
-                            <span className="text-xs font-mono text-muted-foreground">Lucro Transp.</span>
-                            <span className="text-sm font-mono font-bold text-primary">{formatCurrency(freightProfit.receita - freightProfit.custo)}</span>
-                          </div>
-                        </>
-                      );
-                    })()}
-                  </div>
-                  {selectedDayFilter && (
-                    <div className="flex items-center gap-2 mb-3">
-                      <span className="text-xs font-mono text-primary">Filtrando: dia {selectedDayFilter}</span>
-                      <button onClick={() => setSelectedDayFilter(null)} className="text-xs text-muted-foreground hover:text-foreground underline">Limpar</button>
-                    </div>
-                  )}
-                  <ResponsiveContainer width="100%" height={360}>
-                    <BarChart data={byDia} onClick={(chartData: any) => {
-                      if (!chartData?.activePayload?.[0]) return;
-                      const clickedDay = chartData.activePayload[0].payload.day;
-                      setSelectedDayFilter(prev => prev === clickedDay ? null : clickedDay);
-                    }} className="cursor-pointer">
-                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                      <XAxis dataKey="day" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
-                      <YAxis tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} tickFormatter={formatCurrencyShort} width={90} />
-                      <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={tooltipStyle} />
-                      <Bar dataKey="faturada" stackId="a" fill="hsl(var(--accent))" name="Faturada" />
-                      <Bar dataKey="cancelada" stackId="b" fill="hsl(var(--destructive))" name="Cancelada" />
-                      <Bar dataKey="devInteg" stackId="b" fill="hsl(45 80% 55%)" name="Dev. Integral" />
-                      <Bar dataKey="devParc" stackId="b" fill="hsl(280 60% 55%)" name="Dev. Parcial" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </AnimatedCard>
-
-                {/* Canal (Pie) + PJ/PF */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                  <AnimatedCard delay={0.16} hover={false} className="rounded-xl border border-border bg-card p-6">
-                    <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground mb-5 flex items-center gap-2">
-                      <ShoppingCart className="w-4 h-4 text-primary" />Venda por Canal
-                    </h3>
-                    <div className="flex items-center gap-6">
-                      <ResponsiveContainer width="50%" height={260}>
-                        <PieChart>
-                          <Pie data={byCanal.slice(0, 8)} cx="50%" cy="50%" innerRadius={55} outerRadius={100} dataKey="value" strokeWidth={2} stroke="hsl(var(--card))">
-                            {byCanal.slice(0, 8).map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
-                          </Pie>
-                          <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={tooltipStyle} />
-                        </PieChart>
-                      </ResponsiveContainer>
-                      <div className="space-y-2.5 flex-1">
-                        {(() => {
-                          const totalCanal = byCanal.reduce((s, c) => s + c.value, 0);
-                          return byCanal.slice(0, 8).map((c, i) => {
-                            const pct = totalCanal > 0 ? ((c.value / totalCanal) * 100).toFixed(1) : "0";
-                            return (
-                              <div key={c.name} className="flex items-center gap-2.5 text-sm">
-                                <span className="w-3 h-3 rounded-sm shrink-0" style={{ backgroundColor: PIE_COLORS[i % PIE_COLORS.length] }} />
-                                <span className="font-mono text-muted-foreground truncate flex-1">{c.name}</span>
-                                <span className="font-mono text-foreground font-bold">{pct}%</span>
-                              </div>
-                            );
-                          });
-                        })()}
-                      </div>
-                    </div>
-                  </AnimatedCard>
-
-                  <AnimatedCard delay={0.18} hover={false} className="rounded-xl border border-border bg-card p-6">
-                    <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground mb-4 flex items-center gap-2">
-                      <Users className="w-4 h-4 text-primary" />Valor PJ / PF
-                    </h3>
-                    {(() => {
-                      const validItems = byTipoCliente.filter(tc => tc.name && tc.name !== "N/A" && tc.name.trim() !== "");
-                      const totalTipo = validItems.reduce((s, t) => s + t.value, 0);
-                      const maxVal = validItems.length > 0 ? Math.max(...validItems.map(t => t.value)) : 1;
-                      const labelMap: Record<string, string> = { "PJ": "Jurídica", "PF": "Física", "Jurídica": "Jurídica", "Física": "Física" };
-                      return validItems.length > 0 ? (
-                        <div className="space-y-4">
-                          {validItems.map(tc => {
-                            const pct = totalTipo > 0 ? ((tc.value / totalTipo) * 100).toFixed(1) : "0.0";
-                            const barW = maxVal > 0 ? Math.max((tc.value / maxVal) * 100, 8) : 8;
-                            const label = labelMap[tc.name] || tc.name;
-                            return (
-                              <div key={tc.name}>
-                                <div className="flex items-center gap-3 mb-1.5">
-                                  <span className="text-sm font-mono text-muted-foreground w-20 shrink-0">{label}</span>
-                                  <div className="flex-1 h-8 bg-secondary/50 rounded-lg overflow-hidden relative">
-                                    <div className="h-full bg-primary/80 rounded-lg transition-all duration-500 flex items-center justify-end pr-3" style={{ width: `${barW}%` }}>
-                                      <span className="text-xs font-mono font-bold text-primary-foreground whitespace-nowrap">{formatCurrency(tc.value)}</span>
-                                    </div>
-                                  </div>
-                                  <span className="text-sm font-mono text-muted-foreground w-14 text-right">{pct}%</span>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : <p className="text-sm text-muted-foreground font-mono">Sem dados</p>;
-                    })()}
-                  </AnimatedCard>
-                </div>
-
-                {/* Tabela de Preços Concorrentes (Magento BI) */}
-                <AnimatedCard delay={0.19} hover={false} className="rounded-xl border border-border bg-card p-6">
-                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-5">
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        onClick={() => setCompetitorsCollapsed(v => !v)}
-                        aria-label={competitorsCollapsed ? "Expandir" : "Recolher"}
-                      >
-                        {competitorsCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-                      </Button>
-                      <div>
-                        <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-2">
-                          <Tag className="w-4 h-4 text-primary" />Monitor de Preços Concorrentes
-                        </h3>
-                        <p className="text-[10px] font-mono text-muted-foreground uppercase mt-1">Comparação direta com o mercado</p>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="relative w-full sm:w-56">
-                        <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                        <Input
-                          value={competitorsSearch}
-                          onChange={(e) => setCompetitorsSearch(e.target.value)}
-                          placeholder="SKU ou título…"
-                          className="pl-8 h-9"
-                        />
-                      </div>
-                      <Select value={competitorsPageSize} onValueChange={setCompetitorsPageSize}>
-                        <SelectTrigger className="w-[110px] h-9"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="10">10 produtos</SelectItem>
-                          <SelectItem value="50">50 produtos</SelectItem>
-                          <SelectItem value="100">100 produtos</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-8 gap-2 font-mono text-[10px] uppercase border-primary/20 hover:bg-primary/5"
-                        onClick={() => {
-                          setEditingCompetitor({
-                            sku: "",
-                            product_name: "",
-                            our_price: 0,
-                            competitor_price: 0,
-                            competitor_url: ""
-                          });
-                          setIsEditDialogOpen(true);
-                        }}
-                      >
-                        <Plus className="w-3.5 h-3.5" /> Adicionar
-                      </Button>
-                    </div>
-                  </div>
-                  {!competitorsCollapsed && (
-                  <div className="overflow-x-auto">
-                    <Table>
-                      <TableHeader>
-                        <TableRow className="hover:bg-transparent border-border">
-                          <TableHead className="text-[10px] font-mono uppercase">Produto</TableHead>
-                          <TableHead className="text-[10px] font-mono uppercase text-right">Nosso</TableHead>
-                          <TableHead className="text-[10px] font-mono uppercase text-right">Concorrente</TableHead>
-                          <TableHead className="text-[10px] font-mono uppercase text-right">Diferença</TableHead>
-                          <TableHead className="text-[10px] font-mono uppercase text-right">Link</TableHead>
-                          <TableHead className="text-[10px] font-mono uppercase text-right">Ações</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {(() => {
-                          const term = competitorsSearch.trim().toLowerCase();
-                          const filtered = competitors.filter(c => {
-                            if (!term) return true;
-                            return String(c.sku || "").toLowerCase().includes(term) ||
-                                   String(c.product_name || "").toLowerCase().includes(term);
-                          }).slice(0, Number(competitorsPageSize) || 10);
-                          if (filtered.length === 0) {
-                            return <TableRow><TableCell colSpan={6} className="text-center py-10 text-muted-foreground italic font-mono text-xs">Nenhum concorrente monitorado.</TableCell></TableRow>;
-                          }
-                          return filtered.map(c => {
-                            const diff = c.competitor_price > 0 ? ((c.our_price - c.competitor_price) / c.competitor_price) * 100 : 0;
-                            return (
-                              <TableRow key={c.id} className="border-border hover:bg-secondary/20">
-                                <TableCell className="font-mono text-xs font-bold">{c.product_name || c.sku}</TableCell>
-                                <TableCell className="text-right font-mono text-xs">{formatCurrency(c.our_price)}</TableCell>
-                                <TableCell className="text-right font-mono text-xs">{formatCurrency(c.competitor_price)}</TableCell>
-                                <TableCell className={cn("text-right font-mono text-xs font-bold", diff > 0 ? "text-rose-500" : "text-emerald-500")}>
-                                  {diff > 0 ? `+${diff.toFixed(1)}%` : `${diff.toFixed(1)}%`}
-                                </TableCell>
-                                <TableCell className="text-right">
-                                  <Button variant="ghost" size="sm" className="h-7 w-7 p-0" title="Ver no Concorrente" onClick={() => openExternalProductUrl(c.competitor_url)} disabled={!c.competitor_url}>
-                                    <Eye className="w-3.5 h-3.5" />
-                                  </Button>
-                                </TableCell>
-                                <TableCell className="text-right">
-                                  <div className="flex justify-end gap-1">
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      className="h-7 w-7 p-0 text-muted-foreground hover:text-primary"
-                                      onClick={() => {
-                                        setEditingCompetitor(c);
-                                        setIsEditDialogOpen(true);
-                                      }}
-                                    >
-                                      <Pencil className="w-3.5 h-3.5" />
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                                      onClick={() => handleDeleteCompetitor(c.id)}
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </Button>
-                                  </div>
-                                </TableCell>
-                              </TableRow>
-                            );
-                          });
-                        })()}
-                      </TableBody>
-                    </Table>
-                  </div>
-                  )}
-                </AnimatedCard>
-
-                {/* Empresa + Forma de Pagamento */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                  <AnimatedCard delay={0.17} hover={false} className="rounded-xl border border-border bg-card p-6">
-                    <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground mb-4 flex items-center gap-2">
-                      <Building2 className="w-4 h-4 text-primary" />Por Empresa
-                    </h3>
-                    <ResponsiveContainer width="100%" height={Math.max(byEmpresa.length * 36, 120)}>
-                      <BarChart data={byEmpresa} layout="vertical">
-                        <XAxis type="number" hide />
-                        <YAxis dataKey="name" type="category" width={80} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
-                        <Tooltip formatter={(v: number) => formatCurrency(v)} contentStyle={tooltipStyle} />
-                        <Bar dataKey="value" fill="hsl(var(--primary))" radius={[0, 6, 6, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </AnimatedCard>
-
-                  <AnimatedCard delay={0.18} hover={false} className="rounded-xl border border-border bg-card p-6">
-                    <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground mb-4 flex items-center gap-2">
-                      <DollarSign className="w-4 h-4 text-primary" />Forma de Pagamento
-                    </h3>
-                    {byFormaPagto.length > 0 ? (
-                      <div className="space-y-2">
-                        {(() => {
-                          const totalPagto = byFormaPagto.reduce((s, p) => s + p.value, 0);
-                          return byFormaPagto.map((p, i) => {
-                            const pct = totalPagto > 0 ? ((p.value / totalPagto) * 100).toFixed(1) : "0";
-                            return (
-                              <div key={p.name} className="flex items-center gap-3 py-2 px-3 rounded-lg bg-secondary/50 border border-border/50">
-                                <span className="w-3 h-3 rounded-sm flex-shrink-0" style={{ backgroundColor: PIE_COLORS[i % PIE_COLORS.length] }} />
-                                <span className="text-xs font-mono text-foreground flex-1 truncate">{p.name}</span>
-                                <span className="text-xs font-mono text-muted-foreground">{pct}%</span>
-                                <span className="text-xs font-mono font-bold text-primary">{formatCurrency(p.value)}</span>
-                              </div>
-                            );
-                          });
-                        })()}
-                        <div className="flex items-center justify-between pt-2 mt-2 border-t border-border px-3">
-                          <span className="text-xs font-mono font-bold text-foreground">Total</span>
-                          <span className="text-sm font-mono font-bold text-primary">{formatCurrency(byFormaPagto.reduce((s, p) => s + p.value, 0))}</span>
-                        </div>
-                      </div>
-                    ) : <p className="text-xs text-muted-foreground font-mono">Sem dados</p>}
-                  </AnimatedCard>
-                </div>
-
-                {(filteredRankingGoals.length > 0 || rankingGoals.length > 0) && (
-                  <AnimatedCard delay={0.2} hover={false} className="rounded-xl border border-border bg-card p-6">
-                    <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
-                      <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-2">
-                        <Target className="w-5 h-5 text-primary" /> Ranking de Metas — {rankingPeriodLabel}
-                      </h3>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <select
-                          value={rankingMonth}
-                          onChange={(e) => setRankingMonth(Number(e.target.value))}
-                          className="h-9 px-3 bg-secondary border border-border rounded-md text-sm font-mono text-foreground focus:ring-1 focus:ring-primary"
-                          aria-label="Mês do ranking"
+                  {filterMode === "month" ? (
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1">Mês</label>
+                        <select 
+                          value={selectedMonth}
+                          onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                          className="w-full px-3 py-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono focus:ring-1 focus:ring-primary outline-none"
                         >
                           {MONTHS.map((m, i) => <option key={i} value={i}>{m}</option>)}
                         </select>
-                        <select
-                          value={rankingYear}
-                          onChange={(e) => setRankingYear(Number(e.target.value))}
-                          className="h-9 px-3 bg-secondary border border-border rounded-md text-sm font-mono text-foreground focus:ring-1 focus:ring-primary"
-                          aria-label="Ano do ranking"
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1">Ano</label>
+                        <select 
+                          value={selectedYear}
+                          onChange={(e) => setSelectedYear(Number(e.target.value))}
+                          className="w-full px-3 py-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono focus:ring-1 focus:ring-primary outline-none"
                         >
                           {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
                         </select>
-                        <input
-                          type="text"
-                          placeholder="Nicho de vendas (ex: móveis, cosméticos...)"
-                          value={coachNicho}
-                          onChange={e => setCoachNicho(e.target.value)}
-                          className="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm font-mono w-64 placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="space-y-1.5">
+                        <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1">Início</label>
+                        <input 
+                          type="date"
+                          value={format(customFrom, "yyyy-MM-dd")}
+                          onChange={(e) => setCustomFrom(new Date(e.target.value + "T12:00:00"))}
+                          className="w-full px-3 py-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono focus:ring-1 focus:ring-primary outline-none"
                         />
-                        <Button onClick={handleCoachAnalysis} disabled={coachLoading} size="default" className="gap-2 font-mono text-sm">
-                          {coachLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Brain className="w-5 h-5" />}
-                          {coachLoading ? "Analisando..." : "Coach IA de Vendas"}
-                        </Button>
-                        <Button onClick={handleCeoAnalysis} disabled={ceoLoading} size="default" variant="outline" className="gap-2 font-mono text-sm border-destructive/50 text-destructive hover:bg-destructive/10">
-                          {ceoLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <AlertTriangle className="w-5 h-5" />}
-                          {ceoLoading ? "Analisando..." : "📊 Análise CEO"}
-                        </Button>
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1">Fim</label>
+                        <input 
+                          type="date"
+                          value={format(customTo, "yyyy-MM-dd")}
+                          onChange={(e) => setCustomTo(new Date(e.target.value + "T12:00:00"))}
+                          className="w-full px-3 py-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono focus:ring-1 focus:ring-primary outline-none"
+                        />
                       </div>
                     </div>
+                  )}
 
-                    {/* Unified Ranking Cards (grouped by seller) */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-2 gap-6 mb-5">
-                      {(() => {
-                        const groupedRank = rankingByChannel.reduce((acc, row) => {
-                          if (!acc[row.vendedor]) acc[row.vendedor] = [];
-                          acc[row.vendedor].push(row);
-                          return acc;
-                        }, {} as Record<string, typeof rankingByChannel>);
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-mono font-bold text-muted-foreground uppercase tracking-widest px-1 flex items-center gap-1.5">
+                      <Users className="w-3 h-3" /> Vendedor
+                    </label>
+                    <select 
+                      value={selectedSeller}
+                      onChange={(e) => setSelectedSeller(e.target.value)}
+                      disabled={!canSeeAll}
+                      className="w-full px-3 py-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono focus:ring-1 focus:ring-primary outline-none disabled:opacity-50"
+                    >
+                      {canSeeAll && <option value="__all__">Todas as Vendedoras</option>}
+                      {availableSellers.map(v => (
+                        <option key={v} value={v}>{v}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
 
-                        return Object.entries(groupedRank).map(([sellerName, channels], index) => {
-                          const totalMeta = channels.reduce((s, c) => s + c.meta, 0);
-                          const totalRealizado = channels.reduce((s, c) => s + c.realizado, 0);
-                          const totalPct = totalMeta > 0 ? Math.round((totalRealizado / totalMeta) * 100) : 0;
-                          const totalProjected = channels.reduce((s, c) => s + c.projected, 0);
-                          
-                          // Best tier among channels for the overall card look
-                          const bestRow = channels.reduce((best, curr) => 
-                            (curr.displayTier?.index ?? -1) > (best.displayTier?.index ?? -1) ? curr : best
-                          , channels[0]);
+                <div className="pt-5 border-t border-border">
+                  <Button onClick={() => syncFromMagento()} disabled={magentoSyncing} variant="outline" className="w-full justify-start gap-2 h-9 text-xs mb-2 bg-secondary/20">
+                    {magentoSyncing ? <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" /> : <ShoppingCart className="w-3.5 h-3.5 text-primary" />}
+                    Sync Magento (Período)
+                  </Button>
+                  <Button onClick={() => syncFromSheet()} disabled={sheetSyncing} variant="outline" className="w-full justify-start gap-2 h-9 text-xs mb-2 bg-secondary/20">
+                    {sheetSyncing ? <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" /> : <RefreshCw className="w-3.5 h-3.5 text-primary" />}
+                    Sync Planilha Vendas
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
 
-                          const tierIdx = bestRow.displayTier?.index ?? -1;
-                          const tierEmoji = tierIdx >= 3 ? "🚀" : tierIdx >= 2 ? "🏆" : tierIdx >= 1 ? "⚡" : tierIdx >= 0 ? "🔥" : "🏃";
-                          const topBarColor = tierIdx >= 2 ? "hsl(var(--accent))" : tierIdx >= 1 ? "hsl(var(--primary))" : tierIdx >= 0 ? "hsl(var(--foreground))" : "hsl(var(--destructive))";
-
-                          return (
-                            <div key={sellerName} className="group rounded-xl border border-border bg-card hover:border-foreground/15 hover:shadow-lg p-7 flex flex-col gap-6 relative overflow-hidden transition-all duration-300">
-                              <div className="absolute top-0 left-0 right-0 h-[3px]" style={{ background: topBarColor, opacity: 0.8 }} />
-                              
-                              <div className="flex items-center justify-between pt-2">
-                                <div className="flex items-center gap-4">
-                                  <span className="text-5xl drop-shadow-sm">{tierEmoji}</span>
-                                  <div>
-                                    <h4 className="font-mono font-bold text-foreground text-xl leading-tight">{sellerName}</h4>
-                                    <p className="text-xs font-mono text-muted-foreground mt-1 uppercase tracking-wider">
-                                      {channels.length} {channels.length === 1 ? "Canal de Venda" : "Canais de Venda"}
-                                    </p>
-                                  </div>
-                                </div>
-                                <div className="flex flex-col items-end gap-2">
-                                  <div className="w-12 h-12 rounded-full bg-gradient-to-br from-primary/10 to-accent/10 flex items-center justify-center border border-primary/10">
-                                    <span className="text-sm font-mono font-bold text-primary">{index + 1}º</span>
-                                  </div>
-                                  <span className={cn("inline-flex items-center px-3 py-1 rounded-full text-[10px] font-mono font-bold uppercase tracking-widest", 
-                                    channels.some(c => c.willHit) ? "bg-accent/15 text-accent" : "bg-destructive/15 text-destructive"
-                                  )}>
-                                    {channels.some(c => c.willHit) ? "✅ No Caminho" : "⚠️ Em Risco"}
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* Overall Stats */}
-                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                                <div className="bg-secondary/30 rounded-xl p-4 border border-border/40">
-                                  <p className="text-xs font-mono text-muted-foreground uppercase mb-1">Meta Total</p>
-                                  <p className="text-2xl font-mono font-bold text-foreground">{formatCurrency(totalMeta)}</p>
-                                </div>
-                                <div className="bg-secondary/30 rounded-xl p-4 border border-border/40">
-                                  <p className="text-xs font-mono text-muted-foreground uppercase mb-1">Realizado Total</p>
-                                  <p className="text-2xl font-mono font-bold text-foreground">{formatCurrency(totalRealizado)}</p>
-                                </div>
-                                <div className="bg-primary/5 rounded-xl p-4 border border-primary/20 flex flex-col items-center justify-center">
-                                  <p className="text-xs font-mono text-muted-foreground uppercase mb-1">Atingimento</p>
-                                  <p className="text-4xl font-mono font-black text-primary">{totalPct}%</p>
-                                </div>
-                              </div>
-
-                              {/* Individual Channels Detail with progress bars */}
-                              <div className="space-y-6 pt-4 border-t border-border/40">
-                                <p className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground font-bold">Detalhamento por Canal</p>
-                                <div className="grid grid-cols-1 gap-5">
-                                  {channels.map((ch, idx) => {
-                                    const chTierIdx = ch.displayTier?.index ?? -1;
-                                    const chColor = chTierIdx >= 2 ? "hsl(var(--accent))" : chTierIdx >= 1 ? "hsl(var(--primary))" : chTierIdx >= 0 ? "hsl(var(--foreground))" : "hsl(var(--destructive))";
-                                    
-                                    return (
-                                      <div key={idx} className="space-y-3">
-                                        <div className="flex items-center justify-between">
-                                          <div className="flex items-center gap-2">
-                                            <span className="text-base font-mono font-bold text-foreground">{ch.canal}</span>
-                                            <span className={cn("text-[9px] px-2 py-0.5 rounded-full font-mono font-bold uppercase", 
-                                              chTierIdx >= 2 ? "bg-accent/15 text-accent" : chTierIdx >= 1 ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground"
-                                            )}>
-                                              {ch.displayTier?.name || "Abaixo do Start"}
-                                            </span>
-                                          </div>
-                                          <span className="text-lg font-mono font-bold text-foreground">{ch.pct}%</span>
-                                        </div>
-                                        
-                                        {/* Status bars like before */}
-                                        <div className="relative h-2 w-full bg-muted rounded-full overflow-hidden">
-                                          <div className="absolute h-full rounded-full transition-all duration-700" style={{ width: `${Math.min(ch.pct, 100)}%`, backgroundColor: chColor }} />
-                                        </div>
-
-                                        <div className="grid grid-cols-2 gap-4 text-xs font-mono text-muted-foreground">
-                                          <div className="flex flex-col gap-1">
-                                            <span>Realizado: <span className="text-foreground font-bold text-sm">{formatCurrency(ch.realizado)}</span></span>
-                                            <span>Meta: <span className="text-foreground text-sm">{formatCurrency(ch.meta)}</span></span>
-                                          </div>
-                                          <div className="flex flex-col items-end gap-1">
-                                            <span>Falta: <span className={cn("font-bold text-sm", ch.falta > 0 ? "text-destructive" : "text-emerald-500")}>{formatCurrency(ch.falta)}</span></span>
-                                            <span>Projeção: <span className="text-foreground text-sm">{formatCurrency(ch.projected)}</span></span>
-                                          </div>
-                                          </div>
-                                          {ch.weekMeta > 0 && (
-                                            <div className="flex flex-col gap-1 mt-2 border-t border-border/20 pt-2">
-                                              <span className="text-[10px] text-primary/70 uppercase">Meta Semanal</span>
-                                              <div className="flex justify-between items-center">
-                                                <span>Realizado Sem.: <span className="text-foreground font-bold">{formatCurrency(ch.weekReal)}</span></span>
-                                                <span className="text-primary font-bold">{ch.weekPct}%</span>
-                                              </div>
-                                              <div className="flex justify-between items-center">
-                                                <span>Meta Sem.: <span className="text-foreground">{formatCurrency(ch.weekMeta)}</span></span>
-                                                <span>Falta: <span className={cn("font-bold", (ch.weekMeta - ch.weekReal) > 0 ? "text-destructive" : "text-emerald-500")}>
-                                                  {formatCurrency(Math.max(0, ch.weekMeta - ch.weekReal))}
-                                                </span></span>
-                                              </div>
-                                            </div>
-                                          )}
-                                        </div>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-
-                              <div className="pt-2 mt-auto border-t border-border/30 flex justify-between items-center font-mono">
-                                <span className="text-[11px] text-muted-foreground uppercase tracking-wider">📈 Projeção Consolidada</span>
-                                <span className="text-foreground font-bold text-2xl">{formatCurrency(totalProjected)}</span>
-                              </div>
-                            </div>
-                          );
-                        });
-                      })()}
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <AnimatedCard delay={0.05} className="relative rounded-xl border border-border bg-card p-5 sm:p-6 overflow-hidden">
+                  <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent opacity-50" />
+                  <div className="relative">
+                    <div className="flex items-center gap-2 mb-2">
+                      <CalendarIcon className="w-4 h-4 text-primary" />
+                      <span className="text-xs font-mono text-muted-foreground uppercase tracking-wider">
+                        Venda do Dia
+                      </span>
+                      <input
+                        type="date"
+                        value={todayViewDate}
+                        onChange={(e) => setTodayViewDate(e.target.value)}
+                        className="ml-auto bg-transparent border border-border rounded px-1 py-0.5 text-[10px] font-mono text-muted-foreground"
+                        style={{ colorScheme: 'dark' }}
+                      />
                     </div>
-
-                    {/* Tabela unificada de pagamento por canal */}
-                    <div className="rounded-xl border border-border bg-card overflow-hidden">
-                      <div className="px-4 py-3 border-b border-border flex items-center justify-between">
-                        <h4 className="text-sm font-mono uppercase tracking-widest text-muted-foreground">Tabela Unificada — Valores a Pagar (por canal)</h4>
-                        <span className="text-xs font-mono text-muted-foreground">{unifiedPayoutRows.length} linhas</span>
+                    <p className="text-3xl sm:text-4xl font-mono font-bold text-foreground">
+                      {formatCurrency(vendaHoje)}
+                    </p>
+                    <div className="flex items-center justify-between mt-4 pt-4 border-t border-border/50">
+                      <div className="flex flex-col">
+                        <span className="text-[10px] text-muted-foreground font-mono">Pedidos</span>
+                        <span className="font-bold font-mono text-sm">{pedidosHoje}</span>
                       </div>
-
-                      {unifiedPayoutRows.length === 0 ? (
-                        <p className="text-sm text-muted-foreground font-mono p-4">Sem metas por canal para este período.</p>
-                      ) : (
-                        <div>
-                          <table className="w-full table-fixed">
-                            <thead className="bg-secondary/50 border-b border-border">
-                              <tr className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground text-left">
-                                <th className="px-2 py-2.5 w-[18%]">Vendedor</th>
-                                <th className="px-2 py-2.5 w-[12%]">Canal</th>
-                                <th className="px-2 py-2.5 w-[22%]">Atingimento</th>
-                                <th className="px-2 py-2.5 w-[8%]">Faixa</th>
-                                <th className="px-2 py-2.5 w-[7%]">Taxa</th>
-                                <th className="px-2 py-2.5 w-[12%]">Comissão</th>
-                                <th className="px-2 py-2.5 w-[12%]">Bônus Sem.</th>
-                                <th className="px-2 py-2.5 w-[9%] text-right">Total</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {unifiedPayoutRows.map((row) => (
-                                <tr key={`payout-${row.key}`} className="border-b border-border/50 hover:bg-secondary/30">
-                                  <td className="px-2 py-2.5 text-xs font-mono text-foreground font-bold truncate">{row.vendedor}</td>
-                                  <td className="px-2 py-2.5 text-xs font-mono text-muted-foreground truncate">{row.canal}</td>
-                                  <td className="px-2 py-2.5 text-xs font-mono text-foreground">
-                                    <span className="font-bold">{row.pct}%</span>
-                                    <span className="text-muted-foreground text-[10px] block">{formatCurrency(row.realizado)} / {formatCurrency(row.meta)}</span>
-                                  </td>
-                                  <td className="px-2 py-2.5 text-xs font-mono text-foreground">{row.currentTier?.name || "—"}</td>
-                                  <td className="px-2 py-2.5 text-xs font-mono text-foreground">{row.currentTier ? `${row.commPct.toFixed(2)}%` : "—"}</td>
-                                  <td className="px-2 py-2.5 text-xs font-mono text-foreground">{row.currentTier ? formatCurrency(row.comissaoValor) : "—"}</td>
-                                  <td className="px-2 py-2.5 text-xs font-mono text-foreground">
-                                    <span>{row.totalBonusSemanal > 0 ? formatCurrency(row.totalBonusSemanal) : "—"}</span>
-                                    {row.totalBonusSemanal > 0 && <span className="text-muted-foreground text-[10px] block">{row.semanasAtingidas}x de {formatCurrency(row.bonusSemanal)}</span>}
-                                  </td>
-                                  <td className="px-2 py-2.5 text-xs font-mono font-bold text-accent text-right">{row.currentTier ? formatCurrency(row.valorTotalPagar) : "—"}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
+                      <div className="flex flex-col text-right">
+                        <span className="text-[10px] text-muted-foreground font-mono">Ticket Médio Diário</span>
+                        <span className="font-bold font-mono text-sm">{pedidosHoje > 0 ? formatCurrency(vendaHoje/pedidosHoje) : "—"}</span>
+                      </div>
                     </div>
-
-                    {/* Coach AI Analysis */}
-                    {coachAnalysis && (
-                      <div className="mt-6 pt-6 border-t border-border">
-                        <h4 className="text-sm font-mono uppercase tracking-widest text-muted-foreground mb-4 flex items-center gap-2">
-                          <Brain className="w-4 h-4 text-accent" /> Análise do Coach de Vendas
-                        </h4>
-                        <div className="prose prose-sm prose-invert max-w-none font-mono text-sm text-foreground leading-relaxed [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-primary [&_h2]:mt-6 [&_h2]:mb-3 [&_h2]:border-b [&_h2]:border-border [&_h2]:pb-2 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-accent [&_h3]:mt-4 [&_h3]:mb-2 [&_ul]:space-y-1.5 [&_li]:text-muted-foreground [&_strong]:text-foreground [&_p]:text-muted-foreground [&_p]:mb-3 [&_table]:hidden">
-                          <ReactMarkdown>{coachAnalysis}</ReactMarkdown>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* CEO Team Analysis */}
-                    {ceoAnalysis && (
-                      <div className="mt-6 pt-6 border-t-2 border-destructive/30">
-                        <h4 className="text-sm font-mono uppercase tracking-widest text-muted-foreground mb-4 flex items-center gap-2">
-                          <AlertTriangle className="w-4 h-4 text-destructive" /> 📊 Análise Estratégica CEO — Avaliação da Equipe
-                        </h4>
-                        <div className="prose prose-sm prose-invert max-w-none font-mono text-sm text-foreground leading-relaxed [&>hr]:my-8 [&>hr]:border-destructive/20 [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-primary [&_h2]:mt-6 [&_h2]:mb-3 [&_h2]:border-b [&_h2]:border-border [&_h2]:pb-2 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-accent [&_h3]:mt-4 [&_h3]:mb-2 [&_ul]:space-y-1.5 [&_li]:text-muted-foreground [&_strong]:text-foreground [&_p]:text-muted-foreground [&_p]:mb-3 [&_table]:hidden">
-                          <ReactMarkdown>{ceoAnalysis}</ReactMarkdown>
-                        </div>
-                      </div>
-                    )}
-                  </AnimatedCard>
-                )}
-
-                {/* Geographic Analysis */}
-                <SalesGeographyPanel vendasFiltered={vendasFiltered as any} prevVendasFiltered={prevVendasFiltered as any} />
-
-                {/* ICMS Destino por Estado */}
-                {(() => {
-                  const icmsData = vendasFiltered.reduce((acc, d) => {
-                    const icms = d.icms_uf_destino || 0;
-                    if (icms === 0) return acc;
-                    const uf = d.estado || "N/A";
-                    if (!acc[uf]) acc[uf] = 0;
-                    acc[uf] += icms;
-                    return acc;
-                  }, {} as Record<string, number>);
-                  const icmsSorted = Object.entries(icmsData).sort((a, b) => b[1] - a[1]);
-                  const icmsTotal = icmsSorted.reduce((s, [, v]) => s + v, 0);
-                  if (icmsTotal === 0) return null;
-                  return (
-                    <AnimatedCard delay={0.27} hover={false} className="rounded-xl border border-border bg-card p-6">
-                      <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-2 mb-4">
-                        <DollarSign className="w-5 h-5 text-primary" /> ICMS UF Destino
-                      </h3>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4">
-                        <div className="p-3 rounded-lg border border-primary/20 bg-primary/5">
-                          <p className="text-[10px] font-mono text-muted-foreground uppercase">Total ICMS</p>
-                          <p className="text-lg font-mono font-bold text-primary">{formatCurrency(icmsTotal)}</p>
-                        </div>
-                        <div className="p-3 rounded-lg border border-border bg-secondary/30">
-                          <p className="text-[10px] font-mono text-muted-foreground uppercase">Estados</p>
-                          <p className="text-lg font-mono font-bold text-foreground">{icmsSorted.length}</p>
-                        </div>
-                        <div className="p-3 rounded-lg border border-border bg-secondary/30">
-                          <p className="text-[10px] font-mono text-muted-foreground uppercase">Média/Estado</p>
-                          <p className="text-lg font-mono font-bold text-foreground">{formatCurrency(icmsSorted.length > 0 ? icmsTotal / icmsSorted.length : 0)}</p>
-                        </div>
-                      </div>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                          <thead>
-                            <tr className="border-b border-border">
-                              <th className="text-left py-2 px-2 text-[10px] font-mono uppercase text-muted-foreground">Estado</th>
-                              <th className="text-right py-2 px-2 text-[10px] font-mono uppercase text-muted-foreground">ICMS Destino</th>
-                              <th className="text-right py-2 px-2 text-[10px] font-mono uppercase text-muted-foreground">%</th>
-                              <th className="text-left py-2 px-2 text-[10px] font-mono uppercase text-muted-foreground w-32">Proporção</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {icmsSorted.map(([uf, value]) => {
-                              const pct = icmsTotal > 0 ? (value / icmsTotal) * 100 : 0;
-                              return (
-                                <tr key={uf} className="border-b border-border/50 hover:bg-secondary/30">
-                                  <td className="py-2 px-2 text-xs font-mono font-medium text-foreground">{uf}</td>
-                                  <td className="py-2 px-2 text-xs font-mono text-primary font-bold text-right">{formatCurrency(value)}</td>
-                                  <td className="py-2 px-2 text-xs font-mono text-muted-foreground text-right">{pct.toFixed(1)}%</td>
-                                  <td className="py-2 px-2">
-                                    <div className="h-2 rounded-full bg-secondary overflow-hidden">
-                                      <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                            <tr className="border-t-2 border-border">
-                              <td className="py-2 px-2 text-xs font-mono font-bold">Total</td>
-                              <td className="py-2 px-2 text-xs font-mono font-bold text-primary text-right">{formatCurrency(icmsTotal)}</td>
-                              <td className="py-2 px-2 text-xs font-mono font-bold text-right">100%</td>
-                              <td></td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                    </AnimatedCard>
-                  );
-                })()}
-
-
-                <AnimatedCard delay={0.28} hover={false} className="rounded-xl border border-border bg-card p-6">
-                  <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
-                    <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-2">
-                      <Sparkles className="w-5 h-5 text-accent" />Análise IA do Período
-                    </h3>
-                    <div className="flex flex-wrap items-end gap-2">
-                      <div>
-                        <label className="text-xs font-mono text-muted-foreground uppercase block mb-1">Comparar com</label>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Popover>
-                            <PopoverTrigger asChild>
-                              <Button variant="outline" className={cn("w-[160px] justify-start text-left font-mono text-sm h-10")}>
-                                <CalendarIcon className="mr-2 h-4 w-4" />{format(compareFrom, "dd/MM/yyyy")}
-                              </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-auto p-0" align="start">
-                              <Calendar
-                                mode="single"
-                                selected={compareFrom}
-                                onSelect={(d) => {
-                                  if (!d) return;
-                                  setCompareFrom(d);
-                                  setCompareYear(d.getFullYear());
-                                }}
-                                initialFocus
-                                className="p-3 pointer-events-auto"
-                              />
-                            </PopoverContent>
-                          </Popover>
-                          <span className="text-xs font-mono text-muted-foreground">até</span>
-                          <Popover>
-                            <PopoverTrigger asChild>
-                              <Button variant="outline" className={cn("w-[160px] justify-start text-left font-mono text-sm h-10")}>
-                                <CalendarIcon className="mr-2 h-4 w-4" />{format(compareTo, "dd/MM/yyyy")}
-                              </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-auto p-0" align="start">
-                              <Calendar
-                                mode="single"
-                                selected={compareTo}
-                                onSelect={(d) => {
-                                  if (!d) return;
-                                  setCompareTo(d);
-                                  setCompareYear(d.getFullYear());
-                                }}
-                                initialFocus
-                                className="p-3 pointer-events-auto"
-                              />
-                            </PopoverContent>
-                          </Popover>
-                          <select
-                            value={compareYear}
-                            onChange={e => handleCompareYearChange(Number(e.target.value))}
-                            className="px-3 py-2 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground"
-                          >
-                            {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
-                          </select>
-                        </div>
-                      </div>
-                      <Button onClick={handleAiAnalysis} disabled={aiLoading} size="default" className="gap-2 font-mono text-sm">
-                        {aiLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Sparkles className="w-5 h-5" />}
-                        {aiLoading ? "Analisando..." : "Gerar Análise"}
+                    <div className="mt-4">
+                      <Button 
+                        variant="outline" 
+                        size="sm" 
+                        className="w-full text-[10px] font-mono h-7 gap-1 bg-background/50"
+                        onClick={() => setShowTodayBreakdown(!showTodayBreakdown)}
+                      >
+                        {showTodayBreakdown ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                        {showTodayBreakdown ? "Ocultar detalhamento" : "Ver detalhamento por vendedor"}
                       </Button>
                     </div>
+                    
+                    {showTodayBreakdown && (
+                      <div className="mt-4 space-y-3 animate-in fade-in slide-in-from-top-2 duration-300">
+                        <div className="grid grid-cols-[120px_1fr] gap-2 mb-2 pb-2 border-b border-border/50">
+                          <div className="text-[10px] font-mono text-muted-foreground uppercase">Vendedor</div>
+                          <div className="flex justify-end gap-3 text-[10px] font-mono text-muted-foreground uppercase">
+                            <span className="w-20 text-right">Total</span>
+                          </div>
+                        </div>
+                        {todayBreakdown.rows.map(r => (
+                          <div key={r.vendedor} className="grid grid-cols-[120px_1fr] gap-2 items-center group">
+                            <div className="text-xs font-medium truncate" title={r.vendedor}>{r.vendedor}</div>
+                            <div className="flex justify-end gap-3 items-center">
+                              <div className="text-xs font-mono font-bold text-primary w-20 text-right">
+                                {formatCurrency(r.total)}
+                              </div>
+                            </div>
+                            <div className="col-span-2 flex flex-wrap gap-1 mt-1 hidden group-hover:flex">
+                              {Object.entries(r.setores).map(([sName, sVal]) => (
+                                <span key={sName} className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-secondary text-muted-foreground">
+                                  {sName}: {formatCurrencyShort(sVal)}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                        {todayBreakdown.rows.length === 0 && (
+                          <div className="text-xs text-center text-muted-foreground py-2 font-mono">Nenhuma venda faturada neste dia.</div>
+                        )}
+                      </div>
+                    )}
                   </div>
+                </AnimatedCard>
+
+                <AnimatedCard delay={0.1} className="relative rounded-xl border border-border bg-card p-5 sm:p-6 overflow-hidden">
+                  <div className="absolute inset-0 bg-gradient-to-br from-accent/10 to-transparent opacity-50" />
+                  <div className="relative">
+                    <div className="flex items-center gap-2 mb-2">
+                      <TrendingUpIcon className="w-4 h-4 text-accent" />
+                      <span className="text-xs font-mono text-muted-foreground uppercase tracking-wider">
+                        Faturado no Período
+                      </span>
+                    </div>
+                    <p className="text-3xl sm:text-4xl font-mono font-bold text-foreground">
+                      {formatCurrency(totalVendas)}
+                    </p>
+                    <div className="flex items-center justify-between mt-4 pt-4 border-t border-border/50">
+                      <div className="flex flex-col">
+                        <span className="text-[10px] text-muted-foreground font-mono">Pedidos</span>
+                        <span className="font-bold font-mono text-sm">{numPedidos}</span>
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="text-[10px] text-muted-foreground font-mono">Clientes</span>
+                        <span className="font-bold font-mono text-sm">{numClientes}</span>
+                      </div>
+                      <div className="flex flex-col text-right">
+                        <span className="text-[10px] text-muted-foreground font-mono">Ticket Médio</span>
+                        <span className="font-bold font-mono text-sm">{formatCurrency(ticketMedio)}</span>
+                      </div>
+                    </div>
+                  </div>
+                </AnimatedCard>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <AnimatedCard delay={0.15} className="rounded-xl border border-border bg-card p-4 sm:p-5">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="text-sm font-bold flex items-center gap-2">
+                      <BarChart3 className="w-4 h-4 text-primary" /> 
+                      Ritmo de Vendas Diário
+                    </h3>
+                    {selectedDayFilter && (
+                      <Badge variant="secondary" className="text-[10px] cursor-pointer hover:bg-destructive hover:text-white transition-colors" onClick={() => setSelectedDayFilter(null)}>
+                        Dia {selectedDayFilter} ✕
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="h-[200px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={byDia} margin={{ top: 10, right: 10, left: 10, bottom: 0 }} onClick={(data) => {
+                        if(data && data.activeLabel) {
+                           setSelectedDayFilter(selectedDayFilter === data.activeLabel ? null : data.activeLabel);
+                        }
+                      }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--muted-foreground)/0.2)" />
+                        <XAxis 
+                          dataKey="day" 
+                          fontSize={10} 
+                          tickLine={false} 
+                          axisLine={false} 
+                          tickFormatter={(v) => `${v.padStart(2, '0')}`}
+                        />
+                        <Tooltip 
+                          cursor={{ fill: 'hsl(var(--muted)/0.4)' }}
+                          contentStyle={tooltipStyle}
+                          formatter={(value: number) => [formatCurrency(value), "Faturado"]}
+                          labelFormatter={(label) => `Dia ${label}`}
+                        />
+                        <Bar 
+                          dataKey="total" 
+                          radius={[4, 4, 0, 0]}
+                          className="cursor-pointer transition-all duration-300"
+                        >
+                          {byDia.map((entry, index) => (
+                            <Cell 
+                              key={`cell-${index}`} 
+                              fill={selectedDayFilter === entry.day ? "hsl(var(--primary))" : selectedDayFilter ? "hsl(var(--primary)/0.3)" : "hsl(var(--primary))"} 
+                            />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <p className="text-[10px] text-muted-foreground text-center mt-2 italic">Clique em uma barra para filtrar todo o painel pelo dia.</p>
+                </AnimatedCard>
+
+                <AnimatedCard delay={0.2} className="rounded-xl border border-border bg-card p-4 sm:p-5">
+                  <h3 className="text-sm font-bold flex items-center gap-2 mb-4">
+                    <Building2 className="w-4 h-4 text-accent" /> 
+                    Vendas por Canal
+                  </h3>
+                  <div className="space-y-3 max-h-[220px] overflow-y-auto pr-2 custom-scrollbar">
+                    {vendedorByCanalData.rows.length === 0 ? (
+                      <div className="flex items-center justify-center h-full text-muted-foreground text-xs">Sem dados no período</div>
+                    ) : (
+                      vendedorByCanalData.rows.slice(0, 10).map((row, i) => (
+                        <div key={row.vendedor} className="flex items-center gap-3">
+                          <div className="w-6 text-right font-mono text-[10px] text-muted-foreground">{i + 1}º</div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex justify-between items-center mb-1">
+                              <span className="text-xs font-medium truncate" title={row.vendedor}>{row.vendedor}</span>
+                              <span className="text-xs font-mono font-bold">{formatCurrencyShort(row.total)}</span>
+                            </div>
+                            <div className="h-1.5 w-full bg-secondary rounded-full overflow-hidden flex">
+                              {vendedorByCanalData.canais.map((c, idx) => {
+                                const val = row[c] as number;
+                                if (!val) return null;
+                                const pct = (val / row.total) * 100;
+                                return (
+                                  <div 
+                                    key={c} 
+                                    style={{ width: `${pct}%`, backgroundColor: PIE_COLORS[idx % PIE_COLORS.length] }}
+                                    title={`${c}: ${formatCurrencyShort(val)} (${pct.toFixed(1)}%)`}
+                                  />
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  {vendedorByCanalData.canais.length > 0 && (
+                    <div className="flex flex-wrap gap-2 mt-3 pt-3 border-t border-border/50 justify-center">
+                      {vendedorByCanalData.canais.map((c, idx) => (
+                        <div key={c} className="flex items-center gap-1 text-[9px] font-mono text-muted-foreground uppercase">
+                          <div className="w-2 h-2 rounded-full" style={{ backgroundColor: PIE_COLORS[idx % PIE_COLORS.length] }} />
+                          {c}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </AnimatedCard>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <AnimatedCard delay={0.25} className="rounded-xl border border-border bg-card p-4 sm:p-5 flex flex-col">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="text-sm font-bold flex items-center gap-2">
+                      <Target className="w-4 h-4 text-primary" /> 
+                      Desempenho da Equipe
+                    </h3>
+                    <span className="text-[10px] font-mono text-muted-foreground">TOP 10 • LIQUIDO</span>
+                  </div>
+                  <div className="space-y-3 flex-1 overflow-y-auto pr-2 custom-scrollbar">
+                    {byVendedora.length === 0 ? (
+                      <div className="flex items-center justify-center h-full text-muted-foreground text-xs">Sem vendas no período</div>
+                    ) : (
+                      byVendedora.map((v, i) => {
+                        const max = byVendedora[0].value;
+                        const pct = (v.value / max) * 100;
+                        return (
+                          <div key={v.name} className="group relative">
+                            <div className="flex justify-between text-xs mb-1">
+                              <span className="font-medium truncate pr-2">{i + 1}. {v.name}</span>
+                              <span className="font-mono font-bold">{formatCurrency(v.value)}</span>
+                            </div>
+                            <div className="h-1.5 w-full bg-secondary rounded-full overflow-hidden">
+                              <div 
+                                className="h-full bg-primary rounded-full transition-all duration-1000 ease-out"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </AnimatedCard>
+
+                <AnimatedCard delay={0.3} className="rounded-xl border border-border bg-card p-4 sm:p-5">
+                  <div className="flex items-center justify-between mb-2">
+                    <h3 className="text-sm font-bold flex items-center gap-2">
+                      <Zap className="w-4 h-4 text-accent" /> 
+                      Análise de Inteligência
+                    </h3>
+                    <Button 
+                      variant="outline" 
+                      size="sm" 
+                      onClick={handleAiAnalysis} 
+                      disabled={aiLoading}
+                      className="h-7 text-[10px] font-mono gap-1"
+                    >
+                      {aiLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                      Gerar Insights
+                    </Button>
+                  </div>
+                  
                   {aiAnalysis ? (
-                    <div className="prose prose-sm prose-invert max-w-none font-mono text-sm text-foreground leading-relaxed [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-primary [&_h2]:mt-6 [&_h2]:mb-3 [&_h2]:border-b [&_h2]:border-border [&_h2]:pb-2 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-accent [&_h3]:mt-4 [&_h3]:mb-2 [&_ul]:space-y-1.5 [&_li]:text-muted-foreground [&_strong]:text-foreground [&_p]:text-muted-foreground [&_p]:mb-3 [&_table]:hidden">
+                    <div className="prose prose-sm dark:prose-invert max-w-none text-xs leading-relaxed max-h-[250px] overflow-y-auto pr-2 custom-scrollbar">
                       <ReactMarkdown>{aiAnalysis}</ReactMarkdown>
                     </div>
                   ) : (
-                    <p className="text-sm text-muted-foreground font-mono text-center py-8">
-                      Selecione o período de comparação e clique para gerar uma análise inteligente.
-                    </p>
+                    <div className="flex flex-col items-center justify-center h-[200px] text-muted-foreground space-y-3">
+                      <Brain className="w-10 h-10 opacity-20" />
+                      <p className="text-xs text-center max-w-[250px]">Clique no botão acima para cruzar os dados de venda com o período anterior e gerar recomendações estratégicas com IA.</p>
+                    </div>
                   )}
                 </AnimatedCard>
-                {/* Magento BI Unificado */}
-                <div className="pt-8 border-t border-border/50">
-                  <div className="flex items-center gap-3 mb-6">
-                    <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
-                      <TrendingUpIcon className="w-6 h-6 text-primary" />
-                    </div>
+              </div>
+
+              <SalesGeographyPanel byUF={byUF} byCidade={byCidade} />
+
+              {selectedSeller === "__all__" && (
+                <AnimatedCard delay={0.35} className="rounded-xl border border-border bg-card overflow-hidden">
+                  <div className="p-4 sm:p-5 border-b border-border/50 flex flex-wrap items-center justify-between gap-4">
                     <div>
-                      <h2 className="text-2xl font-bold tracking-tight">Magento Advanced BI</h2>
-                      <p className="text-muted-foreground text-sm">Estratégia, inventário e auditoria comercial.</p>
+                      <h3 className="text-base font-bold flex items-center gap-2">
+                        <Target className="w-5 h-5 text-primary" /> 
+                        Ranking de Metas & Ritmo de Venda
+                      </h3>
+                      <p className="text-xs text-muted-foreground mt-1">Comparativo entre Meta Oficial vs Projeção Atual</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="flex items-center gap-2 bg-secondary/30 rounded-lg p-1 border border-border/50">
+                        <select 
+                          value={rankingMonth}
+                          onChange={(e) => setRankingMonth(Number(e.target.value))}
+                          className="bg-transparent border-none text-xs font-mono focus:ring-0 cursor-pointer"
+                        >
+                          {MONTHS.map((m, i) => <option key={i} value={i}>{m}</option>)}
+                        </select>
+                        <span className="text-muted-foreground">/</span>
+                        <select 
+                          value={rankingYear}
+                          onChange={(e) => setRankingYear(Number(e.target.value))}
+                          className="bg-transparent border-none text-xs font-mono focus:ring-0 cursor-pointer"
+                        >
+                          {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
+                        </select>
+                      </div>
+                      <div className="flex gap-2">
+                        <Button variant="outline" size="sm" onClick={handleCoachAnalysis} disabled={coachLoading || rankingByChannel.length === 0} className="h-8 text-xs font-mono gap-1.5 border-primary/20 text-primary hover:bg-primary/10">
+                          {coachLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                          Coach IA (Ritmo)
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={handleCeoAnalysis} disabled={ceoLoading || rankingByChannel.length === 0} className="h-8 text-xs font-mono gap-1.5 border-accent/20 text-accent hover:bg-accent/10">
+                          {ceoLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Brain className="w-3 h-3" />}
+                          Análise CEO (Equipe)
+                        </Button>
+                      </div>
                     </div>
                   </div>
-
-                  <Tabs defaultValue="vitals" className="space-y-6">
-                    <TabsList className="bg-muted/50 p-1 rounded-xl flex flex-wrap h-auto">
-                      <TabsTrigger value="vitals" className="rounded-lg">Saúde Geral</TabsTrigger>
-                      <TabsTrigger value="clientes" className="rounded-lg">Matriz RFM</TabsTrigger>
-                      <TabsTrigger value="estoque" className="rounded-lg">Estoque Preditivo Inteligente</TabsTrigger>
-                      <TabsTrigger value="checkout" className="rounded-lg">Checkout & Cupons</TabsTrigger>
-                      <TabsTrigger value="concorrentes" className="rounded-lg">Monitor de Preços</TabsTrigger>
-                    </TabsList>
-
-                    <TabsContent value="vitals" className="space-y-6 animate-in fade-in duration-500">
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                        <Card className="bg-card/50 border-border/50 backdrop-blur-sm shadow-sm">
-                          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-                            <CardTitle className="text-xs font-mono uppercase tracking-wider text-muted-foreground">Faturamento Bruto</CardTitle>
-                            <DollarSign className="h-4 w-4 text-primary" />
-                          </CardHeader>
-                          <CardContent>
-                            <div className="text-2xl font-bold font-mono">{formatCurrency(magentoVitals.gross)}</div>
-                            <p className="text-[10px] text-muted-foreground mt-1 font-mono uppercase">Total via Magento</p>
-                          </CardContent>
-                        </Card>
-                        <Card className="bg-card/50 border-border/50 backdrop-blur-sm shadow-sm">
-                          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-                            <CardTitle className="text-xs font-mono uppercase tracking-wider text-muted-foreground">Faturamento Líquido</CardTitle>
-                            <TrendingUpIcon className="h-4 w-4 text-accent" />
-                          </CardHeader>
-                          <CardContent>
-                            <div className="text-2xl font-bold font-mono text-accent">{formatCurrency(magentoVitals.net)}</div>
-                            <p className="text-[10px] text-muted-foreground mt-1 font-mono uppercase">Pós descontos de cupons</p>
-                          </CardContent>
-                        </Card>
-                        <Card className="bg-card/50 border-border/50 backdrop-blur-sm shadow-sm">
-                          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-                            <CardTitle className="text-xs font-mono uppercase tracking-wider text-muted-foreground">Ticket Médio</CardTitle>
-                            <ShoppingCart className="h-4 w-4 text-primary" />
-                          </CardHeader>
-                          <CardContent>
-                            <div className="text-2xl font-bold font-mono">{formatCurrency(magentoVitals.ticket)}</div>
-                            <p className="text-[10px] text-muted-foreground mt-1 font-mono uppercase">Média por pedido BI</p>
-                          </CardContent>
-                        </Card>
-                        <Card className="bg-card/50 border-border/50 backdrop-blur-sm shadow-sm">
-                          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-                            <CardTitle className="text-xs font-mono uppercase tracking-wider text-muted-foreground">Taxa Conversão</CardTitle>
-                            <Activity className="h-4 w-4 text-primary" />
-                          </CardHeader>
-                          <CardContent>
-                            <div className="text-2xl font-bold font-mono text-primary">{magentoVitals.conversion}%</div>
-                            <p className="text-[10px] text-muted-foreground mt-1 font-mono uppercase">Visitas vs Compras</p>
-                          </CardContent>
-                        </Card>
-                      </div>
-
-                      <Card className="bg-card/50 border-border/50 shadow-sm overflow-hidden">
-                        <CardHeader>
-                          <CardTitle className="text-sm font-mono uppercase tracking-widest text-muted-foreground">Evolução Diária (Magento)</CardTitle>
-                        </CardHeader>
-                        <CardContent className="h-[300px]">
-                          {loadingBI ? (
-                            <div className="h-full flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>
-                          ) : (
-                            <ResponsiveContainer width="100%" height="100%">
-                              <AreaChart data={magentoChartData}>
-                                <defs>
-                                  <linearGradient id="colorMagento" x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.3}/>
-                                    <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0}/>
-                                  </linearGradient>
-                                </defs>
-                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--muted-foreground)/0.2)" />
-                                <XAxis dataKey="name" fontSize={11} tickLine={false} axisLine={false} />
-                                <YAxis fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => `R$${v}`} />
-                                <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--background))', borderColor: 'hsl(var(--border))', fontSize: 12 }} />
-                                <Area type="monotone" dataKey="value" stroke="hsl(var(--primary))" fillOpacity={1} fill="url(#colorMagento)" strokeWidth={2} />
-                              </AreaChart>
-                            </ResponsiveContainer>
-                          )}
-                        </CardContent>
-                      </Card>
-                    </TabsContent>
-
-                    <TabsContent value="clientes" className="space-y-6 animate-in fade-in duration-500">
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        {Object.entries(rfmGroups).map(([group, members]) => (
-                          <Card key={group} className="bg-card/50 border-border/50">
-                            <CardHeader className="pb-2">
-                              <CardTitle className="text-sm font-mono uppercase text-muted-foreground flex justify-between items-center">
-                                {group} <Users className="w-4 h-4" />
-                              </CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                              <div className="text-3xl font-bold font-mono text-primary mb-1">{members.length}</div>
-                              <p className="text-[10px] text-muted-foreground font-mono uppercase mb-4">Clientes Identificados</p>
-                              <Button variant="outline" size="sm" className="w-full text-[10px] font-mono h-7 uppercase" disabled={members.length === 0}>Exportar Lista</Button>
-                            </CardContent>
-                          </Card>
-                        ))}
-                      </div>
-                    </TabsContent>
-
-                    <TabsContent value="estoque" className="space-y-6 animate-in fade-in duration-500">
-                      <Card className="bg-card/50 border-border/50">
-                        <CardHeader className="flex flex-row items-center justify-between">
-                          <div>
-                            <CardTitle className="text-sm font-mono uppercase text-muted-foreground">Previsão de Ruptura</CardTitle>
-                            <CardDescription className="text-xs">Produtos com risco de zerar estoque baseado no giro ({filteredInventory.length} encontrados)</CardDescription>
-                          </div>
-                          <AlertTriangle className="w-5 h-5 text-amber-500" />
-                        </CardHeader>
-                        <CardContent>
-                          <div className="flex flex-col md:flex-row gap-4 mb-6">
-                            <div className="relative flex-1">
-                              <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                              <Input
-                                placeholder="Pesquisar por SKU ou descrição..."
-                                className="pl-10 bg-secondary/30 border-border font-mono text-xs uppercase"
-                                value={inventorySearch}
-                                onChange={(e) => {
-                                  setInventorySearch(e.target.value);
-                                  setInventoryLimit(50); // Reset limit on search
-                                }}
-                              />
+                  
+                  {(ceoAnalysis || coachAnalysis) && (
+                    <div className="p-5 border-b border-border/50 bg-secondary/10">
+                      <Tabs defaultValue={ceoAnalysis ? "ceo" : "coach"}>
+                        <TabsList className="mb-4">
+                          {ceoAnalysis && <TabsTrigger value="ceo" className="text-xs font-mono">Análise CEO (Equipe)</TabsTrigger>}
+                          {coachAnalysis && <TabsTrigger value="coach" className="text-xs font-mono">Coach de Ritmo</TabsTrigger>}
+                        </TabsList>
+                        {ceoAnalysis && (
+                          <TabsContent value="ceo">
+                            <div className="prose prose-sm dark:prose-invert max-w-none text-xs leading-relaxed max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
+                              <ReactMarkdown>{ceoAnalysis}</ReactMarkdown>
                             </div>
-                            <Select value={inventoryFilter} onValueChange={(v) => {
-                              setInventoryFilter(v);
-                              setInventoryLimit(50); // Reset limit on filter change
-                            }}>
-                              <SelectTrigger className="w-full md:w-[200px] bg-secondary/30 border-border font-mono text-xs uppercase">
-                                <SelectValue placeholder="Filtrar por..." />
-                              </SelectTrigger>
-                              <SelectContent>
-                                 <SelectItem value="all">Todos os Produtos</SelectItem>
-                                 <SelectItem value="top_sales">Mais Vendidos</SelectItem>
-                                 <SelectItem value="out_of_stock">Sem Estoque</SelectItem>
-                                 <SelectItem value="critical">Risco Crítico (&lt; 7 dias)</SelectItem>
-                                 <SelectItem value="attention">Atenção (&lt; 30 dias)</SelectItem>
-                                 <SelectItem value="high_velocity">Giro Alto</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </div>
-
-                          <div className="overflow-x-auto">
-                            <Table>
-                              <TableHeader>
-                                <TableRow className="hover:bg-transparent">
-                                  <TableHead className="text-[10px] font-mono uppercase h-10">Produto / SKU</TableHead>
-                                  <TableHead className="text-[10px] font-mono uppercase h-10 text-right">Qtd</TableHead>
-                                  <TableHead className="text-[10px] font-mono uppercase h-10 text-right">Giro</TableHead>
-                                  <TableHead className="text-[10px] font-mono uppercase h-10 text-right">Duração</TableHead>
-                                  <TableHead className="text-[10px] font-mono uppercase h-10 text-right">Status</TableHead>
-                                </TableRow>
-                              </TableHeader>
-                              <TableBody>
-                                {filteredInventory.length === 0 ? (
-                                  <TableRow><TableCell colSpan={5} className="text-center py-8 text-xs font-mono text-muted-foreground italic">Nenhum produto encontrado</TableCell></TableRow>
-                                ) : (
-                                  filteredInventory.slice(0, inventoryLimit).map(i => (
-                                    <TableRow key={i.sku} className="hover:bg-secondary/20">
-                                      <TableCell className="py-3">
-                                        <div className="flex flex-col">
-                                          <span className="font-mono text-xs font-bold">{i.sku}</span>
-                                          {i.product_name && <span className="text-[10px] text-muted-foreground truncate max-w-[200px]">{i.product_name}</span>}
-                                        </div>
-                                      </TableCell>
-                                      <TableCell className="text-right font-mono text-xs py-3">{i.qty}</TableCell>
-                                      <TableCell className="text-right font-mono text-xs py-3">{i.velocity}</TableCell>
-                                      <TableCell className="text-right font-mono text-xs py-3">
-                                        {i.daysLeft > 365 ? "+1 ano" : `${Math.round(i.daysLeft)} dias`}
-                                      </TableCell>
-                                      <TableCell className="text-right py-3">
-                                        <Badge variant={i.daysLeft < 7 ? "destructive" : "secondary"} className={cn("text-[9px] font-mono uppercase", i.daysLeft < 30 && i.daysLeft >= 7 && "bg-amber-500/10 text-amber-500 border-amber-500/20")}>
-                                          {i.qty <= 0 ? "Esgotado" : i.daysLeft < 7 ? "Crítico" : i.daysLeft < 30 ? "Atenção" : "Saudável"}
-                                        </Badge>
-                                      </TableCell>
-                                    </TableRow>
-                                  ))
-                                )}
-                              </TableBody>
-                            </Table>
-                          </div>
-                          
-                          {filteredInventory.length > inventoryLimit && (
-                            <div className="flex justify-center mt-6">
-                              <Button 
-                                variant="outline" 
-                                size="sm" 
-                                className="font-mono text-[10px] uppercase gap-2"
-                                onClick={() => setInventoryLimit(prev => prev + 50)}
-                              >
-                                <Plus className="w-3 h-3" /> Carregar mais produtos ({filteredInventory.length - inventoryLimit} restantes)
-                              </Button>
+                          </TabsContent>
+                        )}
+                        {coachAnalysis && (
+                          <TabsContent value="coach">
+                            <div className="prose prose-sm dark:prose-invert max-w-none text-xs leading-relaxed max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
+                              <ReactMarkdown>{coachAnalysis}</ReactMarkdown>
                             </div>
-                          )}
-                        </CardContent>
-                      </Card>
-                    </TabsContent>
+                          </TabsContent>
+                        )}
+                      </Tabs>
+                    </div>
+                  )}
 
-                    <TabsContent value="checkout" className="space-y-6 animate-in fade-in duration-500">
-                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                        <Card className="bg-card/50 border-border/50">
-                          <CardHeader>
-                            <CardTitle className="text-sm font-mono uppercase text-muted-foreground">Carrinhos Abandonados</CardTitle>
-                            <CardDescription className="text-xs text-muted-foreground">Últimas tentativas sem conclusão</CardDescription>
-                          </CardHeader>
-                          <CardContent>
-                            <div className="space-y-3">
-                              {abandonedCarts.slice(0, 5).map(c => (
-                                <div key={c.quote_id} className="flex items-center justify-between p-3 rounded-lg border border-border/50 bg-secondary/20">
-                                  <div className="min-w-0">
-                                    <p className="text-xs font-mono font-bold truncate text-foreground">{c.customer_email || "Visitante Anon."}</p>
-                                    <p className="text-[10px] font-mono text-muted-foreground">Valor: {formatCurrency(Number(c.total_value))}</p>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="bg-muted/30 border-b border-border/50">
+                          <th className="text-left py-3 px-4 font-mono text-[10px] uppercase text-muted-foreground tracking-wider">Vendedor</th>
+                          <th className="text-left py-3 px-4 font-mono text-[10px] uppercase text-muted-foreground tracking-wider">Canal</th>
+                          <th className="text-right py-3 px-4 font-mono text-[10px] uppercase text-muted-foreground tracking-wider">Meta Mês</th>
+                          <th className="text-right py-3 px-4 font-mono text-[10px] uppercase text-muted-foreground tracking-wider">Realizado</th>
+                          <th className="text-center py-3 px-4 font-mono text-[10px] uppercase text-muted-foreground tracking-wider">Status Mês</th>
+                          <th className="text-center py-3 px-4 font-mono text-[10px] uppercase text-muted-foreground tracking-wider">Progresso</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/30">
+                        {rankingByChannel.length === 0 ? (
+                          <tr><td colSpan={6} className="py-8 text-center text-muted-foreground text-xs">Sem metas cadastradas para {rankingPeriodLabel}. (Configure em Vendas &gt; Metas)</td></tr>
+                        ) : (
+                          rankingByChannel.map((r, i) => {
+                            // Status Mês baseado na projeção (willHit) e atingimento atual
+                            let statusBadge;
+                            if (r.pct >= 100) {
+                               statusBadge = <Badge className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20 hover:bg-emerald-500/20">Meta Batida!</Badge>;
+                            } else if (r.willHit) {
+                               statusBadge = <Badge className="bg-blue-500/10 text-blue-500 border-blue-500/20 hover:bg-blue-500/20">No Ritmo ✓</Badge>;
+                            } else {
+                               statusBadge = <Badge className="bg-amber-500/10 text-amber-500 border-amber-500/20 hover:bg-amber-500/20">Abaixo do Ritmo</Badge>;
+                            }
+
+                            return (
+                              <tr key={`${r.vendedor}-${r.canal}`} className="hover:bg-muted/20 transition-colors">
+                                <td className="py-3 px-4">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-mono text-xs text-muted-foreground w-4">{i + 1}º</span>
+                                    <span className="font-medium text-foreground">{r.vendedor}</span>
                                   </div>
-                                  <Button variant="ghost" size="icon" className="h-8 w-8 text-primary"><ArrowRight className="w-4 h-4" /></Button>
-                                </div>
-                              ))}
-                              {abandonedCarts.length === 0 && <p className="text-center py-8 text-xs font-mono text-muted-foreground italic">Nenhum abandono registrado</p>}
-                            </div>
-                          </CardContent>
-                        </Card>
-
-                        <Card className="bg-card/50 border-border/50">
-                          <CardHeader>
-                            <CardTitle className="text-sm font-mono uppercase text-muted-foreground">Performance de Cupons</CardTitle>
-                          </CardHeader>
-                          <CardContent>
-                            <div className="space-y-3">
-                              {coupons.slice(0, 5).map(c => (
-                                <div key={c.code} className="flex items-center justify-between p-3 rounded-lg border border-border/50 bg-secondary/20">
-                                  <div>
-                                    <Badge variant="outline" className="font-mono text-[10px] uppercase border-primary/30 text-primary">{c.code}</Badge>
-                                    <p className="text-[10px] font-mono text-muted-foreground mt-1">Usos: {c.count}</p>
+                                </td>
+                                <td className="py-3 px-4">
+                                  <Badge variant="outline" className="text-[10px] font-mono uppercase bg-background">{r.canal}</Badge>
+                                </td>
+                                <td className="py-3 px-4 text-right font-mono font-medium text-muted-foreground">{formatCurrency(r.meta)}</td>
+                                <td className="py-3 px-4 text-right">
+                                  <span className="font-mono font-bold text-foreground">{formatCurrency(r.realizado)}</span>
+                                  {r.falta > 0 && (
+                                    <div className="text-[10px] text-muted-foreground mt-0.5">
+                                      Falta {formatCurrency(r.falta)}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-3 px-4 text-center">
+                                  <div className="flex flex-col items-center gap-1">
+                                    {statusBadge}
+                                    <span className="text-[9px] text-muted-foreground font-mono">
+                                      Proj: {formatCurrencyShort(r.projected)} ({r.projectedPct}%)
+                                    </span>
                                   </div>
-                                  <div className="text-right">
-                                    <p className="text-xs font-mono font-bold text-rose-500">{formatCurrency(c.discount)}</p>
-                                    <p className="text-[10px] font-mono text-muted-foreground italic">Economia Gerada</p>
+                                </td>
+                                <td className="py-3 px-4">
+                                  <div className="flex items-center gap-3 justify-center">
+                                    <div className="w-24 h-2 bg-secondary rounded-full overflow-hidden">
+                                      <div 
+                                        className={cn("h-full rounded-full transition-all duration-500", r.pct >= 100 ? "bg-emerald-500" : r.willHit ? "bg-blue-500" : "bg-amber-500")}
+                                        style={{ width: `${Math.min(100, r.pct)}%` }}
+                                      />
+                                    </div>
+                                    <span className="font-mono text-xs font-bold w-9 text-right">{r.pct}%</span>
                                   </div>
-                                </div>
-                              ))}
-                              {coupons.length === 0 && <p className="text-center py-8 text-xs font-mono text-muted-foreground italic">Nenhum cupom utilizado</p>}
-                            </div>
-                          </CardContent>
-                        </Card>
-                      </div>
-                    </TabsContent>
-                    
-                    <TabsContent value="concorrentes" className="space-y-6 animate-in fade-in duration-500">
-                      <Card className="bg-card/50 border-border/50">
-                        <CardHeader className="flex flex-row items-center justify-between">
-                          <div>
-                            <CardTitle className="text-sm font-mono uppercase text-muted-foreground">Monitoramento de Preços</CardTitle>
-                            <CardDescription className="text-xs text-muted-foreground">Comparação estratégica com concorrentes</CardDescription>
-                          </div>
-                          <Button size="sm" className="gap-2 h-8 font-mono text-[10px] uppercase" onClick={() => {
-                            setEditingCompetitor({
-                              sku: "",
-                              product_name: "",
-                              our_price: 0,
-                              competitor_price: 0,
-                              competitor_url: ""
-                            });
-                            setIsEditDialogOpen(true);
-                          }}>
-                            <Edit2 className="w-3 h-3" /> Adicionar
-                          </Button>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="overflow-x-auto">
-                            <Table>
-                              <TableHeader>
-                                <TableRow className="hover:bg-transparent">
-                                  <TableHead className="text-[10px] font-mono uppercase h-10">Produto</TableHead>
-                                  <TableHead className="text-[10px] font-mono uppercase h-10 text-right">Nosso</TableHead>
-                                  <TableHead className="text-[10px] font-mono uppercase h-10 text-right">Concorrente</TableHead>
-                                  <TableHead className="text-[10px] font-mono uppercase h-10 text-right">Diff</TableHead>
-                                  <TableHead className="text-[10px] font-mono uppercase h-10 text-right">Ações</TableHead>
-                                </TableRow>
-                              </TableHeader>
-                              <TableBody>
-                                {competitors.length === 0 ? (
-                                  <TableRow><TableCell colSpan={5} className="text-center py-8 text-xs font-mono text-muted-foreground italic">Nenhum concorrente cadastrado</TableCell></TableRow>
-                                ) : (
-                                  competitors.map(c => {
-                                    const diff = ((c.our_price - c.competitor_price) / c.competitor_price) * 100;
-                                    return (
-                                      <TableRow key={c.id} className="hover:bg-secondary/20">
-                                        <TableCell className="py-3">
-                                          <div className="flex items-center gap-3">
-                                            {productImages[c.sku] ? (
-                                              <img
-                                                src={productImages[c.sku]}
-                                                alt={c.sku}
-                                                loading="lazy"
-                                                className="w-12 h-12 rounded-md object-cover border border-border bg-muted flex-shrink-0"
-                                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                                              />
-                                            ) : (
-                                              <div className="w-12 h-12 rounded-md border border-border bg-muted flex items-center justify-center flex-shrink-0">
-                                                <Tag className="w-4 h-4 text-muted-foreground" />
-                                              </div>
-                                            )}
-                                            <div className="flex flex-col min-w-0">
-                                              <span className="font-mono text-xs font-bold">{c.sku}</span>
-                                              {c.product_name && <span className="text-[10px] text-muted-foreground truncate max-w-[220px]">{c.product_name}</span>}
-                                            </div>
-                                          </div>
-                                        </TableCell>
-                                        <TableCell className="text-right font-mono text-xs py-3">{formatCurrency(c.our_price)}</TableCell>
-                                        <TableCell className="text-right font-mono text-xs py-3">{formatCurrency(c.competitor_price)}</TableCell>
-                                        <TableCell className={cn("text-right font-mono text-xs py-3 font-bold", diff > 0 ? "text-rose-500" : "text-emerald-500")}>
-                                          {diff > 0 ? `+${diff.toFixed(1)}%` : `${diff.toFixed(1)}%`}
-                                        </TableCell>
-                                        <TableCell className="text-right py-3">
-                                          <div className="flex justify-end gap-1">
-                                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openExternalProductUrl(c.competitor_url)} disabled={!c.competitor_url}>
-                                              <Eye className="w-3.5 h-3.5" />
-                                            </Button>
-                                            <Button variant="ghost" size="icon" className="h-7 w-7 text-amber-500" onClick={() => {
-                                              setEditingCompetitor(c);
-                                              setIsEditDialogOpen(true);
-                                            }}>
-                                              <Edit2 className="w-3.5 h-3.5" />
-                                            </Button>
-                                            <Button variant="ghost" size="icon" className="h-7 w-7 text-rose-500" onClick={() => handleDeleteCompetitor(c.id)}>
-                                              <Trash2 className="w-3.5 h-3.5" />
-                                            </Button>
-                                          </div>
-                                        </TableCell>
-                                      </TableRow>
-                                    );
-                                  })
-                                )}
-                              </TableBody>
-                            </Table>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    </TabsContent>
-                  </Tabs>
-                </div>
-              </>
-            )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </AnimatedCard>
+              )}
             </div>
           </div>
         </AnimatedPage>
-      </div>
-      
-      {/* Dialog de Edição de Monitoramento de Preços */}
-      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-        <DialogContent className="sm:max-w-[500px] bg-card border-border">
-          <DialogHeader>
-            <DialogTitle className="font-mono uppercase tracking-tight text-primary flex items-center gap-2">
-              <Tag className="w-4 h-4" /> 
-              {editingCompetitor?.id ? "Editar Monitoramento" : "Novo Monitoramento"}
-            </DialogTitle>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="grid gap-2">
-              <Label htmlFor="sku" className="text-[10px] font-mono uppercase text-muted-foreground">SKU do Produto</Label>
-              <Input id="sku" value={editingCompetitor?.sku || ""} onChange={e => setEditingCompetitor({...editingCompetitor, sku: e.target.value})} className="bg-secondary/30 border-border font-mono text-sm uppercase" placeholder="EX: SKU-123" />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="name" className="text-[10px] font-mono uppercase text-muted-foreground">Nome / Descrição</Label>
-              <Input id="name" value={editingCompetitor?.product_name || ""} onChange={e => setEditingCompetitor({...editingCompetitor, product_name: e.target.value})} className="bg-secondary/30 border-border font-mono text-sm" placeholder="Nome do produto" />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="grid gap-2">
-                <Label htmlFor="our_price" className="text-[10px] font-mono uppercase text-muted-foreground">Nosso Preço</Label>
-                <Input id="our_price" type="number" value={editingCompetitor?.our_price || 0} onChange={e => setEditingCompetitor({...editingCompetitor, our_price: Number(e.target.value)})} className="bg-secondary/30 border-border font-mono text-sm" />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="comp_price" className="text-[10px] font-mono uppercase text-muted-foreground">Preço Concorrente</Label>
-                <Input id="comp_price" type="number" value={editingCompetitor?.competitor_price || 0} onChange={e => setEditingCompetitor({...editingCompetitor, competitor_price: Number(e.target.value)})} className="bg-secondary/30 border-border font-mono text-sm" />
-              </div>
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="url" className="text-[10px] font-mono uppercase text-muted-foreground">URL do Concorrente</Label>
-              <Input id="url" value={editingCompetitor?.competitor_url || ""} onChange={e => setEditingCompetitor({...editingCompetitor, competitor_url: e.target.value})} className="bg-secondary/30 border-border font-mono text-sm" placeholder="https://concorrente.com/produto" />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsEditDialogOpen(false)} className="font-mono text-xs uppercase h-9">Cancelar</Button>
-            <Button onClick={handleSaveCompetitor} className="font-mono text-xs uppercase h-9 bg-primary hover:bg-primary/90">Salvar Monitoramento</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      </main>
     </div>
   );
 };

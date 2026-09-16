@@ -25,7 +25,6 @@ import {
 import { utils, writeFile } from "xlsx";
 import { Badge } from "@/components/ui/badge";
 import { useCouponPerformance } from "@/hooks/useCouponPerformance";
-import { useAbandonedCartsPeriod } from "@/hooks/useAbandonedCartsPeriod";
 import { useComplaintProductMentions } from "@/hooks/useComplaintProductMentions";
 import CouponReportPanel from "@/components/CouponReportPanel";
 
@@ -148,12 +147,6 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
       }
     })();
   }, []);
-
-  const { raw: abandonedCarts, count: abandonedCartsCount, totalValue: cartTotal, avgValue: cartAvg } = useAbandonedCartsPeriod({
-    source: "magento",
-    from: startOfDay(date.from),
-    to: endOfDay(date.to),
-  });
 
   const { data: coupons } = useCouponPerformance({
     from: startOfDay(date.from),
