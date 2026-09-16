@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from "react"
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
 import { format, startOfMonth, endOfMonth } from "date-fns";
-import AppSidebar from "@/components/AppSidebar";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import SalesDashboard from "@/components/SalesDashboard";
@@ -593,7 +592,6 @@ const RelatoriosPage = () => {
 
   return (
     <div className="flex min-h-screen bg-background">
-      <AppSidebar />
       <main className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
         <AnimatedPage>
           <DashboardHeader title="Dashboard & Relatórios" subtitle="Visão geral e relatórios de vendas" />
