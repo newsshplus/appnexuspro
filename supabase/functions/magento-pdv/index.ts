@@ -157,37 +157,69 @@ async function createCheckoutLink(body: any) {
 // ──────────────────────────────────────────────────────────────
 // 2. CARRINHOS ABANDONADOS (já existe, mas adicionamos busca ativa)
 // ──────────────────────────────────────────────────────────────
+async function adminHeaders(cfg: any, url: string) {
+  if (!cfg.magento_username || !cfg.magento_password) return null;
+  const tokenResp = await fetch(`${url}/V1/integration/admin/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: cfg.magento_username, password: cfg.magento_password }),
+  });
+  if (!tokenResp.ok) return null;
+  const token = await tokenResp.json();
+  return { "Content-Type": "application/json", Authorization: `Bearer ${token}` } as Record<string, string>;
+}
+
 async function getAbandonedCarts(body: any) {
   const { hours = 48 } = body;
   const cfg = await getConfig();
-  const { url, headers } = await getMagentoAuth(cfg);
+  const auth = await getMagentoAuth(cfg);
+  const url = auth.url;
+  let headers = auth.headers;
 
   const since = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString().replace("T", " ").slice(0, 19);
   const endpoint = `${url}/V1/carts/search?searchCriteria[filterGroups][0][filters][0][field]=updated_at&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(since)}&searchCriteria[filterGroups][0][filters][0][conditionType]=gteq&searchCriteria[pageSize]=100`;
 
-  const res = await fetch(endpoint, { method: "GET", headers });
-  if (!res.ok) throw new Error(`Erro ao buscar carrinhos: ${res.status}`);
+  let res = await fetch(endpoint, { method: "GET", headers });
+
+  // Token de integração sem permissão Magento_Cart::manage → tenta token de admin
+  if ((res.status === 401 || res.status === 403) && auth.mode !== "admin_token") {
+    const adm = await adminHeaders(cfg, url);
+    if (adm) {
+      headers = adm;
+      res = await fetch(endpoint, { method: "GET", headers });
+    }
+  }
+
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(
+        "Magento recusou o acesso aos carrinhos (401). O token de integração precisa da permissão 'Carts' (Magento_Cart::manage), ou configure usuário e senha de admin em Conta > Integração E-commerce."
+      );
+    }
+    throw new Error(`Erro ao buscar carrinhos: ${res.status} ${detail.slice(0, 200)}`);
+  }
 
   const data = await res.json();
   const quotes = data.items || [];
 
   const carts = [];
   for (const q of quotes) {
-    const itemsRes = await fetch(`${url}/V1/carts/mine/items?quote_id=${q.id}`, { headers });
-    const itemsData = await itemsRes.json();
-    const items = itemsData.items || [];
+    const items = (q.items || []).filter((i: any) => i?.sku);
 
     let totalValue = 0;
-    for (const item of items) totalValue += (item.price * item.qty);
+    for (const item of items) totalValue += (Number(item.price) || 0) * (Number(item.qty) || 0);
 
-    const customerEmail = q.billing_address?.email || q.shipping_address?.[0]?.email || "";
-    const customerName = `${q.billing_address?.firstname || ""} ${q.billing_address?.lastname || ""}`.trim();
+    const customerEmail = q.customer?.email || q.billing_address?.email || "";
+    const customerName = `${q.customer?.firstname || q.billing_address?.firstname || ""} ${q.customer?.lastname || q.billing_address?.lastname || ""}`.trim();
+
+    if (!items.length) continue;
 
     carts.push({
       quote_id: q.id,
       customer_email: customerEmail,
       customer_name: customerName,
-      customer_phone: q.billing_address?.telephone || q.shipping_address?.[0]?.telephone || "",
+      customer_phone: q.billing_address?.telephone || "",
       items_count: items.length,
       total_value: totalValue,
       updated_at: q.updated_at,
@@ -197,6 +229,7 @@ async function getAbandonedCarts(body: any) {
 
   return { ok: true, carts };
 }
+
 
 // ──────────────────────────────────────────────────────────────
 // 3. CALCULADORA DE MARGEM (local no frontend, mas endpoint para custo)
