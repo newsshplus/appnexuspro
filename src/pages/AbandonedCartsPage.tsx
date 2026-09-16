@@ -86,7 +86,7 @@ const AbandonedCartsPage = () => {
   const [selectedCart, setSelectedCart] = useState<any>(null);
   const [isFollowUpModalOpen, setIsFollowUpModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("registered");
-  const [subTab, setSubTab] = useState("all_data"); // "all_data", "only_email", "only_phone", "ghost"
+  const [subTab, setSubTab] = useState("all_data");
   const [expandedCarts, setExpandedCarts] = useState<Record<string, boolean>>({});
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
   const [syncConfig, setSyncConfig] = useState<any>(null);
@@ -104,7 +104,6 @@ const AbandonedCartsPage = () => {
   const [triggerConfig, setTriggerConfig] = useState({ delay: 30, template: "", active: true });
   const [savingTrigger, setSavingTrigger] = useState(false);
 
-  // Follow-up form state
   const [followUp, setFollowUp] = useState({
     contacted: false,
     summary: "",
@@ -159,14 +158,12 @@ const AbandonedCartsPage = () => {
       const { data } = await supabase.from("whatsapp_inboxes").select("id, name, instance_name").eq("status", "connected");
       if (data) {
         setInboxes(data);
-        if (data.length > 0) setSelectedInboxId(data[0].id);
+        if (data.length > 0 && data[0]) setSelectedInboxId(data[0].id);
       }
     };
     loadInboxes();
   }, []);
 
-
-  // Fonte única: useAbandonedCartsPeriod (source 'crm' + follow_ups).
   const {
     raw: hookCarts,
     loading: cartsLoading,
@@ -182,7 +179,6 @@ const AbandonedCartsPage = () => {
     await refetchCarts();
   };
 
-
   const handleSync = async () => {
     setSyncing(true);
     const toastId = toast.loading("Sincronizando dados avançados do Magento...");
@@ -190,13 +186,11 @@ const AbandonedCartsPage = () => {
       const start = startDate || (dateRange !== 'all' ? format(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000), "yyyy-MM-dd") : null);
       const end = endDate || format(new Date(), "yyyy-MM-dd");
 
-      console.log("Iniciando sincronização via Edge Function 'magento-sync'...", { start, end });
       const { data, error } = await supabase.functions.invoke("magento-sync", {
         body: { startDate: start, endDate: end, syncOrders: true, syncQuotes: true }
       });
       if (error) throw error;
       
-      console.log("Resposta da sincronização:", data);
       if (data.skipped) {
         setSyncConfig(data.config_present || null);
         setIsSyncModalOpen(true);
@@ -212,7 +206,6 @@ const AbandonedCartsPage = () => {
       setSyncing(false);
     }
   };
-
 
   const handleOpenFollowUp = (cart: any) => {
     setSelectedCart(cart);
@@ -248,7 +241,7 @@ const AbandonedCartsPage = () => {
           cart_id: selectedCart.id,
           contacted: followUp.contacted,
           summary: followUp.summary,
-          salesperson: user.email, // Use the logged in user's email as the salesperson
+          salesperson: user.email,
           status: followUp.status,
           reason: followUp.status === "Não fechada" ? followUp.reason : null,
           updated_at: new Date().toISOString()
@@ -331,13 +324,11 @@ const AbandonedCartsPage = () => {
     }
 
     return matchesSearch && matchesTab && matchesMin && matchesDate && matchesSubTab;
-
   }).sort((a, b) => {
     const dateA = new Date(a.updated_at).getTime();
     const dateB = new Date(b.updated_at).getTime();
     return sortOrder === "desc" ? dateB - dateA : dateA - dateB;
   });
-
 
   const getCount = (tab: string, currentSubTab?: string) => {
     return carts.filter(c => {
@@ -380,7 +371,6 @@ const AbandonedCartsPage = () => {
       return false;
     }).length;
   };
-
 
   const toggleExpand = (id: string) => {
     setExpandedCarts(prev => ({ ...prev, [id]: !prev[id] }));
@@ -460,13 +450,12 @@ const AbandonedCartsPage = () => {
   const formatPhone = (phone: string) => {
     if (!phone || phone === "Não informado") return "Não informado";
     const clean = phone.replace(/\D/g, "");
-    // Garante exibição rica de DDI (+55)
     if (clean.startsWith("55") && clean.length >= 12) {
       return `+55 (${clean.slice(2,4)}) ${clean.slice(4,9)}-${clean.slice(9)}`;
     }
     if (clean.length === 11) return `+55 (${clean.slice(0,2)}) ${clean.slice(2,7)}-${clean.slice(7)}`;
     if (clean.length === 10) return `+55 (${clean.slice(0,2)}) ${clean.slice(2,6)}-${clean.slice(6)}`;
-    return `+55 ${phone}`; // Fallback
+    return `+55 ${phone}`;
   };
 
   const getTimeAgo = (dateStr: string) => {
@@ -491,7 +480,6 @@ const AbandonedCartsPage = () => {
     return `há ${diffHours}h atrás`;
   };
 
-
   const stats = {
     total: carts.length,
     withContact: carts.filter(c => c.customer_email || c.phone).length,
@@ -507,7 +495,6 @@ const AbandonedCartsPage = () => {
   };
 
   const conversionRate = stats.total > 0 ? ((stats.converted / stats.total) * 100).toFixed(1) : "0";
-
 
   return (
     <div className="p-3 sm:p-6 lg:p-8">
@@ -674,62 +661,33 @@ const AbandonedCartsPage = () => {
 
             <TabsContent value={activeTab} className="mt-0">
               <div className="flex flex-wrap gap-2 mb-4 border-b border-border pb-1 overflow-x-auto">
-                <button 
-                  onClick={() => setSubTab("all_data")}
-                  className={cn(
-                    "px-4 py-2 text-[10px] font-mono uppercase tracking-widest transition-all relative whitespace-nowrap",
-                    subTab === "all_data" ? "text-primary font-bold" : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  Dados Completos
-                  <Badge variant="secondary" className="ml-2 text-[8px] bg-primary/20 text-primary border-none">
-                    {getCount(activeTab, "all_data")}
-                  </Badge>
-                  {subTab === "all_data" && <motion.div layoutId="subtab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary" />}
-                </button>
-                <button 
-                  onClick={() => setSubTab("only_email")}
-                  className={cn(
-                    "px-4 py-2 text-[10px] font-mono uppercase tracking-widest transition-all relative whitespace-nowrap",
-                    subTab === "only_email" ? "text-primary font-bold" : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  Apenas E-mail
-                  <Badge variant="secondary" className="ml-2 text-[8px] bg-muted text-muted-foreground border-none">
-                    {getCount(activeTab, "only_email")}
-                  </Badge>
-                  {subTab === "only_email" && <motion.div layoutId="subtab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary" />}
-                </button>
-                <button 
-                  onClick={() => setSubTab("only_phone")}
-                  className={cn(
-                    "px-4 py-2 text-[10px] font-mono uppercase tracking-widest transition-all relative whitespace-nowrap",
-                    subTab === "only_phone" ? "text-primary font-bold" : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  Apenas Telefone
-                  <Badge variant="secondary" className="ml-2 text-[8px] bg-muted text-muted-foreground border-none">
-                    {getCount(activeTab, "only_phone")}
-                  </Badge>
-                  {subTab === "only_phone" && <motion.div layoutId="subtab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary" />}
-                </button>
-                <button 
-                  onClick={() => setSubTab("ghost")}
-                  className={cn(
-                    "px-4 py-2 text-[10px] font-mono uppercase tracking-widest transition-all relative whitespace-nowrap",
-                    subTab === "ghost" ? "text-primary font-bold" : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  Fantasmas / Incompletos
-                  <Badge variant="secondary" className="ml-2 text-[8px] bg-muted text-muted-foreground border-none">
-                    {getCount(activeTab, "ghost")}
-                  </Badge>
-                  {subTab === "ghost" && <motion.div layoutId="subtab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary" />}
-                </button>
+                {(["all_data", "only_email", "only_phone", "ghost"] as const).map((st) => {
+                  const labels: Record<string, string> = {
+                    all_data: "Dados Completos",
+                    only_email: "Apenas E-mail",
+                    only_phone: "Apenas Telefone",
+                    ghost: "Fantasmas / Incompletos",
+                  };
+                  return (
+                    <button
+                      key={st}
+                      onClick={() => setSubTab(st)}
+                      className={cn(
+                        "px-4 py-2 text-[10px] font-mono uppercase tracking-widest transition-all relative whitespace-nowrap",
+                        subTab === st ? "text-primary font-bold" : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {labels[st]}
+                      <Badge variant="secondary" className="ml-2 text-[8px] bg-primary/20 text-primary border-none">
+                        {getCount(activeTab, st)}
+                      </Badge>
+                      {subTab === st && <motion.div layoutId="subtab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary" />}
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="space-y-4">
-
                 {loading ? (
                   <AnimatedCard delay={0.2} className="p-12 flex flex-col items-center justify-center border border-border bg-card">
                     <RefreshCw className="w-8 h-8 animate-spin text-primary mb-4" />
@@ -739,39 +697,6 @@ const AbandonedCartsPage = () => {
                   <AnimatedCard delay={0.2} className="p-12 flex flex-col items-center justify-center border border-border bg-card">
                     <ShoppingCart className="w-8 h-8 text-muted-foreground mb-4 opacity-20" />
                     <p className="font-mono text-sm text-muted-foreground mb-4">Nenhum registro encontrado para este filtro.</p>
-                    
-                    {activeTab === "orders" && (
-                      <div className="flex flex-col gap-3 items-center">
-                        <div className="flex items-center gap-2 mb-2">
-                          <AlertCircle className="w-3.5 h-3.5 text-amber-500" />
-                          <div className="text-[10px] font-mono text-muted-foreground uppercase">Dica de Diagnóstico:</div>
-                        </div>
-                        <p className="text-[11px] text-muted-foreground max-w-md italic text-center">
-                          A sincronização de pedidos pendentes/cancelados no Magento 2 filtra por registros criados entre 48h e 90 dias atrás. 
-                          Isso evita importação de ordens muito recentes ou muito antigas.
-                        </p>
-                        <Button 
-                          variant="ghost" 
-                          size="sm"
-                          onClick={() => setIsDiagnosticVisible(!isDiagnosticVisible)}
-                          className="text-[10px] font-mono h-8 underline underline-offset-4"
-                        >
-                          {isDiagnosticVisible ? "Ocultar detalhes" : "Por que está vazio?"}
-                        </Button>
-                        
-                        {isDiagnosticVisible && (
-                          <div className="mt-4 p-4 rounded-lg bg-secondary/50 border border-border max-w-lg text-[11px] space-y-2 animate-in fade-in slide-in-from-top-2">
-                            <p className="font-bold uppercase tracking-widest text-[9px] mb-2 text-primary">Regras de Sincronização:</p>
-                            <ul className="list-disc list-inside space-y-1 text-muted-foreground">
-                              <li>Status: apenas <code className="bg-muted px-1 rounded">pending</code>, <code className="bg-muted px-1 rounded">pending_payment</code> ou <code className="bg-muted px-1 rounded">canceled</code>.</li>
-                              <li>Janela temporal: entre 48 horas e 90 dias de antiguidade.</li>
-                              <li>Magento URL: <code className="bg-muted px-1 rounded">{syncConfig?.magento_url || 'https://www.hfmultiferramentas.com.br'}</code>.</li>
-                            </ul>
-                            <p className="pt-2 text-[10px]">Se você tem pedidos nestas condições e eles não aparecem, verifique se a extensão <code className="text-primary">Mageplaza_BetterCheckout</code> está instalada ou se a API REST do Magento está acessível.</p>
-                          </div>
-                        )}
-                      </div>
-                    )}
                   </AnimatedCard>
                 ) : (
                   filteredCarts.map((cart, index) => {
@@ -782,8 +707,6 @@ const AbandonedCartsPage = () => {
                     const calculatedTotal = subtotal + (shipping > 0 ? shipping : 0);
                     const shippingAlert = shipping > (subtotal * 0.2) && shipping > 0;
                     const highTicket = calculatedTotal > 2000;
-
-                    const hasCoupon = cart.items?.some((i: any) => i.applied_rule_ids) || false; // Mocking coupon detection
 
                     return (
                       <AnimatedCard key={cart.id} delay={index * 0.05} hover={false} className="border border-border bg-card overflow-hidden">
@@ -801,16 +724,10 @@ const AbandonedCartsPage = () => {
                                   <Badge variant="outline" className="text-[9px] font-mono border-primary/20 text-primary bg-primary/5 uppercase">
                                     {cart.source_type === 'order' ? `Pedido: #${cart.magento_order_id}` : `Ref: #${cart.magento_quote_id}`}
                                   </Badge>
-
-                                  <Badge variant="outline" className={`text-[9px] font-mono gap-1 ${cart.is_returning ? 'text-green-500 border-green-500/20 bg-green-500/5' : 'text-blue-500 border-blue-500/20 bg-blue-500/5'}`}>
-                                    {cart.is_returning ? <UserCheck className="w-2.5 h-2.5" /> : <UserPlus className="w-2.5 h-2.5" />}
-                                    {cart.is_returning ? 'Recorrente' : 'Primeira Compra'}
-                                  </Badge>
                                   <Badge variant="outline" className="text-[9px] font-mono gap-1 text-muted-foreground">
                                     <Clock className="w-2.5 h-2.5" /> {getTimeAgo(cart.updated_at)}
                                   </Badge>
                                 </div>
-
                                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground font-mono">
                                   <span className="flex items-center gap-1.5"><Mail className="w-3 h-3" /> {cart.customer_email || "Não informado"}</span>
                                   <span className="flex items-center gap-1.5 font-bold text-foreground/80"><Phone className="w-3 h-3" /> {formatPhone(cart.phone)}</span>
@@ -818,7 +735,6 @@ const AbandonedCartsPage = () => {
                                 <div className="flex flex-wrap gap-2 pt-1">
                                   {highTicket && <Badge className="bg-amber-500 text-white text-[9px] border-none px-1.5 py-0">Ticket Alto</Badge>}
                                   {shippingAlert && <Badge className="bg-rose-500 text-white text-[9px] border-none px-1.5 py-0 flex gap-1"><AlertCircle className="w-2.5 h-2.5" /> Frete Alto</Badge>}
-                                  {hasCoupon && <Badge className="bg-indigo-500 text-white text-[9px] border-none px-1.5 py-0 flex gap-1"><Tag className="w-2.5 h-2.5" /> Tentou Cupom</Badge>}
                                   {cart.order_status && <Badge className="bg-slate-700 text-white text-[9px] border-none px-1.5 py-0 uppercase">{cart.order_status}</Badge>}
                                   {latestFollowUp && (
                                     <Badge 
@@ -858,17 +774,15 @@ const AbandonedCartsPage = () => {
                                   {convertingPDV === cart.id ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Store className="w-3.5 h-3.5" />}
                                   PDV
                                 </Button>
-                                <div className="flex flex-col gap-1">
-                                  <Button 
-                                    variant="outline" 
-                                    size="sm" 
-                                    onClick={() => toggleExpand(cart.id)}
-                                    className="h-9 px-3 gap-2 text-[10px] font-mono border-border hover:bg-secondary"
-                                  >
-                                    {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                                    Itens ({cart.items_count})
-                                  </Button>
-                                </div>
+                                <Button 
+                                  variant="outline" 
+                                  size="sm" 
+                                  onClick={() => toggleExpand(cart.id)}
+                                  className="h-9 px-3 gap-2 text-[10px] font-mono border-border hover:bg-secondary"
+                                >
+                                  {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                                  Itens ({cart.items_count})
+                                </Button>
                               </div>
                             </div>
                           </div>
@@ -882,26 +796,17 @@ const AbandonedCartsPage = () => {
                                   </h4>
                                   <div className="space-y-2">
                                     {cart.items?.map((item: any, idx: number) => (
-                                      <div key={idx} className="flex items-center justify-between p-3 rounded-lg bg-secondary/30 border border-border/30 group hover:border-primary/30 transition-colors">
+                                      <div key={idx} className="flex items-center justify-between p-3 rounded-lg bg-secondary/30 border border-border/30">
                                         <div className="flex items-center gap-3">
-                                          {item.image_url || item.image_link ? (
-                                            <img src={item.image_url || item.image_link} alt={item.name} className="w-10 h-10 object-cover rounded border border-border/50 shrink-0" />
-                                          ) : (
-                                            <div className="w-10 h-10 rounded bg-secondary flex items-center justify-center border border-border/50 text-[10px] font-mono text-muted-foreground italic shrink-0">
-                                              IMG
-                                            </div>
-                                          )}
+                                          <div className="w-10 h-10 rounded bg-secondary flex items-center justify-center border border-border/50 text-[10px] font-mono text-muted-foreground italic shrink-0">IMG</div>
                                           <div>
                                             <p className="text-xs font-bold text-foreground line-clamp-1">{item.name}</p>
                                             <p className="text-[10px] font-mono text-muted-foreground">
-                                              SKU: <span className="text-primary/80">{item.sku}</span> • 
-                                              Preço Unit: <span className="text-foreground/80">{Number(item.price).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span> • 
-                                              Qtd: <span className="text-foreground/80 font-bold">{Math.round(item.qty)}</span>
+                                              SKU: <span className="text-primary/80">{item.sku}</span> · Qtd: <span className="text-foreground/80 font-bold">{Math.round(item.qty)}</span>
                                             </p>
                                           </div>
                                         </div>
                                         <div className="text-right">
-                                          <p className="text-[9px] font-mono text-muted-foreground uppercase">Subtotal</p>
                                           <p className="text-xs font-bold font-mono text-foreground">
                                             {(Number(item.price) * Number(item.qty)).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                           </p>
@@ -1139,7 +1044,7 @@ const AbandonedCartsPage = () => {
               </div>
               
               <p className="text-[10px] text-muted-foreground leading-relaxed">
-                Acesse o painel <strong>Admin &gt; E-commerce</strong> para preencher os dados de integração do Magento 2. Sem essas informações, o sistema exibe apenas dados locais ou simulados.
+                Acesse o painel <strong>Admin &gt; E-commerce</strong> para preencher os dados de integração do Magento 2.
               </p>
             </div>
             
@@ -1177,13 +1082,11 @@ const AbandonedCartsPage = () => {
                 <Label className="text-xs font-mono text-muted-foreground">Caixa de Entrada Remetente</Label>
                 <Select value={selectedInboxId} onValueChange={setSelectedInboxId}>
                   <SelectTrigger className="bg-secondary/50 border-border">
-                    <SelectValue placeholder="Selecione um número" />
+                    <SelectValue placeholder="Selecione..." />
                   </SelectTrigger>
                   <SelectContent>
                     {inboxes.map(inbox => (
-                      <SelectItem key={inbox.id} value={inbox.id}>
-                        {inbox.name} ({inbox.instance_name})
-                      </SelectItem>
+                      <SelectItem key={inbox.id} value={inbox.id}>{inbox.name} ({inbox.instance_name})</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -1192,24 +1095,34 @@ const AbandonedCartsPage = () => {
               <div className="space-y-1.5">
                 <Label className="text-xs font-mono text-muted-foreground">Mensagem</Label>
                 <Textarea 
-                  className="bg-secondary/50 border-border min-h-[120px] resize-none text-sm"
+                  className="bg-secondary/50 border-border min-h-[120px]"
                   value={waMessage}
-                  onChange={e => setWaMessage(e.target.value)}
+                  onChange={(e) => setWaMessage(e.target.value)}
                 />
               </div>
             </div>
 
             <DialogFooter>
               <Button variant="outline" onClick={() => setWaModalOpen(false)}>Cancelar</Button>
-              <Button onClick={handleSendWaMessage} disabled={sendingWa} className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white">
+              <Button onClick={handleSendWaMessage} disabled={sendingWa} className="gap-2 bg-emerald-600 hover:bg-emerald-700">
                 {sendingWa ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                Enviar Mensagem
+                Enviar via WhatsApp
               </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
 
-        <AbandonedCartAuditPanel carts={filteredCarts} open={auditOpen} onOpenChange={setAuditOpen} />
+        {/* Audit Panel */}
+        {auditOpen && (
+          <Dialog open={auditOpen} onOpenChange={setAuditOpen}>
+            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>Auditoria IA de Carrinhos</DialogTitle>
+              </DialogHeader>
+              <AbandonedCartAuditPanel />
+            </DialogContent>
+          </Dialog>
+        )}
       </AnimatedPage>
     </div>
   );
