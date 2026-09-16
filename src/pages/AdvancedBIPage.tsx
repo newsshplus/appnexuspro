@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import AppSidebar from "@/components/AppSidebar";
 import { AnimatedPage } from "@/components/AnimatedComponents";
 import {
   BarChart3, Users, Search,
@@ -25,6 +24,7 @@ import {
 import { utils, writeFile } from "xlsx";
 import { Badge } from "@/components/ui/badge";
 import { useCouponPerformance } from "@/hooks/useCouponPerformance";
+import { useAbandonedCartsPeriod } from "@/hooks/useAbandonedCartsPeriod";
 import { useComplaintProductMentions } from "@/hooks/useComplaintProductMentions";
 import CouponReportPanel from "@/components/CouponReportPanel";
 
@@ -147,6 +147,12 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
       }
     })();
   }, []);
+
+  const { raw: abandonedCarts, count: abandonedCartsCount, totalValue: cartTotal, avgValue: cartAvg } = useAbandonedCartsPeriod({
+    source: "magento",
+    from: startOfDay(date.from),
+    to: endOfDay(date.to),
+  });
 
   const { data: coupons } = useCouponPerformance({
     from: startOfDay(date.from),
@@ -776,13 +782,10 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
   }
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
-      <main className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
-        <AnimatedPage>
-          {mainContent}
-        </AnimatedPage>
-      </main>
+    <div className="p-3 sm:p-6 lg:p-8 overflow-auto">
+      <AnimatedPage>
+        {mainContent}
+      </AnimatedPage>
     </div>
   );
 };
