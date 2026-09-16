@@ -682,7 +682,9 @@ const AbandonedCartsPage = () => {
 
             <TabsContent value={activeTab} className="mt-0">
               <div className="flex flex-wrap gap-2 mb-4 border-b border-border pb-1 overflow-x-auto">
-                {(["all_data", "only_email", "only_phone", "ghost"] as const).map((st) => {
+                {(
+                  ["all_data", "only_email", "only_phone", "ghost"] as const
+                ).map((st) => {
                   const labels: Record<string, string> = {
                     all_data: "Dados Completos",
                     only_email: "Apenas E-mail",
@@ -1209,16 +1211,11 @@ const AbandonedCartsPage = () => {
         </Dialog>
 
         {/* Audit Panel */}
-        {auditOpen && (
-          <Dialog open={auditOpen} onOpenChange={setAuditOpen}>
-            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>Auditoria IA de Carrinhos</DialogTitle>
-              </DialogHeader>
-              <AbandonedCartAuditPanel />
-            </DialogContent>
-          </Dialog>
-        )}
+        <AbandonedCartAuditPanel 
+          carts={filteredCarts} 
+          open={auditOpen} 
+          onOpenChange={setAuditOpen} 
+        />
       </AnimatedPage>
     </div>
   );
