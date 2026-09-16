@@ -776,7 +776,7 @@ const RelatoriosPage = () => {
                           <td className="px-4 py-2 font-mono text-primary font-bold">{row.numero_pedido || "—"}</td>
                           <td className="px-4 py-2 font-mono text-accent">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              {pulledFromMagento && <ShoppingBag className="w-3 h-3 text-yellow-600 dark:text-yellow-500" title="Origem Magento" />}
+                              {pulledFromMagento && <span title="Origem Magento" className="inline-flex"><ShoppingBag className="w-3 h-3 text-yellow-600 dark:text-yellow-500" /></span>}
                               <span>{row.requisicao_parceiro || "—"}</span>
                               {mInfo?.coupon_code && (
                                 <span className="px-1.5 py-0.5 rounded text-[9px] bg-green-500/10 text-green-500 border border-green-500/20" title={`Cupom: ${mInfo.coupon_code}`}>
