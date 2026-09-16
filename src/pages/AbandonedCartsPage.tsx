@@ -31,7 +31,8 @@ import {
   Truck,
   Brain,
   Store,
-  Send
+  Send,
+  Settings
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAbandonedCartsPeriod } from "@/hooks/useAbandonedCartsPeriod";
@@ -99,6 +100,9 @@ const AbandonedCartsPage = () => {
   const [waMessage, setWaMessage] = useState("");
   const [sendingWa, setSendingWa] = useState(false);
   const [convertingPDV, setConvertingPDV] = useState<string | null>(null);
+  const [triggerModalOpen, setTriggerModalOpen] = useState(false);
+  const [triggerConfig, setTriggerConfig] = useState({ delay: 30, template: "", active: true });
+  const [savingTrigger, setSavingTrigger] = useState(false);
 
   // Follow-up form state
   const [followUp, setFollowUp] = useState({
@@ -111,7 +115,44 @@ const AbandonedCartsPage = () => {
 
   useEffect(() => {
     loadCarts();
+    loadTriggerConfig();
   }, [activeTab]);
+
+  const loadTriggerConfig = async () => {
+    const { data } = await supabase.from('abandoned_cart_triggers').select('*').limit(1).maybeSingle();
+    if (data) {
+      setTriggerConfig({
+        delay: data.delay_minutes,
+        template: data.message_template,
+        active: data.is_active
+      });
+    }
+  };
+
+  const handleSaveTrigger = async () => {
+    setSavingTrigger(true);
+    try {
+      const { data: existing } = await supabase.from('abandoned_cart_triggers').select('id').limit(1).maybeSingle();
+      const payload = {
+        delay_minutes: triggerConfig.delay,
+        message_template: triggerConfig.template,
+        is_active: triggerConfig.active,
+        updated_at: new Date().toISOString()
+      };
+
+      if (existing) {
+        await supabase.from('abandoned_cart_triggers').update(payload).eq('id', existing.id);
+      } else {
+        await supabase.from('abandoned_cart_triggers').insert(payload);
+      }
+      toast.success("Gatilho configurado com sucesso!");
+      setTriggerModalOpen(false);
+    } catch (e: any) {
+      toast.error("Erro ao salvar gatilho: " + e.message);
+    } finally {
+      setSavingTrigger(false);
+    }
+  };
 
   useEffect(() => {
     const loadInboxes = async () => {
@@ -291,7 +332,6 @@ const AbandonedCartsPage = () => {
 
     return matchesSearch && matchesTab && matchesMin && matchesDate && matchesSubTab;
 
-
   }).sort((a, b) => {
     const dateA = new Date(a.updated_at).getTime();
     const dateB = new Date(b.updated_at).getTime();
@@ -340,8 +380,6 @@ const AbandonedCartsPage = () => {
       return false;
     }).length;
   };
-
-
 
 
   const toggleExpand = (id: string) => {
@@ -454,7 +492,6 @@ const AbandonedCartsPage = () => {
   };
 
 
-
   const stats = {
     total: carts.length,
     withContact: carts.filter(c => c.customer_email || c.phone).length,
@@ -483,6 +520,15 @@ const AbandonedCartsPage = () => {
             <div className="flex items-center gap-2">
               <Button 
                 size="sm" 
+                onClick={() => setTriggerModalOpen(true)}
+                className="gap-2 font-mono text-[10px] uppercase tracking-wider border-primary/30 text-primary bg-primary/5 hover:bg-primary/10"
+                variant="outline"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                Gatilho Automático
+              </Button>
+              <Button 
+                size="sm" 
                 onClick={() => setAuditOpen(true)}
                 className="gap-2 font-mono text-[10px] uppercase tracking-wider border-primary/30 text-primary bg-primary/5 hover:bg-primary/10"
                 variant="outline"
@@ -509,8 +555,6 @@ const AbandonedCartsPage = () => {
               { label: "Logados vs Visitantes", value: `${getPercent(stats.registered, stats.total)}% / ${getPercent(stats.guests, stats.total)}%`, icon: User, color: "text-green-500" },
               { label: "Taxa de Conversão", value: `${conversionRate}%`, icon: TrendingUp, color: "text-primary" },
             ].map((stat, i) => (
-
-
               <AnimatedCard key={i} delay={i * 0.05} className="p-4 flex items-center gap-4">
                 <div className={`p-2.5 rounded-lg bg-secondary/50 border border-border ${stat.color}`}>
                   <stat.icon className="w-5 h-5" />
@@ -547,7 +591,6 @@ const AbandonedCartsPage = () => {
                     {getCount("orders")}
                   </Badge>
                 </TabsTrigger>
-
               </TabsList>
 
               <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
@@ -624,11 +667,8 @@ const AbandonedCartsPage = () => {
                   >
                     <RefreshCw className={cn("w-3 h-3", (loading || syncing) && "animate-spin")} />
                     Atualizar Lista
-
                   </Button>
                 </div>
-
-
               </div>
             </div>
 
@@ -709,7 +749,6 @@ const AbandonedCartsPage = () => {
                         <p className="text-[11px] text-muted-foreground max-w-md italic text-center">
                           A sincronização de pedidos pendentes/cancelados no Magento 2 filtra por registros criados entre 48h e 90 dias atrás. 
                           Isso evita importação de ordens muito recentes ou muito antigas.
-
                         </p>
                         <Button 
                           variant="ghost" 
@@ -731,15 +770,6 @@ const AbandonedCartsPage = () => {
                             <p className="pt-2 text-[10px]">Se você tem pedidos nestas condições e eles não aparecem, verifique se a extensão <code className="text-primary">Mageplaza_BetterCheckout</code> está instalada ou se a API REST do Magento está acessível.</p>
                           </div>
                         )}
-                      </div>
-                    )}
-
-                    {(activeTab === "registered" || activeTab === "guest") && (
-                      <div className="flex flex-col gap-3 items-center">
-                         <p className="text-[11px] text-muted-foreground max-w-md italic text-center">
-                          Carrinhos abandonados são sincronizados a partir das "Quotes" ativas do Magento.
-                          Verifique se há carrinhos ativos na administração do seu e-commerce.
-                        </p>
                       </div>
                     )}
                   </AnimatedCard>
@@ -791,10 +821,9 @@ const AbandonedCartsPage = () => {
                                   {hasCoupon && <Badge className="bg-indigo-500 text-white text-[9px] border-none px-1.5 py-0 flex gap-1"><Tag className="w-2.5 h-2.5" /> Tentou Cupom</Badge>}
                                   {cart.order_status && <Badge className="bg-slate-700 text-white text-[9px] border-none px-1.5 py-0 uppercase">{cart.order_status}</Badge>}
                                   {latestFollowUp && (
-
                                     <Badge 
                                       className={`text-[9px] border-none px-1.5 py-0 ${
-                                        latestFollowUp.status === 'Venda fechada' ? 'bg-green-600 text-white' :
+                                        latestFollowUp.status === 'Venda fechada' ? 'bg-green-600 text-white' : 
                                         latestFollowUp.status === 'Em negociação' ? 'bg-amber-500 text-white' :
                                         'bg-slate-500 text-white'
                                       }`}
@@ -877,7 +906,6 @@ const AbandonedCartsPage = () => {
                                             {(Number(item.price) * Number(item.qty)).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                           </p>
                                         </div>
-
                                       </div>
                                     ))}
                                   </div>
@@ -931,6 +959,54 @@ const AbandonedCartsPage = () => {
               </div>
             </TabsContent>
           </Tabs>
+
+        {/* Trigger Config Modal */}
+        <Dialog open={triggerModalOpen} onOpenChange={setTriggerModalOpen}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Settings className="w-5 h-5 text-primary" />
+                Gatilho Automático WhatsApp
+              </DialogTitle>
+              <DialogDescription>
+                Configure o envio automático de mensagens para carrinhos abandonados.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="flex items-center justify-between">
+                <Label>Ativar Gatilho Automático</Label>
+                <Switch 
+                  checked={triggerConfig.active} 
+                  onCheckedChange={(v) => setTriggerConfig({ ...triggerConfig, active: v })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Tempo para disparo (minutos)</Label>
+                <Input 
+                  type="number"
+                  value={triggerConfig.delay}
+                  onChange={(e) => setTriggerConfig({ ...triggerConfig, delay: Number(e.target.value) })}
+                />
+                <p className="text-[10px] text-muted-foreground">Tempo após o carrinho ser considerado abandonado (sem atualizações).</p>
+              </div>
+              <div className="space-y-2">
+                <Label>Template da Mensagem</Label>
+                <Textarea 
+                  className="min-h-[100px]"
+                  value={triggerConfig.template}
+                  onChange={(e) => setTriggerConfig({ ...triggerConfig, template: e.target.value })}
+                />
+                <p className="text-[10px] text-muted-foreground">Tags suportadas: <code className="bg-secondary px-1">{`{{name}}`}</code>, <code className="bg-secondary px-1">{`{{checkout_url}}`}</code>, <code className="bg-secondary px-1">{`{{products}}`}</code></p>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setTriggerModalOpen(false)}>Cancelar</Button>
+              <Button onClick={handleSaveTrigger} disabled={savingTrigger}>
+                {savingTrigger ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4 mr-2" />} Salvar
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         {/* Follow-up Modal */}
         <Dialog open={isFollowUpModalOpen} onOpenChange={setIsFollowUpModalOpen}>
