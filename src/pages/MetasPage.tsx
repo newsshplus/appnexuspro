@@ -1075,27 +1075,18 @@ const MetasPage = () => {
                                 <td className="py-2 px-1">
                                   <div className="flex items-center gap-1 justify-center">
                                     {(['thr_start', 'thr_media', 'thr_top', 'thr_bonus'] as const).map(k => (
-                                      <input key={k} type="number" step="0.01" value={ev[k as keyof typeof ev]}
-                                        onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], [k]: e.target.value}}))}
-                                        className="w-[60px] px-1 py-1 bg-secondary border border-border rounded text-[10px] font-mono text-center" />
+                                      <input key={k} type="number" step="0.01" value={ev[k]}
+                                        onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], [k]: e.target.value}}))} className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center" />
                                     ))}
                                   </div>
                                 </td>
                               ) : (
-                                <td className="py-3 px-2 font-mono text-center text-[10px] text-muted-foreground whitespace-nowrap">{thrSummary(comm)}</td>
+                                <td className="py-3 px-2 font-mono text-center text-xs text-muted-foreground">{thrSummary(comm)}</td>
                               )}
-                              <td className="py-3 px-2 font-mono text-center text-xs text-muted-foreground">
-                                {isEditing && ev ? (
-                                  <select value={ev.thr_mode} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], thr_mode: e.target.value as "pct" | "valor"}}))} className="px-1 py-1 bg-secondary border border-border rounded text-[10px] font-mono">
-                                    <option value="pct">%</option><option value="valor">R$</option>
-                                  </select>
-                                ) : (comm?.thr_mode === "valor" ? "R$" : "%")}
-                              </td>
+                              <td className="py-3 px-2 font-mono text-center text-xs">{comm?.tier_mode === "valor" ? "R$" : "%"}</td>
                               {isAdmin && (
                                 <td className="py-3 px-2 text-right">
-                                  <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-destructive/50 hover:text-destructive hover:bg-destructive/10" onClick={() => deleteEntry(g)} disabled={saving}>
-                                    <Trash2 className="w-4 h-4" />
-                                  </Button>
+                                  <Button variant="ghost" size="icon" onClick={() => deleteEntry(g)} disabled={saving}><Trash2 className="w-4 h-4 text-destructive" /></Button>
                                 </td>
                               )}
                             </tr>

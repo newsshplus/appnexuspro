@@ -1102,9 +1102,7 @@ const AdminPage = () => {
                    {transpCatalog.map(t => (
                       <div key={t.id} className="flex justify-between items-center p-2 bg-secondary/50 rounded">
                         <span className="text-sm font-mono">{t.nome}</span>
-                        <Button variant="ghost" size="sm" onClick={() => handleDeleteTransp(t.id)}>
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => handleDeleteTransp(t.id)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
                       </div>
                    ))}
                  </div>
