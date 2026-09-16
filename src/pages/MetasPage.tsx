@@ -1112,13 +1112,14 @@ const MetasPage = () => {
               </AnimatedCard>
 
               {isAdmin && (
-                <CollectiveGoals 
-                  goals={goals} 
-                  commissions={commissions} 
-                  goalRealized={goalRealized} 
-                  weeklyRealized={weeklyRealized}
-                  selectedMonth={selectedMonth}
-                  selectedYear={selectedYear}
+                <CollectiveGoals
+                  mes={selectedMonth}
+                  ano={selectedYear}
+                  canais={canais}
+                  vendedores={allVendedores}
+                  isAdmin={isAdmin}
+                  realizadoPorVendedor={realizadoPorVendedor}
+                  realizadoPorVendedorCanal={realizadoPorVendedorCanal}
                 />
               )}
             </>
