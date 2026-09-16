@@ -1,14 +1,13 @@
 import { useState, useEffect } from "react";
-import { Search, ShoppingCart, Plus, Minus, Trash2, Send, CheckCircle, Calculator, MessageCircle, AlertTriangle, Lock } from "lucide-react";
+import { Search, ShoppingCart, Plus, Minus, Trash2, Send, CheckCircle, ShieldAlert, Calculator, TrendingUp, MessageCircle, Barcode, AlertTriangle } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
-import { createClient } from "@supabase/supabase-js";
 import { cn } from "@/lib/utils";
+import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
 
 interface Product {
   id: string;
@@ -39,7 +38,6 @@ interface CartItem {
   product: Product;
   fiscal?: FiscalItem;
   quantity: number;
-  discountPct?: number;
 }
 
 interface PDVTabProps {
@@ -100,33 +98,8 @@ export function PDVTab({
   const [loadingSearch, setLoadingSearch] = useState(false);
   const [riskResult, setRiskResult] = useState<any>(null);
   const [loadingRisk, setLoadingRisk] = useState(false);
-
-  // Modal de Autorização de Desconto
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authEmail, setAuthEmail] = useState("");
-  const [authPassword, setAuthPassword] = useState("");
-  const [authLoading, setAuthLoading] = useState(false);
-  const [discountApproved, setDiscountApproved] = useState(false);
-  const [globalDiscountPct, setGlobalDiscountPct] = useState(0);
-
-  useEffect(() => {
-    // Requer nova aprovação se o carrinho mudar de forma substancial ou os descontos mudarem
-    setDiscountApproved(false);
-  }, [cart, globalDiscountPct, marginThreshold]);
-
-  const getBasePrice = (item: CartItem) => {
-    if (item.fiscal) {
-      return parseLocalizedNumber(item.fiscal.valor_promo_vista) ?? parseLocalizedNumber(item.product.sale_price) ?? applyVistaDiscount(parseLocalizedNumber(item.fiscal.valor_promo_prazo) ?? parseLocalizedNumber(item.fiscal.valor_prazo) ?? 0);
-    }
-    return parseLocalizedNumber(item.product.sale_price) ?? 0;
-  };
-
-  const getFinalPrice = (item: CartItem) => {
-    const base = getBasePrice(item);
-    const itemDisc = item.discountPct || 0;
-    const globalDisc = globalDiscountPct || 0;
-    return base * (1 - itemDisc / 100) * (1 - globalDisc / 100);
-  };
+  const [waModalOpen, setWaModalOpen] = useState(false);
+  const [waMessage, setWaMessage] = useState("");
 
   const calcMargin = (sale: number, cost: number, discountPct: number) => {
     const eff = sale * (1 - discountPct / 100);
@@ -136,15 +109,17 @@ export function PDVTab({
 
   const marginBlocked = cart.some((item) => {
     const cost = costBySku[item.product.product_id] || 0;
+    const disc = 0; // discount field could be added per item
     if (!cost) return false;
-    const sale = getFinalPrice(item);
+    const sale = item.fiscal ? (parseLocalizedNumber(item.fiscal.valor_promo_vista) ?? parseLocalizedNumber(item.product.sale_price) ?? (item.fiscal ? applyVistaDiscount(parseLocalizedNumber(item.fiscal.valor_promo_prazo) ?? parseLocalizedNumber(item.fiscal.valor_prazo) ?? 0) : 0)) : 0;
     if (!sale) return false;
     return calcMargin(sale, cost, 0) < marginThreshold;
   });
 
-  const totalBaseValue = cart.reduce((sum, item) => sum + (getBasePrice(item) * item.quantity), 0);
-  const totalCartValue = cart.reduce((sum, item) => sum + (getFinalPrice(item) * item.quantity), 0);
-  const totalDiscountValue = totalBaseValue - totalCartValue;
+  const totalCartValue = cart.reduce((sum, item) => {
+    const sale = item.fiscal ? (parseLocalizedNumber(item.fiscal.valor_promo_vista) ?? parseLocalizedNumber(item.product.sale_price) ?? (item.fiscal ? applyVistaDiscount(parseLocalizedNumber(item.fiscal.valor_promo_prazo) ?? parseLocalizedNumber(item.fiscal.valor_prazo) ?? 0) : 0)) : 0;
+    return sum + (sale || 0) * item.quantity;
+  }, 0);
 
   const fetchCost = async (sku: string) => {
     if (!sku) return;
@@ -189,7 +164,7 @@ export function PDVTab({
             : item
         );
       }
-      return [...prev, { product, fiscal: fiscalMap.get(product.product_id.trim().toLowerCase()), quantity: 1, discountPct: 0 }];
+      return [...prev, { product, fiscal: fiscalMap.get(product.product_id.trim().toLowerCase()), quantity: 1 }];
     });
   };
 
@@ -207,65 +182,29 @@ export function PDVTab({
     );
   };
 
-  const updateItemDiscount = (sku: string, pct: number) => {
-    setCart((prev) =>
-      prev.map((item) =>
-        item.product.product_id === sku ? { ...item, discountPct: pct } : item
-      )
-    );
-  };
-
   const removeFromCart = (sku: string) => {
     setCart((prev) => prev.filter((item) => item.product.product_id !== sku));
   };
 
-  const handleAuthSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthLoading(true);
+  const fetchRisk = async () => {
+    const customerEmail = ""; // could add email field
+    setLoadingRisk(true);
     try {
-      const tempClient = createClient(
-        "https://gonjjnkolsqudazdnqvz.supabase.co",
-        "sb_publishable_cWLMdsbysxMg-ObAVvAOeg_yF9ue1GL",
-        { auth: { persistSession: false } }
-      );
-      const { data, error } = await tempClient.auth.signInWithPassword({
-        email: authEmail,
-        password: authPassword
+      const { data, error } = await supabase.functions.invoke("magento-pdv", {
+        body: { action: "risk_score", total_value: 0, customer_email: "" },
       });
-      if (error) throw new Error("Credenciais inválidas");
-
-      const { data: roles } = await supabase
-        .from("user_roles")
-        .select("role")
-        .eq("user_id", data.user.id);
-
-      const isAdmin = roles?.some(r => r.role === 'admin');
-      if (!isAdmin) {
-        throw new Error("Usuário não tem privilégios de administrador para liberar descontos.");
-      }
-
-      setDiscountApproved(true);
-      setAuthModalOpen(false);
-      setAuthEmail("");
-      setAuthPassword("");
-      toast({ title: "Desconto liberado com sucesso!" });
-      
-      handleSendOrder(true);
+      if (error || data?.error) throw new Error(data?.error || error?.message);
+      setRiskResult(data);
     } catch (e: any) {
-      toast({ title: "Falha na liberação", description: e.message, variant: "destructive" });
+      console.error("Erro no antifraude:", e);
     } finally {
-      setAuthLoading(false);
+      setLoadingRisk(false);
     }
   };
 
-  const handleSendOrder = async (overrideApproved = false) => {
+  const handleSendOrder = async () => {
     if (cart.length === 0) { toast({ title: "Carrinho vazio", variant: "destructive" }); return; }
-    
-    if (marginBlocked && !overrideApproved && !discountApproved) {
-      setAuthModalOpen(true);
-      return;
-    }
-
+    if (marginBlocked) { toast({ title: "Trava de margem", description: `Itens abaixo da margem mínima de ${marginThreshold}%.`, variant: "destructive" }); return; }
     if (!customerName || (!customerEmail && !customerPhone)) { toast({ title: "Dados do cliente incompletos", variant: "destructive" }); return; }
 
     setCheckoutLoading(true);
@@ -273,19 +212,14 @@ export function PDVTab({
       const { data, error } = await supabase.functions.invoke("magento-pdv", {
         body: {
           action: "create_checkout_link",
-          items: cart.map((i) => ({ 
-            sku: i.product.product_id, 
-            quantity: i.quantity, 
-            name: i.product.title,
-            custom_price: getFinalPrice(i)
-          })),
+          items: cart.map((i) => ({ sku: i.product.product_id, quantity: i.quantity, name: i.product.title })),
           customer: { name: customerName, email: customerEmail, phone: customerPhone },
           seller_id: (await supabase.auth.getUser()).data.user?.id,
         },
       });
       if (error || data?.error) throw new Error(data?.error || error?.message);
       setCheckoutResult(data);
-      toast({ title: "Pedido criado!", description: "Link gerado e vendedor vinculado." });
+      toast({ title: "Pedido criado!", description: "O registro foi gerado com sucesso." });
     } catch (e: any) {
       toast({ title: "Erro no Checkout", description: e.message, variant: "destructive" });
     } finally {
@@ -353,6 +287,7 @@ export function PDVTab({
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 max-h-[500px] overflow-y-auto pr-1">
             {products.slice(0, 20).map((p) => {
               const fiscal = fiscalMap.get(p.product_id.trim().toLowerCase());
+              const inStock = p.availability === "in_stock" || p.availability === "in stock";
               const salePrice = parseLocalizedNumber(p.sale_price) ?? 0;
               return (
                 <Card key={p.product_id} className="p-3 flex flex-col justify-between hover:border-primary/50 transition-colors">
@@ -385,46 +320,30 @@ export function PDVTab({
                 <ShoppingCart size={18} /> Carrinho Atual ({cart.reduce((acc, i) => acc + i.quantity, 0)})
               </h2>
 
-              <div className="space-y-3 mt-3 max-h-[250px] overflow-y-auto pr-1">
+              <div className="space-y-3 mt-3 max-h-[300px] overflow-y-auto pr-1">
                 {cart.length === 0 ? (
                   <p className="text-xs text-muted-foreground text-center py-6">O carrinho está vazio.</p>
                 ) : (
                   cart.map((item) => {
-                    const basePrice = getBasePrice(item);
-                    const finalPrice = getFinalPrice(item);
+                    const fiscal = item.fiscal;
+                    const salePrice = fiscal ? (parseLocalizedNumber(fiscal.valor_promo_vista) ?? parseLocalizedNumber(item.product.sale_price) ?? 0) : 0;
                     const cost = costBySku[item.product.product_id] || 0;
-                    const margin = cost ? ((finalPrice - cost) / finalPrice) * 100 : null;
+                    const margin = cost ? ((salePrice * (1 - 0) - cost) / salePrice) * 100 : null;
                     const bad = margin !== null && margin < marginThreshold;
 
                     return (
                       <div key={item.product.product_id} className={`flex items-center justify-between gap-2 border rounded-lg p-2 ${bad ? 'border-red-500/50 bg-red-500/5' : ''}`}>
                         <div className="min-w-0 flex-1">
                           <p className="text-xs font-bold truncate">{item.product.title}</p>
-                          <p className="text-[10px] text-muted-foreground">
-                            {item.discountPct || globalDiscountPct ? (
-                              <span className="line-through mr-1 opacity-70">R$ {basePrice.toFixed(2)}</span>
-                            ) : null}
-                            R$ {finalPrice.toFixed(2)} un · SKU {item.product.product_id}
-                          </p>
+                          <p className="text-[10px] text-muted-foreground">R$ {salePrice.toFixed(2)} un · SKU {item.product.product_id}</p>
                         </div>
-                        <div className="flex items-center gap-3 shrink-0">
-                          <div className="flex flex-col gap-0.5 items-end">
-                            <span className="text-[9px] text-muted-foreground leading-none">Desc.%</span>
-                            <Input 
-                              type="number" 
-                              value={item.discountPct || 0} 
-                              onChange={(e) => updateItemDiscount(item.product.product_id, Number(e.target.value))}
-                              className="h-6 w-12 text-[10px] px-1 text-center"
-                            />
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <button onClick={() => updateQuantity(item.product.product_id, -1)} className="p-1 rounded hover:bg-muted"><Minus size={12} /></button>
-                            <span className="text-xs font-bold w-4 text-center">{item.quantity}</span>
-                            <button onClick={() => updateQuantity(item.product.product_id, 1)} className="p-1 rounded hover:bg-muted"><Plus size={12} /></button>
-                            <button onClick={() => removeFromCart(item.product.product_id)} className="p-1 rounded hover:bg-muted text-destructive ml-1"><Trash2 size={12} /></button>
-                          </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button onClick={() => updateQuantity(item.product.product_id, -1)} className="p-1 rounded hover:bg-muted"><Minus size={12} /></button>
+                          <span className="text-xs font-bold w-5 text-center">{item.quantity}</span>
+                          <button onClick={() => updateQuantity(item.product.product_id, 1)} className="p-1 rounded hover:bg-muted"><Plus size={12} /></button>
+                          <button onClick={() => removeFromCart(item.product.product_id)} className="p-1 rounded hover:bg-muted text-destructive"><Trash2 size={12} /></button>
                         </div>
-                        <div className={`flex items-center justify-center rounded text-[10px] font-black px-1.5 py-0.5 ${margin === null ? 'bg-muted text-muted-foreground' : bad ? 'bg-red-500 text-white' : 'bg-emerald-500 text-white'}`}>
+                        <div className={`flex items-center justify-center rounded text-[10px] font-black ${margin === null ? 'bg-muted text-muted-foreground' : bad ? 'bg-red-500 text-white' : 'bg-emerald-500 text-white'}`}>
                           {margin === null ? '—' : `${margin.toFixed(1)}%`}
                         </div>
                       </div>
@@ -443,105 +362,49 @@ export function PDVTab({
               </div>
 
               <div className="rounded-xl border bg-muted/30 p-3 space-y-2">
-                <p className="text-[11px] font-black uppercase tracking-widest flex items-center gap-1"><Calculator size={12} /> Trava de margem</p>
+                <p className="text-[11px] font-black uppercase tracking-widest flex items-center gap-1"><Calculator size={12} /> Trava de margem (bloqueio duro)</p>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs">Mínima permitida:</span>
-                  <Input type="number" value={marginThreshold} onChange={(e) => setMarginThreshold(Number(e.target.value) || 0)} className="h-7 w-16 text-xs" />
+                  <span className="text-xs">Mínima</span>
+                  <Input type="number" value={marginThreshold} onChange={(e) => setMarginThreshold(Number(e.target.value) || 0)} className="h-7 w-20 text-xs" />
                   <span className="text-xs">%</span>
                 </div>
-                <p className="text-[10px] text-muted-foreground">Checkout exige liberação de Admin se qualquer item ficar abaixo da margem.</p>
+                <p className="text-[10px] text-muted-foreground">Checkout travado se qualquer item ficar abaixo da margem. Sem override.</p>
               </div>
 
-              <div className="space-y-1.5">
-                <div className="flex justify-between items-center text-sm">
-                  <span className="text-muted-foreground">Subtotal:</span>
-                  <span>R$ {totalBaseValue.toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between items-center text-sm">
-                  <span className="text-muted-foreground">Desconto Global:</span>
-                  <div className="flex items-center gap-1">
-                    <Input 
-                      type="number" 
-                      value={globalDiscountPct} 
-                      onChange={(e) => setGlobalDiscountPct(Number(e.target.value) || 0)}
-                      className="h-7 w-16 text-xs px-1 text-center"
-                    />
-                    <span className="text-xs">%</span>
-                  </div>
-                </div>
-                {totalDiscountValue > 0 && (
-                  <div className="flex justify-between items-center text-sm text-destructive font-bold">
-                    <span>Total Descontos:</span>
-                    <span>- R$ {totalDiscountValue.toFixed(2)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between items-center pt-2 border-t mt-2">
-                  <span className="text-sm font-bold">Total a Pagar:</span>
-                  <span className="text-lg font-black text-primary">R$ {totalCartValue.toFixed(2)}</span>
-                </div>
+              <div className="flex justify-between items-center pt-2 border-t">
+                <span className="text-sm font-bold">Total:</span>
+                <span className="text-lg font-black text-primary">R$ {totalCartValue.toFixed(2)}</span>
               </div>
 
               {checkoutResult ? (
                 <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl space-y-2 text-center">
                   <CheckCircle className="mx-auto text-emerald-600" size={24} />
-                  <p className="text-xs font-bold text-emerald-700">Link Gerado!</p>
+                  <p className="text-xs font-bold text-emerald-700">Pedido Gerado com Sucesso!</p>
                   <a href={checkoutResult.checkout_url} target="_blank" rel="noreferrer" className="text-xs text-primary underline block break-all font-mono">{checkoutResult.checkout_url}</a>
                   <div className="grid grid-cols-1 gap-1">
-                    <Button size="sm" className="h-8 text-xs gap-1" onClick={() => window.open(`https://api.whatsapp.com/send?phone=${customerPhone.replace(/\D/g, '')}&text=${encodeURIComponent(`Olá ${customerName}, segue o link para pagamento do seu pedido (R$ ${totalCartValue.toFixed(2)}): ${checkoutResult.checkout_url}`)}`)}><MessageCircle size={12} /> Enviar Proposta no WhatsApp (1-click)</Button>
+                    <Button size="sm" className="h-8 text-xs gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => {
+                      setWaMessage(`Olá ${customerName}, segue o link para pagamento do seu pedido (R$ ${totalCartValue.toFixed(2)}): ${checkoutResult.checkout_url}`);
+                      setWaModalOpen(true);
+                    }}><MessageCircle size={12} /> Enviar via WhatsApp (CRM)</Button>
                     <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => navigator.clipboard.writeText(checkoutResult.checkout_url || '')}>Copiar link</Button>
                   </div>
                 </div>
               ) : (
-                <Button onClick={() => { if (cart.length) handleSendOrder(); }} disabled={checkoutLoading || cart.length === 0} className={cn("w-full gap-2", discountApproved ? "bg-emerald-600 hover:bg-emerald-700" : "")}>
-                  {checkoutLoading ? 'Gerando...' : discountApproved ? <><CheckCircle size={15} /> Liberado - Gerar Checkout</> : <><Send size={15} /> Enviar Proposta no WhatsApp</>}
+                <Button onClick={() => { if (cart.length) handleSendOrder(); }} disabled={checkoutLoading || cart.length === 0} className="w-full gap-2 bg-primary hover:bg-primary/90 text-primary-foreground">
+                  {checkoutLoading ? 'Gerando...' : <><Send size={15} /> Gerar Proposta / Criar Pedido</>}
                 </Button>
               )}
             </div>
           </Card>
         </div>
       </div>
-
-      <Dialog open={authModalOpen} onOpenChange={setAuthModalOpen}>
-        <DialogContent className="sm:max-w-[425px]">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Lock className="w-5 h-5 text-destructive" /> Liberação de Desconto
-            </DialogTitle>
-          </DialogHeader>
-          <div className="text-sm text-muted-foreground mb-4">
-            A margem de um ou mais itens no carrinho está abaixo do limite permitido de <strong>{marginThreshold}%</strong>. 
-            É necessária a senha de um supervisor ou administrador para aprovar e aplicar o desconto no checkout.
-          </div>
-          <form onSubmit={handleAuthSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <label className="text-xs font-bold uppercase text-muted-foreground">E-mail do Autorizador</label>
-              <Input 
-                type="email" 
-                required 
-                value={authEmail} 
-                onChange={e => setAuthEmail(e.target.value)} 
-                placeholder="admin@empresa.com"
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold uppercase text-muted-foreground">Senha</label>
-              <Input 
-                type="password" 
-                required 
-                value={authPassword} 
-                onChange={e => setAuthPassword(e.target.value)} 
-                placeholder="••••••••"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-4">
-              <Button type="button" variant="outline" onClick={() => setAuthModalOpen(false)}>Cancelar</Button>
-              <Button type="submit" disabled={authLoading}>
-                {authLoading ? "Validando..." : "Autorizar Desconto"}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <WhatsAppSendModal 
+        open={waModalOpen} 
+        onOpenChange={setWaModalOpen} 
+        contactName={customerName} 
+        contactPhone={customerPhone} 
+        defaultMessage={waMessage} 
+      />
     </div>
   );
 }
