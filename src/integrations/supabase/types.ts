@@ -599,8 +599,6 @@ export type Database = {
           is_active: boolean | null
           last_sync_at: string | null
           lovable_store_id: string | null
-          magento_password: string | null
-          magento_username: string | null
           platform: string
           store_url: string
           updated_at: string
@@ -615,8 +613,6 @@ export type Database = {
           is_active?: boolean | null
           last_sync_at?: string | null
           lovable_store_id?: string | null
-          magento_password?: string | null
-          magento_username?: string | null
           platform: string
           store_url: string
           updated_at?: string
@@ -631,8 +627,6 @@ export type Database = {
           is_active?: boolean | null
           last_sync_at?: string | null
           lovable_store_id?: string | null
-          magento_password?: string | null
-          magento_username?: string | null
           platform?: string
           store_url?: string
           updated_at?: string
@@ -2072,12 +2066,12 @@ export type Database = {
         }
         Insert: {
           ano: number
-          bonus_semanal?: number
-          canal?: string
+          bonus_semanal: number
+          canal: string
           created_at?: string
           id?: string
           mes: number
-          meta_semanal?: number
+          meta_semanal: number
           meta_valor: number
           vendedor: string
         }
@@ -2096,22 +2090,52 @@ export type Database = {
       }
       system_settings: {
         Row: {
-          created_at: string
           key: string
           updated_at: string
-          value: string | null
+          value: string
+        }
+        Insert: {
+          key: string
+          updated_at?: string
+          value: string
+        }
+        Update: {
+          key?: string
+          updated_at?: string
+          value?: string
+        }
+        Relationships: []
+      }
+      tipi_change_log: {
+        Row: {
+          created_at: string
+          descricao: string | null
+          detected_at: string
+          ex: string | null
+          id: string
+          ncm: string
+          new_aliquota: string
+          old_aliquota: string | null
         }
         Insert: {
           created_at?: string
-          key: string
-          updated_at?: string
-          value?: string | null
+          descricao?: string | null
+          detected_at: string
+          ex?: string | null
+          id?: string
+          ncm: string
+          new_aliquota: string
+          old_aliquota?: string | null
         }
         Update: {
           created_at?: string
-          key?: string
-          updated_at?: string
-          value?: string | null
+          descricao?: string | null
+          detected_at?: string
+          ex?: string | null
+          id?: string
+          ncm?: string
+          new_aliquota?: string
+          old_aliquota?: string | null
         }
         Relationships: []
       }
@@ -2168,7 +2192,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
-          allowed?: boolean
+          allowed: boolean
           id?: string
           menu_key: string
           user_id: string
@@ -2185,88 +2209,201 @@ export type Database = {
         Row: {
           created_at: string
           id: string
-          role: string
+          role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
         Insert: {
           created_at?: string
           id?: string
-          role: string
+          role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
         Update: {
           created_at?: string
           id?: string
-          role?: string
+          role?: Database["public"]["Enums"]["app_role"]
           user_id?: string
         }
         Relationships: []
       }
-      whatsapp_inboxes: {
+      whatsapp_conversations: {
         Row: {
-          api_key: string | null
-          created_at: string
-          evolution_url: string | null
+          contact_avatar: string | null
+          contact_name: string | null
+          contact_phone: string
+          created_at: string | null
           id: string
-          instance_name: string
+          inbox_id: string
+          last_message_at: string | null
+          last_message_preview: string | null
+          organization_id: string
           status: string | null
-          updated_at: string
+          unread_count: number | null
+          updated_at: string | null
         }
         Insert: {
-          api_key?: string | null
-          created_at?: string
-          evolution_url?: string | null
+          contact_avatar?: string | null
+          contact_name?: string | null
+          contact_phone: string
+          created_at?: string | null
           id?: string
-          instance_name: string
+          inbox_id: string
+          last_message_at?: string | null
+          last_message_preview?: string | null
+          organization_id: string
           status?: string | null
-          updated_at?: string
+          unread_count?: number | null
+          updated_at?: string | null
         }
         Update: {
-          api_key?: string | null
-          created_at?: string
-          evolution_url?: string | null
+          contact_avatar?: string | null
+          contact_name?: string | null
+          contact_phone?: string
+          created_at?: string | null
+          id?: string
+          inbox_id?: string
+          last_message_at?: string | null
+          last_message_preview?: string | null
+          organization_id?: string
+          status?: string | null
+          unread_count?: number | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fk_whatsapp_conversations_inbox"
+            columns: ["inbox_id"]
+            isOneToOne: false
+            referencedRelation: "whatsapp_inboxes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      whatsapp_inbox_permissions: {
+        Row: {
+          can_read: boolean | null
+          can_send: boolean | null
+          id: string
+          inbox_id: string
+          user_id: string
+        }
+        Insert: {
+          can_read?: boolean | null
+          can_send?: boolean | null
+          id?: string
+          inbox_id: string
+          user_id: string
+        }
+        Update: {
+          can_read?: boolean | null
+          can_send?: boolean | null
+          id?: string
+          inbox_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fk_whatsapp_inbox_permissions_inbox"
+            columns: ["inbox_id"]
+            isOneToOne: false
+            referencedRelation: "whatsapp_inboxes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      whatsapp_inboxes: {
+        Row: {
+          created_at: string | null
+          evolution_api_key: string
+          evolution_api_url: string
+          id: string
+          instance_name: string
+          name: string
+          organization_id: string
+          phone_number: string | null
+          qr_code: string | null
+          status: string | null
+          updated_at: string | null
+          webhook_secret: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          evolution_api_key: string
+          evolution_api_url: string
+          id?: string
+          instance_name: string
+          name: string
+          organization_id: string
+          phone_number?: string | null
+          qr_code?: string | null
+          status?: string | null
+          updated_at?: string | null
+          webhook_secret?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          evolution_api_key?: string
+          evolution_api_url?: string
           id?: string
           instance_name?: string
+          name?: string
+          organization_id?: string
+          phone_number?: string | null
+          qr_code?: string | null
           status?: string | null
-          updated_at?: string
+          updated_at?: string | null
+          webhook_secret?: string | null
         }
         Relationships: []
       }
       whatsapp_messages: {
         Row: {
-          content: string
-          created_at: string
+          content: string | null
+          conversation_id: string
+          created_at: string | null
           direction: string
+          external_message_id: string | null
           id: string
-          inbox_id: string | null
-          phone: string
-          read: boolean | null
-          sender_name: string | null
+          inbox_id: string
+          media_type: string | null
+          media_url: string | null
+          organization_id: string
           status: string | null
         }
         Insert: {
-          content: string
-          created_at?: string
+          content?: string | null
+          conversation_id: string
+          created_at?: string | null
           direction: string
+          external_message_id?: string | null
           id?: string
-          inbox_id?: string | null
-          phone: string
-          read?: boolean | null
-          sender_name?: string | null
+          inbox_id: string
+          media_type?: string | null
+          media_url?: string | null
+          organization_id: string
           status?: string | null
         }
         Update: {
-          content?: string
-          created_at?: string
+          content?: string | null
+          conversation_id?: string
+          created_at?: string | null
           direction?: string
+          external_message_id?: string | null
           id?: string
-          inbox_id?: string | null
-          phone?: string
-          read?: boolean | null
-          sender_name?: string | null
+          inbox_id?: string
+          media_type?: string | null
+          media_url?: string | null
+          organization_id?: string
           status?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "fk_whatsapp_messages_conversation"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "whatsapp_conversations"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "fk_whatsapp_messages_inbox"
             columns: ["inbox_id"]
@@ -2278,13 +2415,26 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      vw_magento_coupons_report: {
+        Row: {
+          coupon_code: string | null
+          created_at: string | null
+          discount_amount: number | null
+          discount_description: string | null
+          grand_total: number | null
+          report_month: number | null
+          report_year: number | null
+          subtotal: number | null
+          uses_count: number | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
-      [_ in never]: never
+      has_role: { Args: { role_name: string }; Returns: boolean }
     }
     Enums: {
-      [_ in never]: never
+      app_role: "admin" | "seller" | "user"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -2292,27 +2442,33 @@ export type Database = {
   }
 }
 
-type PublicSchema = Database[Extract<keyof Database, "public">]
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
+
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
 
 export type Tables<
-  PublicTableNameOrOptions extends
-    | keyof (PublicSchema["Tables"] & PublicSchema["Views"])
-    | { schema: keyof Database },
-  TableName extends PublicTableNameOrOptions extends { schema: keyof Database }
-    ? keyof (Database[PublicTableNameOrOptions["schema"]]["Tables"] &
-        Database[PublicTableNameOrOptions["schema"]]["Views"])
-    : never = never,
-> = PublicTableNameOrOptions extends { schema: keyof Database }
-  ? (Database[PublicTableNameOrOptions["schema"]]["Tables"] &
-      Database[PublicTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+  DefaultSchemaTableNameOrOptions extends
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
       Row: infer R
     }
     ? R
     : never
-  : PublicTableNameOrOptions extends keyof (PublicSchema["Tables"] &
-        PublicSchema["Views"])
-    ? (PublicSchema["Tables"] &
-        PublicSchema["Views"])[PublicTableNameOrOptions] extends {
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
         Row: infer R
       }
       ? R
@@ -2320,20 +2476,24 @@ export type Tables<
     : never
 
 export type TablesInsert<
-  PublicTableNameOrOptions extends
-    | keyof PublicSchema["Tables"]
-    | { schema: keyof Database },
-  TableName extends PublicTableNameOrOptions extends { schema: keyof Database }
-    ? keyof Database[PublicTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
-> = PublicTableNameOrOptions extends { schema: keyof Database }
-  ? Database[PublicTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
       Insert: infer I
     }
     ? I
     : never
-  : PublicTableNameOrOptions extends keyof PublicSchema["Tables"]
-    ? PublicSchema["Tables"][PublicTableNameOrOptions] extends {
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
         Insert: infer I
       }
       ? I
@@ -2341,20 +2501,24 @@ export type TablesInsert<
     : never
 
 export type TablesUpdate<
-  PublicTableNameOrOptions extends
-    | keyof PublicSchema["Tables"]
-    | { schema: keyof Database },
-  TableName extends PublicTableNameOrOptions extends { schema: keyof Database }
-    ? keyof Database[PublicTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
-> = PublicTableNameOrOptions extends { schema: keyof Database }
-  ? Database[PublicTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
       Update: infer U
     }
     ? U
     : never
-  : PublicTableNameOrOptions extends keyof PublicSchema["Tables"]
-    ? PublicSchema["Tables"][PublicTableNameOrOptions] extends {
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
         Update: infer U
       }
       ? U
@@ -2362,35 +2526,43 @@ export type TablesUpdate<
     : never
 
 export type Enums<
-  PublicEnumNameOrOptions extends
-    | keyof PublicSchema["Enums"]
-    | { schema: keyof Database },
-  EnumName extends PublicEnumNameOrOptions extends { schema: keyof Database }
-    ? keyof Database[PublicEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
-> = PublicEnumNameOrOptions extends { schema: keyof Database }
-  ? Database[PublicEnumNameOrOptions["schema"]]["Enums"][EnumName]
-  : PublicEnumNameOrOptions extends keyof PublicSchema["Enums"]
-    ? PublicSchema["Enums"][PublicEnumNameOrOptions]
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never) = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
     : never
 
 export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
-    | keyof PublicSchema["CompositeTypes"]
-    | { schema: keyof Database },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
-    schema: keyof Database
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
   }
-    ? keyof Database[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never = never,
-> = PublicCompositeTypeNameOrOptions extends { schema: keyof Database }
-  ? Database[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
-  : PublicCompositeTypeNameOrOptions extends keyof PublicSchema["CompositeTypes"]
-    ? PublicSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never) = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
     : never
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      app_role: ["admin", "seller", "user"],
+    },
   },
 } as const
