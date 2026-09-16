@@ -28,7 +28,10 @@ import {
   ChevronDown,
   ChevronUp,
   Tag,
-  Truck
+  Truck,
+  Brain,
+  Store,
+  Send
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAbandonedCartsPeriod } from "@/hooks/useAbandonedCartsPeriod";
@@ -67,6 +70,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import { AbandonedCartAuditPanel } from "@/components/bi/AbandonedCartAuditPanel";
 
 const AbandonedCartsPage = () => {
   const [carts, setCarts] = useState<any[]>([]);
@@ -87,7 +91,15 @@ const AbandonedCartsPage = () => {
   const [syncConfig, setSyncConfig] = useState<any>(null);
   const [isDiagnosticVisible, setIsDiagnosticVisible] = useState(false);
 
-  
+  const [auditOpen, setAuditOpen] = useState(false);
+  const [inboxes, setInboxes] = useState<any[]>([]);
+  const [selectedInboxId, setSelectedInboxId] = useState<string>("");
+  const [waModalOpen, setWaModalOpen] = useState(false);
+  const [cartForWa, setCartForWa] = useState<any>(null);
+  const [waMessage, setWaMessage] = useState("");
+  const [sendingWa, setSendingWa] = useState(false);
+  const [convertingPDV, setConvertingPDV] = useState<string | null>(null);
+
   // Follow-up form state
   const [followUp, setFollowUp] = useState({
     contacted: false,
@@ -100,6 +112,17 @@ const AbandonedCartsPage = () => {
   useEffect(() => {
     loadCarts();
   }, [activeTab]);
+
+  useEffect(() => {
+    const loadInboxes = async () => {
+      const { data } = await supabase.from("whatsapp_inboxes").select("id, name, instance_name").eq("status", "connected");
+      if (data) {
+        setInboxes(data);
+        if (data.length > 0) setSelectedInboxId(data[0].id);
+      }
+    };
+    loadInboxes();
+  }, []);
 
 
   // Fonte única: useAbandonedCartsPeriod (source 'crm' + follow_ups).
@@ -332,20 +355,76 @@ const AbandonedCartsPage = () => {
     toast.success("Link de recuperação copiado!");
   };
 
-  const openWhatsApp = (cart: any) => {
+  const openWaModal = (cart: any) => {
     if (!cart.phone) {
-      toast.error("Telefone não disponível para este cliente.");
+      toast.error("Cliente não possui telefone cadastrado");
       return;
     }
+    setCartForWa(cart);
     const firstName = cart.customer_name?.split(" ")[0] || "Cliente";
     const firstProduct = cart.items?.[0]?.name || "item";
-    const cleanPhone = cart.phone.replace(/\D/g, "");
-    const intro = cart.source_type === 'order' 
-      ? `Vi que você teve um pedido (${cart.order_status}) conosco`
-      : `Vi que você deixou o ${firstProduct} no seu carrinho`;
-    const message = encodeURIComponent(`Olá ${firstName}, tudo bem? Sou da HF Multiferramentas. ${intro} e gostaria de saber se ficou com alguma dúvida ou se posso te ajudar a finalizar a compra?`);
+    setWaMessage(`Olá ${firstName}, tudo bem? Sou da HF Multiferramentas. Vi que você deixou o ${firstProduct} no seu carrinho e gostaria de saber se ficou com alguma dúvida ou se posso te ajudar a finalizar a compra?`);
+    setWaModalOpen(true);
+  };
 
-    window.open(`https://api.whatsapp.com/send?phone=55${cleanPhone}&text=${message}`, "_blank");
+  const handleSendWaMessage = async () => {
+    if (!selectedInboxId) {
+      toast.error("Selecione uma caixa de entrada.");
+      return;
+    }
+    setSendingWa(true);
+    try {
+      const phone = cartForWa.phone.replace(/\D/g, "");
+      const { data, error } = await supabase.functions.invoke("whatsapp-send", {
+        body: {
+          inbox_id: selectedInboxId,
+          contact_phone: phone,
+          content: waMessage,
+        },
+      });
+      if (error) throw error;
+      toast.success("Mensagem enviada com sucesso!");
+      setWaModalOpen(false);
+    } catch(e: any) {
+      toast.error("Erro ao enviar: " + e.message);
+    } finally {
+      setSendingWa(false);
+    }
+  };
+
+  const handleConvertToPDV = async (cart: any) => {
+    setConvertingPDV(cart.id);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      const { data, error } = await supabase.functions.invoke("magento-pdv", {
+        body: {
+          action: "create_checkout_link",
+          items: cart.items?.map((i: any) => ({ sku: i.sku, quantity: i.qty || 1, name: i.name })) || [],
+          customer: { name: cart.customer_name || "Visitante", email: cart.customer_email || "sem@email.com", phone: cart.phone || "00000000000" },
+          seller_id: user?.id,
+        },
+      });
+      if (error || data?.error) throw new Error(data?.error || error?.message);
+      
+      if (data?.checkout_url) {
+        navigator.clipboard.writeText(data.checkout_url);
+        toast.success("Pedido PDV criado! Link copiado para a área de transferência.");
+      } else {
+        toast.success("Convertido para PDV com sucesso!");
+      }
+    } catch(e: any) {
+      toast.error("Erro ao converter para PDV: " + e.message);
+    } finally {
+      setConvertingPDV(null);
+    }
+  };
+
+  const formatPhone = (phone: string) => {
+    if (!phone || phone === "Não informado") return "Não informado";
+    const clean = phone.replace(/\D/g, "");
+    if (clean.length === 11) return `+55 (${clean.slice(0,2)}) ${clean.slice(2,7)}-${clean.slice(7)}`;
+    if (clean.length === 10) return `+55 (${clean.slice(0,2)}) ${clean.slice(2,6)}-${clean.slice(6)}`;
+    return phone;
   };
 
   const getTimeAgo = (dateStr: string) => {
@@ -397,16 +476,26 @@ const AbandonedCartsPage = () => {
               title="Carrinhos Abandonados" 
               subtitle="Gerencie e recupere vendas perdidas do Magento 2" 
             />
-            <Button 
-              size="sm" 
-              onClick={handleSync} 
-              disabled={syncing || loading}
-
-              className="gap-2 font-mono text-[10px] uppercase tracking-wider bg-primary hover:bg-primary/90"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-              Sincronizar Agora
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button 
+                size="sm" 
+                onClick={() => setAuditOpen(true)}
+                className="gap-2 font-mono text-[10px] uppercase tracking-wider border-primary/30 text-primary bg-primary/5 hover:bg-primary/10"
+                variant="outline"
+              >
+                <Brain className="w-3.5 h-3.5" />
+                Auditoria IA
+              </Button>
+              <Button 
+                size="sm" 
+                onClick={handleSync} 
+                disabled={syncing || loading}
+                className="gap-2 font-mono text-[10px] uppercase tracking-wider bg-primary hover:bg-primary/90"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                Sincronizar Agora
+              </Button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
@@ -690,7 +779,7 @@ const AbandonedCartsPage = () => {
 
                                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground font-mono">
                                   <span className="flex items-center gap-1.5"><Mail className="w-3 h-3" /> {cart.customer_email || "Não informado"}</span>
-                                  <span className="flex items-center gap-1.5 font-bold text-foreground/80"><Phone className="w-3 h-3" /> {cart.phone || "Não informado"}</span>
+                                  <span className="flex items-center gap-1.5 font-bold text-foreground/80"><Phone className="w-3 h-3" /> {formatPhone(cart.phone)}</span>
                                 </div>
                                 <div className="flex flex-wrap gap-2 pt-1">
                                   {highTicket && <Badge className="bg-amber-500 text-white text-[9px] border-none px-1.5 py-0">Ticket Alto</Badge>}
@@ -722,11 +811,19 @@ const AbandonedCartsPage = () => {
                               </div>
                               <div className="flex gap-2">
                                 <Button 
-                                  onClick={() => openWhatsApp(cart)}
+                                  onClick={() => openWaModal(cart)}
                                   className="bg-emerald-600 hover:bg-emerald-700 text-white gap-2 font-mono text-[10px] h-9"
                                 >
                                   <MessageCircle className="w-3.5 h-3.5" />
-                                  WhatsApp
+                                  WhatsApp CRM
+                                </Button>
+                                <Button 
+                                  onClick={() => handleConvertToPDV(cart)}
+                                  disabled={convertingPDV === cart.id}
+                                  className="bg-primary hover:bg-primary/90 text-primary-foreground gap-2 font-mono text-[10px] h-9 px-3"
+                                >
+                                  {convertingPDV === cart.id ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Store className="w-3.5 h-3.5" />}
+                                  PDV
                                 </Button>
                                 <div className="flex flex-col gap-1">
                                   <Button 
@@ -754,9 +851,13 @@ const AbandonedCartsPage = () => {
                                     {cart.items?.map((item: any, idx: number) => (
                                       <div key={idx} className="flex items-center justify-between p-3 rounded-lg bg-secondary/30 border border-border/30 group hover:border-primary/30 transition-colors">
                                         <div className="flex items-center gap-3">
-                                          <div className="w-10 h-10 rounded bg-white/10 flex items-center justify-center border border-border/50 text-[10px] font-mono text-muted-foreground italic shrink-0">
-                                            IMG
-                                          </div>
+                                          {item.image_url || item.image_link ? (
+                                            <img src={item.image_url || item.image_link} alt={item.name} className="w-10 h-10 object-cover rounded border border-border/50 shrink-0" />
+                                          ) : (
+                                            <div className="w-10 h-10 rounded bg-secondary flex items-center justify-center border border-border/50 text-[10px] font-mono text-muted-foreground italic shrink-0">
+                                              IMG
+                                            </div>
+                                          )}
                                           <div>
                                             <p className="text-xs font-bold text-foreground line-clamp-1">{item.name}</p>
                                             <p className="text-[10px] font-mono text-muted-foreground">
@@ -977,6 +1078,58 @@ const AbandonedCartsPage = () => {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        {/* WhatsApp CRM Modal */}
+        <Dialog open={waModalOpen} onOpenChange={setWaModalOpen}>
+          <DialogContent className="max-w-md bg-card border-border">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <MessageSquare className="w-5 h-5 text-emerald-500" />
+                WhatsApp CRM - Recuperação
+              </DialogTitle>
+              <DialogDescription className="font-mono text-[11px]">
+                Enviar mensagem para {cartForWa?.customer_name} ({formatPhone(cartForWa?.phone || "")})
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-4 py-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-mono text-muted-foreground">Caixa de Entrada Remetente</Label>
+                <Select value={selectedInboxId} onValueChange={setSelectedInboxId}>
+                  <SelectTrigger className="bg-secondary/50 border-border">
+                    <SelectValue placeholder="Selecione um número" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {inboxes.map(inbox => (
+                      <SelectItem key={inbox.id} value={inbox.id}>
+                        {inbox.name} ({inbox.instance_name})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-mono text-muted-foreground">Mensagem</Label>
+                <Textarea 
+                  className="bg-secondary/50 border-border min-h-[120px] resize-none text-sm"
+                  value={waMessage}
+                  onChange={e => setWaMessage(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setWaModalOpen(false)}>Cancelar</Button>
+              <Button onClick={handleSendWaMessage} disabled={sendingWa} className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white">
+                {sendingWa ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                Enviar Mensagem
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <AbandonedCartAuditPanel carts={filteredCarts} open={auditOpen} onOpenChange={setAuditOpen} />
       </AnimatedPage>
     </div>
   );
