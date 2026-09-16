@@ -369,7 +369,7 @@ const AbandonedCartsPage = () => {
 
   const handleSendWaMessage = async () => {
     if (!selectedInboxId) {
-      toast.error("Selecione uma caixa de mensagens interna.");
+      toast.error("Selecione uma caixa de entrada.");
       return;
     }
     setSendingWa(true);
@@ -383,7 +383,7 @@ const AbandonedCartsPage = () => {
         },
       });
       if (error) throw error;
-      toast.success("Mensagem disparada via CRM com sucesso!");
+      toast.success("Mensagem enviada com sucesso!");
       setWaModalOpen(false);
     } catch(e: any) {
       toast.error("Erro ao enviar: " + e.message);
@@ -422,9 +422,13 @@ const AbandonedCartsPage = () => {
   const formatPhone = (phone: string) => {
     if (!phone || phone === "Não informado") return "Não informado";
     const clean = phone.replace(/\D/g, "");
+    // Garante exibição rica de DDI (+55)
+    if (clean.startsWith("55") && clean.length >= 12) {
+      return `+55 (${clean.slice(2,4)}) ${clean.slice(4,9)}-${clean.slice(9)}`;
+    }
     if (clean.length === 11) return `+55 (${clean.slice(0,2)}) ${clean.slice(2,7)}-${clean.slice(7)}`;
     if (clean.length === 10) return `+55 (${clean.slice(0,2)}) ${clean.slice(2,6)}-${clean.slice(6)}`;
-    return phone;
+    return `+55 ${phone}`; // Fallback
   };
 
   const getTimeAgo = (dateStr: string) => {
@@ -474,7 +478,7 @@ const AbandonedCartsPage = () => {
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
             <DashboardHeader 
               title="Carrinhos Abandonados" 
-              subtitle="Gerencie e recupere vendas perdidas do Magento 2 de forma unificada" 
+              subtitle="Gerencie e recupere vendas perdidas do Magento 2" 
             />
             <div className="flex items-center gap-2">
               <Button 
@@ -741,125 +745,185 @@ const AbandonedCartsPage = () => {
                   </AnimatedCard>
                 ) : (
                   filteredCarts.map((cart, index) => {
+                    const latestFollowUp = cart.follow_ups?.[0];
                     const isExpanded = expandedCarts[cart.id];
                     const subtotal = cart.items?.reduce((acc: number, item: any) => acc + (Number(item.price) * (item.qty || 1)), 0) || 0;
-                    const lastFollowUp = cart.follow_ups?.[0];
-                    
-                    return (
-                      <AnimatedCard key={cart.id} delay={index * 0.05} className={cn("p-4 transition-all duration-300", isExpanded ? "border-primary/50 shadow-md" : "hover:border-primary/30")}>
-                        <div className="flex flex-col md:flex-row justify-between gap-4">
-                          <div className="flex-1 space-y-2">
-                            <div className="flex items-center gap-2">
-                              <h3 className="font-bold text-base flex items-center gap-2">
-                                {cart.customer_name || "Visitante"}
-                                {cart.magento_customer_id ? (
-                                  <Badge variant="outline" className="text-[9px] bg-primary/10 text-primary border-none uppercase">Cadastrado</Badge>
-                                ) : (
-                                  <Badge variant="outline" className="text-[9px] bg-muted text-muted-foreground border-none uppercase">Visitante</Badge>
-                                )}
-                              </h3>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground font-mono">
-                              <span className="flex items-center gap-1"><Mail className="w-3 h-3" /> {cart.customer_email || "Sem e-mail"}</span>
-                              <span className="flex items-center gap-1"><Phone className="w-3 h-3" /> {formatPhone(cart.phone)}</span>
-                              <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {getTimeAgo(cart.updated_at)}</span>
-                            </div>
-                          </div>
-                          
-                          <div className="flex flex-col items-end justify-between gap-2">
-                            <div className="text-right">
-                              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold">Valor Total</p>
-                              <p className="text-lg font-black text-primary">R$ {subtotal.toFixed(2)}</p>
-                            </div>
-                            <Button variant="ghost" size="sm" onClick={() => toggleExpand(cart.id)} className="h-7 text-[10px] uppercase tracking-wider font-mono">
-                              {isExpanded ? "Menos Detalhes" : "Ver Itens e Ações"}
-                            </Button>
-                          </div>
-                        </div>
+                    const shipping = Number(cart.total_value) - subtotal;
+                    const calculatedTotal = subtotal + (shipping > 0 ? shipping : 0);
+                    const shippingAlert = shipping > (subtotal * 0.2) && shipping > 0;
+                    const highTicket = calculatedTotal > 2000;
 
-                        <AnimatePresence>
+                    const hasCoupon = cart.items?.some((i: any) => i.applied_rule_ids) || false; // Mocking coupon detection
+
+                    return (
+                      <AnimatedCard key={cart.id} delay={index * 0.05} hover={false} className="border border-border bg-card overflow-hidden">
+                        <div className="p-4 sm:p-5">
+                          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                            <div className="flex items-start gap-4">
+                              <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center border border-primary/20 shrink-0">
+                                {cart.source_type === 'order' ? <Package className="w-6 h-6 text-primary" /> : (activeTab === "registered" ? <UserCheck className="w-6 h-6 text-primary" /> : <UserPlus className="w-6 h-6 text-primary" />)}
+                              </div>
+                              <div className="space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <h3 className="text-base font-bold text-foreground leading-tight">
+                                    {cart.customer_name || "Visitante Anônimo"}
+                                  </h3>
+                                  <Badge variant="outline" className="text-[9px] font-mono border-primary/20 text-primary bg-primary/5 uppercase">
+                                    {cart.source_type === 'order' ? `Pedido: #${cart.magento_order_id}` : `Ref: #${cart.magento_quote_id}`}
+                                  </Badge>
+
+                                  <Badge variant="outline" className={`text-[9px] font-mono gap-1 ${cart.is_returning ? 'text-green-500 border-green-500/20 bg-green-500/5' : 'text-blue-500 border-blue-500/20 bg-blue-500/5'}`}>
+                                    {cart.is_returning ? <UserCheck className="w-2.5 h-2.5" /> : <UserPlus className="w-2.5 h-2.5" />}
+                                    {cart.is_returning ? 'Recorrente' : 'Primeira Compra'}
+                                  </Badge>
+                                  <Badge variant="outline" className="text-[9px] font-mono gap-1 text-muted-foreground">
+                                    <Clock className="w-2.5 h-2.5" /> {getTimeAgo(cart.updated_at)}
+                                  </Badge>
+                                </div>
+
+                                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground font-mono">
+                                  <span className="flex items-center gap-1.5"><Mail className="w-3 h-3" /> {cart.customer_email || "Não informado"}</span>
+                                  <span className="flex items-center gap-1.5 font-bold text-foreground/80"><Phone className="w-3 h-3" /> {formatPhone(cart.phone)}</span>
+                                </div>
+                                <div className="flex flex-wrap gap-2 pt-1">
+                                  {highTicket && <Badge className="bg-amber-500 text-white text-[9px] border-none px-1.5 py-0">Ticket Alto</Badge>}
+                                  {shippingAlert && <Badge className="bg-rose-500 text-white text-[9px] border-none px-1.5 py-0 flex gap-1"><AlertCircle className="w-2.5 h-2.5" /> Frete Alto</Badge>}
+                                  {hasCoupon && <Badge className="bg-indigo-500 text-white text-[9px] border-none px-1.5 py-0 flex gap-1"><Tag className="w-2.5 h-2.5" /> Tentou Cupom</Badge>}
+                                  {cart.order_status && <Badge className="bg-slate-700 text-white text-[9px] border-none px-1.5 py-0 uppercase">{cart.order_status}</Badge>}
+                                  {latestFollowUp && (
+
+                                    <Badge 
+                                      className={`text-[9px] border-none px-1.5 py-0 ${
+                                        latestFollowUp.status === 'Venda fechada' ? 'bg-green-600 text-white' :
+                                        latestFollowUp.status === 'Em negociação' ? 'bg-amber-500 text-white' :
+                                        'bg-slate-500 text-white'
+                                      }`}
+                                    >
+                                      {latestFollowUp.status}
+                                    </Badge>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col sm:flex-row items-end sm:items-center gap-4 border-t lg:border-t-0 pt-4 lg:pt-0 border-border/50">
+                              <div className="text-right space-y-0.5">
+                                <p className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Valor Total</p>
+                                <p className="text-xl font-bold font-mono text-foreground">
+                                  {calculatedTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                                </p>
+                              </div>
+                              <div className="flex gap-2">
+                                <Button 
+                                  onClick={() => openWaModal(cart)}
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white gap-2 font-mono text-[10px] h-9"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  WhatsApp CRM
+                                </Button>
+                                <Button 
+                                  onClick={() => handleConvertToPDV(cart)}
+                                  disabled={convertingPDV === cart.id}
+                                  className="bg-primary hover:bg-primary/90 text-primary-foreground gap-2 font-mono text-[10px] h-9 px-3"
+                                >
+                                  {convertingPDV === cart.id ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Store className="w-3.5 h-3.5" />}
+                                  PDV
+                                </Button>
+                                <div className="flex flex-col gap-1">
+                                  <Button 
+                                    variant="outline" 
+                                    size="sm" 
+                                    onClick={() => toggleExpand(cart.id)}
+                                    className="h-9 px-3 gap-2 text-[10px] font-mono border-border hover:bg-secondary"
+                                  >
+                                    {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                                    Itens ({cart.items_count})
+                                  </Button>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
                           {isExpanded && (
-                            <motion.div 
-                              initial={{ height: 0, opacity: 0 }}
-                              animate={{ height: "auto", opacity: 1 }}
-                              exit={{ height: 0, opacity: 0 }}
-                              className="overflow-hidden"
-                            >
-                              <div className="pt-4 mt-4 border-t border-border space-y-4">
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                  {/* Itens */}
-                                  <div className="bg-secondary/30 rounded-lg p-3 border border-border">
-                                    <h4 className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-3 flex items-center gap-2">
-                                      <Package className="w-3 h-3" /> Itens no Carrinho ({cart.items?.length || 0})
-                                    </h4>
-                                    <div className="space-y-2 max-h-[150px] overflow-y-auto pr-2">
-                                      {cart.items?.map((item: any, i: number) => (
-                                        <div key={i} className="flex justify-between items-start text-xs pb-2 border-b border-border/50 last:border-0 last:pb-0">
-                                          <div className="flex-1 pr-2">
-                                            <p className="font-bold line-clamp-1">{item.name || "Produto"}</p>
-                                            <p className="text-[10px] text-muted-foreground font-mono mt-0.5">SKU: {item.sku} | Qtd: {item.qty || 1}</p>
-                                          </div>
-                                          <div className="text-right shrink-0">
-                                            <p className="font-bold">R$ {(Number(item.price) * (item.qty || 1)).toFixed(2)}</p>
-                                            {item.discount_amount > 0 && (
-                                              <p className="text-[10px] text-emerald-500 font-mono mt-0.5">-R$ {Number(item.discount_amount).toFixed(2)}</p>
-                                            )}
+                            <div className="mt-5 pt-5 border-t border-border/50 animate-in slide-in-from-top-2 duration-300">
+                              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                                <div className="lg:col-span-2 space-y-3">
+                                  <h4 className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-2 mb-2">
+                                    <Package className="w-3 h-3 text-primary" /> Produtos no Carrinho
+                                  </h4>
+                                  <div className="space-y-2">
+                                    {cart.items?.map((item: any, idx: number) => (
+                                      <div key={idx} className="flex items-center justify-between p-3 rounded-lg bg-secondary/30 border border-border/30 group hover:border-primary/30 transition-colors">
+                                        <div className="flex items-center gap-3">
+                                          {item.image_url || item.image_link ? (
+                                            <img src={item.image_url || item.image_link} alt={item.name} className="w-10 h-10 object-cover rounded border border-border/50 shrink-0" />
+                                          ) : (
+                                            <div className="w-10 h-10 rounded bg-secondary flex items-center justify-center border border-border/50 text-[10px] font-mono text-muted-foreground italic shrink-0">
+                                              IMG
+                                            </div>
+                                          )}
+                                          <div>
+                                            <p className="text-xs font-bold text-foreground line-clamp-1">{item.name}</p>
+                                            <p className="text-[10px] font-mono text-muted-foreground">
+                                              SKU: <span className="text-primary/80">{item.sku}</span> • 
+                                              Preço Unit: <span className="text-foreground/80">{Number(item.price).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span> • 
+                                              Qtd: <span className="text-foreground/80 font-bold">{Math.round(item.qty)}</span>
+                                            </p>
                                           </div>
                                         </div>
-                                      ))}
+                                        <div className="text-right">
+                                          <p className="text-[9px] font-mono text-muted-foreground uppercase">Subtotal</p>
+                                          <p className="text-xs font-bold font-mono text-foreground">
+                                            {(Number(item.price) * Number(item.qty)).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                                          </p>
+                                        </div>
+
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+
+                                <div className="space-y-4">
+                                  <div className="p-4 rounded-xl bg-secondary/50 border border-border space-y-2">
+                                    <div className="flex justify-between text-xs font-mono">
+                                      <span className="text-muted-foreground">Subtotal Itens:</span>
+                                      <span className="text-foreground">{subtotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
+                                    </div>
+                                    <div className="flex justify-between text-xs font-mono">
+                                      <span className="text-muted-foreground flex items-center gap-1.5"><Truck className="w-3 h-3" /> Frete:</span>
+                                      <span className={shippingAlert ? "text-rose-500 font-bold" : "text-foreground"}>
+                                        {shipping > 0 ? shipping.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : "Não calculado"}
+                                      </span>
+                                    </div>
+                                    <div className="pt-2 border-t border-border/30 flex justify-between text-sm font-bold font-mono">
+                                      <span className="text-foreground">Total Geral:</span>
+                                      <span className="text-primary">{calculatedTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
                                     </div>
                                   </div>
 
-                                  {/* Follow up & Actions */}
-                                  <div className="space-y-3">
-                                    <div className="bg-secondary/30 rounded-lg p-3 border border-border h-full flex flex-col">
-                                      <h4 className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-3 flex items-center gap-2">
-                                        <CheckCircle2 className="w-3 h-3" /> Status e Ações
-                                      </h4>
-                                      
-                                      <div className="mb-3">
-                                        <p className="text-[11px] font-bold mb-1">Último Contato:</p>
-                                        {lastFollowUp ? (
-                                          <div className="text-xs space-y-1">
-                                            <p><span className="text-muted-foreground">Status:</span> <Badge variant="outline" className="text-[9px]">{lastFollowUp.status}</Badge></p>
-                                            <p><span className="text-muted-foreground">Resumo:</span> {lastFollowUp.summary || "Sem detalhes"}</p>
-                                          </div>
-                                        ) : (
-                                          <p className="text-xs text-muted-foreground italic">Nenhum contato registrado.</p>
-                                        )}
-                                      </div>
-
-                                      <div className="mt-auto grid grid-cols-2 gap-2">
-                                        <Button size="sm" variant="outline" className="w-full text-[10px] uppercase font-mono gap-1 h-8" onClick={() => handleOpenFollowUp(cart)}>
-                                          <UserCheck className="w-3 h-3" /> {lastFollowUp ? "Atualizar" : "Registrar CRM"}
-                                        </Button>
-                                        <Button 
-                                          size="sm" 
-                                          variant="default" 
-                                          className="w-full text-[10px] uppercase font-mono gap-1 h-8 bg-[#25D366] hover:bg-[#128C7E] text-white" 
-                                          onClick={() => openWaModal(cart)}
-                                          disabled={!cart.phone}
-                                        >
-                                          <MessageCircle className="w-3 h-3" /> WhatsApp
-                                        </Button>
-                                        <Button 
-                                          size="sm" 
-                                          variant="secondary" 
-                                          className="w-full text-[10px] uppercase font-mono gap-1 h-8 col-span-2" 
-                                          onClick={() => handleConvertToPDV(cart)}
-                                          disabled={convertingPDV === cart.id}
-                                        >
-                                          {convertingPDV === cart.id ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Store className="w-3 h-3" />}
-                                          Converter para Pedido PDV
-                                        </Button>
-                                      </div>
-                                    </div>
+                                  <div className="flex flex-col gap-2">
+                                    <Button 
+                                      variant="outline" 
+                                      className="w-full gap-2 text-[10px] font-mono h-10 border-indigo-500/30 text-indigo-400 hover:bg-indigo-500/10"
+                                      onClick={() => copyRecoveryLink(cart.magento_quote_id)}
+                                    >
+                                      <Copy className="w-3.5 h-3.5" />
+                                      Copiar Link de Recuperação
+                                    </Button>
+                                    <Button 
+                                      variant="default"
+                                      className="w-full gap-2 text-[10px] font-mono h-10"
+                                      onClick={() => handleOpenFollowUp(cart)}
+                                    >
+                                      <MessageSquare className="w-3.5 h-3.5" />
+                                      Registrar Histórico CRM
+                                    </Button>
                                   </div>
                                 </div>
                               </div>
-                            </motion.div>
+                            </div>
                           )}
-                        </AnimatePresence>
+                        </div>
                       </AnimatedCard>
                     );
                   })
@@ -868,159 +932,208 @@ const AbandonedCartsPage = () => {
             </TabsContent>
           </Tabs>
 
-          {/* Modal Follow Up */}
-          <Dialog open={isFollowUpModalOpen} onOpenChange={setIsFollowUpModalOpen}>
-            <DialogContent className="sm:max-w-[425px]">
-              <DialogHeader>
-                <DialogTitle>Registrar Follow-up</DialogTitle>
-                <DialogDescription>
-                  Adicione detalhes sobre o contato feito com o cliente para recuperar este carrinho.
-                </DialogDescription>
-              </DialogHeader>
-              <div className="grid gap-4 py-4">
-                <div className="flex items-center space-x-2">
-                  <Switch 
-                    id="contacted" 
-                    checked={followUp.contacted} 
-                    onCheckedChange={(checked) => setFollowUp({...followUp, contacted: checked})}
-                  />
-                  <Label htmlFor="contacted">Cliente contatado?</Label>
+        {/* Follow-up Modal */}
+        <Dialog open={isFollowUpModalOpen} onOpenChange={setIsFollowUpModalOpen}>
+          <DialogContent className="max-w-2xl bg-card border-border">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <MessageSquare className="w-5 h-5 text-primary" />
+                Registrar Follow-up
+              </DialogTitle>
+              <DialogDescription className="font-mono text-[11px]">
+                Acompanhamento para {selectedCart?.customer_name} • Valor: {Number(selectedCart?.total_value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4">
+              <div className="space-y-4">
+                <div className="p-4 rounded-lg bg-secondary/30 border border-border">
+                  <h4 className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-3 flex items-center gap-2">
+                    <Package className="w-3 h-3 text-primary" /> Produtos no Carrinho
+                  </h4>
+                  <div className="space-y-2 max-h-48 overflow-y-auto pr-2">
+                    {selectedCart?.items?.map((item: any, idx: number) => (
+                      <div key={idx} className="flex justify-between items-start gap-2 py-1.5 border-b border-border/50 last:border-0">
+                        <div>
+                          <p className="text-[11px] font-bold text-foreground line-clamp-1">{item.name}</p>
+                          <p className="text-[9px] font-mono text-muted-foreground">SKU: {item.sku} • Qtd: {Math.round(item.qty || item.qty_ordered)}</p>
+                        </div>
+                        <span className="text-[10px] font-mono font-bold text-foreground">
+                          {Number(item.price).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
 
-                <div className="grid gap-2">
-                  <Label htmlFor="status">Status da Negociação</Label>
+                <div className="flex items-center justify-between p-3 rounded-lg bg-secondary/50 border border-border">
+                  <div className="space-y-0.5">
+                    <Label className="text-sm font-bold">Entrou em contato?</Label>
+                    <p className="text-[10px] text-muted-foreground">Ative se houve interação com o cliente</p>
+                  </div>
+                  <Switch 
+                    checked={followUp.contacted} 
+                    onCheckedChange={(v) => setFollowUp({ ...followUp, contacted: v })} 
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-mono text-muted-foreground">Avaliação / Status</Label>
                   <Select 
                     value={followUp.status} 
-                    onValueChange={(val) => setFollowUp({...followUp, status: val})}
+                    onValueChange={(v) => setFollowUp({ ...followUp, status: v })}
                   >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Selecione um status" />
+                    <SelectTrigger className="bg-secondary/50 border-border">
+                      <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value="Venda fechada">Venda fechada</SelectItem>
                       <SelectItem value="Em negociação">Em negociação</SelectItem>
-                      <SelectItem value="Venda fechada">Venda fechada (Recuperado)</SelectItem>
-                      <SelectItem value="Não fechada">Não fechada (Perdido)</SelectItem>
+                      <SelectItem value="Não fechada">Não fechada</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
 
                 {followUp.status === "Não fechada" && (
-                  <div className="grid gap-2 animate-in fade-in slide-in-from-top-2">
-                    <Label htmlFor="reason">Motivo da Não Conversão</Label>
-                    <Select 
-                      value={followUp.reason} 
-                      onValueChange={(val) => setFollowUp({...followUp, reason: val})}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Selecione um motivo" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Preço alto">Preço alto / Concorrente mais barato</SelectItem>
-                        <SelectItem value="Frete caro">Frete caro</SelectItem>
-                        <SelectItem value="Prazo longo">Prazo de entrega muito longo</SelectItem>
-                        <SelectItem value="Não precisa mais">Não precisa mais do produto</SelectItem>
-                        <SelectItem value="Falta de confiança">Falta de confiança na loja</SelectItem>
-                        <SelectItem value="Problemas técnicos">Problemas técnicos no site</SelectItem>
-                        <SelectItem value="Sem resposta">Cliente não responde</SelectItem>
-                        <SelectItem value="Outro">Outro</SelectItem>
-                      </SelectContent>
-                    </Select>
+                  <div className="space-y-1.5 animate-in fade-in slide-in-from-top-2 duration-200">
+                    <Label className="text-xs font-mono text-muted-foreground">Motivo (Obrigatório)</Label>
+                    <Input 
+                      placeholder="Ex: Preço alto, Frete demorado..." 
+                      className="bg-secondary/50 border-border"
+                      value={followUp.reason}
+                      onChange={(e) => setFollowUp({ ...followUp, reason: e.target.value })}
+                    />
                   </div>
                 )}
 
-                <div className="grid gap-2">
-                  <Label htmlFor="summary">Resumo / Observações</Label>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-mono text-muted-foreground">Resumo da Conversa</Label>
                   <Textarea 
-                    id="summary"
+                    placeholder="Detalhes sobre a negociação..." 
+                    className="bg-secondary/50 border-border min-h-[100px] resize-none"
                     value={followUp.summary}
-                    onChange={(e) => setFollowUp({...followUp, summary: e.target.value})}
-                    placeholder="Detalhes da conversa, objeções, próximo passo..."
+                    onChange={(e) => setFollowUp({ ...followUp, summary: e.target.value })}
                   />
                 </div>
               </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setIsFollowUpModalOpen(false)}>Cancelar</Button>
-                <Button onClick={handleSaveFollowUp}>Salvar Registro</Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+            </div>
 
-          {/* WA CRM Modal */}
-          <Dialog open={waModalOpen} onOpenChange={setWaModalOpen}>
-            <DialogContent className="max-w-md bg-card border-border">
-              <DialogHeader>
-                <DialogTitle className="flex items-center gap-2 text-emerald-500">
-                  <MessageCircle className="w-5 h-5" /> Recuperação via WhatsApp (CRM)
-                </DialogTitle>
-                <DialogDescription className="text-xs">
-                  Envie uma mensagem direta pelo sistema para recuperar este carrinho. O histórico ficará salvo.
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-3 py-3">
-                <div className="space-y-1">
-                  <Label className="text-[10px] uppercase font-bold text-muted-foreground">Inbox (Remetente)</Label>
-                  <Select value={selectedInboxId} onValueChange={setSelectedInboxId}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Selecionar canal de atendimento..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {inboxes.map(inbox => (
-                        <SelectItem key={inbox.id} value={inbox.id}>
-                          {inbox.name} ({inbox.instance_name})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-[10px] uppercase font-bold text-muted-foreground">Mensagem Dinâmica</Label>
-                  <Textarea 
-                    className="w-full h-32 p-3 text-sm bg-secondary border border-border rounded-md font-sans"
-                    value={waMessage}
-                    onChange={e => setWaMessage(e.target.value)}
-                  />
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setIsFollowUpModalOpen(false)}>Cancelar</Button>
+              <Button onClick={handleSaveFollowUp} className="gap-2">
+                <CheckCircle2 className="w-4 h-4" />
+                Salvar Follow-up
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        
+        {/* Magento Config Alert Modal */}
+        <Dialog open={isSyncModalOpen} onOpenChange={setIsSyncModalOpen}>
+          <DialogContent className="max-w-md bg-card border-border">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-amber-500">
+                <AlertCircle className="w-5 h-5" />
+                Configuração Necessária
+              </DialogTitle>
+              <DialogDescription className="font-mono text-[11px] pt-2">
+                Para sincronizar dados reais do Magento, você precisa configurar as credenciais de API.
+              </DialogDescription>
+            </DialogHeader>
+            
+            <div className="py-4 space-y-4">
+              <div className="bg-secondary/30 border border-border rounded-lg p-4 space-y-3">
+                <p className="text-[11px] font-mono text-muted-foreground uppercase tracking-wider">Status das Configurações:</p>
+                <div className="space-y-2">
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="text-muted-foreground">Magento URL:</span>
+                    {syncConfig?.url ? <Badge variant="outline" className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20 text-[9px]">CONFIGURADO</Badge> : <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20 text-[9px]">AUSENTE</Badge>}
+                  </div>
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="text-muted-foreground">Usuário API:</span>
+                    {syncConfig?.user ? <Badge variant="outline" className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20 text-[9px]">CONFIGURADO</Badge> : <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20 text-[9px]">AUSENTE</Badge>}
+                  </div>
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="text-muted-foreground">Senha API:</span>
+                    {syncConfig?.pass ? <Badge variant="outline" className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20 text-[9px]">CONFIGURADO</Badge> : <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20 text-[9px]">AUSENTE</Badge>}
+                  </div>
                 </div>
               </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setWaModalOpen(false)}>Cancelar</Button>
-                <Button onClick={handleSendWaMessage} disabled={sendingWa} className="bg-[#25D366] hover:bg-[#128C7E] text-white">
-                  {sendingWa ? <RefreshCw className="w-4 h-4 animate-spin mr-2" /> : <Send className="w-4 h-4 mr-2" />}
-                  {sendingWa ? "Enviando..." : "Disparar Mensagem CRM"}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+              
+              <p className="text-[10px] text-muted-foreground leading-relaxed">
+                Acesse o painel <strong>Admin &gt; E-commerce</strong> para preencher os dados de integração do Magento 2. Sem essas informações, o sistema exibe apenas dados locais ou simulados.
+              </p>
+            </div>
+            
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setIsSyncModalOpen(false)} className="font-mono text-[10px]">Fechar</Button>
+              <Button 
+                onClick={() => {
+                  setIsSyncModalOpen(false);
+                  window.location.href = "/admin?tab=ecommerce";
+                }} 
+                className="gap-2 font-mono text-[10px]"
+              >
+                Ir para Configurações
+                <ChevronRight className="w-3 h-3" />
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
-          {/* Sync config / Diagnostics modal */}
-          <Dialog open={isSyncModalOpen} onOpenChange={setIsSyncModalOpen}>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Aviso de Sincronização</DialogTitle>
-                <DialogDescription>
-                  A sincronização não pôde prosseguir automaticamente.
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4 text-sm">
-                <p className="font-bold">Possíveis Causas:</p>
-                <ul className="list-disc list-inside space-y-1">
-                  <li>Credenciais do Magento (Token/URL) podem estar incorretas na página de Integrações.</li>
-                  <li>A API do Magento demorou para responder ou retornou erro de permissão.</li>
-                  <li>Não houve dados novos para sincronizar no período solicitado.</li>
-                </ul>
+        {/* WhatsApp CRM Modal */}
+        <Dialog open={waModalOpen} onOpenChange={setWaModalOpen}>
+          <DialogContent className="max-w-md bg-card border-border">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <MessageSquare className="w-5 h-5 text-emerald-500" />
+                WhatsApp CRM - Recuperação
+              </DialogTitle>
+              <DialogDescription className="font-mono text-[11px]">
+                Enviar mensagem para {cartForWa?.customer_name} ({formatPhone(cartForWa?.phone || "")})
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-4 py-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-mono text-muted-foreground">Caixa de Entrada Remetente</Label>
+                <Select value={selectedInboxId} onValueChange={setSelectedInboxId}>
+                  <SelectTrigger className="bg-secondary/50 border-border">
+                    <SelectValue placeholder="Selecione um número" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {inboxes.map(inbox => (
+                      <SelectItem key={inbox.id} value={inbox.id}>
+                        {inbox.name} ({inbox.instance_name})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-              <DialogFooter>
-                <Button onClick={() => setIsSyncModalOpen(false)}>Entendi</Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
 
-          {/* Audit Modal */}
-          <AbandonedCartAuditPanel
-            carts={filteredCarts}
-            open={auditOpen}
-            onOpenChange={setAuditOpen}
-          />
+              <div className="space-y-1.5">
+                <Label className="text-xs font-mono text-muted-foreground">Mensagem</Label>
+                <Textarea 
+                  className="bg-secondary/50 border-border min-h-[120px] resize-none text-sm"
+                  value={waMessage}
+                  onChange={e => setWaMessage(e.target.value)}
+                />
+              </div>
+            </div>
 
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setWaModalOpen(false)}>Cancelar</Button>
+              <Button onClick={handleSendWaMessage} disabled={sendingWa} className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white">
+                {sendingWa ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                Enviar Mensagem
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <AbandonedCartAuditPanel carts={filteredCarts} open={auditOpen} onOpenChange={setAuditOpen} />
       </AnimatedPage>
     </div>
   );
