@@ -1212,6 +1212,45 @@ export type Database = {
         }
         Relationships: []
       }
+      magento_active_quotes: {
+        Row: {
+          created_at: string | null
+          customer_email: string | null
+          customer_id: number | null
+          grand_total: number | null
+          id: string
+          is_active: boolean | null
+          items: Json | null
+          quote_id: number
+          subtotal: number | null
+          updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          customer_email?: string | null
+          customer_id?: number | null
+          grand_total?: number | null
+          id?: string
+          is_active?: boolean | null
+          items?: Json | null
+          quote_id: number
+          subtotal?: number | null
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          customer_email?: string | null
+          customer_id?: number | null
+          grand_total?: number | null
+          id?: string
+          is_active?: boolean | null
+          items?: Json | null
+          quote_id?: number
+          subtotal?: number | null
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       magento_api_health_logs: {
         Row: {
           created_at: string
@@ -1747,6 +1786,54 @@ export type Database = {
         }
         Relationships: []
       }
+      magento_promotional_rules: {
+        Row: {
+          actions_serialized: Json | null
+          conditions_serialized: Json | null
+          created_at: string | null
+          description: string | null
+          discount_amount: number | null
+          discount_step: number | null
+          from_date: string | null
+          id: string
+          is_active: boolean | null
+          name: string
+          rule_id: number
+          to_date: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          actions_serialized?: Json | null
+          conditions_serialized?: Json | null
+          created_at?: string | null
+          description?: string | null
+          discount_amount?: number | null
+          discount_step?: number | null
+          from_date?: string | null
+          id?: string
+          is_active?: boolean | null
+          name: string
+          rule_id: number
+          to_date?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          actions_serialized?: Json | null
+          conditions_serialized?: Json | null
+          created_at?: string | null
+          description?: string | null
+          discount_amount?: number | null
+          discount_step?: number | null
+          from_date?: string | null
+          id?: string
+          is_active?: boolean | null
+          name?: string
+          rule_id?: number
+          to_date?: string | null
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       magento_search_terms: {
         Row: {
           created_at: string | null
@@ -2199,6 +2286,9 @@ export type Database = {
           link_pagamento: string | null
           margem_lucro: number | null
           status: string | null
+          valor_desconto: number | null
+          valor_frete: number | null
+          valor_imposto: number | null
           valor_total: number
           vendedor_id: string | null
         }
@@ -2213,6 +2303,9 @@ export type Database = {
           link_pagamento?: string | null
           margem_lucro?: number | null
           status?: string | null
+          valor_desconto?: number | null
+          valor_frete?: number | null
+          valor_imposto?: number | null
           valor_total: number
           vendedor_id?: string | null
         }
@@ -2227,6 +2320,9 @@ export type Database = {
           link_pagamento?: string | null
           margem_lucro?: number | null
           status?: string | null
+          valor_desconto?: number | null
+          valor_frete?: number | null
+          valor_imposto?: number | null
           valor_total?: number
           vendedor_id?: string | null
         }
@@ -2968,6 +3064,33 @@ export type Database = {
         }
         Relationships: []
       }
+      whatsapp_campaigns: {
+        Row: {
+          created_at: string | null
+          id: string
+          is_active: boolean | null
+          message_template: string
+          name: string
+          target_audience: string
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          is_active?: boolean | null
+          message_template: string
+          name: string
+          target_audience: string
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          is_active?: boolean | null
+          message_template?: string
+          name?: string
+          target_audience?: string
+        }
+        Relationships: []
+      }
       whatsapp_conversations: {
         Row: {
           cart_id: string | null
@@ -3269,6 +3392,16 @@ export type Database = {
         }
         Relationships: []
       }
+      vw_dashboard_stats: {
+        Row: {
+          recovered_carts_count: number | null
+          recovered_carts_value: number | null
+          total_discounts_applied: number | null
+          total_sales: number | null
+          whatsapp_messages_sent: number | null
+        }
+        Relationships: []
+      }
       vw_magento_coupons_report: {
         Row: {
           coupon_code: string | null
@@ -3350,6 +3483,30 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "magento_orders_pdv_pedido_id_fkey"
+            columns: ["pdv_pedido_id"]
+            isOneToOne: false
+            referencedRelation: "pdv_pedidos_assistidos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      vw_pdv_discount_audit: {
+        Row: {
+          authorized_at: string | null
+          authorized_by_email: string | null
+          created_at: string | null
+          discount_percentage: number | null
+          discount_value: number | null
+          discounted_price: number | null
+          id: string | null
+          original_price: number | null
+          pdv_pedido_id: number | null
+          requested_by_email: string | null
+          status: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pdv_discount_authorizations_pdv_pedido_id_fkey"
             columns: ["pdv_pedido_id"]
             isOneToOne: false
             referencedRelation: "pdv_pedidos_assistidos"
