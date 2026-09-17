@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useCachedData } from "@/hooks/useCachedData";
-import { format, startOfMonth, endOfMonth, getDaysInMonth, getDate, startOfWeek, addDays } from "date-fns";
+import { format, startOfMonth, endOfMonth, getDaysInMonth, getDate, startOfWeek, addDays, parseISO } from "date-fns";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import BusinessHealthCard from "@/components/BusinessHealthCard";
@@ -416,14 +416,17 @@ const WarRoomPage = () => {
     const requestSalesSync = () => {
       void syncFromSheet(true);
     };
+    const systemSyncCompleted = () => {
+      requestSalesSync();
+    };
 
     window.addEventListener("nexus:sales-cache-updated", hydrateLatestCache);
     window.addEventListener("nexus:request-sales-sync", requestSalesSync);
-    window.addEventListener("nexus:system-sync-completed", requestSalesSync);
+    window.addEventListener("nexus:system-sync-completed", systemSyncCompleted);
     return () => {
       window.removeEventListener("nexus:sales-cache-updated", hydrateLatestCache);
       window.removeEventListener("nexus:request-sales-sync", requestSalesSync);
-      window.removeEventListener("nexus:system-sync-completed", requestSalesSync);
+      window.removeEventListener("nexus:system-sync-completed", systemSyncCompleted);
     };
   }, [loadData, syncFromSheet]);
 
@@ -1147,9 +1150,6 @@ const WarRoomPage = () => {
     vendasFiltered.reduce((acc, d) => { const k = d.forma_pagto || "N/A"; acc[k] = (acc[k] || 0) + getValor(d); return acc; }, {} as Record<string, number>)
   ).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }));
 
-
-
-
   const vendedorByCanalData = useMemo(() => {
     const map: Record<string, Record<string, number>> = {};
     const f = vendasFiltered.filter(d => d.status === "Faturada" && d.categoria && d.categoria.trim() !== "" && d.categoria !== "Interna");
@@ -1165,7 +1165,6 @@ const WarRoomPage = () => {
       .sort((a, b) => b.total - a.total);
     return { rows, canais: allCanais };
   }, [vendasFiltered]);
-
 
   const handleAiAnalysis = useCallback(async () => {
     const canProceed = await consumeToken();
@@ -1357,189 +1356,235 @@ const WarRoomPage = () => {
           <div className="flex-1">
             <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Filtro Rápido</Label>
             <div className="flex gap-2">
-              <Button variant={filterMode === "month" ? "default" : "outline"} onClick={() => setFilterMode("month")}>Mensal</Button>
-              <Button variant={filterMode === "custom" ? "default" : "outline"} onClick={() => setFilterMode("custom")}>Personalizado</Button>
+              <Select value={filterMode} onValueChange={(v: any) => setFilterMode(v)}>
+                <SelectTrigger className="w-[140px] h-10"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="month">Mês a Mês</SelectItem>
+                  <SelectItem value="custom">Personalizado</SelectItem>
+                </SelectContent>
+              </Select>
+              {filterMode === "month" ? (
+                <>
+                  <Select value={selectedMonth.toString()} onValueChange={(v) => setSelectedMonth(Number(v))}>
+                    <SelectTrigger className="w-[140px] h-10"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {MONTHS.map((m, i) => <SelectItem key={i} value={i.toString()}>{m}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <Select value={selectedYear.toString()} onValueChange={(v) => setSelectedYear(Number(v))}>
+                    <SelectTrigger className="w-[110px] h-10"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {YEARS.map((y) => <SelectItem key={y} value={y.toString()}>{y}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <Input type="date" value={format(customFrom, "yyyy-MM-dd")} onChange={e => setCustomFrom(new Date(e.target.value + "T00:00:00"))} className="h-10 w-[140px]" />
+                  <span className="text-muted-foreground">até</span>
+                  <Input type="date" value={format(customTo, "yyyy-MM-dd")} onChange={e => setCustomTo(new Date(e.target.value + "T00:00:00"))} className="h-10 w-[140px]" />
+                </div>
+              )}
             </div>
           </div>
-
-          {filterMode === "month" ? (
-            <>
-              <div>
-                <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Mês</Label>
-                <Select value={selectedMonth.toString()} onValueChange={(v) => setSelectedMonth(Number(v))}>
-                  <SelectTrigger className="w-[140px]"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {MONTHS.map((m, i) => <SelectItem key={i} value={i.toString()}>{m}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Ano</Label>
-                <Select value={selectedYear.toString()} onValueChange={(v) => setSelectedYear(Number(v))}>
-                  <SelectTrigger className="w-[100px]"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {YEARS.map((y) => <SelectItem key={y} value={y.toString()}>{y}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            </>
-          ) : (
-            <div className="flex gap-2 items-center">
-              <div>
-                <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">De</Label>
-                <Input type="date" value={format(customFrom, "yyyy-MM-dd")} onChange={(e) => setCustomFrom(new Date(e.target.value + "T00:00:00"))} className="w-[140px]" />
-              </div>
-              <div>
-                <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Até</Label>
-                <Input type="date" value={format(customTo, "yyyy-MM-dd")} onChange={(e) => setCustomTo(new Date(e.target.value + "T00:00:00"))} className="w-[140px]" />
-              </div>
-            </div>
-          )}
-
           <div>
             <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Vendedor</Label>
-            <Select value={selectedSeller} onValueChange={setSelectedSeller} disabled={!canSeeAll}>
-              <SelectTrigger className="w-[180px]"><SelectValue placeholder="Todos" /></SelectTrigger>
+            <Select value={selectedSeller} onValueChange={setSelectedSeller} disabled={!canSeeAll && availableSellers.length <= 1}>
+              <SelectTrigger className="w-[180px] h-10"><SelectValue placeholder="Vendedor..." /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="__all__">Todos</SelectItem>
+                {canSeeAll && <SelectItem value="__all__">Todos os Vendedores</SelectItem>}
                 {availableSellers.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
-
-          <Button onClick={() => loadData(true)} variant="outline" className="gap-2" disabled={syncing}>
-            <RefreshCw className={cn("w-4 h-4", syncing && "animate-spin")} />
-            Atualizar
-          </Button>
+          <div className="flex gap-2 ml-auto">
+            <Button variant="outline" onClick={() => syncFromSheet(false)} disabled={sheetSyncing || !sheetUrl} className="h-10">
+              {sheetSyncing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <RefreshCw className="w-4 h-4 mr-2" />}
+              Sync Planilha
+            </Button>
+            <Button onClick={() => syncFromMagento()} disabled={magentoSyncing} className="h-10 bg-orange-500 hover:bg-orange-600 text-white">
+              {magentoSyncing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <ShoppingCart className="w-4 h-4 mr-2" />}
+              Sync Magento
+            </Button>
+          </div>
         </div>
 
-        {/* Top Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <AnimatedCard delay={0.1} className="p-4 rounded-xl border border-border bg-card shadow-sm">
-            <div className="text-xs font-mono text-muted-foreground uppercase mb-1">Faturado</div>
-            <div className="text-2xl font-bold text-emerald-500">{formatCurrency(totalFaturada)}</div>
-            <div className="text-xs text-muted-foreground">{numPedidos} pedidos</div>
-          </AnimatedCard>
-          <AnimatedCard delay={0.2} className="p-4 rounded-xl border border-border bg-card shadow-sm">
-            <div className="text-xs font-mono text-muted-foreground uppercase mb-1">Cancelado/Devolvido</div>
-            <div className="text-2xl font-bold text-destructive">{formatCurrency(totalCancelada + totalDevolvida)}</div>
-          </AnimatedCard>
-          <AnimatedCard delay={0.3} className="p-4 rounded-xl border border-border bg-card shadow-sm">
-            <div className="text-xs font-mono text-muted-foreground uppercase mb-1">Ticket Médio</div>
-            <div className="text-2xl font-bold text-primary">{formatCurrency(ticketMedio)}</div>
-          </AnimatedCard>
-
-          {/* HOJE CARD INTERATIVO */}
-          <AnimatedCard delay={0.4} className="rounded-xl border border-border bg-card shadow-sm overflow-hidden flex flex-col">
-             <div className="p-4 flex-1 cursor-pointer hover:bg-secondary/50 transition-colors" onClick={() => setShowTodayBreakdown(true)}>
-                <div className="flex items-center justify-between mb-1">
-                  <div className="text-xs font-mono text-muted-foreground uppercase flex items-center gap-1">
-                     <CalendarIcon className="w-3 h-3" />
-                     {todayViewDate === format(new Date(), "yyyy-MM-dd") ? "Hoje" : "Data"} ({format(new Date(todayViewDate + "T00:00:00"), "dd/MM")})
-                  </div>
-                  <Popover>
-                    <PopoverTrigger asChild onClick={(e) => e.stopPropagation()}>
-                      <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full hover:bg-primary/20 hover:text-primary">
-                        <CalendarIcon className="w-3 h-3" />
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0" align="end">
-                      <Calendar
-                        mode="single"
-                        selected={new Date(todayViewDate + "T00:00:00")}
-                        onSelect={(d) => d && setTodayViewDate(format(d, "yyyy-MM-dd"))}
-                        initialFocus
-                      />
-                    </PopoverContent>
-                  </Popover>
-                </div>
-                <div className="text-2xl font-bold text-primary">{formatCurrency(vendaHoje)}</div>
-                <div className="text-xs text-muted-foreground">{pedidosHoje} pedidos</div>
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4 mb-6">
+          <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-4 relative overflow-hidden group hover:border-primary/50 transition-all cursor-pointer" onClick={() => setShowTodayBreakdown(true)}>
+             <div className="absolute top-0 right-0 p-3 opacity-20 group-hover:opacity-100 transition-opacity">
+               <CalendarIcon className="w-6 h-6 text-primary" />
+             </div>
+             <div className="flex flex-col">
+               <span className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Dia Específico</span>
+               <div className="mt-1 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                 <Input type="date" value={todayViewDate} onChange={(e) => setTodayViewDate(e.target.value)} className="h-8 w-36 text-xs font-mono bg-secondary/50 border-none" />
+               </div>
+               <div className="mt-3 text-2xl font-mono font-bold text-primary">{formatCurrency(vendaHoje)}</div>
+               <div className="text-xs font-mono text-muted-foreground mt-1">{pedidosHoje} pedido(s) faturados</div>
              </div>
           </AnimatedCard>
+
+          <AnimatedCard delay={0.2} className="rounded-xl border border-border bg-card p-4">
+            <span className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Mês Faturado</span>
+            <div className="mt-2 text-2xl font-mono font-bold text-accent">{formatCurrencyShort(totalFaturada)}</div>
+            <div className="text-xs font-mono text-muted-foreground mt-1">{numPedidos} pedidos • TM {formatCurrencyShort(ticketMedio)}</div>
+          </AnimatedCard>
+
+          <AnimatedCard delay={0.3} className="rounded-xl border border-border bg-card p-4">
+            <span className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Cancelado/Devolvido</span>
+            <div className="mt-2 text-2xl font-mono font-bold text-destructive">{formatCurrencyShort(totalCancelada + totalDevolvida)}</div>
+            <div className="text-xs font-mono text-muted-foreground mt-1">Canc: {formatCurrencyShort(totalCancelada)} • Dev: {formatCurrencyShort(totalDevolvida)}</div>
+          </AnimatedCard>
+
+          <AnimatedCard delay={0.4} className="rounded-xl border border-border bg-card p-4">
+            <span className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Calculadas (Aberto)</span>
+            <div className="mt-2 text-2xl font-mono font-bold text-yellow-500">{formatCurrencyShort(totalCalculada)}</div>
+          </AnimatedCard>
+
+          <AnimatedCard delay={0.5} className="rounded-xl border border-border bg-card p-4">
+             <span className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Lucro Frete</span>
+             <div className="mt-2 text-2xl font-mono font-bold text-emerald-500">{formatCurrencyShort(freightProfit.receita - freightProfit.custo)}</div>
+             <div className="text-xs font-mono text-muted-foreground mt-1">Rec: {formatCurrencyShort(freightProfit.receita)} • Cus: {formatCurrencyShort(freightProfit.custo)}</div>
+          </AnimatedCard>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+           <div className="lg:col-span-2 space-y-6">
+             <BusinessHealthCard faturado={totalFaturada} meta={sellerGoals.reduce((s, g) => s + g.meta_valor, 0)} periodo={periodLabel} />
+             
+             <AnimatedCard delay={0.6} className="rounded-xl border border-border bg-card p-6">
+               <div className="flex items-center justify-between mb-4">
+                 <h3 className="text-sm font-mono font-bold">Vendas por Dia</h3>
+                 <div className="flex gap-2">
+                    <Button variant={selectedDayFilter === null ? "default" : "outline"} size="sm" onClick={() => setSelectedDayFilter(null)}>Tudo</Button>
+                 </div>
+               </div>
+               <div className="h-[300px]">
+                 <ResponsiveContainer width="100%" height="100%">
+                   <BarChart data={byDia} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+                     <XAxis dataKey="day" fontSize={12} tickLine={false} axisLine={false} />
+                     <YAxis fontSize={12} tickLine={false} axisLine={false} tickFormatter={(v) => `R$${(v/1000).toFixed(0)}k`} />
+                     <Tooltip contentStyle={tooltipStyle} formatter={(val: number) => formatCurrency(val)} />
+                     <Bar dataKey="faturada" stackId="a" fill="hsl(var(--primary))" name="Faturado" radius={[0, 0, 0, 0]} onClick={(data) => setSelectedDayFilter(data.day)} cursor="pointer" />
+                     <Bar dataKey="cancelada" stackId="a" fill="hsl(var(--destructive))" name="Cancelado" radius={[4, 4, 0, 0]} onClick={(data) => setSelectedDayFilter(data.day)} cursor="pointer" />
+                   </BarChart>
+                 </ResponsiveContainer>
+               </div>
+             </AnimatedCard>
+           </div>
+           
+           <div className="space-y-6">
+             <AnimatedCard delay={0.7} className="rounded-xl border border-border bg-card p-6">
+               <h3 className="text-sm font-mono font-bold mb-4">Vendas por Canal</h3>
+               <div className="h-[250px]">
+                 <ResponsiveContainer width="100%" height="100%">
+                   <PieChart>
+                     <Pie data={byCanal} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={2} dataKey="value">
+                       {byCanal.map((_, index) => <Cell key={`cell-${index}`} fill={PIE_COLORS[index % PIE_COLORS.length]} />)}
+                     </Pie>
+                     <Tooltip contentStyle={tooltipStyle} formatter={(val: number) => formatCurrency(val)} />
+                   </PieChart>
+                 </ResponsiveContainer>
+               </div>
+               <div className="space-y-2 mt-2">
+                 {byCanal.slice(0, 5).map((c, i) => (
+                   <div key={c.name} className="flex justify-between items-center text-xs">
+                     <div className="flex items-center gap-2">
+                       <span className="w-3 h-3 rounded-full" style={{ backgroundColor: PIE_COLORS[i % PIE_COLORS.length] }}></span>
+                       <span className="font-medium truncate max-w-[100px]">{c.name}</span>
+                     </div>
+                     <span className="font-mono font-bold">{formatCurrencyShort(c.value)}</span>
+                   </div>
+                 ))}
+               </div>
+             </AnimatedCard>
+
+             <AnimatedCard delay={0.8} className="rounded-xl border border-border bg-card p-6">
+               <h3 className="text-sm font-mono font-bold mb-4">Top Vendedores</h3>
+               <div className="space-y-4">
+                 {byVendedora.slice(0, 5).map((v, i) => {
+                   const max = byVendedora[0]?.value || 1;
+                   const pct = Math.max(5, (v.value / max) * 100);
+                   return (
+                     <div key={v.name} className="space-y-1">
+                       <div className="flex justify-between text-xs">
+                         <span className="font-bold">{v.name}</span>
+                         <span className="font-mono text-primary">{formatCurrencyShort(v.value)}</span>
+                       </div>
+                       <div className="h-2 bg-secondary rounded-full overflow-hidden">
+                         <div className="h-full bg-primary" style={{ width: `${pct}%` }}></div>
+                       </div>
+                     </div>
+                   )
+                 })}
+               </div>
+             </AnimatedCard>
+           </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-          <AnimatedCard delay={0.5} className="p-4 rounded-xl border border-border bg-card shadow-sm">
-             <h3 className="text-sm font-bold mb-4">Vendas por Dia</h3>
-             <div className="h-[300px]">
-               <ResponsiveContainer width="100%" height="100%">
-                 <AreaChart data={byDia}>
-                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--muted-foreground)/0.2)" />
-                   <XAxis dataKey="day" fontSize={12} tickLine={false} axisLine={false} />
-                   <YAxis fontSize={12} tickLine={false} axisLine={false} tickFormatter={(v) => `R$${(v/1000).toFixed(0)}k`} />
-                   <Tooltip contentStyle={tooltipStyle} formatter={(val: number) => formatCurrency(val)} />
-                   <Area type="monotone" dataKey="total" stroke="hsl(var(--primary))" fill="hsl(var(--primary)/0.2)" strokeWidth={2} />
-                 </AreaChart>
-               </ResponsiveContainer>
-             </div>
-          </AnimatedCard>
-
-          <AnimatedCard delay={0.6} className="p-4 rounded-xl border border-border bg-card shadow-sm">
-             <h3 className="text-sm font-bold mb-4">Top Vendedores</h3>
-             <div className="h-[300px]">
-               <ResponsiveContainer width="100%" height="100%">
-                 <BarChart data={byVendedora} layout="vertical">
-                   <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="hsl(var(--muted-foreground)/0.2)" />
-                   <XAxis type="number" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(v) => `R$${(v/1000).toFixed(0)}k`} />
-                   <YAxis dataKey="name" type="category" width={100} fontSize={10} tickLine={false} axisLine={false} />
-                   <Tooltip contentStyle={tooltipStyle} formatter={(val: number) => formatCurrency(val)} />
-                   <Bar dataKey="value" fill="hsl(var(--accent))" radius={[0, 4, 4, 0]} />
-                 </BarChart>
-               </ResponsiveContainer>
-             </div>
+          <SalesGeographyPanel sales={vendasFiltered} />
+          
+          <AnimatedCard delay={0.9} className="rounded-xl border border-border bg-card p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-mono font-bold flex items-center gap-2">
+                <Brain className="w-4 h-4 text-primary" /> Insights IA
+              </h3>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" onClick={handleAiAnalysis} disabled={aiLoading}>
+                  {aiLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : "Gerar"}
+                </Button>
+              </div>
+            </div>
+            {aiAnalysis ? (
+              <div className="prose prose-sm dark:prose-invert max-w-none text-xs">
+                <ReactMarkdown>{aiAnalysis}</ReactMarkdown>
+              </div>
+            ) : (
+              <div className="text-center py-8 text-muted-foreground text-sm">
+                Clique em Gerar para obter uma análise estratégica deste período.
+              </div>
+            )}
           </AnimatedCard>
         </div>
 
-      </AnimatedPage>
-
-      {/* MODAL PARA DETALHES DO DIA SELECIONADO */}
-      <Dialog open={showTodayBreakdown} onOpenChange={setShowTodayBreakdown}>
-        <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center justify-between">
-              <span>Detalhamento de Vendas — {format(new Date(todayViewDate + "T00:00:00"), "dd/MM/yyyy")}</span>
-              <span className="text-primary font-bold">{formatCurrency(vendaHoje)}</span>
-            </DialogTitle>
-          </DialogHeader>
-          
-          <div className="mt-4">
-            {todayBreakdown.rows.length === 0 ? (
-              <p className="text-center text-muted-foreground py-8">Nenhuma venda faturada nesta data.</p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Vendedor</TableHead>
-                    {todayBreakdown.allSetores.map(setor => (
-                      <TableHead key={setor} className="text-right">{setor}</TableHead>
-                    ))}
-                    <TableHead className="text-right font-bold text-primary">Total</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {todayBreakdown.rows.map(row => (
-                    <TableRow key={row.vendedor}>
-                      <TableCell className="font-medium">{row.vendedor}</TableCell>
-                      {todayBreakdown.allSetores.map(setor => (
-                        <TableCell key={setor} className="text-right text-muted-foreground">
-                          {row.setores[setor] ? formatCurrency(row.setores[setor]) : "-"}
-                        </TableCell>
-                      ))}
-                      <TableCell className="text-right font-bold text-primary">
-                        {formatCurrency(row.total)}
-                      </TableCell>
+        {/* Modal Dia Especifico */}
+        <Dialog open={showTodayBreakdown} onOpenChange={setShowTodayBreakdown}>
+          <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Vendas do Dia ({format(parseISO(todayViewDate), "dd/MM/yyyy")})</DialogTitle>
+            </DialogHeader>
+            <div className="py-4">
+              {todayBreakdown.rows.length === 0 ? (
+                <div className="text-center text-muted-foreground py-8">Nenhuma venda faturada neste dia.</div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Vendedor</TableHead>
+                      {todayBreakdown.allSetores.map(s => <TableHead key={s} className="text-right">{s}</TableHead>)}
+                      <TableHead className="text-right font-bold">Total</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </div>
-          <DialogFooter>
-            <Button onClick={() => setShowTodayBreakdown(false)}>Fechar</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+                  </TableHeader>
+                  <TableBody>
+                    {todayBreakdown.rows.map(row => (
+                      <TableRow key={row.vendedor}>
+                        <TableCell className="font-bold">{row.vendedor}</TableCell>
+                        {todayBreakdown.allSetores.map(s => (
+                          <TableCell key={s} className="text-right font-mono text-muted-foreground">{formatCurrency(row.setores[s] || 0)}</TableCell>
+                        ))}
+                        <TableCell className="text-right font-mono font-bold text-primary">{formatCurrency(row.total)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
+
+      </AnimatedPage>
     </div>
   );
 };
