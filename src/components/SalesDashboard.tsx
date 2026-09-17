@@ -6,6 +6,7 @@ import {
   ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid
 } from "recharts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
 import { startOfDay, endOfDay, subDays, startOfMonth } from "date-fns";
 
 const tooltipStyle = {
@@ -36,6 +37,13 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboar
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [period, setPeriod] = useState<string>("30d");
   const [channel, setChannel] = useState<string>("all");
+  
+  const [startDate, setStartDate] = useState(() => {
+    const d = new Date();
+    d.setDate(1);
+    return d.toISOString().slice(0, 10);
+  });
+  const [endDate, setEndDate] = useState(() => new Date().toISOString().slice(0, 10));
 
   const uniqueChannels = useMemo(() => {
     const set = new Set<string>();
@@ -44,6 +52,26 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboar
       if (c) set.add(c);
     });
     return Array.from(set).sort();
+  }, [data]);
+
+  const { todayRevenue, todayOrdersCount, todayLabel } = useMemo(() => {
+    const todayDate = new Date();
+    const todayStr = todayDate.getFullYear() + "-" + String(todayDate.getMonth() + 1).padStart(2, '0') + "-" + String(todayDate.getDate()).padStart(2, '0');
+    const label = `HOJE (${String(todayDate.getDate()).padStart(2, '0')}/${String(todayDate.getMonth() + 1).padStart(2, '0')})`;
+
+    let revenue = 0;
+    let count = 0;
+
+    data.forEach((row: any) => {
+      if (row.status && ["Cancelada", "Devolvida", "Dev. Integ.", "Dev. Parc."].includes(row.status)) return;
+      const d = (row.data || row.data_pedido)?.slice(0, 10);
+      if (d === todayStr) {
+        revenue += (row.valorSemFrete ?? row.valorItens ?? row.valor_sem_frete ?? row.valor_total ?? 0);
+        count++;
+      }
+    });
+
+    return { todayRevenue: revenue, todayOrdersCount: count, todayLabel: label };
   }, [data]);
 
   const filteredData = useMemo(() => {
@@ -57,18 +85,26 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboar
     
     const now = new Date();
     let fromDate: string | null = null;
+    let toDate: string | null = null;
+    
     if (period === "hoje") {
       fromDate = now.toISOString().slice(0, 10);
+      toDate = fromDate;
     } else if (period === "7d") {
       fromDate = subDays(now, 7).toISOString().slice(0, 10);
     } else if (period === "30d") {
       fromDate = subDays(now, 30).toISOString().slice(0, 10);
+    } else if (period === "custom") {
+      fromDate = startDate;
+      toDate = endDate;
     }
     
     if (fromDate) {
       result = result.filter((row: any) => {
         const d = (row.data || row.data_pedido)?.slice(0, 10);
-        return d && d >= fromDate;
+        if (!d) return false;
+        if (toDate) return d >= fromDate! && d <= toDate;
+        return d >= fromDate!;
       });
     }
     
@@ -80,7 +116,7 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboar
     }
 
     return result;
-  }, [data, selectedDay, period, channel, hideFilters]);
+  }, [data, selectedDay, period, channel, hideFilters, startDate, endDate]);
 
   const dailySales = useMemo(() => {
     const byDay: Record<string, number> = {};
@@ -89,11 +125,28 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboar
     
     if (!hideFilters) {
       let fromDate: string | null = null;
-      if (period === "hoje") fromDate = now.toISOString().slice(0, 10);
-      else if (period === "7d") fromDate = subDays(now, 7).toISOString().slice(0, 10);
-      else if (period === "30d") fromDate = subDays(now, 30).toISOString().slice(0, 10);
+      let toDate: string | null = null;
       
-      if (fromDate) chartData = chartData.filter((r: any) => { const d = (r.data || r.data_pedido)?.slice(0,10); return d && d >= fromDate; });
+      if (period === "hoje") {
+        fromDate = now.toISOString().slice(0, 10);
+        toDate = fromDate;
+      } else if (period === "7d") {
+        fromDate = subDays(now, 7).toISOString().slice(0, 10);
+      } else if (period === "30d") {
+        fromDate = subDays(now, 30).toISOString().slice(0, 10);
+      } else if (period === "custom") {
+        fromDate = startDate;
+        toDate = endDate;
+      }
+      
+      if (fromDate) {
+        chartData = chartData.filter((r: any) => { 
+          const d = (r.data || r.data_pedido)?.slice(0,10); 
+          if (!d) return false;
+          if (toDate) return d >= fromDate! && d <= toDate;
+          return d >= fromDate!; 
+        });
+      }
       if (channel !== "all") chartData = chartData.filter((r: any) => (r.canal || r.categoria) === channel);
     }
 
@@ -107,7 +160,7 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboar
       .sort(([a], [b]) => a.localeCompare(b))
       .slice(-30)
       .map(([day, value]) => ({ day, dayLabel: day.slice(5), value }));
-  }, [data, period, channel, hideFilters]);
+  }, [data, period, channel, hideFilters, startDate, endDate]);
 
   const { monthlySales, paymentDist, sellerRanking, originDist, totalRevenue, validSalesCount, pdvStats } = useMemo(() => {
     const byMonth: Record<string, number> = {};
@@ -206,7 +259,7 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboar
     <div className="space-y-6">
       {/* Filters */}
       {!hideFilters && (
-        <div className="flex flex-col sm:flex-row gap-4 mb-2">
+        <div className="flex flex-col sm:flex-row flex-wrap items-start sm:items-center gap-4 mb-2">
           <Select value={period} onValueChange={setPeriod}>
             <SelectTrigger className="w-[180px] bg-card">
               <SelectValue placeholder="Período" />
@@ -218,6 +271,24 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboar
               <SelectItem value="custom">Personalizado</SelectItem>
             </SelectContent>
           </Select>
+
+          {period === "custom" && (
+            <div className="flex items-center gap-2 animate-in fade-in slide-in-from-left-2 duration-200">
+              <Input 
+                type="date" 
+                value={startDate} 
+                onChange={(e) => setStartDate(e.target.value)} 
+                className="w-[140px] bg-card text-xs font-mono" 
+              />
+              <span className="text-muted-foreground text-xs">até</span>
+              <Input 
+                type="date" 
+                value={endDate} 
+                onChange={(e) => setEndDate(e.target.value)} 
+                className="w-[140px] bg-card text-xs font-mono" 
+              />
+            </div>
+          )}
 
           <Select value={channel} onValueChange={setChannel}>
             <SelectTrigger className="w-[180px] bg-card">
@@ -234,13 +305,20 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboar
       )}
 
       {/* Main KPI Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <AnimatedCard delay={0.0} className="rounded-lg border border-border bg-card p-5 relative overflow-hidden group">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground relative z-10">{todayLabel}</p>
+          <p className="text-2xl font-mono font-bold text-primary mt-1 relative z-10">{formatCurrency(todayRevenue, true)}</p>
+          <p className="text-xs text-muted-foreground mt-1 relative z-10">{todayOrdersCount} pedidos</p>
+        </AnimatedCard>
+
         <AnimatedCard delay={0.05} className="rounded-lg border border-border bg-card p-5 relative overflow-hidden group">
           <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 bg-gradient-to-br from-primary/5 to-transparent" />
           <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground relative z-10">Faturamento Válido</p>
           <p className="text-2xl font-mono font-bold text-primary mt-1 relative z-10">{formatCurrency(totalRevenue, true)}</p>
           <p className="text-xs text-muted-foreground mt-1 relative z-10">{validSalesCount} pedidos faturados</p>
         </AnimatedCard>
+        
         <AnimatedCard delay={0.1} className="rounded-lg border border-border bg-card p-5 relative overflow-hidden group">
           <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 bg-gradient-to-br from-accent/5 to-transparent" />
           <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground relative z-10">Ticket Médio</p>
@@ -248,13 +326,14 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboar
             {validSalesCount > 0 ? formatCurrency(totalRevenue / validSalesCount, true) : "—"}
           </p>
         </AnimatedCard>
+        
         <AnimatedCard delay={0.15} className="rounded-lg border border-border bg-card p-5 relative overflow-hidden group">
           <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground relative z-10">Vendedores Ativos</p>
           <p className="text-2xl font-mono font-bold text-foreground mt-1 relative z-10">{sellerRanking.length}</p>
         </AnimatedCard>
       </div>
 
-      {/* New KPI Row */}
+      {/* Secondary KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <AnimatedCard delay={0.2} className="rounded-lg border border-border bg-card p-5">
           <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Carrinhos Abandonados</p>
