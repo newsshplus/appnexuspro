@@ -17,21 +17,26 @@ export const SellerPerformanceCards: React.FC<SellerPerformanceCardsProps> = ({ 
     });
   };
 
+  const weekStart = useMemo(() => format(startOfWeek(new Date(), { weekStartsOn: 1 }), "yyyy-MM-dd"), []);
+  const weekEnd = useMemo(() => format(endOfWeek(new Date(), { weekStartsOn: 1 }), "yyyy-MM-dd"), []);
+
   const sellerStats = useMemo(() => {
-    const stats: Record<string, { faturado: number; pedidos: number }> = {};
-    
+    const stats: Record<string, { faturado: number; pedidos: number; semana: number }> = {};
+
     data.forEach((row: any) => {
       if (row.status && ["Cancelada", "Devolvida", "Dev. Integ.", "Dev. Parc."].includes(row.status)) return;
       const seller = row.representante || row.vendedora;
       if (!seller) return;
-      
+
       const val = row.valorSemFrete ?? row.valorItens ?? row.valor_sem_frete ?? row.valor_total ?? 0;
-      
+      const dia = String(row.data || row.data_pedido || "").slice(0, 10);
+
       if (!stats[seller]) {
-        stats[seller] = { faturado: 0, pedidos: 0 };
+        stats[seller] = { faturado: 0, pedidos: 0, semana: 0 };
       }
       stats[seller].faturado += val;
       stats[seller].pedidos += 1;
+      if (dia && dia >= weekStart && dia <= weekEnd) stats[seller].semana += val;
     });
 
     const goalsMap = new Map<string, any>();
