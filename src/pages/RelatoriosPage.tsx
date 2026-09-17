@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
-import { format, startOfMonth, endOfMonth } from "date-fns";
+import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek } from "date-fns";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import SalesDashboard from "@/components/SalesDashboard";
@@ -24,7 +24,7 @@ import {
 } from "recharts";
 import { toast } from "@/hooks/use-toast";
 import SmartInsights from "@/components/SmartInsights";
-import { GoalGaugeBar } from "@/components/GoalGauge";
+import GoalGaugeCard, { GoalGaugeBar } from "@/components/GoalGauge";
 import { 
   sheetUrlToCsv, 
   fetchSheetData, 
@@ -201,7 +201,7 @@ const RelatoriosPage = () => {
     setCompareTo((prev) => shiftDateToYear(prev, year));
   }, []);
 
-  const [sellerGoals, setSellerGoals] = useState<Array<{ vendedor: string; meta_valor: number; meta_semanal?: number; canal: string }>>([]);
+  const [sellerGoals, setSellerGoals] = useState<Array<{ vendedor: string; meta_valor: number; canal: string; meta_semanal?: number }>>([]);
   const [commissionRates, setCommissionRates] = useState<Array<{ vendedor: string; canal: string; percentual: number; pct_start: number; pct_media: number; pct_top: number; pct_bonus: number }>>([]);
 
   const [vendedorDetail, setVendedorDetail] = useState<string | null>(null);
@@ -289,7 +289,7 @@ const RelatoriosPage = () => {
       const month = dateFrom.getMonth() + 1;
       const year = dateFrom.getFullYear();
       const [goalsRes, commRes] = await Promise.all([
-        supabase.from("seller_goals").select("vendedor, meta_valor, meta_semanal, canal").eq("mes", month).eq("ano", year),
+        supabase.from("seller_goals").select("vendedor, meta_valor, canal, meta_semanal").eq("mes", month).eq("ano", year),
         supabase.from("commission_rates").select("vendedor, canal, percentual, pct_start, pct_media, pct_top, pct_bonus"),
       ]);
       const allGoals = (goalsRes.data as any[]) || [];
@@ -305,6 +305,39 @@ const RelatoriosPage = () => {
     };
     loadGoalsComm();
   }, [dateFrom, canSeeAll, allowedSellers]);
+
+  const weeklyGoalsStats = useMemo(() => {
+    const today = new Date();
+    const currentWeekStart = startOfWeek(today, { weekStartsOn: 1 });
+    const currentWeekEnd = endOfWeek(today, { weekStartsOn: 1 });
+    const wStartStr = format(currentWeekStart, "yyyy-MM-dd");
+    const wEndStr = format(currentWeekEnd, "yyyy-MM-dd");
+
+    const statsMap = new Map<string, { vendedor: string; meta: number; realizado: number }>();
+
+    sellerGoals.forEach(g => {
+       const key = g.vendedor;
+       if (!statsMap.has(key)) {
+          statsMap.set(key, { vendedor: g.vendedor, meta: 0, realizado: 0 });
+       }
+       const st = statsMap.get(key)!;
+       st.meta += g.meta_semanal ? g.meta_semanal : (g.meta_valor / 4.28);
+    });
+
+    const weekSales = allData.filter(d => {
+       const date = d.data_pedido?.substring(0, 10);
+       return date && date >= wStartStr && date <= wEndStr && d.status === "Faturada" && d.categoria !== "Interna";
+    });
+
+    weekSales.forEach(d => {
+       if (d.vendedora && statsMap.has(d.vendedora)) {
+          const st = statsMap.get(d.vendedora)!;
+          st.realizado += (d.valor_sem_frete ?? d.valor_total ?? 0);
+       }
+    });
+
+    return Array.from(statsMap.values()).sort((a,b) => b.realizado - a.realizado);
+  }, [sellerGoals, allData]);
 
   const syncFromSheet = useCallback(async (silent = false): Promise<boolean> => {
     if (syncLockRef.current) return false;
@@ -641,8 +674,27 @@ const RelatoriosPage = () => {
           </div>
 
           <div className="mb-8">
-            <SalesDashboard data={filtered} hideFilters={true} goals={sellerGoals} />
+            <SalesDashboard data={filtered} hideFilters={true} />
           </div>
+
+          {weeklyGoalsStats.length > 0 && (
+            <div className="mb-8">
+              <h2 className="text-lg font-bold flex items-center gap-2 mb-4">
+                <Target className="w-5 h-5 text-primary" />
+                Meta Semanal ({format(startOfWeek(new Date(), {weekStartsOn: 1}), "dd/MM")} a {format(endOfWeek(new Date(), {weekStartsOn: 1}), "dd/MM")})
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {weeklyGoalsStats.map((stat, i) => (
+                  <GoalGaugeCard 
+                    key={i} 
+                    vendedor={stat.vendedor} 
+                    realizado={stat.realizado} 
+                    meta={stat.meta} 
+                  />
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="mt-8">
             <div className="flex items-center justify-between mb-4">
