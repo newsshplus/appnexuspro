@@ -1,16 +1,15 @@
 import { useState, useEffect, useMemo } from "react";
 
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
+import { DashboardHeader } from "@/components/DashboardHeader";
 import { supabase } from "@/integrations/supabase/client";
-import { Users, Search, ExternalLink, Package, Tag, ShoppingBag, Image, AlertTriangle, CheckCircle, Layers, BookOpen, FileText, Send, History, PackageSearch, TrendingUp, Database } from "lucide-react";
+import { Users, Search, ExternalLink, Package, Tag, ShoppingBag, Image, AlertTriangle, CheckCircle, Layers, BookOpen, FileText, Send, History, PackageSearch } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
 import MagentoSeoAuditor from "@/components/MagentoSeoAuditor";
-import InventoryDashboard from "./InventoryDashboard";
-import ProductAnalysis from "./ProductAnalysis";
 
 interface Product {
   id: string;
@@ -187,7 +186,7 @@ const CatalogoPage = () => {
   const [brands, setBrands] = useState<string[]>([]);
   const [viewMode, setViewMode] = useState<"all" | "matched" | "unmatched">("all");
   const [stats, setStats] = useState({ total: 0, inStock: 0, withSale: 0, uniqueBrands: 0, matched: 0, unmatched: 0, tipiTotal: 0, fiscalTotal: 0 });
-  const [activeTab, setActiveTab] = useState<"catalogo" | "pdv" | "abandonados" | "historico" | "seo" | "estoque" | "analise">("catalogo");
+  const [activeTab, setActiveTab] = useState<"catalogo" | "pdv" | "abandonados" | "historico" | "seo">("catalogo");
 
   useEffect(() => { loadAll(); }, []);
 
@@ -278,11 +277,11 @@ const CatalogoPage = () => {
   return (
     <div className="p-3 sm:p-6 lg:p-8">
       <AnimatedPage>
+        <DashboardHeader title="Catálogo & PDV Tools" subtitle="Integrações avançadas e Auditoria SEO Magento" />
+
         <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full">
-          <TabsList className="grid w-full grid-cols-2 sm:grid-cols-7 h-auto">
+          <TabsList className="grid w-full grid-cols-2 sm:grid-cols-5 h-auto">
             <TabsTrigger value="catalogo" className="py-2"><Package className="w-4 h-4 mr-1.5" /> Catálogo</TabsTrigger>
-            <TabsTrigger value="estoque" className="py-2"><Database className="w-4 h-4 mr-1.5" /> Estoque & Feed</TabsTrigger>
-            <TabsTrigger value="analise" className="py-2"><TrendingUp className="w-4 h-4 mr-1.5" /> Análise de Produtos</TabsTrigger>
             <TabsTrigger value="pdv" className="py-2"><Send className="w-4 h-4 mr-1.5" /> PDV / Venda</TabsTrigger>
             <TabsTrigger value="abandonados" className="py-2"><PackageSearch className="w-4 h-4 mr-1.5" /> Abandonados</TabsTrigger>
             <TabsTrigger value="historico" className="py-2"><History className="w-4 h-4 mr-1.5" /> Histórico</TabsTrigger>
@@ -459,12 +458,6 @@ const CatalogoPage = () => {
             </AnimatedCard>
           </TabsContent>
 
-          <TabsContent value="estoque" className="mt-4">
-            <InventoryDashboard />
-          </TabsContent>
-          <TabsContent value="analise" className="mt-4">
-            <ProductAnalysis />
-          </TabsContent>
           <TabsContent value="pdv" className="mt-4">
             <PDVTabContent products={filtered} fiscalMap={fiscalMap} />
           </TabsContent>

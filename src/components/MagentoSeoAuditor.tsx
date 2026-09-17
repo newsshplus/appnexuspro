@@ -67,8 +67,7 @@ export default function MagentoSeoAuditor() {
       const { data, error } = await supabase.functions.invoke("magento-seo-optimizer", {
         body: { 
           action: mode === "random" ? "random-audit" : "sku-audit",
-          skus: skusToAudit,
-          limit: mode === "random" ? 25 : undefined
+          skus: skusToAudit
         }
       });
 
@@ -78,28 +77,15 @@ export default function MagentoSeoAuditor() {
         return;
       }
 
-      const formatted = data.products.map((p: any) => {
-        let desc = p.suggested?.suggested_description || p.original?.description || "";
-        const weightStr = String(p.original?.weight || "");
-        const dimStr = String(p.original?.dimensions || "");
-
-        if (weightStr && !desc.includes(weightStr)) {
-          desc += `\n<p><strong>Peso:</strong> ${weightStr} kg</p>`;
-        }
-        if (dimStr && !desc.includes(dimStr)) {
-          desc += `\n<p><strong>Dimensões:</strong> ${dimStr}</p>`;
-        }
-
-        return {
-          ...p,
-          current_name: p.suggested?.suggested_name || p.original?.name || "",
-          current_short_description: p.suggested?.suggested_short_description || p.original?.short_description || "",
-          current_description: desc,
-          current_meta_description: p.suggested?.suggested_meta_description || p.original?.meta_description || "",
-          current_dimensions: dimStr,
-          current_weight: weightStr,
-        };
-      });
+      const formatted = data.products.map((p: any) => ({
+        ...p,
+        current_name: p.suggested?.suggested_name || p.original?.name || "",
+        current_short_description: p.suggested?.suggested_short_description || p.original?.short_description || "",
+        current_description: p.suggested?.suggested_description || p.original?.description || "",
+        current_meta_description: p.suggested?.suggested_meta_description || p.original?.meta_description || "",
+        current_dimensions: p.original?.dimensions || "",
+        current_weight: p.original?.weight || "",
+      }));
       
       setProducts(formatted);
       toast({ title: "Auditoria concluída", description: `${formatted.length} produtos analisados com sucesso.` });
@@ -258,12 +244,26 @@ export default function MagentoSeoAuditor() {
                 
                 <div className="space-y-2">
                   <Label className="text-xs uppercase text-muted-foreground flex justify-between">
-                    <span>Medidas e Peso Lidos do Magento</span>
+                    <span>Medidas (Comp/Larg/Alt)</span>
                   </Label>
-                  <Input disabled value={p.current_dimensions} className="bg-secondary/50 text-xs" />
+                  <Input 
+                    value={p.current_dimensions} 
+                    onChange={e => handleUpdateChange(p.sku, "current_dimensions", e.target.value)}
+                    className="text-xs"
+                  />
                   <p className="text-[10px] text-muted-foreground">
                     Se ausentes, a IA tentou adicionar esses dados na Descrição Completa acima.
                   </p>
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-xs uppercase text-muted-foreground flex justify-between">
+                    <span>Peso (kg)</span>
+                  </Label>
+                  <Input 
+                    value={p.current_weight} 
+                    onChange={e => handleUpdateChange(p.sku, "current_weight", e.target.value)}
+                    className="text-xs"
+                  />
                 </div>
               </div>
             </CardContent>

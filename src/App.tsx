@@ -122,12 +122,12 @@ const AppRoutes = () => (
         <Route path="/metas"               element={<Navigate to="/vendas?tab=metas" replace />} />
         <Route path="/pagamento"           element={<Navigate to="/vendas?tab=pagamento" replace />} />
         <Route path="/abandoned-carts"     element={<Navigate to="/vendas?tab=carrinhos" replace />} />
-        <Route path="/clientes"            element={<Navigate to="/operacoes?tab=catalogo" replace />} />
+        <Route path="/clientes"            element={<Navigate to="/vendas?tab=clientes" replace />} />
 
         {/* Legacy redirects → OperacoesHub */}
-        <Route path="/inventory"           element={<Navigate to="/operacoes?tab=estoque" replace />} />
+        <Route path="/inventory"           element={<Navigate to="/operacoes?tab=catalogo" replace />} />
         <Route path="/import"              element={<Navigate to="/operacoes?tab=importar" replace />} />
-        <Route path="/analysis"            element={<Navigate to="/operacoes?tab=analise" replace />} />
+        <Route path="/analysis"            element={<Navigate to="/operacoes?tab=catalogo" replace />} />
         <Route path="/transportadoras"     element={<Navigate to="/operacoes?tab=transportadoras" replace />} />
         <Route path="/ecommerce-health"    element={<Navigate to="/operacoes?tab=ecommerce&sub=visao" replace />} />
         <Route path="/magento-bi"          element={<Navigate to="/operacoes?tab=ecommerce&sub=auditoria" replace />} />

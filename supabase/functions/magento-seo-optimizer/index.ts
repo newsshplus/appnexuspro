@@ -52,18 +52,30 @@ Deno.serve(async (req: Request) => {
 
     // ACTION 2: UPDATE PRODUCT SEO
     if (action === "update-product-seo") {
-      const { productId, storeViewCode, name, short_description, description, meta_description, weight } = body;
+      const { productId, storeViewCode, name, short_description, description, meta_description, weight, dimensions } = body;
       if (!productId || !storeViewCode) throw new Error("Faltam parâmetros productId ou storeViewCode");
+
+      const custom_attributes = [
+        { attribute_code: "short_description", value: short_description || "" },
+        { attribute_code: "description", value: description || "" },
+        { attribute_code: "meta_description", value: meta_description || "" }
+      ];
+
+      if (dimensions) {
+        const compMatch = String(dimensions).match(/Comp:\s*([\d.,]+)/i);
+        const largMatch = String(dimensions).match(/Larg:\s*([\d.,]+)/i);
+        const altMatch = String(dimensions).match(/Alt:\s*([\d.,]+)/i);
+        
+        if (compMatch && compMatch[1]) custom_attributes.push({ attribute_code: "ts_dimensions_length", value: compMatch[1] });
+        if (largMatch && largMatch[1]) custom_attributes.push({ attribute_code: "ts_dimensions_width", value: largMatch[1] });
+        if (altMatch && altMatch[1]) custom_attributes.push({ attribute_code: "ts_dimensions_height", value: altMatch[1] });
+      }
 
       const payload = {
         product: {
           name: name,
           weight: weight ? Number(weight) : undefined,
-          custom_attributes: [
-            { attribute_code: "short_description", value: short_description || "" },
-            { attribute_code: "description", value: description || "" },
-            { attribute_code: "meta_description", value: meta_description || "" }
-          ]
+          custom_attributes: custom_attributes
         }
       };
 
