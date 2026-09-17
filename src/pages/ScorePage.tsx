@@ -1199,24 +1199,897 @@ const ScorePage = () => {
             data.razao_social = data.razao_social || "";
             data.nome_fantasia = data.nome_fantasia || "";
           }
-        } catch (err) {
-          console.error(err);
+        } catch (e) {
+          console.warn("Erro ao acessar lookup via edge function, tentando fallback direto...", e);
         }
+
+        // Tentativa 2: brasilapi (fallback direto se a edge function falhar)
+        if (!data) {
+          const res = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${clean}`);
+          if (res.ok) {
+            data = await res.json();
+          }
+        }
+
+        if (!data) throw new Error("CNPJ não encontrado ou erro nas APIs de consulta");
+        
+        // Normalização de campos para garantir consistência entre APIs
+        const rawSituacao = data.descricao_situacao_cadastral || 
+                           data.situacao || 
+                           data.estabelecimento?.situacao?.descricao || 
+                           data.estabelecimento?.situacao;
+                           
+        const normalizedData = {
+          ...data,
+          descricao_situacao_cadastral: typeof rawSituacao === 'object' ? (rawSituacao.descricao || rawSituacao.nome || rawSituacao.text) : rawSituacao,
+          nome_fantasia: data.nome_fantasia && data.nome_fantasia !== "N/A" ? data.nome_fantasia : (data.estabelecimento?.nome_fantasia || data.nome_fantasia || "N/A"),
+          razao_social: data.razao_social || data.nome || data.razao_social,
+          capital_social: data.capital_social || data.capital_social,
+        };
+
+        setResult(normalizedData);
+        // O useEffect agora cuidará de atualizar o score sempre que result ou deepScanData mudarem
+
+        // Fetch Reclame Aqui complaints for this company (real scraping via edge function)
+        try {
+          const companyName = normalizedData.nome_fantasia && normalizedData.nome_fantasia !== "N/A"
+            ? normalizedData.nome_fantasia
+            : normalizedData.razao_social;
+
+          setLoadingComplaints(true);
+          setComplaints([]);
+
+          // Tenta fontes em cascata: groq (rápido) -> ai (fallback). Free e sempre funciona.
+          const trySources: Array<"groq" | "ai"> = ["groq", "ai"];
+          const currentYear = new Date().getFullYear();
+          let scraped: any = null;
+          for (const src of trySources) {
+            try {
+              const { data: scrapeData, error: scrapeError } = await supabase.functions.invoke(
+                "scrape-reclame-aqui",
+                { body: { query: companyName, year: currentYear, source: src } }
+              );
+              if (!scrapeError && scrapeData?.success && Array.isArray(scrapeData.complaints) && scrapeData.complaints.length > 0) {
+                scraped = scrapeData;
+                break;
+              }
+            } catch (_) { /* tenta próxima fonte */ }
+          }
+
+          if (scraped) {
+            const parseDate = (s: any): number => {
+              if (!s) return 0;
+              const d = new Date(s);
+              return isNaN(d.getTime()) ? 0 : d.getTime();
+            };
+            // Filtra apenas reclamações do ano atual (ou sem data inválida do passado)
+            const onlyCurrent = scraped.complaints.filter((c: any) => {
+              const t = parseDate(c.data);
+              if (!t) return false;
+              return new Date(t).getFullYear() === currentYear;
+            });
+            const pool = onlyCurrent.length > 0 ? onlyCurrent : scraped.complaints;
+            const top5 = [...pool]
+              .sort((a: any, b: any) => parseDate(b.data) - parseDate(a.data))
+              .slice(0, 5)
+              .map((c: any) => ({
+                id: c.id || Math.random().toString(36).slice(2),
+                titulo: c.titulo,
+                data: c.data,
+                status: c.status,
+                consumidor: c.consumidor || "Anônimo",
+                localizacao: c.localizacao || "—",
+                texto: c.texto,
+                url: c.url,
+              }));
+            setComplaints(top5);
+          }
+        } catch (e) {
+          console.error("Error fetching complaints:", e);
+        } finally {
+          setLoadingComplaints(false);
+        }
+
+      } else {
+        // CPF - generate simulated score based on validation
+        const isValid = validateCPF(clean);
+        if (!isValid) throw new Error("CPF inválido");
+        const simulatedScore = 300 + Math.floor(Math.random() * 500);
+        setResult({ cpf: formatCPF(clean), valid: true });
+        // O useEffect cuidará do score
       }
-    } catch (e) {
-      console.error(e);
+      toast.success("Consulta realizada com sucesso");
+    } catch (err: any) {
+      toast.error(err.message || "Erro na consulta");
     } finally {
       setSearching(false);
     }
   };
 
+  const validateCPF = (cpf: string): boolean => {
+    if (cpf.length !== 11 || /^(\d)\1+$/.test(cpf)) return false;
+    let sum = 0;
+    for (let i = 0; i < 9; i++) sum += parseInt(cpf[i]) * (10 - i);
+    let r = (sum * 10) % 11;
+    if (r === 10) r = 0;
+    if (r !== parseInt(cpf[9])) return false;
+    sum = 0;
+    for (let i = 0; i < 10; i++) sum += parseInt(cpf[i]) * (11 - i);
+    r = (sum * 10) % 11;
+    if (r === 10) r = 0;
+    return r === parseInt(cpf[10]);
+  };
+
+  const handleAiAnalysis = async () => {
+    if (!result) {
+      toast.error("Faça uma consulta primeiro");
+      return;
+    }
+
+    if (processingAttachments) {
+      toast.info("Aguarde o processamento dos anexos antes de analisar");
+      return;
+    }
+
+    const isExternalModel = featureModel.startsWith("groq/") || featureModel.startsWith("grok/") || featureModel.includes("/");
+    
+    // Se for um modelo externo (Groq/Grok), ignoramos COMPLETAMENTE a validação de créditos Lovable
+    if (!isExternalModel) {
+      const hasToken = await consumeToken();
+      if (!hasToken) {
+        if (!isAdmin) {
+          setShowCreditAlert(true);
+          return;
+        }
+      }
+    }
+
+    setAnalyzing(true);
+    try {
+      const analysisImages = attachments.flatMap((attachment) => attachment.analysisImages);
+      // Inclui o nome do arquivo no extrato para ajudar a IA a identificar a fonte (ex: "Arquivo: Serasa.pdf")
+      const documentExtracts = attachments
+        .map((attachment) => attachment.extractedText ? `Arquivo: ${attachment.file.name}\n${attachment.extractedText}` : null)
+        .filter((value): value is string => Boolean(value));
+
+      // Upload attachments first
+      const uploadedUrls: string[] = [];
+      for (const attachment of attachments) {
+        if (attachment.storagePath) {
+          uploadedUrls.push(attachment.storagePath);
+          continue;
+        }
+
+        const file = attachment.file;
+        const path = `${user!.id}/${Date.now()}_${file.name}`;
+        const { error } = await supabase.storage.from("score-attachments").upload(path, file);
+        if (!error) uploadedUrls.push(path);
+      }
+
+      const uniqueUploadedUrls = Array.from(new Set(uploadedUrls));
+
+      const { data, error } = await supabase.functions.invoke("analyze-credit-score", {
+        body: {
+          document_type: docType,
+          document_number: docNumber.replace(/\D/g, ""),
+          score,
+          result_data: result,
+          deep_scan_data: includeReclameAqui ? deepScanData : null,
+          requested_amount: parseFloat(requestedAmount) || 0,
+          entry_percentage: parseFloat(entryPercentage) || 0,
+          payment_method: paymentMethod,
+          installments: parseInt(installments) || 1,
+          attachment_count: uniqueUploadedUrls.length,
+          images: analysisImages.length > 0 ? analysisImages : undefined,
+          document_extracts: documentExtracts.length > 0 ? documentExtracts : undefined,
+          model: featureModel || undefined, // Agora envia o modelo selecionado no admin/estado local
+          reclame_aqui_data: includeReclameAqui && complaints.length > 0 ? complaints : undefined,
+        },
+      });
+
+
+      let currentAnalysis = "Análise não disponível";
+      if (error) {
+        // Se der erro de créditos ou similar na Groq, mostramos a mensagem amigável da imagem
+        const errorMsg = error?.message || "";
+        
+        if (errorMsg.includes("credit") || errorMsg.includes("limit") || errorMsg.includes("insufficient")) {
+          if (isAdmin) {
+            currentAnalysis = "### ⚠️ Créditos Esgotados (Admin)\n\nComo administrador, você pode continuar gerando análises mesmo sem créditos, mas os usuários do sistema precisam de saldo. Por favor, adicione créditos no Painel Admin para que todos os usuários possam utilizar o serviço.";
+          } else {
+            currentAnalysis = "### ⚠️ Serviço de IA temporariamente indisponível\n\nO sistema de inteligência artificial está sem créditos no momento. Por favor, entre em contato com o administrador para recarregar os créditos de IA.\n\nEnquanto isso, os dados básicos do score e do solicitante permanecem disponíveis acima para análise manual.";
+          }
+        } else {
+          throw error;
+        }
+      } else {
+        currentAnalysis = data?.analysis || "Análise não disponível";
+      }
+      
+      setAiAnalysis(currentAnalysis);
+      setShowAiDialog(true);
+
+      // Save to DB
+      await supabase.from("credit_scores" as any).insert({
+        user_id: user!.id,
+        document_type: docType,
+        document_number: docNumber.replace(/\D/g, ""),
+        company_name: result.razao_social || result.cpf || "",
+        score,
+        risk_level: getScoreInfo(score).label,
+        ai_analysis: currentAnalysis,
+        requested_amount: parseFloat(requestedAmount) || 0,
+        entry_percentage: parseFloat(entryPercentage) || 0,
+        payment_method: paymentMethod,
+        installments: parseInt(installments) || 1,
+        attachments: uniqueUploadedUrls,
+        cnpj_data: result,
+      });
+
+      // Persist in Carteira de Risco (credit_analyses)
+      try {
+        const verdict = score >= 750 ? "aprovado" : score >= 500 ? "aprovado_com_ressalvas" : "reprovado";
+        const raNota = deepScanData?.reclame_aqui?.nota ?? deepScanData?.reclame_aqui?.rating ?? null;
+        const raTotal = deepScanData?.reclame_aqui?.total_reclamacoes ?? deepScanData?.reclame_aqui?.total ?? null;
+        await supabase.from("credit_analyses" as any).insert({
+          created_by: user!.id,
+          document_type: docType,
+          document_number: docNumber.replace(/\D/g, ""),
+          company_name: result.razao_social || result.nome_fantasia || result.cpf || "",
+          score,
+          verdict,
+          situacao_cadastral: result.descricao_situacao_cadastral || result.situacao || null,
+          capital_social: typeof result.capital_social === "number" ? result.capital_social : parseFloat(result.capital_social) || null,
+          reclame_aqui_nota: raNota,
+          reclame_aqui_total: raTotal,
+          ai_analysis: currentAnalysis,
+          snapshot: {
+            result,
+            deep_scan: includeReclameAqui ? deepScanData : null,
+            requested_amount: parseFloat(requestedAmount) || 0,
+            entry_percentage: parseFloat(entryPercentage) || 0,
+            payment_method: paymentMethod,
+            installments: parseInt(installments) || 1,
+          },
+        });
+        loadPortfolio();
+      } catch (e) {
+        console.warn("Falha ao gravar em credit_analyses", e);
+      }
+
+      loadHistory();
+      toast.success("Análise de risco concluída");
+    } catch (err: any) {
+      toast.error(err.message || "Erro na análise IA");
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    setProcessingAttachments(true);
+    try {
+      const processedFiles = await Promise.all(files.map((file) => processAttachment(file)));
+      setAttachments(prev => [...prev, ...processedFiles]);
+
+      const pdfCount = processedFiles.filter((attachment) => {
+        const file = attachment.file;
+        return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+      }).length;
+
+      if (pdfCount > 0) {
+        toast.success(`PDF${pdfCount > 1 ? "s" : ""} preparado${pdfCount > 1 ? "s" : ""} para análise`);
+      }
+    } catch (error: any) {
+      toast.error(error?.message || "Não foi possível processar os anexos");
+    } finally {
+      setProcessingAttachments(false);
+      e.target.value = "";
+    }
+  };
+
+  const removeAttachment = (idx: number) => {
+    setAttachments(prev => prev.filter((_, i) => i !== idx));
+  };
+
+  const loadHistoryItem = async (item: any) => {
+    const isC = item.document_type === "cnpj";
+    setDocType(isC ? "cnpj" : "cpf");
+    setDocNumber(isC ? formatCNPJ(item.document_number) : formatCPF(item.document_number));
+    setScore(item.score || 0);
+    setResult(item.cnpj_data || (isC ? null : { cpf: formatCPF(item.document_number), valid: true }));
+    setRequestedAmount(String(item.requested_amount || ""));
+    setEntryPercentage(String(item.entry_percentage || ""));
+    setPaymentMethod(item.payment_method || "boleto");
+    setInstallments(String(item.installments || "1"));
+    setAiAnalysis(item.ai_analysis || "");
+
+    const storedPaths = Array.isArray(item.attachments)
+      ? item.attachments.filter((value: unknown): value is string => typeof value === "string" && value.trim().length > 0)
+      : [];
+
+    if (storedPaths.length === 0) {
+      setAttachments([]);
+      toast.success("Dados do histórico carregados");
+      return;
+    }
+
+    setProcessingAttachments(true);
+    try {
+      const restoredResults = await Promise.allSettled(storedPaths.map((path) => restoreStoredAttachment(path)));
+      const restoredAttachments = restoredResults
+        .filter((result): result is PromiseFulfilledResult<ProcessedAttachment> => result.status === "fulfilled")
+        .map((result) => result.value);
+
+      setAttachments(restoredAttachments);
+
+      const failedCount = restoredResults.length - restoredAttachments.length;
+      if (failedCount > 0) {
+        toast.warning(`Dados carregados, mas ${failedCount} anexo(s) não puderam ser restaurados`);
+      } else {
+        toast.success("Dados e anexos do histórico carregados");
+      }
+    } catch (error: any) {
+      setAttachments([]);
+      toast.error(error?.message || "Não foi possível recuperar os anexos do histórico");
+    } finally {
+      setProcessingAttachments(false);
+    }
+  };
+
+  const deleteHistoryItem = async (id: string) => {
+    await supabase.from("credit_scores" as any).delete().eq("id", id);
+    loadHistory();
+    toast.success("Registro removido");
+  };
+
+  const scoreInfo = getScoreInfo(score);
+
   return (
-    <AnimatedPage>
-      <DashboardHeader title="Análise de Risco" subtitle="Consolidação e Score" />
-      <div className="p-4">
-        <p className="text-muted-foreground">O módulo ScorePage foi recuperado parcialmente. Para visualizar os componentes completos é necessário restaurar as tabs.</p>
-      </div>
-    </AnimatedPage>
+    <div className="p-4 sm:p-6 lg:p-8">
+      <AnimatedPage>
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <DashboardHeader title="Score & Análise de Crédito" subtitle="Consulta CNPJ/CPF e análise de risco com IA" />
+          <div className="flex items-center gap-2">
+            <Button 
+              variant="outline" 
+              size="sm" 
+              onClick={() => {
+                void loadPortfolio();
+                toast.success("Carteira de risco atualizada");
+              }}
+              disabled={loadingPortfolio}
+              className="gap-2"
+            >
+              <RefreshCw className={cn("w-4 h-4", loadingPortfolio && "animate-spin")} />
+              Atualizar Carteira
+            </Button>
+            {result && (
+               <Button 
+                 size="sm" 
+                 onClick={() => {
+                   setIncludeReclameAqui(true);
+                   toast.info("Iniciando varredura profunda...");
+                 }}
+                 className="gap-2 bg-primary hover:bg-primary/90"
+               >
+                 <Sparkles className="w-4 h-4" />
+                 Deep Scan
+               </Button>
+            )}
+          </div>
+        </div>
+
+        <Tabs value={activeTab} onValueChange={(v: any) => setActiveTab(v)} className="w-full">
+          <TabsList className="grid w-full grid-cols-3 mb-6 max-w-xl">
+            <TabsTrigger value="summary">Resumo de Análise</TabsTrigger>
+            <TabsTrigger value="score">Score Crédito</TabsTrigger>
+            <TabsTrigger value="portfolio" onClick={() => loadPortfolio()}>Carteira de Risco</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="summary" className="mt-0">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Left: Search + Risk Form */}
+          <div className="lg:col-span-2 space-y-4">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Search className="w-4 h-4" /> Consulta
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex flex-col gap-4">
+                  <div className="flex items-center space-x-2 bg-muted/50 p-3 rounded-lg border border-dashed border-gray-300 w-fit">
+                    <input
+                      type="checkbox"
+                      id="ra-toggle"
+                      checked={includeReclameAqui}
+                      onChange={(e) => {
+                        setIncludeReclameAqui(e.target.checked);
+                        if (!e.target.checked) {
+                          setDeepScanData(null);
+                        }
+                      }}
+                      className="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary"
+                    />
+                    <label 
+                      htmlFor="ra-toggle" 
+                      className="text-sm font-medium text-gray-700 cursor-pointer select-none"
+                    >
+                      Incluir análise do Reclame AQUI no Score
+                    </label>
+                  </div>
+
+                  <div className="flex gap-3 items-end flex-wrap">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Tipo</Label>
+                    <Select value={docType} onValueChange={(v: "cpf" | "cnpj") => { setDocType(v); setDocNumber(""); setResult(null); }}>
+                      <SelectTrigger className="w-[100px]"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="cnpj">CNPJ</SelectItem>
+                        <SelectItem value="cpf">CPF</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex-1 min-w-[200px] space-y-1.5">
+                    <Label className="text-xs">Documento</Label>
+                    <Input
+                      placeholder={docType === "cnpj" ? "00.000.000/0000-00" : "000.000.000-00"}
+                      value={docNumber}
+                      onChange={e => setDocNumber(docType === "cnpj" ? formatCNPJ(e.target.value) : formatCPF(e.target.value))}
+                    />
+                  </div>
+                  <Button onClick={handleSearch} disabled={searching}>
+                    {searching ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Search className="w-4 h-4 mr-1" />}
+                    Consultar
+                  </Button>
+                  </div>
+                </div>
+
+                {/* Result details */}
+                {result && docType === "cnpj" && (
+                  <div className="mt-4 p-5 rounded-xl bg-card border border-border/40 shadow-sm space-y-4 animate-in fade-in slide-in-from-top-2 duration-300">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/10 pb-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center border border-primary/20">
+                          <Building2 className="w-5 h-5 text-primary" />
+                        </div>
+                        <div>
+                          <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-bold">Razão Social</p>
+                          <h3 className="font-bold text-foreground leading-tight">{result.razao_social}</h3>
+                        </div>
+                      </div>
+                      <Badge variant="outline" className={cn(
+                        "font-bold px-3 py-1",
+                        String(result.descricao_situacao_cadastral || (typeof result.situacao === 'object' ? (result.situacao.descricao || result.situacao.nome) : result.situacao) || "").toUpperCase() === "ATIVA" ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20" : "bg-red-500/10 text-red-500 border-red-500/20"
+                      )}>
+                        {formatValue("situacao", result.descricao_situacao_cadastral || result.situacao)}
+                      </Badge>
+                    </div>
+                    
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-xs">
+                      <div className="space-y-1">
+                        <span className="text-muted-foreground block font-medium">Nome Fantasia</span>
+                        <span className="text-foreground font-semibold">{result.nome_fantasia || "—"}</span>
+                      </div>
+                      <div className="space-y-1">
+                        <span className="text-muted-foreground block font-medium">Capital Social</span>
+                        <span className="text-primary font-bold">{formatValue("capital_social", result.capital_social)}</span>
+                      </div>
+                      <div className="space-y-1">
+                        <span className="text-muted-foreground block font-medium">Data de Abertura</span>
+                        <span className="text-foreground font-semibold">{formatValue("data_inicio_atividade", result.data_inicio_atividade || result.data_abertura)}</span>
+                      </div>
+                      <div className="space-y-1 col-span-2">
+                        <span className="text-muted-foreground block font-medium">Logradouro</span>
+                        <span className="text-foreground font-semibold truncate block" title={result.logradouro || result.endereco}>
+                          {result.logradouro || result.endereco}, {result.numero}
+                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        <span className="text-muted-foreground block font-medium">Município/UF</span>
+                        <span className="text-foreground font-semibold">{result.municipio || result.cidade}/{result.uf}</span>
+                      </div>
+                    </div>
+                    
+                    <div className="pt-2 flex justify-end">
+                      <Button variant="ghost" size="sm" className="h-7 text-[10px] gap-2 font-bold" onClick={() => setActiveTab("score")}>
+                        Ver Score Detalhado
+                        <TrendingUp className="w-3 h-3" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {result && docType === "cpf" && (
+                  <div className="mt-4 p-4 rounded-lg bg-muted/50 space-y-2 text-sm">
+                    <div className="flex items-center gap-2">
+                      <User className="w-4 h-4 text-primary" />
+                      <span className="font-semibold">CPF: {result.cpf}</span>
+                      <Badge variant="outline" className="ml-2">Válido</Badge>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Risk Analysis Form */}
+            {result && (
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <BanknoteIcon className="w-4 h-4" /> Análise de Risco
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Valor Solicitado (R$)</Label>
+                      <Input type="number" placeholder="0,00" value={requestedAmount} onChange={e => setRequestedAmount(e.target.value)} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">% Entrada</Label>
+                      <Input type="number" placeholder="0" value={entryPercentage} onChange={e => setEntryPercentage(e.target.value)} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Forma de Pagamento</Label>
+                      <Select value={paymentMethod} onValueChange={setPaymentMethod}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="boleto">Boleto</SelectItem>
+                          <SelectItem value="pix">PIX</SelectItem>
+                          <SelectItem value="cartao">Cartão</SelectItem>
+                          <SelectItem value="transferencia">Transferência</SelectItem>
+                          <SelectItem value="cheque">Cheque</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Parcelas</Label>
+                      <Input type="number" min="1" max="48" value={installments} onChange={e => setInstallments(e.target.value)} />
+                    </div>
+                  </div>
+
+                  {/* File upload + paste */}
+                  <div className="space-y-2">
+                    <Label className="text-xs flex items-center gap-1">
+                      <Paperclip className="w-3 h-3" /> Anexos (upload ou Ctrl+V para imagem)
+                    </Label>
+                    <div className="flex gap-2 flex-wrap">
+                      <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} disabled={processingAttachments}>
+                        <Upload className="w-3 h-3 mr-1" /> Upload
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={() => toast.info("Use Ctrl+V para colar uma imagem da área de transferência")} disabled={processingAttachments}>
+                        <ImagePlus className="w-3 h-3 mr-1" /> Colar Imagem
+                      </Button>
+                      <input ref={fileInputRef} type="file" multiple accept="image/*,.pdf,.xlsx,.csv" className="hidden" onChange={handleFileUpload} />
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      PDFs agora são convertidos em páginas e texto extraído antes da análise da IA.
+                    </p>
+                    {attachments.length > 0 && (
+                      <div className="flex gap-2 flex-wrap mt-2">
+                        {attachments.map((attachment, i) => (
+                          <div key={i} className="relative group">
+                            {attachment.preview ? (
+                              <img src={attachment.preview} alt="Prévia do anexo" className="w-16 h-16 rounded-lg object-cover border border-border" />
+                            ) : (
+                              <div className="w-16 h-16 rounded-lg border border-border flex items-center justify-center bg-muted text-[10px] text-muted-foreground text-center px-1">
+                                {attachment.file.name.slice(0, 12)}
+                              </div>
+                            )}
+                            <button onClick={() => removeAttachment(i)}
+                              className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-destructive text-destructive-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-2">
+                    <div className="flex-1 text-xs text-muted-foreground">
+                      Origem: {docType.toUpperCase()} {docNumber}
+                    </div>
+                    <Button onClick={handleAiAnalysis} disabled={analyzing || processingAttachments} className="gap-1">
+                      {analyzing || processingAttachments ? <Loader2 className="w-4 h-4 animate-spin" /> : <Brain className="w-4 h-4" />}
+                      Analisar com IA
+                    </Button>
+                  </div>
+
+                  {complaints.length > 0 && (
+                    <div className="mt-6 space-y-3">
+                      <h4 className="text-sm font-bold flex items-center gap-2 text-primary">
+                        <MessageCircle className="w-4 h-4" /> Reclamações Recentes (Reclame Aqui)
+                      </h4>
+                      <div className="grid gap-3">
+                        {complaints.map((c) => (
+                          <div key={c.id} className="p-3 rounded-lg border border-border/40 bg-muted/20 text-xs space-y-1">
+                            <div className="flex justify-between items-start">
+                              <span className="font-bold text-foreground">{c.titulo}</span>
+                              <Badge variant="outline" className="text-[10px] scale-90 origin-right">
+                                {c.status}
+                              </Badge>
+                            </div>
+                            <p className="text-muted-foreground line-clamp-2 italic">"{c.texto}"</p>
+                            <div className="flex justify-between text-[10px] text-muted-foreground pt-1 border-t border-border/5">
+                              <span>{c.consumidor} - {c.localizacao}</span>
+                              <span>{new Date(c.data).toLocaleDateString('pt-BR')}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {loadingComplaints && (
+                    <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground italic">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Buscando avaliações no Reclame Aqui...
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+          </div>
+
+          {/* Right: Score + History */}
+          <div className="space-y-4">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Shield className="w-4 h-4" /> Score
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col items-center gap-3">
+                <ScoreGauge score={score} />
+                {score > 0 && <Badge className={scoreInfo.bg}>{scoreInfo.label}</Badge>}
+                {!result && <p className="text-xs text-muted-foreground text-center">Faça uma consulta para ver o score</p>}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <TrendingUp className="w-4 h-4" /> Histórico
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {history.length === 0 ? (
+                  <p className="text-xs text-muted-foreground text-center py-4">Nenhuma análise realizada</p>
+                ) : (
+                  <div className="space-y-2 max-h-[400px] overflow-y-auto">
+                    {history.map((item: any) => (
+                      <div key={item.id}
+                        className="flex items-center justify-between p-2 rounded-lg bg-muted/30 text-xs cursor-pointer hover:bg-muted/50 transition-colors"
+                        onClick={() => { void loadHistoryItem(item); }}
+                      >
+                        <div>
+                          <span className="font-medium">{item.company_name || item.document_number}</span>
+                          <div className="text-muted-foreground">
+                            {item.document_type?.toUpperCase()} • Score: {item.score}
+                            {item.requested_amount ? ` • R$ ${Number(item.requested_amount).toLocaleString("pt-BR")}` : ""}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <Badge variant="outline" className="text-[10px]">{item.risk_level}</Badge>
+                          {item.ai_analysis && (
+                            <Dialog>
+                              <DialogTrigger asChild>
+                                <Button variant="ghost" size="icon" className="h-6 w-6" onClick={(e) => e.stopPropagation()}><Brain className="w-3 h-3" /></Button>
+                              </DialogTrigger>
+                              <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
+                                <DialogHeader><DialogTitle>Análise IA</DialogTitle></DialogHeader>
+                                <div className="prose prose-sm dark:prose-invert max-w-none">
+                                  <ReactMarkdown>{item.ai_analysis}</ReactMarkdown>
+                                </div>
+                              </DialogContent>
+                            </Dialog>
+                          )}
+                          <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive" onClick={(e) => { e.stopPropagation(); deleteHistoryItem(item.id); }}>
+                            <Trash2 className="w-3 h-3" />
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+            </div>
+          </TabsContent>
+
+          <TabsContent value="score" className="mt-0">
+            {result && docType === "cnpj" ? (
+              <ScoreTab data={result} score={score} deepScanData={deepScanData} setDeepScanData={setDeepScanData} includeReclameAqui={includeReclameAqui} />
+
+            ) : (
+              <Card className="border-border/40 bg-card/50 backdrop-blur-sm p-12 flex flex-col items-center justify-center text-center space-y-4">
+                <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center">
+                  <Building2 className="w-8 h-8 text-primary" />
+                </div>
+                <div className="space-y-2">
+                  <h3 className="text-lg font-bold">Nenhum dado de CNPJ disponível</h3>
+                  <p className="text-sm text-muted-foreground max-w-xs">
+                    Realize uma consulta de CNPJ na aba "Resumo de Análise" para visualizar o score de crédito detalhado.
+                  </p>
+                </div>
+                <Button variant="outline" onClick={() => setActiveTab("summary")}>
+                  Ir para Consulta
+                </Button>
+              </Card>
+            )}
+          </TabsContent>
+
+          <TabsContent value="portfolio" className="mt-0">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Shield className="w-4 h-4" /> Carteira de Risco
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <div className="flex-1">
+                    <Input
+                      placeholder="Buscar por empresa ou CNPJ/CPF..."
+                      value={portfolioSearch}
+                      onChange={(e) => setPortfolioSearch(e.target.value)}
+                    />
+                  </div>
+                  <Select value={portfolioVerdict} onValueChange={(v: any) => setPortfolioVerdict(v)}>
+                    <SelectTrigger className="w-full sm:w-[240px]"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todos os veredictos</SelectItem>
+                      <SelectItem value="aprovado">Aprovado</SelectItem>
+                      <SelectItem value="aprovado_com_ressalvas">Aprovado com ressalvas</SelectItem>
+                      <SelectItem value="reprovado">Reprovado</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button 
+                    variant="outline" 
+                    onClick={() => loadPortfolio()} 
+                    className="gap-2"
+                    disabled={loadingPortfolio}
+                  >
+                    <RefreshCw className={cn("w-4 h-4", loadingPortfolio && "animate-spin")} />
+                    {loadingPortfolio ? "Atualizando..." : "Atualizar"}
+                  </Button>
+                </div>
+
+                <div className="rounded-lg border border-border/40 overflow-hidden">
+                  <div className="grid grid-cols-12 gap-2 px-4 py-2 text-[11px] uppercase tracking-wider text-muted-foreground bg-muted/40 font-semibold">
+                    <div className="col-span-4">Empresa</div>
+                    <div className="col-span-3">Documento</div>
+                    <div className="col-span-1 text-center">Score</div>
+                    <div className="col-span-2">Veredito</div>
+                    <div className="col-span-2 text-right">Data</div>
+                  </div>
+                  {(() => {
+                    const q = portfolioSearch.trim().toLowerCase();
+                    const filtered = portfolio.filter((it) => {
+                      if (portfolioVerdict !== "all" && it.verdict !== portfolioVerdict) return false;
+                      if (!q) return true;
+                      return (
+                        String(it.company_name || "").toLowerCase().includes(q) ||
+                        String(it.document_number || "").includes(q.replace(/\D/g, ""))
+                      );
+                    });
+                    if (filtered.length === 0) {
+                      return <div className="px-4 py-8 text-center text-sm text-muted-foreground">Nenhuma análise encontrada.</div>;
+                    }
+                    return filtered.map((it) => {
+                      const verdictColor =
+                        it.verdict === "aprovado" ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20" :
+                        it.verdict === "aprovado_com_ressalvas" ? "bg-yellow-500/10 text-yellow-600 border-yellow-500/20" :
+                        "bg-red-500/10 text-red-500 border-red-500/20";
+                      const verdictLabel =
+                        it.verdict === "aprovado" ? "Aprovado" :
+                        it.verdict === "aprovado_com_ressalvas" ? "Com ressalvas" :
+                        "Reprovado";
+                      return (
+                        <button
+                          key={it.id}
+                          onClick={() => setPortfolioDetail(it)}
+                          className="w-full grid grid-cols-12 gap-2 px-4 py-3 text-sm text-left border-t border-border/40 hover:bg-muted/40 transition-colors"
+                        >
+                          <div className="col-span-4 font-medium truncate">{it.company_name || "—"}</div>
+                          <div className="col-span-3 font-mono text-xs text-muted-foreground">
+                            {it.document_type === "cnpj" ? formatCNPJ(it.document_number) : formatCPF(it.document_number)}
+                          </div>
+                          <div className="col-span-1 text-center font-bold">{it.score ?? "—"}</div>
+                          <div className="col-span-2">
+                            <Badge variant="outline" className={cn("font-semibold", verdictColor)}>{verdictLabel}</Badge>
+                          </div>
+                          <div className="col-span-2 text-right text-xs text-muted-foreground">
+                            {new Date(it.created_at).toLocaleDateString("pt-BR")}
+                          </div>
+                        </button>
+                      );
+                    });
+                  })()}
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
+
+        {/* Portfolio Detail Dialog */}
+        <Dialog open={!!portfolioDetail} onOpenChange={(o) => !o && setPortfolioDetail(null)}>
+          <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Building2 className="w-5 h-5" />
+                {portfolioDetail?.company_name || "Detalhe da análise"}
+              </DialogTitle>
+            </DialogHeader>
+            {portfolioDetail && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+                  <div><div className="text-xs text-muted-foreground">Documento</div><div className="font-mono">{portfolioDetail.document_type === "cnpj" ? formatCNPJ(portfolioDetail.document_number) : formatCPF(portfolioDetail.document_number)}</div></div>
+                  <div><div className="text-xs text-muted-foreground">Score</div><div className="font-bold text-lg">{portfolioDetail.score ?? "—"}</div></div>
+                  <div><div className="text-xs text-muted-foreground">Veredito</div><div className="font-semibold">{portfolioDetail.verdict}</div></div>
+                  <div><div className="text-xs text-muted-foreground">Data</div><div>{new Date(portfolioDetail.created_at).toLocaleString("pt-BR")}</div></div>
+                  <div><div className="text-xs text-muted-foreground">Situação</div><div>{portfolioDetail.situacao_cadastral || "—"}</div></div>
+                  <div><div className="text-xs text-muted-foreground">Capital Social</div><div>{portfolioDetail.capital_social ? `R$ ${Number(portfolioDetail.capital_social).toLocaleString("pt-BR")}` : "—"}</div></div>
+                  <div><div className="text-xs text-muted-foreground">Reclame Aqui – Nota</div><div>{portfolioDetail.reclame_aqui_nota ?? "—"}</div></div>
+                  <div><div className="text-xs text-muted-foreground">Reclame Aqui – Reclamações</div><div>{portfolioDetail.reclame_aqui_total ?? "—"}</div></div>
+                </div>
+                {portfolioDetail.ai_analysis && (
+                  <div>
+                    <h4 className="font-semibold mb-2 flex items-center gap-2"><Brain className="w-4 h-4" /> Análise IA</h4>
+                    <div className="prose prose-sm dark:prose-invert max-w-none">
+                      <ReactMarkdown>{portfolioDetail.ai_analysis}</ReactMarkdown>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
+
+        {/* AI Analysis Dialog */}
+        <Dialog open={showAiDialog} onOpenChange={setShowAiDialog}>
+          <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2"><Brain className="w-5 h-5" /> Análise de Risco IA</DialogTitle>
+            </DialogHeader>
+            <div className="prose prose-sm dark:prose-invert max-w-none">
+              <ReactMarkdown>{aiAnalysis}</ReactMarkdown>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* Credit Exhaustion Dialog */}
+        <Dialog open={showCreditAlert} onOpenChange={setShowCreditAlert}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-red-500">
+                <AlertCircle className="w-5 h-5" />
+                Créditos Esgotados
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                O sistema de inteligência artificial está sem créditos no momento. 
+                Por favor, entre em contato com o administrador para recarregar os créditos de IA.
+              </p>
+              <div className="bg-yellow-500/10 border border-yellow-500/20 p-3 rounded-lg">
+                <p className="text-xs text-yellow-600 font-medium">
+                  Enquanto isso, os dados básicos do score e do solicitante permanecem disponíveis para análise manual.
+                </p>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </AnimatedPage>
+    </div>
   );
 };
+
 export default ScorePage;
