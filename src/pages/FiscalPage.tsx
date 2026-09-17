@@ -2,12 +2,14 @@ import { useState } from "react";
 import { AnimatedPage } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Receipt, Package, Brain, GitCompareArrows } from "lucide-react";
+import { Receipt, Package, Brain, GitCompareArrows, FolderOpen, Shield } from "lucide-react";
 import NcmAuditor from "@/components/NcmAuditor";
 import SimuladorIpi from "@/components/SimuladorIpi";
 import AiProcessing from "@/components/AiProcessing";
 import ComparadorSkus from "@/components/ComparadorSkus";
 import ImportImpactHistory from "@/components/ImportImpactHistory";
+import RepositorioFiscal from "@/components/RepositorioFiscal";
+import CompliancePage from "@/pages/CompliancePage";
 
 const FiscalPage = () => {
   const [tab, setTab] = useState("simulador");
@@ -33,6 +35,12 @@ const FiscalPage = () => {
             <TabsTrigger value="classificador" className="gap-1.5 text-xs font-mono">
               <Brain className="w-3.5 h-3.5" /> Classificador IA
             </TabsTrigger>
+            <TabsTrigger value="repositorio" className="gap-1.5 text-xs font-mono">
+              <FolderOpen className="w-3.5 h-3.5" /> Repositório
+            </TabsTrigger>
+            <TabsTrigger value="compliance" className="gap-1.5 text-xs font-mono">
+              <Shield className="w-3.5 h-3.5" /> Compliance
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="ncm" className="mt-4">
             <NcmAuditor />
@@ -46,6 +54,12 @@ const FiscalPage = () => {
           </TabsContent>
           <TabsContent value="classificador" className="mt-4">
             <AiProcessing />
+          </TabsContent>
+          <TabsContent value="repositorio" className="mt-4">
+            <RepositorioFiscal />
+          </TabsContent>
+          <TabsContent value="compliance" className="mt-4">
+            <CompliancePage />
           </TabsContent>
         </Tabs>
       </AnimatedPage>
