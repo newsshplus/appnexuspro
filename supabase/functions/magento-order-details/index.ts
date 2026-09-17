@@ -1,5 +1,6 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+
+declare const Deno: any;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -121,7 +122,21 @@ async function getMagentoAuth(cfg: any) {
   throw new Error("Nenhuma credencial Magento válida configurada");
 }
 
-serve(async (req) => {
+async function getAdminToken(cfg: any, baseUrl: string): Promise<string | null> {
+  if (!cfg.magento_username || !cfg.magento_password) return null;
+  try {
+    const r = await fetch(`${baseUrl}/V1/integration/admin/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: cfg.magento_username, password: cfg.magento_password }),
+    });
+    if (!r.ok) return null;
+    const t = await r.json();
+    return typeof t === "string" ? t : null;
+  } catch (_) { return null; }
+}
+
+Deno.serve(async (req: any) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
@@ -134,7 +149,7 @@ serve(async (req) => {
     if (action === "push-status" && incrementId) {
       const supabase = createClient(
         Deno.env.get("SUPABASE_URL")!,
-        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
       );
 
       const { data: settings } = await supabase
@@ -174,6 +189,13 @@ serve(async (req) => {
         `${url}/V1/orders?searchCriteria[filterGroups][0][filters][0][field]=increment_id&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(incrementId)}`,
         { headers }
       );
+      if (!searchResp.ok) {
+        const errText = await searchResp.text();
+        if (errText.includes("<html") || searchResp.status === 403 || searchResp.status === 401) {
+          throw new Error(`Acesso negado pelo Magento (Erro ${searchResp.status}). Verifique bloqueios de firewall ou permissões do token.`);
+        }
+        throw new Error(`Magento erro: ${errText}`);
+      }
       const searchData = await searchResp.json();
       const order = searchData.items?.[0];
       if (!order) throw new Error(`Pedido ${incrementId} não encontrado no Magento`);
@@ -228,12 +250,12 @@ serve(async (req) => {
     // ──────────────────────────────────────────────────────────
     if (!incrementId) throw new Error("incrementId obrigatório");
 
-    const supabase = createClient(
+    const supabaseClient = createClient(
       Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
     );
 
-    const { data: settings } = await supabase
+    const { data: settings } = await supabaseClient
       .from("system_settings")
       .select("key, value")
       .in("key", [
@@ -253,8 +275,30 @@ serve(async (req) => {
     const { url, headers } = await getMagentoAuth(cfg);
 
     const searchUrl = `${url}/V1/orders?searchCriteria[filterGroups][0][filters][0][field]=increment_id&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(incrementId)}`;
-    const oResp = await fetch(searchUrl, { headers });
-    if (!oResp.ok) throw new Error(`Magento orders ${oResp.status}: ${await oResp.text()}`);
+    let oResp = await fetch(searchUrl, { headers });
+
+    // Fallback: token da integração sem permissão Magento_Sales -> tenta token de admin
+    if (oResp.status === 401 || oResp.status === 403) {
+      const adminToken = await getAdminToken(cfg, url);
+      if (adminToken) {
+        headers["Authorization"] = `Bearer ${adminToken}`;
+        oResp = await fetch(searchUrl, { headers });
+      }
+    }
+
+    if (!oResp.ok) {
+      const errText = await oResp.text();
+      const permissionIssue = oResp.status === 401 || oResp.status === 403 || errText.includes("isn't authorized");
+      return new Response(JSON.stringify({
+        customer_note: null,
+        orderComment: null,
+        comments: [],
+        totals: null,
+        warning: permissionIssue
+          ? "O acesso ao Magento não tem permissão para visualizar pedidos (Magento_Sales::actions_view). Libere essa permissão no token da integração ou configure usuário/senha de admin."
+          : `Não foi possível consultar o pedido no Magento (erro ${oResp.status}).`,
+      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
     const oData = await oResp.json();
     const order = oData.items?.[0];
     if (!order) return new Response(JSON.stringify({ customer_note: null, orderComment: null, comments: [], totals: null }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -287,7 +331,7 @@ serve(async (req) => {
     let trackingNumbers: string[] = [];
     let trackingCarrier = order.shipping_description || null;
     try {
-      const tResp = await fetch(`${cfg.magento_url}/V1/track/${order.entity_id}`, { headers });
+      const tResp = await fetch(`${url}/V1/track/${order.entity_id}`, { headers });
       if (tResp.ok) {
         const tData = await tResp.json();
         if (tData?.items) {
@@ -320,7 +364,7 @@ serve(async (req) => {
 
     let comments: any[] = [];
     try {
-      const cResp = await fetch(`${cfg.magento_url}/V1/orders/${order.entity_id}/comments`, { headers });
+      const cResp = await fetch(`${url}/V1/orders/${order.entity_id}/comments`, { headers });
       if (cResp.ok) {
         const cData = await cResp.json();
         comments = (cData.items || []).map((c: any) => ({
@@ -342,7 +386,7 @@ serve(async (req) => {
     const customerNote = orderComment;
 
     try {
-      await supabase.from("magento_orders").update({
+      await supabaseClient.from("magento_orders").update({
         customer_note: customerNote,
         subtotal: totals.subtotal,
         tax_amount: totals.tax_amount,

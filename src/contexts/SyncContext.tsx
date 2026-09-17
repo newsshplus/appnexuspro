@@ -6,6 +6,7 @@ interface SyncState {
   label: string;
   itemsProcessed: number;
   itemsTotal: number;
+  refreshKey: number;
 }
 
 interface SyncContextType {
@@ -15,7 +16,7 @@ interface SyncContextType {
   endSync: (message?: string) => void;
 }
 
-const defaultSync: SyncState = { active: false, progress: 0, label: "", itemsProcessed: 0, itemsTotal: 0 };
+const defaultSync: SyncState = { active: false, progress: 0, label: "", itemsProcessed: 0, itemsTotal: 0, refreshKey: 0 };
 
 const SyncContext = createContext<SyncContextType>({
   sync: defaultSync,
@@ -30,18 +31,34 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const startSync = useCallback((label: string, total = 0) => {
     if (timerRef.current) clearTimeout(timerRef.current);
-    setSync({ active: true, progress: 5, label, itemsProcessed: 0, itemsTotal: total });
+    setSync(prev => {
+      const nextKey = prev.refreshKey + 1;
+      window.dispatchEvent(new CustomEvent('global-data-refresh', { detail: { refreshKey: nextKey } }));
+      return {
+        active: true,
+        progress: 5,
+        label,
+        itemsProcessed: 0,
+        itemsTotal: total,
+        refreshKey: nextKey
+      };
+    });
   }, []);
 
   const updateProgress = useCallback((pct: number, processed = 0) => {
-    setSync(prev => ({ ...prev, progress: Math.min(99, pct), itemsProcessed: processed || prev.itemsProcessed }));
+    setSync(prev => ({
+      ...prev,
+      progress: Math.min(99, Math.max(prev.progress, pct)),
+      itemsProcessed: processed || prev.itemsProcessed,
+    }));
   }, []);
 
   const endSync = useCallback((_message?: string) => {
     setSync(prev => ({ ...prev, progress: 100 }));
+    // Increased timeout to 3s to avoid premature reset while data is still being written
     timerRef.current = setTimeout(() => {
-      setSync(defaultSync);
-    }, 1500);
+      setSync(prev => ({ ...defaultSync, refreshKey: prev.refreshKey }));
+    }, 3000);
   }, []);
 
   return (

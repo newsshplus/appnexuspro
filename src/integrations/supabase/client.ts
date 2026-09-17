@@ -1,29 +1,25 @@
-import { createClient } from '@supabase/supabase-js';
-import type { Database } from './types';
-import { brokeredPreviewStorage } from './previewAuthStorage';
+import { createClient } from "@supabase/supabase-js";
 
-// Local development: use local API server that emulates Supabase
-// Cloud: use VITE_SUPABASE_URL from .env
-const isLocal = import.meta.env.VITE_LOCAL_MODE === 'true';
-const url = isLocal
-  ? (import.meta.env.VITE_LOCAL_API_URL || 'http://localhost:54321')
-  : import.meta.env.VITE_SUPABASE_URL;
-const key = isLocal
-  ? 'local-dev-key'
-  : import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+const supabaseUrl = "https://gonjjnkolsqudazdnqvz.supabase.co";
+const supabasePublishableKey = "sb_publishable_cWLMdsbysxMg-ObAVvAOeg_yF9ue1GL";
+const memory = new Map<string, string>();
+const resilientStorage = {
+  getItem(key: string) {
+    try { return window.localStorage.getItem(key); } catch { return memory.get(key) ?? null; }
+  },
+  setItem(key: string, value: string) {
+    try { window.localStorage.setItem(key, value); } catch { memory.set(key, value); }
+  },
+  removeItem(key: string) {
+    try { window.localStorage.removeItem(key); } catch { memory.delete(key); }
+  },
+};
 
-if (!url) {
-  console.error("Supabase credentials missing. Check environment variables.");
-}
-
-export const SUPABASE_URL = url || "";
-export const SUPABASE_PUBLISHABLE_KEY = key || "";
-
-// Standard Supabase client instance
-export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
   auth: {
-    storage: brokeredPreviewStorage(),
+    storage: resilientStorage,
     persistSession: true,
-    autoRefreshToken: !isLocal,
-  }
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
+  },
 });

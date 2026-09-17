@@ -1,20 +1,19 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
-
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { Target, Plus, Trash2, Save, Loader2, Search, Copy, Pencil, Check, X } from "lucide-react";
+import { Target, Plus, Trash2, Save, Loader2, Search, Copy, Pencil, Check, X, Upload } from "lucide-react";
 import { MetasAiPlan } from "@/components/MetasAiPlan";
 import CollectiveGoals from "@/components/CollectiveGoals";
-
 import { toast } from "@/hooks/use-toast";
 import { format, startOfMonth, endOfMonth, startOfWeek, addDays } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { getJsonCache, removeCacheKey, setCacheString, setJsonCache } from "@/lib/persistent-cache";
+import { read, utils as xlsxUtils } from "xlsx";
 
 const MONTHS = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 const YEARS = [2024, 2025, 2026];
@@ -40,7 +39,6 @@ interface CommissionRate {
   pct_top: number;
   pct_bonus: number;
   tier_mode?: "pct" | "valor";
-  /** Attainment levels: how much must be reached to unlock each tier */
   thr_mode?: "pct" | "valor";
   thr_start?: number;
   thr_media?: number;
@@ -48,9 +46,7 @@ interface CommissionRate {
   thr_bonus?: number;
 }
 
-/** Default attainment levels kept identical to the historical system behavior */
 export const DEFAULT_THR = { start: 60, media: 80, top: 100, bonus: 101 };
-
 
 interface SalesOrderMin {
   vendedora: string;
@@ -74,12 +70,10 @@ const MetasPage = () => {
 
   const now = new Date();
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
-  // Default to August (8 one-based) since that's when metas were configured
   const [selectedMonth, setSelectedMonth] = useState(8);
 
   const [vendedorSearch, setVendedorSearch] = useState("");
 
-  // New entry forms
   const [newVendedor, setNewVendedor] = useState("");
   const [newCanal, setNewCanal] = useState("");
   const [newMetaValor, setNewMetaValor] = useState("");
@@ -90,26 +84,21 @@ const MetasPage = () => {
   const [newPctBonus, setNewPctBonus] = useState("");
   const [newBonusSemanal, setNewBonusSemanal] = useState("");
   const [newTierMode, setNewTierMode] = useState<"pct" | "valor">("pct");
-  // Attainment levels (editable, defaults = current system behavior)
   const [newThrMode, setNewThrMode] = useState<"pct" | "valor">("pct");
   const [newThrStart, setNewThrStart] = useState(String(DEFAULT_THR.start));
   const [newThrMedia, setNewThrMedia] = useState(String(DEFAULT_THR.media));
   const [newThrTop, setNewThrTop] = useState(String(DEFAULT_THR.top));
   const [newThrBonus, setNewThrBonus] = useState(String(DEFAULT_THR.bonus));
 
-  // Bulk editing
   const [bulkEditing, setBulkEditing] = useState(false);
   const [bulkValues, setBulkValues] = useState<Record<string, { vendedor: string; canal: string; meta_valor: string; meta_semanal: string; bonus_semanal: string; pct_start: string; pct_media: string; pct_top: string; pct_bonus: string; tier_mode: "pct" | "valor"; thr_mode: "pct" | "valor"; thr_start: string; thr_media: string; thr_top: string; thr_bonus: string }>>({});
 
-
-  // Clone dialog
   const [cloneOpen, setCloneOpen] = useState(false);
   const [cloneTargetMonths, setCloneTargetMonths] = useState<string[]>([]);
   const [cloning, setCloning] = useState(false);
   const currentCacheKeyRef = useRef<string | null>(null);
 
   const fetchMetasData = useCallback(async () => {
-    // Test connection first to catch RLS/auth issues early
     const [goalsTestRes, commTestRes] = await Promise.all([
       supabase.from("seller_goals").select("*").eq("mes", selectedMonth).eq("ano", selectedYear).limit(1),
       supabase.from("commission_rates").select("*").limit(1),
@@ -220,7 +209,6 @@ const MetasPage = () => {
     }
   }, [selectedMonth, selectedYear, startSync, updateProgress, endSync]);
 
-  // Anti-loop: flag para evitar múltiplas chamadas simultâneas
   const isLoadingRef = useRef(false);
 
   useEffect(() => {
@@ -234,7 +222,7 @@ const MetasPage = () => {
       void loadData(true).finally(() => {
         isLoadingRef.current = false;
       });
-    }, 100); // Debounce de 100ms para evitar spam de requisições
+    }, 100);
 
     return () => {
       clearTimeout(timeout);
@@ -264,7 +252,6 @@ const MetasPage = () => {
     return allVendedores.filter(v => v.toLowerCase().includes(q));
   }, [allVendedores, vendedorSearch]);
 
-  // Sales realized per goal
   const goalRealized = useMemo(() => {
     const start = format(startOfMonth(new Date(selectedYear, selectedMonth - 1)), "yyyy-MM-dd");
     const end = format(endOfMonth(new Date(selectedYear, selectedMonth - 1)), "yyyy-MM-dd");
@@ -272,7 +259,6 @@ const MetasPage = () => {
       const date = d.data_pedido?.substring(0, 10);
       if (!date || date < start || date > end) return false;
       if (d.categoria === "Interna") return false;
-      // Consider Faturada as positive, Cancelada/Devolved as negative
       return d.status === "Faturada" || d.status === "Cancelada" || d.status.includes("Devol");
     });
     const map: Record<string, { total: number; cancellations: number }> = {};
@@ -289,7 +275,6 @@ const MetasPage = () => {
     return map;
   }, [allSalesData, goals, selectedYear, selectedMonth]);
 
-  // Realized per seller (and per seller+canal) for the whole month — used by collective goals
   const { realizadoPorVendedor, realizadoPorVendedorCanal } = useMemo(() => {
     const start = format(startOfMonth(new Date(selectedYear, selectedMonth - 1)), "yyyy-MM-dd");
     const end = format(endOfMonth(new Date(selectedYear, selectedMonth - 1)), "yyyy-MM-dd");
@@ -311,20 +296,16 @@ const MetasPage = () => {
     return { realizadoPorVendedor: byVend, realizadoPorVendedorCanal: byVendCanal };
   }, [allSalesData, selectedYear, selectedMonth]);
 
-
-
   const weeklyRealized = useMemo(() => {
     const today = new Date();
     const weekStart = startOfWeek(today, { weekStartsOn: 1 });
     const weekEnd = addDays(weekStart, 5);
-    // Clamp week range to the selected month boundaries
     const monthStart = startOfMonth(new Date(selectedYear, selectedMonth - 1));
     const monthEnd = endOfMonth(monthStart);
     const clampedStart = weekStart < monthStart ? monthStart : weekStart;
     const clampedEnd = weekEnd > monthEnd ? monthEnd : weekEnd;
     const wStart = format(clampedStart, "yyyy-MM-dd");
     const wEnd = format(clampedEnd, "yyyy-MM-dd");
-    // If the clamped range is invalid (week entirely outside selected month), return empty
     if (clampedStart > clampedEnd) {
       const emptyMap: Record<string, number> = {};
       goals.forEach(g => { emptyMap[`${g.vendedor}__${g.canal}`] = 0; });
@@ -350,7 +331,6 @@ const MetasPage = () => {
     return map;
   }, [allSalesData, goals, selectedYear, selectedMonth]);
 
-  // Unified data: goals + commissions merged
   const unifiedData = useMemo(() => {
     return goals.map(g => {
       const comm = commissions.find(c => c.vendedor === g.vendedor && (c.canal === g.canal || (!c.canal && !g.canal)));
@@ -369,7 +349,6 @@ const MetasPage = () => {
     if (!newVendedor) return;
     setSaving(true);
     try {
-      // Save goal
       if (parseFloat(newMetaValor) > 0 || parseFloat(newMetaSemanal) > 0) {
         const { error } = await supabase.from("seller_goals").upsert({
           vendedor: newVendedor, mes: selectedMonth, ano: selectedYear,
@@ -379,7 +358,6 @@ const MetasPage = () => {
         }, { onConflict: "vendedor,mes,ano,canal" });
         if (error) throw error;
       }
-      // Save commission
       const hasComm = parseFloat(newPctStart) > 0 || parseFloat(newPctMedia) > 0 || parseFloat(newPctTop) > 0 || parseFloat(newPctBonus) > 0;
       const thrChanged = newThrMode === "valor"
         || parseFloat(newThrStart) !== DEFAULT_THR.start || parseFloat(newThrMedia) !== DEFAULT_THR.media
@@ -441,13 +419,11 @@ const MetasPage = () => {
         if (!g.id || !bulkValues[g.id]) continue;
         const ev = bulkValues[g.id];
 
-        // Only update goal fields that changed
         const newMetaValor = parseFloat(ev.meta_valor) || 0;
         const newMetaSemanal = parseFloat(ev.meta_semanal) || 0;
         const newBonusSemanal = parseFloat(ev.bonus_semanal) || 0;
         const newCanalVal = ev.canal || "";
         const goalChanged = newMetaValor !== g.meta_valor || newMetaSemanal !== (g.meta_semanal || 0) || newBonusSemanal !== (g.bonus_semanal || 0) || newCanalVal !== (g.canal || "");
-
 
         if (goalChanged) {
           await supabase.from("seller_goals").update({
@@ -458,7 +434,6 @@ const MetasPage = () => {
           }).eq("id", g.id);
         }
 
-        // Only update commission if values actually changed
         const newPctStart = parseFloat(ev.pct_start) || 0;
         const newPctMedia = parseFloat(ev.pct_media) || 0;
         const newPctTop = parseFloat(ev.pct_top) || 0;
@@ -526,7 +501,6 @@ const MetasPage = () => {
     loadData(true);
   };
 
-  // Clone to multiple months
   const handleClone = async () => {
     if (cloneTargetMonths.length === 0) return;
     setCloning(true);
@@ -537,11 +511,9 @@ const MetasPage = () => {
       for (const target of cloneTargetMonths) {
         const [tYear, tMonth] = target.split("-").map(Number);
         
-        // Invalidate cache for target month
         removeCacheKey(`metas_cache_v1_${tYear}_${tMonth}`);
         removeCacheKey(`metas_cache_v1_ts_${tYear}_${tMonth}`);
 
-        // Clone goals
         for (const g of goals) {
           await supabase.from("seller_goals").upsert({
             vendedor: g.vendedor, mes: tMonth, ano: tYear,
@@ -550,7 +522,6 @@ const MetasPage = () => {
           goalCount++;
         }
 
-        // Clone commissions (commissions are global)
         for (const c of commissions) {
           await supabase.from("commission_rates").upsert({
             vendedor: c.vendedor, canal: c.canal || "",
@@ -565,7 +536,6 @@ const MetasPage = () => {
       toast({ title: `Clonado com sucesso`, description: `${goalCount} metas e ${commCount} comissões para ${cloneTargetMonths.length} mês(es)` });
       setCloneOpen(false);
       setCloneTargetMonths([]);
-      // Reload current month just in case
       loadData(true);
     } catch (err: any) {
       toast({ title: "Erro ao clonar", description: err.message, variant: "destructive" });
@@ -576,16 +546,49 @@ const MetasPage = () => {
     setCloneTargetMonths(prev => prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]);
   };
 
+  const handleImportGoals = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSaving(true);
+    try {
+      const data = await file.arrayBuffer();
+      const workbook = read(data);
+      const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rows = xlsxUtils.sheet_to_json(worksheet) as any[];
+
+      const formattedGoals = rows.map(r => ({
+        vendedor: r.vendedor || r.Vendedor,
+        mes: Number(r.mes || r.Mes || r.Mês) || selectedMonth,
+        ano: Number(r.ano || r.Ano) || selectedYear,
+        canal: r.canal || r.Canal || "",
+        meta_valor: Number(r.meta_valor || r.Meta || r['Meta Valor'] || r.meta) || 0,
+        meta_semanal: Number(r.meta_semanal || r['Meta Semanal'] || r.semanal) || 0,
+        bonus_semanal: Number(r.bonus_semanal || r['Bônus Semanal'] || r.bonus) || 0,
+      })).filter(g => g.vendedor);
+
+      if (formattedGoals.length === 0) throw new Error("Nenhuma meta válida encontrada na planilha. Verifique se há a coluna 'vendedor'.");
+
+      const { error } = await supabase.from("seller_goals").upsert(formattedGoals, { onConflict: "vendedor,mes,ano,canal" });
+      if (error) throw error;
+
+      toast({ title: "Sucesso", description: `${formattedGoals.length} metas importadas!` });
+      loadData(true);
+    } catch (err: any) {
+      toast({ title: "Erro na importação", description: err.message, variant: "destructive" });
+    } finally {
+      setSaving(false);
+      if (e.target) e.target.value = '';
+    }
+  };
+
   const fmt = (val: number) => `R$ ${val.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-  /** Attainment level required for a tier (editable per seller/canal) */
   const thrOf = (comm: CommissionRate | null, key: "start" | "media" | "top" | "bonus") => {
     const raw = comm ? (comm as any)[`thr_${key}`] : undefined;
     const num = raw == null ? NaN : Number(raw);
     return Number.isFinite(num) && num > 0 ? num : DEFAULT_THR[key];
   };
 
-  /** Reached when realizado (R$) or pct (%) hits the configured attainment level */
   const reachedTier = (comm: CommissionRate, key: "start" | "media" | "top" | "bonus", pct: number, realizado: number) => {
     const level = thrOf(comm, key);
     if (level <= 0) return false;
@@ -610,13 +613,11 @@ const MetasPage = () => {
     return "🏃 Abaixo";
   };
 
-  /** Renders a commission rate as % or R$ according to the commission's chosen format */
   const fmtTier = (val: number | undefined, comm: CommissionRate | null) => {
     if (!val) return "—";
     return comm?.tier_mode === "valor" ? fmt(val) : `${val}%`;
   };
 
-  /** Renders the attainment levels summary, e.g. "60/80/100/101%" or values in R$ */
   const thrSummary = (comm: CommissionRate | null) => {
     const vals = (["start", "media", "top", "bonus"] as const).map(k => thrOf(comm, k));
     return comm?.thr_mode === "valor"
@@ -624,6 +625,117 @@ const MetasPage = () => {
       : vals.join(" / ") + "%";
   };
 
+  const rankingYear = selectedYear;
+  const rankingMonth = selectedMonth - 1;
+  const rankingDateFromStr = format(startOfMonth(new Date(selectedYear, selectedMonth - 1)), "yyyy-MM-dd");
+  const rankingDateToStr = format(endOfMonth(new Date(selectedYear, selectedMonth - 1)), "yyyy-MM-dd");
+
+  const rankingVendasFiltered = useMemo(() => {
+    let result = allSalesData.filter((d) => {
+      const date = d.data_pedido?.substring(0, 10);
+      if (!date || date < rankingDateFromStr || date > rankingDateToStr) return false;
+      if (d.categoria === "Interna") return false;
+      return d.status === "Faturada";
+    });
+    return result;
+  }, [allSalesData, rankingDateFromStr, rankingDateToStr]);
+
+  const filteredRankingGoals = goals;
+
+  const rankingByChannel = useMemo(() => {
+    const periodStart = new Date(rankingYear, rankingMonth, 1);
+    const periodEnd = endOfMonth(periodStart);
+    const today = new Date();
+    const totalDays = Math.max(1, Math.ceil((periodEnd.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24)) + 1);
+    const daysElapsed = Math.max(
+      1,
+      Math.min(totalDays, Math.ceil((Math.min(today.getTime(), periodEnd.getTime()) - periodStart.getTime()) / (1000 * 60 * 60 * 24)) + 1),
+    );
+
+    const currentWeekStartRaw = startOfWeek(today, { weekStartsOn: 1 });
+    const currentWeekEndRaw = addDays(currentWeekStartRaw, 5);
+    const currentWeekStart = currentWeekStartRaw < periodStart ? periodStart : currentWeekStartRaw;
+    const currentWeekEnd = currentWeekEndRaw > periodEnd ? periodEnd : currentWeekEndRaw;
+    const currentWeekStartStr = format(currentWeekStart, "yyyy-MM-dd");
+    const currentWeekEndStr = format(currentWeekEnd, "yyyy-MM-dd");
+
+    const goalsBySellerChannel = new Map<string, (typeof filteredRankingGoals)[number]>();
+    filteredRankingGoals
+      .filter((goal) => (goal.meta_valor || 0) > 0)
+      .forEach((goal) => {
+        const channelKey = (goal.canal || "").trim().toLowerCase();
+        const key = `${goal.vendedor}::${channelKey}`;
+        const existing = goalsBySellerChannel.get(key);
+
+        if (!existing || (goal.meta_valor || 0) > (existing.meta_valor || 0)) {
+          goalsBySellerChannel.set(key, goal);
+        }
+      });
+
+    return Array.from(goalsBySellerChannel.values())
+      .map((goal) => {
+        const vendedorSales = rankingVendasFiltered.filter((sale) => sale.vendedora === goal.vendedor);
+        const normalizedCanal = (goal.canal || "").trim().toLowerCase();
+        const canalSales = normalizedCanal
+          ? vendedorSales.filter((sale) => {
+              const categoria = (sale.categoria || "").trim().toLowerCase();
+              const canal = (sale.canal || "").trim().toLowerCase();
+              return categoria === normalizedCanal || canal === normalizedCanal;
+            })
+          : vendedorSales;
+
+        const faturado = canalSales
+          .filter((sale) => sale.status === "Faturada")
+          .reduce((sum, sale) => sum + (sale.valor_sem_frete || 0), 0);
+        const realizado = faturado;
+
+        const meta = goal.meta_valor || 0;
+        const pct = meta > 0 ? Math.round((realizado / meta) * 100) : 0;
+        const falta = Math.max(0, meta - realizado);
+
+        const dailyAvg = realizado / daysElapsed;
+        const projected = dailyAvg * totalDays;
+        const projectedPct = meta > 0 ? Math.round((projected / meta) * 100) : 0;
+        const willHit = projectedPct >= 100;
+
+        const weekSales = canalSales.filter((sale) => {
+          const date = sale.data_pedido?.substring(0, 10);
+          if (!date) return false;
+          return date >= currentWeekStartStr && date <= currentWeekEndStr && sale.status === "Faturada";
+        });
+        const weekReal = weekSales.reduce((sum, sale) => sum + (sale.valor_sem_frete || 0), 0);
+        const weekMeta = goal.meta_semanal || 0;
+        const weekPct = weekMeta > 0 ? Math.round((weekReal / weekMeta) * 100) : 0;
+
+        const commissionMatch = commissions.find(
+          (comm) =>
+            comm.vendedor === goal.vendedor &&
+            (comm.canal || "").trim().toLowerCase() === normalizedCanal,
+        );
+        const defaultCommission = commissions.find(
+          (comm) => comm.vendedor === goal.vendedor && !(comm.canal || "").trim()
+        );
+        const comm = commissionMatch || defaultCommission || null;
+
+        return {
+          vendedor: goal.vendedor,
+          canal: goal.canal || "Geral",
+          meta: meta,
+          faturado: faturado,
+          realizado: realizado,
+          pct: pct,
+          falta: falta,
+          mediadiaria: Math.round(dailyAvg),
+          projecao: Math.round(projected),
+          diasRestantes: Math.max(0, totalDays - daysElapsed),
+          vaiBater: willHit,
+          weekReal: weekReal,
+          weekPct: weekPct,
+          comm: comm
+        };
+      })
+      .sort((a, b) => b.pct - a.pct);
+  }, [filteredRankingGoals, rankingVendasFiltered, commissions, rankingYear, rankingMonth]);
 
   return (
     <div className="p-3 sm:p-6 lg:p-8">
@@ -631,7 +743,6 @@ const MetasPage = () => {
           <DashboardHeader title="Metas & Comissões" subtitle="Gerencie metas e comissões unificadas por vendedor e canal" />
 
           <div className="space-y-6">
-            {/* Period selector + Clone */}
             <AnimatedCard delay={0.03} hover={false} className="rounded-xl border border-border bg-card p-6">
               <div className="flex flex-col sm:flex-row flex-wrap items-start sm:items-end gap-3 sm:gap-4">
                 <div>
@@ -653,407 +764,339 @@ const MetasPage = () => {
                 </div>
 
                 {isAdmin && (
-                  <Dialog open={cloneOpen} onOpenChange={setCloneOpen}>
-                    <DialogTrigger asChild>
-                      <Button variant="outline" className="gap-2 font-mono text-sm">
-                        <Copy className="w-4 h-4" /> Clonar para outros meses
-                      </Button>
-                    </DialogTrigger>
-                    <DialogContent className="max-w-lg">
-                      <DialogHeader>
-                        <DialogTitle className="font-mono">Clonar Metas & Comissões</DialogTitle>
-                      </DialogHeader>
-                      <div className="space-y-4">
-                        <p className="text-sm text-muted-foreground font-mono">
-                          Copiar <span className="text-primary font-bold">{goals.length}</span> metas e <span className="text-primary font-bold">{commissions.length}</span> comissões de <span className="font-bold text-foreground">{MONTHS[selectedMonth - 1]} {selectedYear}</span> para:
-                        </p>
+                  <div className="flex gap-2">
+                    <Dialog open={cloneOpen} onOpenChange={setCloneOpen}>
+                      <DialogTrigger asChild>
+                        <Button variant="outline" className="gap-2 font-mono text-sm">
+                          <Copy className="w-4 h-4" /> Clonar para outros meses
+                        </Button>
+                      </DialogTrigger>
+                      <DialogContent className="max-w-lg">
+                        <DialogHeader>
+                          <DialogTitle className="font-mono">Clonar Metas & Comissões</DialogTitle>
+                        </DialogHeader>
+                        <div className="space-y-4">
+                          <p className="text-sm text-muted-foreground font-mono">
+                            Copiar <span className="text-primary font-bold">{goals.length}</span> metas e <span className="text-primary font-bold">{commissions.length}</span> comissões de <span className="font-bold text-foreground">{MONTHS[selectedMonth - 1]} {selectedYear}</span> para:
+                          </p>
 
-                        {YEARS.map(year => (
-                          <div key={year}>
-                            <span className="text-xs font-mono text-muted-foreground uppercase tracking-wider">{year}</span>
-                            <div className="grid grid-cols-4 gap-2 mt-1">
-                              {MONTHS.map((m, mi) => {
-                                const key = `${year}-${mi + 1}`;
-                                const isCurrent = year === selectedYear && mi + 1 === selectedMonth;
-                                const isSelected = cloneTargetMonths.includes(key);
-                                return (
-                                  <button
-                                    key={key}
-                                    disabled={isCurrent}
-                                    onClick={() => toggleCloneMonth(key)}
-                                    className={`px-2 py-2 rounded-lg text-xs font-mono transition-colors border ${
-                                      isCurrent
-                                        ? "bg-muted text-muted-foreground border-border cursor-not-allowed"
-                                        : isSelected
-                                          ? "bg-primary text-primary-foreground border-primary"
-                                          : "bg-secondary text-foreground border-border hover:bg-secondary/80"
-                                    }`}
-                                  >
-                                    {m.slice(0, 3)}
-                                  </button>
-                                );
-                              })}
+                          {YEARS.map(year => (
+                            <div key={year}>
+                              <span className="text-xs font-mono text-muted-foreground uppercase tracking-wider">{year}</span>
+                              <div className="grid grid-cols-4 gap-2 mt-1">
+                                {MONTHS.map((m, mi) => {
+                                  const key = `${year}-${mi + 1}`;
+                                  const isCurrent = year === selectedYear && mi + 1 === selectedMonth;
+                                  const isSelected = cloneTargetMonths.includes(key);
+                                  return (
+                                    <button
+                                      key={key}
+                                      disabled={isCurrent}
+                                      onClick={() => toggleCloneMonth(key)}
+                                      className={`px-2 py-2 rounded-lg text-xs font-mono transition-colors border ${
+                                        isCurrent
+                                          ? "bg-muted text-muted-foreground border-border cursor-not-allowed"
+                                          : isSelected
+                                            ? "bg-primary text-primary-foreground border-primary"
+                                            : "bg-secondary text-foreground border-border hover:bg-secondary/80"
+                                      }`}
+                                    >
+                                      {m.slice(0, 3)}
+                                    </button>
+                                  );
+                                })}
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          ))}
 
-                        <div className="flex justify-between items-center pt-2">
-                          <span className="text-sm font-mono text-muted-foreground">
-                            {cloneTargetMonths.length} mês(es) selecionado(s)
-                          </span>
-                          <Button onClick={handleClone} disabled={cloning || cloneTargetMonths.length === 0} className="gap-2 font-mono">
-                            {cloning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Copy className="w-4 h-4" />}
-                            Clonar
-                          </Button>
+                          <div className="flex justify-between items-center pt-2">
+                            <span className="text-sm font-mono text-muted-foreground">
+                              {cloneTargetMonths.length} mês(es) selecionado(s)
+                            </span>
+                            <Button onClick={handleClone} disabled={cloning || cloneTargetMonths.length === 0} className="gap-2 font-mono">
+                              {cloning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Copy className="w-4 h-4" />}
+                              Clonar
+                            </Button>
+                          </div>
                         </div>
-                      </div>
-                    </DialogContent>
-                  </Dialog>
+                      </DialogContent>
+                    </Dialog>
+                    <div className="relative">
+                      <input type="file" id="import-goals" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleImportGoals} disabled={saving} />
+                      <Button variant="outline" className="gap-2 font-mono text-sm" onClick={() => document.getElementById('import-goals')?.click()} disabled={saving}>
+                        {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+                        Importar
+                      </Button>
+                    </div>
+                  </div>
                 )}
               </div>
             </AnimatedCard>
 
-            {(
-              <>
-                {/* Add Form */}
-                {isAdmin && (
-                  <AnimatedCard delay={0.08} hover={false} className="rounded-xl border border-border bg-card p-6">
-                    <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground mb-4 flex items-center gap-2">
-                      <Plus className="w-4 h-4 text-primary" /> Adicionar Meta & Comissão
-                    </h3>
+            <>
+              {isAdmin && (
+                <AnimatedCard delay={0.08} hover={false} className="rounded-xl border border-border bg-card p-6">
+                  <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground mb-4 flex items-center gap-2">
+                    <Plus className="w-4 h-4 text-primary" /> Adicionar Meta & Comissão
+                  </h3>
+                  <div className="flex flex-col sm:flex-row flex-wrap items-start sm:items-end gap-3">
+                    <div>
+                      <label className="text-xs font-mono text-muted-foreground block mb-1.5">Vendedor</label>
+                      <div className="relative mb-1.5">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                        <input type="text" value={vendedorSearch} onChange={e => setVendedorSearch(e.target.value)}
+                          placeholder="Pesquisar..."
+                          className="pl-10 pr-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-full min-w-[200px]" />
+                      </div>
+                      <select value={newVendedor} onChange={e => setNewVendedor(e.target.value)}
+                        className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground min-w-[200px] w-full" size={Math.min(filteredVendedores.length + 1, 6)}>
+                        <option value="">Selecione...</option>
+                        {filteredVendedores.map(v => <option key={v} value={v}>{v}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-mono text-muted-foreground block mb-1.5">Canal</label>
+                      <select value={newCanal} onChange={e => setNewCanal(e.target.value)}
+                        className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground min-w-[140px]">
+                        <option value="">Todos</option>
+                        {canais.filter(c => c !== "Interna").map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-mono text-muted-foreground block mb-1.5">Meta Mensal</label>
+                      <input type="number" value={newMetaValor} onChange={e => setNewMetaValor(e.target.value)}
+                        placeholder="R$" className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-[130px]" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-mono text-muted-foreground block mb-1.5">Bônus Sem.</label>
+                      <input type="number" value={newBonusSemanal} onChange={e => setNewBonusSemanal(e.target.value)}
+                        placeholder="R$100" className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-[100px]" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-mono text-muted-foreground block mb-1.5">Meta Semanal</label>
+                      <input type="number" value={newMetaSemanal} onChange={e => setNewMetaSemanal(e.target.value)}
+                        placeholder="R$" className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-[130px]" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-mono text-muted-foreground block mb-1.5">Formato das Faixas</label>
+                      <select value={newTierMode} onChange={e => setNewTierMode(e.target.value as "pct" | "valor")}
+                        className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground min-w-[130px]">
+                        <option value="pct">% da meta</option>
+                        <option value="valor">Valor (R$)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-mono text-muted-foreground block mb-1.5">{newTierMode === "pct" ? "% Start" : "R$ Start"}</label>
+                      <input type="number" step="0.01" value={newPctStart} onChange={e => setNewPctStart(e.target.value)}
+                        placeholder={newTierMode === "pct" ? "60" : "100000"} className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-[110px]" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-mono text-muted-foreground block mb-1.5">{newTierMode === "pct" ? "% Média" : "R$ Média"}</label>
+                      <input type="number" step="0.01" value={newPctMedia} onChange={e => setNewPctMedia(e.target.value)}
+                        placeholder={newTierMode === "pct" ? "80" : "150000"} className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-[110px]" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-mono text-muted-foreground block mb-1.5">{newTierMode === "pct" ? "% Top" : "R$ Top"}</label>
+                      <input type="number" step="0.01" value={newPctTop} onChange={e => setNewPctTop(e.target.value)}
+                        placeholder={newTierMode === "pct" ? "100" : "200000"} className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-[110px]" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-mono text-muted-foreground block mb-1.5">{newTierMode === "pct" ? "% Bônus" : "R$ Bônus"}</label>
+                      <input type="number" step="0.01" value={newPctBonus} onChange={e => setNewPctBonus(e.target.value)}
+                        placeholder={newTierMode === "pct" ? ">100" : "250000"} className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-[110px]" />
+                    </div>
+
+                    <button onClick={addEntry} disabled={saving}
+                      className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-mono hover:bg-primary/90 disabled:opacity-50">
+                      <Save className="w-4 h-4" /> Salvar
+                    </button>
+                  </div>
+
+                  <div className="mt-5 pt-4 border-t border-border/60">
+                    <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-3">
+                      Níveis de atingimento da meta
+                      <span className="ml-2 normal-case tracking-normal text-[11px] text-muted-foreground/70">
+                        (padrão atual: Start 60% · Média 80% · Top 100% · Bônus acima de 100%)
+                      </span>
+                    </p>
                     <div className="flex flex-col sm:flex-row flex-wrap items-start sm:items-end gap-3">
                       <div>
-                        <label className="text-xs font-mono text-muted-foreground block mb-1.5">Vendedor</label>
-                        <div className="relative mb-1.5">
-                          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                          <input type="text" value={vendedorSearch} onChange={e => setVendedorSearch(e.target.value)}
-                            placeholder="Pesquisar..."
-                            className="pl-10 pr-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-full min-w-[200px]" />
-                        </div>
-                        <select value={newVendedor} onChange={e => setNewVendedor(e.target.value)}
-                          className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground min-w-[200px] w-full" size={Math.min(filteredVendedores.length + 1, 6)}>
-                          <option value="">Selecione...</option>
-                          {filteredVendedores.map(v => <option key={v} value={v}>{v}</option>)}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-xs font-mono text-muted-foreground block mb-1.5">Canal</label>
-                        <select value={newCanal} onChange={e => setNewCanal(e.target.value)}
-                          className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground min-w-[140px]">
-                          <option value="">Todos</option>
-                          {canais.filter(c => c !== "Interna").map(c => <option key={c} value={c}>{c}</option>)}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-xs font-mono text-muted-foreground block mb-1.5">Meta Mensal</label>
-                        <input type="number" value={newMetaValor} onChange={e => setNewMetaValor(e.target.value)}
-                          placeholder="R$" className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-[130px]" />
-                      </div>
-                      <div>
-                        <label className="text-xs font-mono text-muted-foreground block mb-1.5">Bônus Sem.</label>
-                        <input type="number" value={newBonusSemanal} onChange={e => setNewBonusSemanal(e.target.value)}
-                          placeholder="R$100" className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-[100px]" />
-                      </div>
-                      <div>
-                        <label className="text-xs font-mono text-muted-foreground block mb-1.5">Meta Semanal</label>
-                        <input type="number" value={newMetaSemanal} onChange={e => setNewMetaSemanal(e.target.value)}
-                          placeholder="R$" className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-[130px]" />
-                      </div>
-                      <div>
-                        <label className="text-xs font-mono text-muted-foreground block mb-1.5">Formato das Faixas</label>
-                        <select value={newTierMode} onChange={e => setNewTierMode(e.target.value as "pct" | "valor")}
-                          className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground min-w-[130px]">
+                        <label className="text-xs font-mono text-muted-foreground block mb-1.5">Formato dos níveis</label>
+                        <select value={newThrMode} onChange={e => setNewThrMode(e.target.value as "pct" | "valor")}
+                          className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground min-w-[150px]">
                           <option value="pct">% da meta</option>
                           <option value="valor">Valor (R$)</option>
                         </select>
                       </div>
-                      <div>
-                        <label className="text-xs font-mono text-muted-foreground block mb-1.5">{newTierMode === "pct" ? "% Start" : "R$ Start"}</label>
-                        <input type="number" step="0.01" value={newPctStart} onChange={e => setNewPctStart(e.target.value)}
-                          placeholder={newTierMode === "pct" ? "60" : "100000"} className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-[110px]" />
-                      </div>
-                      <div>
-                        <label className="text-xs font-mono text-muted-foreground block mb-1.5">{newTierMode === "pct" ? "% Média" : "R$ Média"}</label>
-                        <input type="number" step="0.01" value={newPctMedia} onChange={e => setNewPctMedia(e.target.value)}
-                          placeholder={newTierMode === "pct" ? "80" : "150000"} className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-[110px]" />
-                      </div>
-                      <div>
-                        <label className="text-xs font-mono text-muted-foreground block mb-1.5">{newTierMode === "pct" ? "% Top" : "R$ Top"}</label>
-                        <input type="number" step="0.01" value={newPctTop} onChange={e => setNewPctTop(e.target.value)}
-                          placeholder={newTierMode === "pct" ? "100" : "200000"} className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-[110px]" />
-                      </div>
-                      <div>
-                        <label className="text-xs font-mono text-muted-foreground block mb-1.5">{newTierMode === "pct" ? "% Bônus" : "R$ Bônus"}</label>
-                        <input type="number" step="0.01" value={newPctBonus} onChange={e => setNewPctBonus(e.target.value)}
-                          placeholder={newTierMode === "pct" ? ">100" : "250000"} className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-[110px]" />
-                      </div>
-
-                      <button onClick={addEntry} disabled={saving}
-                        className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-mono hover:bg-primary/90 disabled:opacity-50">
-                        <Save className="w-4 h-4" /> Salvar
-                      </button>
-                    </div>
-
-                    {/* Attainment levels (editable) */}
-                    <div className="mt-5 pt-4 border-t border-border/60">
-                      <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-3">
-                        Níveis de atingimento da meta
-                        <span className="ml-2 normal-case tracking-normal text-[11px] text-muted-foreground/70">
-                          (padrão atual: Start 60% · Média 80% · Top 100% · Bônus acima de 100%)
-                        </span>
-                      </p>
-                      <div className="flex flex-col sm:flex-row flex-wrap items-start sm:items-end gap-3">
-                        <div>
-                          <label className="text-xs font-mono text-muted-foreground block mb-1.5">Formato dos níveis</label>
-                          <select value={newThrMode} onChange={e => setNewThrMode(e.target.value as "pct" | "valor")}
-                            className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground min-w-[150px]">
-                            <option value="pct">% da meta</option>
-                            <option value="valor">Valor (R$)</option>
-                          </select>
+                      {[
+                        { label: "Start", val: newThrStart, set: setNewThrStart, ph: newThrMode === "pct" ? "60" : "100000" },
+                        { label: "Média", val: newThrMedia, set: setNewThrMedia, ph: newThrMode === "pct" ? "80" : "150000" },
+                        { label: "Top", val: newThrTop, set: setNewThrTop, ph: newThrMode === "pct" ? "100" : "200000" },
+                        { label: "Bônus", val: newThrBonus, set: setNewThrBonus, ph: newThrMode === "pct" ? "101" : "250000" },
+                      ].map(f => (
+                        <div key={f.label}>
+                          <label className="text-xs font-mono text-muted-foreground block mb-1.5">
+                            {newThrMode === "pct" ? "%" : "R$"} p/ {f.label}
+                          </label>
+                          <input type="number" step="0.01" value={f.val} onChange={e => f.set(e.target.value)} placeholder={f.ph}
+                            className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-[120px]" />
                         </div>
-                        {[
-                          { label: "Start", val: newThrStart, set: setNewThrStart, ph: newThrMode === "pct" ? "60" : "100000" },
-                          { label: "Média", val: newThrMedia, set: setNewThrMedia, ph: newThrMode === "pct" ? "80" : "150000" },
-                          { label: "Top", val: newThrTop, set: setNewThrTop, ph: newThrMode === "pct" ? "100" : "200000" },
-                          { label: "Bônus", val: newThrBonus, set: setNewThrBonus, ph: newThrMode === "pct" ? "101" : "250000" },
-                        ].map(f => (
-                          <div key={f.label}>
-                            <label className="text-xs font-mono text-muted-foreground block mb-1.5">
-                              {newThrMode === "pct" ? "%" : "R$"} p/ {f.label}
-                            </label>
-                            <input type="number" step="0.01" value={f.val} onChange={e => f.set(e.target.value)} placeholder={f.ph}
-                              className="px-3 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground w-[120px]" />
-                          </div>
-                        ))}
-                      </div>
+                      ))}
                     </div>
-                  </AnimatedCard>
-                )}
+                  </div>
+                </AnimatedCard>
+              )}
 
-                {/* Unified Table */}
-                <AnimatedCard delay={0.12} hover={false} className="rounded-xl border border-border bg-card p-6">
-                  <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground mb-5 flex items-center gap-2">
-                    <Target className="w-4 h-4 text-primary" /> Metas & Comissões — {MONTHS[selectedMonth - 1]} {selectedYear}
-                    {isAdmin && !bulkEditing && unifiedData.length > 0 && (
-                      <Button variant="outline" size="sm" className="ml-auto gap-2 font-mono text-xs" onClick={startBulkEdit}>
-                        <Pencil className="w-3.5 h-3.5" /> Editar Todos
+              <AnimatedCard delay={0.12} hover={false} className="rounded-xl border border-border bg-card p-6">
+                <h3 className="text-sm font-mono uppercase tracking-widest text-muted-foreground mb-5 flex items-center gap-2">
+                  <Target className="w-4 h-4 text-primary" /> Metas & Comissões — {MONTHS[selectedMonth - 1]} {selectedYear}
+                  {isAdmin && !bulkEditing && unifiedData.length > 0 && (
+                    <Button variant="outline" size="sm" className="ml-auto gap-2 font-mono text-xs" onClick={startBulkEdit}>
+                      <Pencil className="w-3.5 h-3.5" /> Editar Todos
+                    </Button>
+                  )}
+                  {isAdmin && bulkEditing && (
+                    <div className="ml-auto flex gap-2">
+                      <Button size="sm" className="gap-2 font-mono text-xs" onClick={saveBulkEdit} disabled={saving}>
+                        {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} Salvar Tudo
                       </Button>
-                    )}
-                    {isAdmin && bulkEditing && (
-                      <div className="ml-auto flex gap-2">
-                        <Button size="sm" className="gap-2 font-mono text-xs" onClick={saveBulkEdit} disabled={saving}>
-                          {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} Salvar Tudo
-                        </Button>
-                        <Button variant="ghost" size="sm" className="gap-2 font-mono text-xs" onClick={() => setBulkEditing(false)}>
-                          <X className="w-3.5 h-3.5" /> Cancelar
-                        </Button>
-                      </div>
-                    )}
-                  </h3>
-                  {unifiedData.length === 0 ? (
-                    <p className="text-sm text-muted-foreground font-mono text-center py-8">Nenhuma meta cadastrada para este período.</p>
-                  ) : (
-                    <div className="overflow-x-auto">
-                       <table className="w-full text-sm sm:text-base min-w-[900px]">
-                        <thead>
-                          <tr className="border-b border-border">
-                             <th className="text-left py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Vendedor</th>
-                             <th className="text-left py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Canal</th>
-                             <th className="text-right py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Meta Mensal</th>
-                             <th className="text-right py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Realiz.</th>
-                             <th className="text-right py-3 px-2 text-sm font-mono uppercase text-muted-foreground">%</th>
-                             <th className="text-right py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Meta Sem.</th>
-                             <th className="text-right py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Bônus Sem.</th>
-                             <th className="text-right py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Sem.R.</th>
-                            <th className="text-center py-3 px-2 text-xs font-mono uppercase text-muted-foreground">
-                              <span className="px-1 py-0.5 rounded bg-yellow-500/10 text-yellow-600 text-[10px]">Start</span>
-                            </th>
-                            <th className="text-center py-3 px-2 text-xs font-mono uppercase text-muted-foreground">
-                              <span className="px-1 py-0.5 rounded bg-primary/10 text-primary text-[10px]">Média</span>
-                            </th>
-                            <th className="text-center py-3 px-2 text-xs font-mono uppercase text-muted-foreground">
-                              <span className="px-1 py-0.5 rounded bg-accent/10 text-accent text-[10px]">Top</span>
-                            </th>
-                            <th className="text-center py-3 px-2 text-xs font-mono uppercase text-muted-foreground">
-                              <span className="px-1 py-0.5 rounded bg-purple-500/10 text-purple-500 text-[10px]">Bônus</span>
-                            </th>
-                            <th className="text-center py-3 px-2 text-xs font-mono uppercase text-muted-foreground">Níveis (Start/Média/Top/Bônus)</th>
-                            <th className="text-center py-3 px-2 text-xs font-mono uppercase text-muted-foreground">{bulkEditing ? "Formato" : "Faixa"}</th>
-                            {isAdmin && <th className="text-right py-3 px-2 text-xs font-mono uppercase text-muted-foreground w-12">Del</th>}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {unifiedData.map(({ goal: g, comm, realizado, cancelados, weekReal, pct, weekPct }) => {
-                            const isEditing = bulkEditing && g.id && bulkValues[g.id];
-                            const ev = g.id ? bulkValues[g.id] : null;
-                            const tierColor = getTierColor(pct, comm, realizado);
-                            const tierLabel = getTierLabel(pct, comm, realizado);
-
-
-                            return (
-                              <tr key={g.id} className="border-b border-border/50 hover:bg-secondary/30">
-                                <td className="py-3 px-2 font-mono text-foreground text-base font-semibold">
-                                  {isEditing && ev ? (
-                                    <div className="flex flex-col gap-1">
-                                      <span className="text-xs text-muted-foreground">Vendedor</span>
-                                      <input type="text" value={ev.vendedor || g.vendedor} readOnly className="w-full px-2 py-1.5 bg-secondary/50 border border-border rounded text-sm font-mono opacity-70 cursor-not-allowed" />
-                                    </div>
-                                  ) : g.vendedor}
-                                </td>
-                                <td className="py-3 px-2 font-mono text-muted-foreground text-base">
-                                  {isEditing && ev ? (
-                                    <div className="flex flex-col gap-1">
-                                      <span className="text-xs text-muted-foreground">Canal</span>
-                                      <select 
-                                        value={ev.canal || g.canal || ""} 
-                                        onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], canal: e.target.value}}))}
-                                        className="w-full px-2 py-1.5 bg-secondary border border-border rounded text-sm font-mono"
-                                      >
-                                        <option value="">Todos</option>
-                                        {canais.filter(c => c !== "Interna").map(c => <option key={c} value={c}>{c}</option>)}
-                                      </select>
-                                    </div>
-                                  ) : (g.canal || "Todos")}
-                                </td>
-                                <td className="py-3 px-2 font-mono text-primary font-bold text-right text-base">
-                                  {isEditing && ev ? (
-                                    <input type="number" value={ev.meta_valor} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], meta_valor: e.target.value}}))}
-                                      className="w-[120px] px-2 py-1.5 bg-secondary border border-border rounded text-base font-mono text-right" />
-                                  ) : g.meta_valor > 0 ? fmt(g.meta_valor) : "—"}
-                                </td>
-                                <td className="py-3 px-2 font-mono text-foreground text-right text-base font-bold">
-                                  <div>{fmt(realizado)}</div>
-                                  {cancelados > 0 && (
-                                    <div className="text-[10px] text-destructive leading-none">-{fmt(cancelados)}</div>
-                                  )}
-                                </td>
-                                <td className={`py-3 px-2 font-mono font-bold text-right text-base ${tierColor}`}>{g.meta_valor > 0 ? `${pct}%` : "—"}</td>
-                                <td className="py-3 px-2 font-mono text-right text-base font-semibold" style={{ color: 'hsl(45 80% 55%)' }}>
-                                  {isEditing && ev ? (
-                                    <input type="number" value={ev.meta_semanal} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], meta_semanal: e.target.value}}))}
-                                      className="w-[120px] px-2 py-1.5 bg-secondary border border-border rounded text-base font-mono text-right" />
-                                  ) : g.meta_semanal > 0 ? fmt(g.meta_semanal) : "—"}
-                                </td>
-                                <td className="py-3 px-2 font-mono text-right text-base font-semibold" style={{ color: 'hsl(45 80% 55%)' }}>
-                                  {isEditing && ev ? (
-                                    <input type="number" value={ev.bonus_semanal} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], bonus_semanal: e.target.value}}))}
-                                      className="w-[100px] px-2 py-1.5 bg-secondary border border-border rounded text-base font-mono text-right" />
-                                  ) : g.bonus_semanal > 0 ? fmt(g.bonus_semanal) : "—"}
-                                </td>
-                                <td className="py-3 px-2 font-mono text-foreground text-right text-base font-bold">{g.meta_semanal > 0 ? fmt(weekReal) : "—"}</td>
-                                {isEditing && ev ? (
-                                  <>
-                                    <td className="py-2 px-1"><input type="number" step="0.01" value={ev.pct_start} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], pct_start: e.target.value}}))} className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center" /></td>
-                                    <td className="py-2 px-1"><input type="number" step="0.01" value={ev.pct_media} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], pct_media: e.target.value}}))} className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center" /></td>
-                                    <td className="py-2 px-1"><input type="number" step="0.01" value={ev.pct_top} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], pct_top: e.target.value}}))} className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center" /></td>
-                                    <td className="py-2 px-1"><input type="number" step="0.01" value={ev.pct_bonus} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], pct_bonus: e.target.value}}))} className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center" /></td>
-                                  </>
-                                ) : (
-                                  <>
-                                    <td className="py-3 px-2 font-mono text-center text-base text-muted-foreground">{fmtTier(comm?.pct_start, comm)}</td>
-                                    <td className="py-3 px-2 font-mono text-center text-base" style={{ color: 'hsl(45 80% 55%)' }}>{fmtTier(comm?.pct_media, comm)}</td>
-                                    <td className="py-3 px-2 font-mono text-center text-base text-accent">{fmtTier(comm?.pct_top, comm)}</td>
-                                    <td className="py-3 px-2 font-mono text-center text-base text-purple-500">{fmtTier(comm?.pct_bonus, comm)}</td>
-
-                                  </>
-                                )}
-                                {isEditing && ev ? (
-                                  <td className="py-2 px-1">
-                                    <div className="flex items-center gap-1 justify-center">
-                                      {(["thr_start", "thr_media", "thr_top", "thr_bonus"] as const).map(k => (
-                                        <input key={k} type="number" step="0.01" value={ev[k]}
-                                          onChange={e => setBulkValues(v => ({ ...v, [g.id!]: { ...v[g.id!], [k]: e.target.value } }))}
-                                          className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center" />
-                                      ))}
-                                      <select value={ev.thr_mode}
-                                        onChange={e => setBulkValues(v => ({ ...v, [g.id!]: { ...v[g.id!], thr_mode: e.target.value as "pct" | "valor" } }))}
-                                        className="px-1 py-1 bg-secondary border border-border rounded text-base font-mono">
-                                        <option value="pct">%</option>
-                                        <option value="valor">R$</option>
-                                      </select>
-                                    </div>
-                                  </td>
-                                ) : (
-                                  <td className="py-3 px-2 font-mono text-center text-sm text-muted-foreground whitespace-nowrap">{thrSummary(comm)}</td>
-                                )}
-                                {isEditing && ev ? (
-                                  <td className="py-2 px-1">
-                                    <select value={ev.tier_mode}
-                                      onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], tier_mode: e.target.value as "pct" | "valor"}}))}
-                                      className="px-1 py-1 bg-secondary border border-border rounded text-base font-mono">
-                                      <option value="pct">%</option>
-                                      <option value="valor">R$</option>
-                                    </select>
-                                  </td>
-                                ) : (
-                                  <td className={`py-3 px-2 font-mono text-center text-base font-bold ${tierColor}`}>{tierLabel}</td>
-                                )}
-
-                                {isAdmin && (
-                                  <td className="py-3 px-2 text-right">
-                                    <button onClick={() => deleteEntry(g)} className="p-1.5 rounded-md hover:bg-destructive/10 text-destructive"><Trash2 className="w-4 h-4" /></button>
-                                  </td>
-                                )}
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+                      <Button variant="ghost" size="sm" className="gap-2 font-mono text-xs" onClick={() => setBulkEditing(false)}>
+                        <X className="w-3.5 h-3.5" /> Cancelar
+                      </Button>
                     </div>
                   )}
-                </AnimatedCard>
+                </h3>
+                {unifiedData.length === 0 ? (
+                  <p className="text-sm text-muted-foreground font-mono text-center py-8">Nenhuma meta cadastrada para este período.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                     <table className="w-full text-sm sm:text-base min-w-[900px]">
+                      <thead>
+                        <tr className="border-b border-border">
+                           <th className="text-left py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Vendedor</th>
+                           <th className="text-left py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Canal</th>
+                           <th className="text-right py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Meta Mensal</th>
+                           <th className="text-right py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Realiz.</th>
+                           <th className="text-right py-3 px-2 text-sm font-mono uppercase text-muted-foreground">%</th>
+                           <th className="text-right py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Meta Sem.</th>
+                           <th className="text-right py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Bônus Sem.</th>
+                           <th className="text-right py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Sem.R.</th>
+                          <th className="text-center py-3 px-2 text-xs font-mono uppercase text-muted-foreground">
+                            <span className="px-1 py-0.5 rounded bg-yellow-500/10 text-yellow-600 text-[10px]">Start</span>
+                          </th>
+                          <th className="text-center py-3 px-2 text-xs font-mono uppercase text-muted-foreground">
+                            <span className="px-1 py-0.5 rounded bg-primary/10 text-primary text-[10px]">Média</span>
+                          </th>
+                          <th className="text-center py-3 px-2 text-xs font-mono uppercase text-muted-foreground">
+                            <span className="px-1 py-0.5 rounded bg-accent/10 text-accent text-[10px]">Top</span>
+                          </th>
+                          <th className="text-center py-3 px-2 text-xs font-mono uppercase text-muted-foreground">
+                            <span className="px-1 py-0.5 rounded bg-purple-500/10 text-purple-500 text-[10px]">Bônus</span>
+                          </th>
+                          <th className="text-center py-3 px-2 text-xs font-mono uppercase text-muted-foreground">Níveis (Start/Média/Top/Bônus)</th>
+                          <th className="text-center py-3 px-2 text-xs font-mono uppercase text-muted-foreground">{bulkEditing ? "Formato" : "Faixa"}</th>
+                          {isAdmin && <th className="text-right py-3 px-2 text-xs font-mono uppercase text-muted-foreground w-12">Del</th>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {unifiedData.map(({ goal: g, comm, realizado, cancelados, weekReal, pct, weekPct }) => {
+                          const isEditing = bulkEditing && g.id && bulkValues[g.id];
+                          const ev = g.id ? bulkValues[g.id] : null;
+                          const tierColor = getTierColor(pct, comm, realizado);
+                          const tierLabel = getTierLabel(pct, comm, realizado);
 
-                {/* Collective Goals */}
-                <AnimatedCard delay={0.14} hover={false} className="rounded-xl border border-border bg-card p-6">
-                  <CollectiveGoals
-                    mes={selectedMonth}
-                    ano={selectedYear}
-                    canais={canais}
-                    vendedores={allVendedores}
-                    isAdmin={isAdmin}
-                    realizadoPorVendedor={realizadoPorVendedor}
-                    realizadoPorVendedorCanal={realizadoPorVendedorCanal}
-                  />
-                </AnimatedCard>
-
-                {/* AI Action Plan */}
-
-                {isAdmin && unifiedData.length > 0 && (
-                  <AnimatedCard delay={0.16} hover={false} className="rounded-xl border border-border bg-card p-6">
-                    <MetasAiPlan
-                      periodLabel={`${MONTHS[selectedMonth - 1]} ${selectedYear}`}
-                      sellersData={unifiedData.map(({ goal: g, comm, realizado, cancelados, pct, weekReal }) => ({
-                        vendedor: g.vendedor,
-                        canal: g.canal || "Todos",
-                        meta_valor: g.meta_valor,
-                        realizado,
-                        cancelados,
-                        pct,
-                        faixa: getTierLabel(pct, comm, realizado),
-                        falta: Math.max(0, g.meta_valor - realizado),
-                        meta_semanal: g.meta_semanal,
-                        bonus_semanal: g.bonus_semanal,
-                        weekReal,
-                        pct_start: comm?.pct_start || 0,
-                        pct_media: comm?.pct_media || 0,
-                        pct_top: comm?.pct_top || 0,
-                        pct_bonus: comm?.pct_bonus || 0,
-                        tier_mode: comm?.tier_mode === "valor" ? "valor" : "pct",
-                        thr_mode: comm?.thr_mode === "valor" ? "valor" : "pct",
-                        thr_start: thrOf(comm, "start"),
-                        thr_media: thrOf(comm, "media"),
-                        thr_top: thrOf(comm, "top"),
-                        thr_bonus: thrOf(comm, "bonus"),
-                      }))}
-                    />
-                  </AnimatedCard>
+                          return (
+                            <tr key={g.id} className="border-b border-border/50 hover:bg-secondary/30">
+                              <td className="py-3 px-2 font-mono text-foreground text-base font-semibold">
+                                {isEditing && ev ? (
+                                  <div className="flex flex-col gap-1">
+                                    <span className="text-xs text-muted-foreground">Vendedor</span>
+                                    <input type="text" value={ev.vendedor || g.vendedor} readOnly className="w-full px-2 py-1.5 bg-secondary/50 border border-border rounded text-sm font-mono opacity-70 cursor-not-allowed" />
+                                  </div>
+                                ) : g.vendedor}
+                              </td>
+                              <td className="py-3 px-2 font-mono text-muted-foreground text-base">
+                                {isEditing && ev ? (
+                                  <div className="flex flex-col gap-1">
+                                    <span className="text-xs text-muted-foreground">Canal</span>
+                                    <select 
+                                      value={ev.canal || g.canal || ""} 
+                                      onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], canal: e.target.value}}))}
+                                      className="w-full px-2 py-1.5 bg-secondary border border-border rounded text-sm font-mono"
+                                    >
+                                      <option value="">Todos</option>
+                                      {canais.filter(c => c !== "Interna").map(c => <option key={c} value={c}>{c}</option>)}
+                                    </select>
+                                  </div>
+                                ) : (g.canal || "Todos")}
+                              </td>
+                              <td className="py-3 px-2 font-mono text-primary font-bold text-right text-base">
+                                {isEditing && ev ? (
+                                  <input type="number" value={ev.meta_valor} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], meta_valor: e.target.value}}))}
+                                    className="w-[120px] px-2 py-1.5 bg-secondary border border-border rounded text-base font-mono text-right" />
+                                ) : g.meta_valor > 0 ? fmt(g.meta_valor) : "—"}
+                              </td>
+                              <td className="py-3 px-2 font-mono text-foreground text-right text-base font-bold">
+                                <div>{fmt(realizado)}</div>
+                                {cancelados > 0 && (
+                                  <div className="text-[10px] text-destructive leading-none">-{fmt(cancelados)}</div>
+                                )}
+                              </td>
+                              <td className={`py-3 px-2 font-mono font-bold text-right text-base ${tierColor}`}>{g.meta_valor > 0 ? `${pct}%` : "—"}</td>
+                              <td className="py-3 px-2 font-mono text-right text-base font-semibold" style={{ color: 'hsl(45 80% 55%)' }}>
+                                {isEditing && ev ? (
+                                  <input type="number" value={ev.meta_semanal} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], meta_semanal: e.target.value}}))}
+                                    className="w-[120px] px-2 py-1.5 bg-secondary border border-border rounded text-base font-mono text-right" />
+                                ) : g.meta_semanal > 0 ? fmt(g.meta_semanal) : "—"}
+                              </td>
+                              <td className="py-3 px-2 font-mono text-right text-base font-semibold" style={{ color: 'hsl(45 80% 55%)' }}>
+                                {isEditing && ev ? (
+                                  <input type="number" value={ev.bonus_semanal} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], bonus_semanal: e.target.value}}))}
+                                    className="w-[100px] px-2 py-1.5 bg-secondary border border-border rounded text-base font-mono text-right" />
+                                ) : g.bonus_semanal > 0 ? fmt(g.bonus_semanal) : "—"}
+                              </td>
+                              <td className="py-3 px-2 font-mono text-foreground text-right text-base font-bold">{g.meta_semanal > 0 ? fmt(weekReal) : "—"}</td>
+                              {isEditing && ev ? (
+                                <>
+                                  <td className="py-2 px-1"><input type="number" step="0.01" value={ev.pct_start} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], pct_start: e.target.value}}))} className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center" /></td>
+                                  <td className="py-2 px-1"><input type="number" step="0.01" value={ev.pct_media} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], pct_media: e.target.value}}))} className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center" /></td>
+                                  <td className="py-2 px-1"><input type="number" step="0.01" value={ev.pct_top} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], pct_top: e.target.value}}))} className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center" /></td>
+                                  <td className="py-2 px-1"><input type="number" step="0.01" value={ev.pct_bonus} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], pct_bonus: e.target.value}}))} className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center" /></td>
+                                </>
+                              ) : (
+                                <>
+                                  <td className="py-3 px-2 font-mono text-center text-base text-muted-foreground">{fmtTier(comm?.pct_start, comm)}</td>
+                                  <td className="py-3 px-2 font-mono text-center text-base" style={{ color: 'hsl(45 80% 55%)' }}>{fmtTier(comm?.pct_media, comm)}</td>
+                                  <td className="py-3 px-2 font-mono text-center text-base text-accent">{fmtTier(comm?.pct_top, comm)}</td>
+                                  <td className="py-3 px-2 font-mono text-center text-base text-purple-500">{fmtTier(comm?.pct_bonus, comm)}</td>
+                                </>
+                              )}
+                              {isEditing && ev ? (
+                                <td className="py-2 px-1">
+                                  <div className="flex items-center gap-1 justify-center">
+                                    {(['thr_start', 'thr_media', 'thr_top', 'thr_bonus'] as const).map(k => (
+                                      <input key={k} type="number" step="0.01" value={(ev as any)[k]} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], [k]: e.target.value}}))} className="w-[50px] px-1 py-1 bg-secondary border border-border rounded text-[10px] text-center" />
+                                    ))}
+                                  </div>
+                                </td>
+                              ) : (
+                                <>
+                                  <td className="py-3 px-2 text-center text-xs">{thrSummary(comm)}</td>
+                                  <td className="py-3 px-2 text-center text-xs">{comm?.thr_mode === "valor" ? "R$" : "%"}</td>
+                                </>
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
-              </>
-            )}
+              </AnimatedCard>
+            </>
           </div>
-        </AnimatedPage>
+      </AnimatedPage>
     </div>
   );
 };
-
 export default MetasPage;

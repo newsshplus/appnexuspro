@@ -1,5 +1,7 @@
 # Plan: Fix Login and Update AI Models
 
+> **Status:** Preparando implementação
+
 The user reported issues with logging in and requested an update to the AI model list in the Admin panel to include new Groq/OpenRouter models. They also requested that the "Atualizar LLM" button correctly fetch and update these models.
 
 ## User Review Required

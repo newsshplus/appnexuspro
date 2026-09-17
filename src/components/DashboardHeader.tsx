@@ -113,9 +113,19 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
   const onRefresh = async () => {
     if (refreshing) return;
     setRefreshing(true);
+
+    // 1. Clear ALL persistent cache (IndexedDB + localStorage) before triggering sync
+    await clearAllCaches();
+
+    // 2. Invalidate all React Query caches
+    queryClient.invalidateQueries();
+    queryClient.removeQueries();
+
     const initial: JobLog[] = SYNC_JOBS.map((j) => ({ label: j.label, status: "pending" }));
     setLogs(initial);
     setLogOpen(true);
+    
+    // Start sync - this emits the global-data-refresh event directly to active hooks
     startSync("Iniciando atualização completa do sistema");
     // Kick off client-side sales sheet sync in parallel (WarRoomPage/RelatoriosPage listen).
     window.dispatchEvent(new CustomEvent("nexus:request-sales-sync"));
@@ -142,13 +152,6 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
       const completedAt = new Date().toISOString();
       setCacheString(AUTO_SYNC_LAST_COMPLETED_KEY, completedAt);
 
-      // 1. Clear ALL persistent cache (IndexedDB + localStorage)
-      await clearAllCaches();
-
-      // 2. Invalidate all React Query caches
-      queryClient.invalidateQueries();
-      queryClient.removeQueries();
-
       // 3. Force individual invalidation for critical dashboard queries
       queryClient.invalidateQueries({ queryKey: ["magento-orders"] });
       queryClient.invalidateQueries({ queryKey: ["seller-goals"] });
@@ -157,11 +160,13 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
       queryClient.invalidateQueries({ queryKey: ["commission-rates"] });
       queryClient.invalidateQueries({ queryKey: ["sales-orders"] });
 
-      // 4. Dispatch events to all pages
+      // 4. Dispatch events to all pages ensuring post-process updates
       window.dispatchEvent(new CustomEvent("nexus:system-sync-completed"));
       window.dispatchEvent(new CustomEvent("nexus:sales-cache-updated"));
       window.dispatchEvent(new CustomEvent("nexus:clear-all-caches"));
       window.dispatchEvent(new CustomEvent("nexus:force-refresh-all"));
+      window.dispatchEvent(new CustomEvent("global-data-refresh"));
+      
       // Ler estado final para toast (setLogs é assíncrono; usamos updater p/ ler último valor)
       setLogs((prev) => {
         const failed = prev.filter((l) => l.status === "error").length;

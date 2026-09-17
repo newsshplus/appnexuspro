@@ -6,8 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useState, useMemo } from "react";
-import { ArrowLeft, Package } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Package } from "lucide-react";
 
 
 async function fetchAll(table: string, columns: string) {
@@ -27,7 +26,6 @@ async function fetchAll(table: string, columns: string) {
 type StatusFilter = "all" | "active" | "inactive" | "imported";
 
 export default function ProductAnalysis() {
-  const navigate = useNavigate();
   const [margin, setMargin] = useState(30);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -158,14 +156,8 @@ export default function ProductAnalysis() {
   }, [rows, filtered]);
 
   return (
-    <div className="p-3 sm:p-6 lg:p-8 space-y-6">
-        <div className="flex justify-between items-center flex-wrap gap-3">
-          <div className="flex items-center gap-3">
-            <Button variant="outline" size="sm" onClick={() => navigate(-1)}>
-              <ArrowLeft className="w-4 h-4 mr-2" /> Voltar
-            </Button>
-            <h1 className="text-3xl font-bold">Análise de Produtos</h1>
-          </div>
+    <div className="space-y-6">
+        <div className="flex justify-end items-center flex-wrap gap-3">
           <div className="flex items-center gap-4 bg-card p-2 rounded-lg border shadow-sm">
             <label className="text-sm font-medium">Margem Padrão:</label>
             <Input type="number" className="w-20" value={margin} onChange={(e) => setMargin(Number(e.target.value))} />

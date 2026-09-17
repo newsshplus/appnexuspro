@@ -1,0 +1,216 @@
+/* global Deno */
+import { createClient } from "@supabase/supabase-js";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
+// Helper to extract custom attributes safely
+const extractAttr = (attrs: any[], code: string) => attrs?.find((a: any) => a.attribute_code === code)?.value || "";
+
+// Chunk array helper
+const chunkArray = (arr: any[], size: number) => 
+  Array.from({ length: Math.ceil(arr.length / size) }, (v, i) => arr.slice(i * size, i * size + size));
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") {
+    return new Response(null, { headers: corsHeaders });
+  }
+
+  try {
+    const body = await req.json();
+    const { action } = body;
+
+    const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+    const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+    const supabase = createClient(supabaseUrl, supabaseKey);
+
+    const { data: settings } = await supabase.from("system_settings").select("key,value");
+    const groqKey = settings?.find((s: any) => s.key === "groq_api_key")?.value;
+    let magentoUrl = settings?.find((s: any) => s.key === "magento_url")?.value || "";
+    const magentoToken = settings?.find((s: any) => s.key === "magento_access_token")?.value;
+
+    if (magentoUrl.endsWith("/")) magentoUrl = magentoUrl.slice(0, -1);
+
+    if (!magentoUrl || !magentoToken) {
+      throw new Error("Credenciais do Magento não estão configuradas (magento_url ou magento_access_token).");
+    }
+
+    const mHeaders = { 
+      "Authorization": `Bearer ${magentoToken}`, 
+      "Content-Type": "application/json" 
+    };
+
+    // ACTION 1: LIST STORE VIEWS
+    if (action === "list-store-views") {
+      const res = await fetch(`${magentoUrl}/rest/V1/store/storeViews`, { headers: mHeaders });
+      if (!res.ok) throw new Error("Falha ao buscar store views do Magento");
+      const data = await res.json();
+      return new Response(JSON.stringify(data), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    // ACTION 2: UPDATE PRODUCT SEO
+    if (action === "update-product-seo") {
+      const { productId, storeViewCode, name, short_description, description, meta_description, weight, dimensions } = body;
+      if (!productId || !storeViewCode) throw new Error("Faltam parâmetros productId ou storeViewCode");
+
+      const custom_attributes = [
+        { attribute_code: "short_description", value: short_description || "" },
+        { attribute_code: "description", value: description || "" },
+        { attribute_code: "meta_description", value: meta_description || "" }
+      ];
+
+      if (dimensions) {
+        const compMatch = String(dimensions).match(/Comp:\s*([\d.,]+)/i);
+        const largMatch = String(dimensions).match(/Larg:\s*([\d.,]+)/i);
+        const altMatch = String(dimensions).match(/Alt:\s*([\d.,]+)/i);
+        
+        if (compMatch && compMatch[1]) custom_attributes.push({ attribute_code: "ts_dimensions_length", value: compMatch[1] });
+        if (largMatch && largMatch[1]) custom_attributes.push({ attribute_code: "ts_dimensions_width", value: largMatch[1] });
+        if (altMatch && altMatch[1]) custom_attributes.push({ attribute_code: "ts_dimensions_height", value: altMatch[1] });
+      }
+
+      const payload = {
+        product: {
+          name: name,
+          weight: weight ? Number(weight) : undefined,
+          custom_attributes: custom_attributes
+        }
+      };
+
+      const res = await fetch(`${magentoUrl}/rest/${storeViewCode}/V1/products/${encodeURIComponent(productId)}`, {
+        method: "PUT",
+        headers: mHeaders,
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`Falha ao atualizar no Magento: ${errText}`);
+      }
+
+      const data = await res.json();
+      return new Response(JSON.stringify(data), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    // ACTION 3: AUDIT RANDOM OR BY SKU
+    if (action === "random-audit" || action === "sku-audit") {
+      let items = [];
+      
+      if (action === "random-audit") {
+        // Random page between 1 and 20, pageSize 25
+        const page = Math.floor(Math.random() * 20) + 1;
+        const res = await fetch(`${magentoUrl}/rest/V1/products?searchCriteria[pageSize]=25&searchCriteria[currentPage]=${page}`, { headers: mHeaders });
+        if (res.ok) {
+          const data = await res.json();
+          items = data.items || [];
+        }
+      } else {
+        // Specific SKUs
+        const skus = (body.skus || []).slice(0, 10).map((s: string) => s.trim()).filter(Boolean).join(',');
+        if (!skus) throw new Error("Nenhum SKU válido fornecido");
+        
+        const res = await fetch(`${magentoUrl}/rest/V1/products?searchCriteria[filter_groups][0][filters][0][field]=sku&searchCriteria[filter_groups][0][filters][0][value]=${skus}&searchCriteria[filter_groups][0][filters][0][condition_type]=in`, { headers: mHeaders });
+        if (res.ok) {
+          const data = await res.json();
+          items = data.items || [];
+        }
+      }
+
+      if (items.length === 0) {
+        return new Response(JSON.stringify({ products: [] }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+
+      const processProduct = async (p: any) => {
+        const sku = p.sku;
+        const name = p.name || "";
+        const shortDesc = extractAttr(p.custom_attributes, "short_description");
+        const desc = extractAttr(p.custom_attributes, "description");
+        const metaDesc = extractAttr(p.custom_attributes, "meta_description");
+        const weight = p.weight || extractAttr(p.custom_attributes, "weight") || "";
+        const l = extractAttr(p.custom_attributes, "ts_dimensions_length");
+        const w = extractAttr(p.custom_attributes, "ts_dimensions_width");
+        const h = extractAttr(p.custom_attributes, "ts_dimensions_height");
+        const dims = `Comp: ${l || '-'}, Larg: ${w || '-'}, Alt: ${h || '-'}, Peso: ${weight || '-'}`;
+
+        let suggested = {
+            suggested_name: name,
+            suggested_short_description: shortDesc,
+            suggested_description: desc,
+            suggested_meta_description: metaDesc,
+            seo_score: 50,
+            seo_diagnosis: "Análise pendente / Falha na IA"
+        };
+
+        if (groqKey) {
+          const prompt = `Você é um Arquiteto Sênior de SEO para E-commerce. 
+Produto: SKU ${sku} - ${name}
+Desc Curta: ${shortDesc}
+Desc Longa: ${desc}
+Meta Desc: ${metaDesc}
+Medidas Correios/Físicas: ${dims}
+
+REGRAS DE OTIMIZAÇÃO:
+1. Melhore o Título (name) com foco em cauda longa e intenção de compra.
+2. Melhore a Descrição Curta com bullet points em HTML (<ul><li>).
+3. Melhore a Descrição Longa com tags semânticas (<p>, <h2>, <strong>).
+4. Se a Descrição Longa atual NÃO mencionar claramente o peso e as medidas reais (Comp/Larg/Alt), você DEVE incluir OBRIGATORIAMENTE essas medidas na nova descrição gerada.
+5. Gere uma Meta Description de até 155 caracteres focada em conversão e CTR.
+
+Retorne APENAS um JSON válido no exato formato abaixo (sem markdown adicional, apenas JSON):
+{
+  "suggested_name": "novo título otimizado",
+  "suggested_short_description": "nova desc curta html",
+  "suggested_description": "nova desc longa html contendo as medidas caso faltem",
+  "suggested_meta_description": "nova meta desc",
+  "seo_score": 95,
+  "seo_diagnosis": "breve diagnóstico de 1 ou 2 frases sobre o que foi feito"
+}`;
+
+          try {
+            const gRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+              method: "POST",
+              headers: { "Authorization": `Bearer ${groqKey}`, "Content-Type": "application/json" },
+              body: JSON.stringify({
+                model: "llama-3.1-8b-instant",
+                messages: [{ role: "user", content: prompt }],
+                response_format: { type: "json_object" },
+                temperature: 0.6
+              })
+            });
+
+            if (gRes.ok) {
+              const gData = await gRes.json();
+              const parsed = JSON.parse(gData.choices[0].message.content);
+              suggested = { ...suggested, ...parsed };
+            }
+          } catch (e) {
+            console.error("Groq error for sku", sku, e);
+          }
+        }
+
+        return {
+          sku,
+          original: { name, short_description: shortDesc, description: desc, meta_description: metaDesc, dimensions: dims, weight },
+          suggested
+        };
+      };
+
+      const results = [];
+      // Batch process 5 at a time to avoid rate limits / timeouts
+      const chunks = chunkArray(items, 5);
+      for (const chunk of chunks) {
+        const chunkResults = await Promise.all(chunk.map(processProduct));
+        results.push(...chunkResults);
+      }
+
+      return new Response(JSON.stringify({ products: results }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    throw new Error("Action desconhecida: " + action);
+
+  } catch (error: any) {
+    return new Response(JSON.stringify({ error: error.message }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+  }
+});

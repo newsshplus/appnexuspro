@@ -112,6 +112,39 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
           tracking: data.tracking || null,
           source: data.source || null,
         });
+        
+        setMagento(prev => {
+          if (prev) return prev;
+          return {
+            id: data.entity_id || "temp",
+            increment_id: incrementId,
+            magento_order_id: data.entity_id || incrementId,
+            customer_name: data.customer_firstname ? `${data.customer_firstname} ${data.customer_lastname || ''}` : undefined,
+            customer_email: data.customer_email,
+            status: data.status || "Tempo Real",
+            order_date: data.created_at || new Date().toISOString(),
+            total_amount: data.totals?.grand_total || 0,
+            coupon_code: data.totals?.coupon_code,
+            payment_method: data.payment?.method,
+            subtotal: data.totals?.subtotal,
+            tax_amount: data.totals?.tax_amount,
+            shipping_amount: data.totals?.shipping_amount,
+            discount_amount: data.totals?.discount_amount,
+          } as MagentoOrder;
+        });
+
+        if (data.items && Array.isArray(data.items)) {
+          setItems((prev) => {
+            if (prev.length > 0) return prev;
+            return data.items.map((i: any) => ({
+              sku: i.sku,
+              name: i.name,
+              qty_ordered: i.qty_ordered,
+              price: i.price,
+              row_total: i.row_total
+            }));
+          });
+        }
       }
     } catch (e) {
       console.warn("[sale-detail] fetchMagento:", e);
@@ -282,21 +315,12 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
           </DialogTitle>
         </DialogHeader>
 
-        {magentoNotes.customer_note && (
-          <div className="mb-3 rounded-md border border-yellow-500/40 bg-yellow-500/10 px-3 py-2">
-            <p className="text-[9px] font-mono uppercase text-yellow-700 dark:text-yellow-400 mb-1">💬 Comentário do Pedido</p>
-            <p className="text-sm text-foreground whitespace-pre-wrap font-medium">{magentoNotes.customer_note}</p>
-          </div>
-        )}
-
-
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 border-b border-border pb-3 mb-3">
           <Field
             label="Cliente"
             icon={User}
             value={
-              (sale.nome_cliente ? `${sale.nome_cliente} (cód. ${sale.cliente})` : sale.cliente) +
-              (magentoNotes.customer_note ? ` — 💬 ${magentoNotes.customer_note}` : "")
+              (sale.nome_cliente ? `${sale.nome_cliente} (cód. ${sale.cliente})` : sale.cliente)
             }
           />
           <Field label="Vendedora" icon={User} value={sale.vendedora} />
@@ -341,7 +365,7 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
         )}
 
         <div className="border-t border-border pt-3">
-          <p className="text-xs font-mono uppercase tracking-wider text-muted-foreground mb-2 flex items-center gap-1.5">
+          <p className="text-xs font-mono uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-1.5">
             <Package className="w-3 h-3" /> Dados do Magento
           </p>
           {loading ? (
@@ -350,6 +374,25 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
             </div>
           ) : magento ? (
             <>
+              {/* Cupom em Destaque */}
+              {(magentoNotes.totals?.coupon_code || magento.coupon_code) && (
+                <div className="mb-4 p-3 rounded-lg bg-green-500/10 border border-green-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-1.5 bg-green-500/20 rounded-md">
+                      <Tag className="w-5 h-5 text-green-600 dark:text-green-400" />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-mono uppercase text-green-700 dark:text-green-400 font-bold">Cupom Aplicado</p>
+                      <p className="text-sm font-semibold text-foreground tracking-tight">{magentoNotes.totals?.coupon_code || magento.coupon_code}</p>
+                    </div>
+                  </div>
+                  <div className="sm:text-right">
+                     <p className="text-[10px] font-mono uppercase text-green-700 dark:text-green-400">Desconto Total</p>
+                     <p className="text-sm font-bold text-green-600 dark:text-green-400">{brl(magentoNotes.totals?.discount_amount ?? magento.discount_amount ?? 0)}</p>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 mb-3">
                 <Field label="Increment ID" value={magento.increment_id} />
                 <Field label="Order ID" value={magento.magento_order_id} />
@@ -358,48 +401,67 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
                 <Field label="Status Magento" value={magento.status} />
                 <Field label="Data Pedido" value={new Date(magento.order_date).toLocaleString("pt-BR")} />
                 <Field label="Método Pagamento" icon={CreditCard} value={magento.payment_method} />
-                <Field label="Cupom" icon={Tag} value={magentoNotes.totals?.coupon_code || magento.coupon_code} />
-                <Field label="Comentário/Obs" icon={MessageSquare} value={magentoNotes.customer_note || (magento as any).customer_note} />
                 <Field label="Canal / Plataforma" value={[magento.canal, magento.source_platform].filter(Boolean).join(" · ")} />
                 <Field label="Subtotal" icon={DollarSign} value={brl(magentoNotes.totals?.subtotal ?? magento.subtotal)} />
                 <Field label="Impostos" value={brl(magentoNotes.totals?.tax_amount ?? magento.tax_amount)} />
                 <Field label="Frete Magento" icon={Truck} value={brl(magentoNotes.totals?.shipping_amount ?? magento.shipping_amount)} />
-                <Field label={magentoNotes.totals?.discount_description ? `Desconto (${magentoNotes.totals.discount_description})` : "Desconto"} value={(magentoNotes.totals?.discount_amount ?? magento.discount_amount) ? brl(magentoNotes.totals?.discount_amount ?? magento.discount_amount) : undefined} />
                 <Field label="Total Magento" value={brl(magentoNotes.totals?.grand_total ?? magento.total_amount)} />
               </div>
 
+              {/* Observações e Histórico de Status */}
               {(magentoNotes.customer_note || magentoNotes.comments.length > 0) && (
-                <div className="mb-3 p-3 rounded-md bg-accent/10 border border-accent/30">
-                  <p className="text-[10px] font-mono uppercase text-muted-foreground mb-2 flex items-center gap-1.5">
-                    <MessageSquare className="w-3 h-3" /> Comentários do Pedido (Magento)
-                  </p>
-                  {magentoNotes.customer_note && (
-                    <div className="mb-2 pb-2 border-b border-border/60">
-                      <p className="text-[9px] font-mono uppercase text-muted-foreground mb-1">Observação do Cliente</p>
-                      <p className="text-xs text-foreground whitespace-pre-wrap">{magentoNotes.customer_note}</p>
+                <div className="mt-5 mb-4">
+                  <h4 className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-1.5 border-b border-border pb-2">
+                    <MessageSquare className="w-3.5 h-3.5" /> Observações e Histórico (Magento)
+                  </h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Mensagem do Cliente */}
+                    {magentoNotes.customer_note ? (
+                      <div className="p-3 rounded-md bg-yellow-500/10 border border-yellow-500/30 flex flex-col h-full">
+                        <p className="text-[10px] font-mono uppercase text-yellow-700 dark:text-yellow-400 mb-2 font-bold flex items-center gap-1.5">
+                          <User className="w-3.5 h-3.5" /> Observação do Cliente
+                        </p>
+                        <div className="flex-1 text-sm text-foreground whitespace-pre-wrap italic opacity-90">
+                          "{magentoNotes.customer_note}"
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-3 rounded-md bg-muted/30 border border-border flex items-center justify-center text-muted-foreground text-xs italic">
+                        Sem observação do cliente.
+                      </div>
+                    )}
+                    
+                    {/* Histórico de Status */}
+                    <div className="p-3 rounded-md bg-accent/5 border border-accent/20 flex flex-col h-full max-h-56 overflow-y-auto">
+                      <p className="text-[10px] font-mono uppercase text-accent mb-3 font-bold flex items-center gap-1.5">
+                        <History className="w-3.5 h-3.5" /> Histórico de Status
+                      </p>
+                      {magentoNotes.comments.length > 0 ? (
+                        <div className="space-y-3.5 relative before:absolute before:inset-0 before:ml-[5px] before:-translate-x-px before:h-full before:w-[2px] before:bg-gradient-to-b before:from-transparent before:via-accent/30 before:to-transparent">
+                          {magentoNotes.comments.map((c, i) => (
+                            <div key={i} className="relative flex items-start gap-3 text-xs">
+                              <div className="w-3 h-3 mt-1 rounded-full bg-background border-[2px] border-accent shrink-0 z-10 shadow-sm" />
+                              <div className="flex-1 pb-3 border-b border-border/40 last:border-0 last:pb-0">
+                                <div className="flex items-center flex-wrap gap-1.5 mb-1 text-[10px]">
+                                  {c.created_at && <span className="font-mono font-medium text-muted-foreground">{new Date(c.created_at).toLocaleString("pt-BR")}</span>}
+                                  {c.status && <span className="px-1.5 py-0.5 rounded-sm bg-accent/20 text-accent font-semibold">{c.status}</span>}
+                                  {c.is_visible_on_front && <span className="px-1.5 py-0.5 rounded-sm bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 shadow-sm" title="Visível ao cliente">Visível</span>}
+                                </div>
+                                {c.comment && <p className="text-foreground whitespace-pre-wrap mt-1 leading-relaxed">{c.comment}</p>}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-muted-foreground italic text-center py-4 flex-1 flex items-center justify-center">Sem histórico de atualizações.</p>
+                      )}
                     </div>
-                  )}
-                  {magentoNotes.comments.length > 0 && (
-                    <ul className="space-y-1.5">
-                      {magentoNotes.comments.map((c, i) => (
-                        <li key={i} className="text-xs border-l-2 border-accent/50 pl-2">
-                          <div className="flex items-center gap-2 text-[9px] font-mono text-muted-foreground">
-                            {c.created_at && <span>{new Date(c.created_at).toLocaleString("pt-BR")}</span>}
-                            {c.status && <span className="px-1.5 py-0.5 rounded bg-secondary/60">{c.status}</span>}
-                            {c.is_visible_on_front && <span className="text-accent">visível ao cliente</span>}
-                          </div>
-                          <p className="text-foreground whitespace-pre-wrap">{c.comment}</p>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  </div>
                 </div>
               )}
 
-
-
               {items.length > 0 && (
-                <div className="overflow-x-auto border border-border rounded-md">
+                <div className="overflow-x-auto border border-border rounded-md mt-4">
                   <table className="w-full text-xs">
                     <thead className="bg-secondary/40">
                       <tr>
@@ -428,9 +490,6 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
               {/* Enriquecimento: Pagamento, Frete, Rastreio, Cupom */}
               {magento && (
                 <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-lg bg-muted/30 border border-border/50">
-                  <Field label="Cupom" icon={Tag} value={magentoNotes.totals?.coupon_code || magento.coupon_code} />
-                  <Field label="Desconto" icon={DollarSign} value={magentoNotes.totals?.discount_amount ? brl(magentoNotes.totals.discount_amount) : brl(magento.discount_amount || 0)} />
-                  <Field label="Frete" icon={Truck} value={magentoNotes.totals?.shipping_amount ? brl(magentoNotes.totals.shipping_amount) : brl(magento.shipping_amount)} />
                   <Field label="Pagamento" icon={CreditCard} value={magentoNotes.payment?.title || magento.payment_method} />
                   <Field label="Método" value={magentoNotes.payment?.method} />
                   <Field label="Meio" value={magentoNotes.payment?.po_number ? `PIX/Boleto (${magentoNotes.payment.po_number})` : magentoNotes.payment?.cc_type ? `Cartão ${magentoNotes.payment.cc_type} •••• ${magentoNotes.payment.last_four}` : undefined} />

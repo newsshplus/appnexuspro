@@ -154,7 +154,9 @@ export function CatalogAI() {
     setBulkProgress({ current: 0, total: targets.length });
 
     for (let i = 0; i < targets.length; i++) {
-      const sku = targets[i].sku;
+      const sku = targets[i]?.sku;
+      if (!sku) continue;
+      
       setProducts((prev) => prev.map((p) => (p.sku === sku ? { ...p, aiStatus: "generating" } : p)));
       addLog(sku, "generating", "Gerando conteúdo com IA...");
       try {
@@ -344,31 +346,88 @@ export function CatalogAI() {
       </CardContent>
 
       <Dialog open={showPreview} onOpenChange={setShowPreview}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Preview IA: {previewData?.product.name}</DialogTitle>
-            <DialogDescription>SKU: {previewData?.product.sku}</DialogDescription>
+        <DialogContent className="max-w-5xl max-h-[90vh] overflow-hidden flex flex-col">
+          <DialogHeader className="shrink-0">
+            <DialogTitle className="flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-primary" /> 
+              Preview de Otimização: {previewData?.product.name}
+            </DialogTitle>
+            <DialogDescription>
+              SKU: <span className="font-mono text-foreground">{previewData?.product.sku}</span> — Compare a versão atual do Magento com a sugestão gerada pela IA.
+            </DialogDescription>
           </DialogHeader>
-          {previewData && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="space-y-3 md:border-r md:pr-6 border-border/50 text-sm">
-                <h4 className="font-semibold text-muted-foreground">ORIGINAL</h4>
-                <div><span className="font-medium">Nome:</span> <p className="text-muted-foreground">{previewData.product.name}</p></div>
-                <div><span className="font-medium">Meta Title:</span> <p className="text-muted-foreground truncate">{previewData.product.meta_title || "—"}</p></div>
-                <div><span className="font-medium">Meta Desc:</span> <p className="text-muted-foreground line-clamp-2">{previewData.product.meta_description || "—"}</p></div>
-                <div><span className="font-medium">Descrição:</span> <div className="text-muted-foreground max-h-60 overflow-y-auto whitespace-pre-wrap">{previewData.product.description || "—"}</div></div>
+          
+          <div className="flex-1 overflow-y-auto py-2">
+            {previewData && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Original */}
+                <Card className="bg-muted/30 border-muted flex flex-col h-full">
+                  <CardHeader className="pb-3 border-b bg-muted/20">
+                    <CardTitle className="text-sm font-semibold flex items-center gap-2 text-muted-foreground">
+                      <Eye className="w-4 h-4" />
+                      Texto Original (Magento)
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4 pt-4 text-sm flex-1">
+                    <div>
+                      <span className="font-semibold text-xs uppercase tracking-wider text-muted-foreground block mb-1">Título</span>
+                      <p className="leading-snug">{previewData.product.name}</p>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-xs uppercase tracking-wider text-muted-foreground block mb-1">Meta Title</span>
+                      <p className="font-mono text-xs p-2 bg-background rounded border">{previewData.product.meta_title || "—"}</p>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-xs uppercase tracking-wider text-muted-foreground block mb-1">Meta Descrição</span>
+                      <p className="p-2 bg-background rounded border leading-snug">{previewData.product.meta_description || "—"}</p>
+                    </div>
+                    <div className="flex flex-col flex-1">
+                      <span className="font-semibold text-xs uppercase tracking-wider text-muted-foreground block mb-1">Descrição Curta / Detalhada</span>
+                      <div className="flex-1 p-3 bg-background rounded border whitespace-pre-wrap text-muted-foreground/80 leading-relaxed overflow-x-hidden">
+                        {previewData.product.description || "—"}
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* Sugestão IA */}
+                <Card className="border-primary/40 bg-primary/5 shadow-sm shadow-primary/10 flex flex-col h-full ring-1 ring-primary/20">
+                  <CardHeader className="pb-3 border-b border-primary/20 bg-primary/10">
+                    <CardTitle className="text-sm font-bold flex items-center gap-2 text-primary">
+                      <Sparkles className="w-4 h-4" />
+                      Sugestão Otimizada com IA
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4 pt-4 text-sm flex-1">
+                    <div>
+                      <span className="font-semibold text-xs uppercase tracking-wider text-primary/70 block mb-1">Título Aprimorado</span>
+                      <p className="leading-snug font-medium text-foreground">{previewData.generated.name}</p>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-xs uppercase tracking-wider text-primary/70 block mb-1">Meta Title Focado em SEO</span>
+                      <p className="font-mono text-xs font-semibold p-2 bg-background/50 rounded border border-primary/20 text-primary">
+                        {previewData.generated.meta_title}
+                    </p>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-xs uppercase tracking-wider text-primary/70 block mb-1">Meta Descrição (Alta Conversão)</span>
+                      <p className="font-medium text-foreground/90 p-2 bg-background/50 rounded border border-primary/20 leading-snug">
+                        {previewData.generated.meta_description}
+                      </p>
+                    </div>
+                    <div className="flex flex-col flex-1">
+                      <span className="font-semibold text-xs uppercase tracking-wider text-primary/70 block mb-1">Descrição Detalhada Persuasiva</span>
+                      <div className="flex-1 p-3 bg-background/50 rounded border border-primary/20 whitespace-pre-wrap text-foreground/90 leading-relaxed overflow-x-hidden">
+                        {previewData.generated.description}
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
               </div>
-              <div className="space-y-3 text-sm">
-                <h4 className="font-semibold text-primary">GERADO PELA IA</h4>
-                <div><span className="font-medium">Nome:</span> <p className="font-semibold">{previewData.generated.name}</p></div>
-                <div><span className="font-medium">Meta Title:</span> <p className="font-mono">{previewData.generated.meta_title}</p></div>
-                <div><span className="font-medium">Meta Desc:</span> <p className="line-clamp-2">{previewData.generated.meta_description}</p></div>
-                <div><span className="font-medium">Descrição:</span> <div className="max-h-60 overflow-y-auto whitespace-pre-wrap">{previewData.generated.description}</div></div>
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowPreview(false)}>Fechar</Button>
+            )}
+          </div>
+          <DialogFooter className="shrink-0 pt-4 mt-2 border-t">
+            <Button variant="outline" onClick={() => setShowPreview(false)}>Fechar Preview</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

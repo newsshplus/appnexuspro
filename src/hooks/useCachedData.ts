@@ -128,6 +128,18 @@ export function useCachedData<T>(
     refreshRef.current = refresh;
   });
 
+  useEffect(() => {
+    const handleGlobalRefresh = () => {
+      refreshRef.current(true, true);
+    };
+    window.addEventListener("global-data-refresh", handleGlobalRefresh);
+    window.addEventListener("nexus:force-refresh-all", handleGlobalRefresh);
+    return () => {
+      window.removeEventListener("global-data-refresh", handleGlobalRefresh);
+      window.removeEventListener("nexus:force-refresh-all", handleGlobalRefresh);
+    };
+  }, []);
+
   return {
     data,
     loading,

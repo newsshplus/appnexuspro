@@ -1,4 +1,4 @@
-project_id = "xbrvrhfluzpslhnebbqv"
+project_id = "gonjjnkolsqudazdnqvz"
 
 [functions.analyze-sales]
 verify_jwt = false

@@ -1,5 +1,4 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -58,7 +57,7 @@ async function executeLLMTask(
   // Adiciona o modelo selecionado pelo cliente no topo se for Groq
   if (clientModel?.startsWith("groq/") && groqKey) {
     const mId = clientModel.replace("groq/", "");
-    if (!modelsToTry.find(m => m.model_id === mId)) {
+    if (!modelsToTry.find((m: any) => m.model_id === mId)) {
       modelsToTry.unshift({ model_id: mId, provider: 'groq' });
     }
   }
@@ -95,7 +94,19 @@ async function executeLLMTask(
     }
   }
 
-  // Final Fallback
+  // Final Fallback: usa Groq se não houver chave Lovable configurada
+  if (!LOVABLE_API_KEY && groqKey) {
+    return fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${groqKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: (clientModel?.startsWith("groq/") ? clientModel.replace("groq/", "") : "llama-3.3-70b-versatile"),
+        messages,
+        max_tokens: 5000,
+      }),
+    });
+  }
+
   return fetch(LOVABLE_GATEWAY_URL, {
     method: "POST",
     headers: { "Authorization": `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
@@ -104,13 +115,13 @@ async function executeLLMTask(
 }
 
 
-serve(async (req) => {
+Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
   try {
-    if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
+    
 
     const body = await req.json();
     const {
@@ -141,6 +152,10 @@ serve(async (req) => {
     const { data: settingsData } = await supabase.from("system_settings").select("key, value").in("key", ["ai_model", "score_ai_model", "groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key"]);
     const s: Record<string, string> = {};
     (settingsData || []).forEach((r: any) => { s[r.key] = r.value; });
+
+    if (!LOVABLE_API_KEY && !s.groq_api_key) {
+      throw new Error("Nenhuma IA configurada: cadastre a chave da Groq em Configurações.");
+    }
 
     const { data: promptData, error: promptError } = await supabase.from("system_settings").select("value").eq("key", "prompt_credit_analysis").maybeSingle();
     if (promptError) console.warn("Failed to fetch custom credit analysis prompt:", promptError.message);
@@ -384,7 +399,6 @@ A resposta deve seguir EXATAMENTE esta estrutura em Markdown, sendo altamente es
 
 
     if (!response.ok) {
-
       const errText = await response.text();
       // Handle billing/credit errors gracefully
       if (response.status === 402) {
@@ -413,8 +427,13 @@ A resposta deve seguir EXATAMENTE esta estrutura em Markdown, sendo altamente es
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : "Unknown error";
     console.error("Credit score analysis error:", msg);
-    return new Response(JSON.stringify({ error: msg }), {
-      status: 500,
+    
+    // Retorna status 200 para evitar que o frontend quebre recebendo falha na Edge Function, exibindo erro gracioso no markdown.
+    return new Response(JSON.stringify({ 
+      analysis: `⚠️ **Falha na Análise de IA**\n\nNão foi possível processar a avaliação no momento.\n\n**Detalhe Técnico:** ${msg}`,
+      error: msg 
+    }), {
+      status: 200,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }

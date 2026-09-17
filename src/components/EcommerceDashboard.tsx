@@ -30,7 +30,9 @@ import {
   Zap,
   LayoutGrid,
   CreditCard,
-  Monitor
+  Monitor,
+  MessageCircle,
+  Undo2
 } from "lucide-react";
 import {
   AreaChart, Area, BarChart, Bar, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell, LineChart, Line, Legend
@@ -52,7 +54,6 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
   const [searchTerms, setSearchTerms] = useState<any[]>([]);
   
   const [productReports, setProductReports] = useState<any[]>([]);
-  // couponsUsage removido: agregação centralizada em useCouponPerformance (hooks/useCouponPerformance)
   const [loading, setLoading] = useState(true);
   
   const [filterYear, setFilterYear] = useState(new Date().getFullYear());
@@ -62,6 +63,13 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
   const [cartMinTotal, setCartMinTotal] = useState<string>("");
   const [cartMaxTotal, setCartMaxTotal] = useState<string>("");
   const [skuFilter, setSkuFilter] = useState("");
+
+  // New metric states
+  const [recoveredCartsCount, setRecoveredCartsCount] = useState(0);
+  const [recoveredCartsValue, setRecoveredCartsValue] = useState(0);
+  const [whatsappProposalsCount, setWhatsappProposalsCount] = useState(0);
+  const [pdvTotalSales, setPdvTotalSales] = useState(0);
+  const [pdvDiscountTotal, setPdvDiscountTotal] = useState(0);
 
   const fetchDashboardData = async () => {
     setLoading(true);
@@ -78,18 +86,62 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
         endDateStr = `${filterYear}-${month}-${day}`;
       }
 
-      const [ordersRes, forecastsRes, searchRes, prodRes] = await Promise.all([
+      const [ordersRes, forecastsRes, searchRes, prodRes, salesRes, recoveredRes, whatsappRes, pdvRes, discountRes] = await Promise.all([
         supabase.from("magento_orders").select("*").gte("order_date", `${startDateStr}T00:00:00`).lte("order_date", `${endDateStr}T23:59:59`).order("order_date", { ascending: false }),
         supabase.from("ecommerce_ai_forecasts").select("*"),
         supabase.from("magento_search_terms").select("*").gte("report_date", startDateStr).lte("report_date", endDateStr).order("uses_count", { ascending: false }).limit(20),
         supabase.from("magento_product_reports").select("*").gte("report_date", startDateStr).lte("report_date", endDateStr),
+        supabase.from("sales_orders").select("*").gte("data_pedido", startDateStr).lte("data_pedido", endDateStr),
+        // Recovered carts
+        supabase.from("abandoned_carts").select("id, recovered_value, recovered_at").eq("recovery_status", "recovered").gte("recovered_at", `${startDateStr}T00:00:00`).lte("recovered_at", `${endDateStr}T23:59:59`),
+        // WhatsApp proposals sent
+        supabase.from("whatsapp_messages").select("id").eq("direction", "outbound").eq("context_type", "abandoned_cart").gte("created_at", `${startDateStr}T00:00:00`).lte("created_at", `${endDateStr}T23:59:59`),
+        // PDV orders total
+        supabase.from("pdv_pedidos_assistidos").select("id, valor_total, status").gte("created_at", `${startDateStr}T00:00:00`).lte("created_at", `${endDateStr}T23:59:59`),
+        // PDV discount authorizations
+        supabase.from("pdv_discount_authorizations").select("id, original_price, discounted_price, status").eq("status", "approved").gte("created_at", `${startDateStr}T00:00:00`).lte("created_at", `${endDateStr}T23:59:59`),
       ]);
 
-      if (ordersRes.data) setOrders(ordersRes.data);
+      if (ordersRes.data) {
+        let combined = [...ordersRes.data];
+        if (salesRes.data) {
+          const sheetsSales = salesRes.data.filter(s => 
+            String(s.numero_pedido).startsWith("SHEET-") || 
+            String(s.canal).toLowerCase().includes("sheet") ||
+            String(s.categoria).toLowerCase().includes("planilha")
+          ).map(s => ({
+            id: s.id,
+            increment_id: s.numero_pedido,
+            customer_name: s.cliente || "Cliente Sheets",
+            total_amount: s.valor_total || s.valor_sem_frete || 0,
+            status: s.status || "complete",
+            order_date: s.data_pedido,
+            source_platform: "Google Sheets",
+            payment_method: s.forma_pagto || "N/A"
+          }));
+          combined = [...combined, ...sheetsSales].sort((a,b) => new Date(b.order_date).getTime() - new Date(a.order_date).getTime());
+        }
+        setOrders(combined);
+      }
+      
       if (forecastsRes.data) setForecasts(forecastsRes.data);
       if (searchRes.data) setSearchTerms(searchRes.data);
-
       if (prodRes.data) setProductReports(prodRes.data);
+
+      // Set recovered carts metrics
+      const recoveredData = recoveredRes.data || [];
+      setRecoveredCartsCount(recoveredData.length);
+      setRecoveredCartsValue(recoveredData.reduce((acc, c) => acc + Number(c.recovered_value || 0), 0));
+
+      // Set WhatsApp proposals count
+      setWhatsappProposalsCount((whatsappRes.data || []).length);
+
+      // Set PDV metrics
+      const pdvData = pdvRes.data || [];
+      setPdvTotalSales(pdvData.reduce((acc, p) => acc + Number(p.valor_total || 0), 0));
+
+      const discountData = discountRes.data || [];
+      setPdvDiscountTotal(discountData.reduce((acc, d) => acc + (Number(d.original_price || 0) - Number(d.discounted_price || 0)), 0));
     } catch (err: any) {
       toast({ title: "Erro ao carregar dados", description: err.message, variant: "destructive" });
     } finally {
@@ -111,13 +163,11 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
       const lastDay = new Date(filterYear, filterMonth + 1, 0).getDate();
       const endDate = `${filterYear}-${monthStr}-${String(lastDay).padStart(2, '0')}`;
 
-      // 1. Sincroniza catálogo/estoque
       const { data: catData, error: catError } = await supabase.functions.invoke("magento-products", {
         body: { fetchAll: true, pageSize: 1000 }
       });
       if (catError) throw catError;
 
-      // 2. Sincroniza pedidos e carrinhos do período selecionado
       const { data, error } = await supabase.functions.invoke("magento-sync", {
         body: { 
           startDate,
@@ -147,7 +197,6 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
   const runAiAnalysis = async () => {
     setAnalyzing(true);
     try {
-      // Get inventory from health component (simplification for this draft)
       const { data: { session } } = await supabase.auth.getSession();
       const healthData = await supabase.functions.invoke("magento-products", {
         body: { page: 1, pageSize: 100 },
@@ -164,7 +213,6 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
 
       if (error) throw error;
       
-      // Upsert forecasts to DB
       if (data.forecasts) {
         for (const f of data.forecasts) {
           await supabase.from("ecommerce_ai_forecasts").upsert(f, { onConflict: 'sku' });
@@ -183,7 +231,6 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
   const totalSales = useMemo(() => orders.reduce((acc, o) => acc + Number(o.total_amount), 0), [orders]);
   const avgOrderValue = useMemo(() => orders.length > 0 ? totalSales / orders.length : 0, [orders, totalSales]);
 
-  // Chart data
   const salesChartData = useMemo(() => {
     const daily: Record<string, number> = {};
     orders.forEach(o => {
@@ -243,6 +290,75 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
         </div>
       </div>
 
+      {/* New Metric Cards Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card className="border-emerald-500/20">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-lg bg-emerald-500/10">
+                <Undo2 className="w-5 h-5 text-emerald-500" />
+              </div>
+              <div>
+                <p className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Carrinhos Recuperados</p>
+                <p className="text-xl font-bold font-mono text-emerald-500">{recoveredCartsCount}</p>
+                <p className="text-[10px] text-muted-foreground">
+                  {recoveredCartsValue.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} recuperados
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-blue-500/20">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-lg bg-blue-500/10">
+                <MessageCircle className="w-5 h-5 text-blue-500" />
+              </div>
+              <div>
+                <p className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Propostas WhatsApp</p>
+                <p className="text-xl font-bold font-mono text-blue-500">{whatsappProposalsCount}</p>
+                <p className="text-[10px] text-muted-foreground">mensagens de recuperação enviadas</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-primary/20">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-lg bg-primary/10">
+                <DollarSign className="w-5 h-5 text-primary" />
+              </div>
+              <div>
+                <p className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Vendas PDV</p>
+                <p className="text-xl font-bold font-mono text-primary">
+                  {pdvTotalSales.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+                </p>
+                <p className="text-[10px] text-muted-foreground">total de pedidos assistidos</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-amber-500/20">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-lg bg-amber-500/10">
+                <AlertTriangle className="w-5 h-5 text-amber-500" />
+              </div>
+              <div>
+                <p className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">Descontos Aplicados (PDV)</p>
+                <p className="text-xl font-bold font-mono text-amber-500">
+                  {pdvDiscountTotal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+                </p>
+                <p className="text-[10px] text-muted-foreground">total de descontos autorizados</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="bg-secondary/50 border border-border">
           <TabsTrigger value="health" className="gap-2">
@@ -299,7 +415,6 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
                       <p className="text-[10px] text-muted-foreground mt-1">{orders.length} pedidos no período</p>
                     </CardContent>
                   </Card>
-                  {/* Status Summary */}
                   <Card>
                     <CardContent className="p-6">
                       <p className="text-sm font-medium text-muted-foreground">Status do Pedido</p>
@@ -313,7 +428,6 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
                       </div>
                     </CardContent>
                   </Card>
-                  {/* Platform Summary */}
                   <Card>
                     <CardContent className="p-6">
                       <p className="text-sm font-medium text-muted-foreground">Plataforma</p>
@@ -327,7 +441,6 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
                       </div>
                     </CardContent>
                   </Card>
-                  {/* Payment Summary */}
                   <Card>
                     <CardContent className="p-6">
                       <p className="text-sm font-medium text-muted-foreground">Método de pagamento</p>
@@ -441,10 +554,6 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
             );
           })()}
         </TabsContent>
-
-
-
-
       </Tabs>
     </div>
   );

@@ -23,7 +23,7 @@ export function useAiTokens() {
     try {
       // Call refresh function to auto-reset if new month (ignore if function doesn't exist)
       try {
-        await supabase.rpc("refresh_ai_tokens", { p_user_id: user.id });
+        await (supabase.rpc as any)("refresh_ai_tokens", { p_user_id: user.id });
       } catch (rpcErr: any) {
         // Function may not exist or fail with 403 - log but don't block token loading
         if (rpcErr?.message && !rpcErr.message.includes("403")) {
@@ -54,25 +54,58 @@ export function useAiTokens() {
     loadTokens();
   }, [loadTokens]);
 
-  const consumeToken = useCallback(async (isForcedExternalCheck?: boolean): Promise<boolean> => {
-    // Read current session to check roles and model settings
-    const { data: { user: currentUser } } = await supabase.auth.getUser();
+  const consumeToken = useCallback(async (isForcedExternalCheck?: boolean, usedProviderOrModel?: string): Promise<boolean> => {
+    // Read current session safely
+    let currentUser: any = null;
+    try {
+      const { data } = await supabase.auth.getUser();
+      currentUser = data?.user;
+    } catch (e) {
+      console.warn("[useAiTokens] Error fetching user:", e);
+    }
     if (!currentUser) return false;
 
-    // Fetch user roles and system settings in parallel
-    const [rolesRes, settingsRes] = await Promise.all([
-      supabase.from("user_roles").select("role").eq("user_id", currentUser.id),
-      supabase.from("system_settings").select("key, value").in("key", ["score_ai_model", "ai_model"])
-    ]);
+    let isAdmin = false;
+    let settings: Record<string, string> = {};
 
-    const isAdmin = rolesRes.data?.some(r => r.role === "admin");
-    const settings: Record<string, string> = {};
-    settingsRes.data?.forEach(r => { settings[r.key] = r.value; });
+    // Fallback seguro usando Timeout na requisição para não travar a aplicação
+    try {
+      const fetchWithTimeout = <T,>(promise: Promise<T>, ms: number) => 
+        Promise.race([
+          promise,
+          new Promise<T>((_, reject) => setTimeout(() => reject(new Error("Timeout fetching settings")), ms))
+        ]);
 
-    const currentModel = settings.score_ai_model || settings.ai_model || "";
-    const isUsingExternalProvider = currentModel.startsWith("groq/") || currentModel.startsWith("grok/") || currentModel.includes("/");
+      const [rolesRes, settingsRes] = await fetchWithTimeout(Promise.all([
+        supabase.from("user_roles").select("role").eq("user_id", currentUser.id),
+        supabase.from("system_settings").select("key, value").in("key", [
+          "score_ai_model", "ai_model", 
+          "route_images_provider", "route_copy_provider", "route_docs_provider", "route_complex_provider"
+        ])
+      ]), 3000) as any;
 
-    // Se for administrador OU estiver usando um provedor externo (Groq/Grok/etc), não consome tokens Lovable
+      isAdmin = rolesRes?.data?.some((r: any) => r.role === "admin") ?? false;
+      settingsRes?.data?.forEach((r: any) => { settings[r.key] = r.value; });
+    } catch (fallbackError) {
+      console.warn("[useAiTokens] Safe fallback applied due to timeout/error reading settings:", fallbackError);
+      // Em caso de falha de conexão, continuamos a execução assumindo não-admin para que o token ainda seja validado normalmente
+    }
+
+    const currentModel = usedProviderOrModel || settings.score_ai_model || settings.ai_model || "";
+    
+    // Expande checagem validando se o model / provider está configurado como externo para evitar debito indevido
+    const isExternalProvider = (modelString: string) => {
+      const lowered = modelString.toLowerCase();
+      return lowered.startsWith("groq") || 
+             lowered.startsWith("grok") || 
+             lowered.startsWith("openrouter") || 
+             lowered.startsWith("9router") || 
+             lowered.includes("/");
+    };
+
+    const isUsingExternalProvider = isExternalProvider(currentModel);
+
+    // Se for administrador OU estiver usando um provedor externo/personalizado, isenta o uso do token interno da Lovable
     if (isAdmin || isUsingExternalProvider || isForcedExternalCheck) {
       if (tokenData) {
         setTokenData(prev => prev ? { ...prev, tokens_remaining: prev.tokens_remaining } : null);
@@ -91,44 +124,49 @@ export function useAiTokens() {
 
     // Refresh first (ignore errors - table may be fine even if RPC fails)
     try {
-      await supabase.rpc("refresh_ai_tokens", { p_user_id: user.id });
+      await (supabase.rpc as any)("refresh_ai_tokens", { p_user_id: user.id });
     } catch (rpcErr: any) {
       if (rpcErr?.message && !rpcErr.message.includes("403")) {
         console.warn("[useAiTokens] refresh_ai_tokens failed:", rpcErr.message);
       }
     }
 
-    // Re-read current value
-    const { data: current } = await (supabase as any)
-      .from("ai_tokens")
-      .select("tokens_remaining")
-      .eq("user_id", user.id)
-      .single();
+    try {
+      // Re-read current value
+      const { data: current } = await (supabase as any)
+        .from("ai_tokens")
+        .select("tokens_remaining")
+        .eq("user_id", user.id)
+        .single();
 
-    if (!current || current.tokens_remaining <= 0) {
-      toast({
-        title: "Tokens de IA: 0 unidades",
-        description: "Favor contactar o administrador para adicionar mais tokens.",
-        variant: "destructive",
-      });
+      if (!current || current.tokens_remaining <= 0) {
+        toast({
+          title: "Tokens de IA esgotados",
+          description: "Você atingiu o limite mensal. Favor contactar o administrador para adicionar mais tokens.",
+          variant: "destructive",
+        });
+        return false;
+      }
+
+      const { error } = await (supabase as any)
+        .from("ai_tokens")
+        .update({
+          tokens_remaining: current.tokens_remaining - 1,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("user_id", user.id);
+
+      if (error) {
+        console.error("Error consuming AI token:", error);
+        return false;
+      }
+
+      setTokenData(prev => prev ? { ...prev, tokens_remaining: current.tokens_remaining - 1 } : null);
+      return true;
+    } catch (updateErr) {
+      console.error("Error reading/updating token:", updateErr);
       return false;
     }
-
-    const { error } = await (supabase as any)
-      .from("ai_tokens")
-      .update({
-        tokens_remaining: current.tokens_remaining - 1,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("user_id", user.id);
-
-    if (error) {
-      console.error("Error consuming AI token:", error);
-      return false;
-    }
-
-    setTokenData(prev => prev ? { ...prev, tokens_remaining: current.tokens_remaining - 1 } : null);
-    return true;
   }, [user, tokenData]);
 
   return {

@@ -18,7 +18,6 @@ import LoginPage from "./pages/LoginPage";
 import NotFound from "./pages/NotFound";
 import { Loader2 } from "lucide-react";
 import { useActivityLog } from "@/hooks/useActivityLog";
-import AppSidebar from "@/components/AppSidebar";
 import ProtectedLayout from "@/components/LayoutWithSidebar";
 import { WebViewManager } from "@/components/WebViewManager";
 import { HelpFab } from "@/components/help/HelpFab";
@@ -92,29 +91,31 @@ const AppRoutes = () => (
     <Suspense fallback={<RouteLoader />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/" element={<ProtectedRoute><WarRoomPage /></ProtectedRoute>} />
-        <Route path="/war-room" element={<ProtectedRoute><WarRoomPage /></ProtectedRoute>} />
 
-        {/* Hubs */}
-        <Route path="/vendas" element={<ProtectedRoute><VendasHub /></ProtectedRoute>} />
-        <Route path="/fiscal" element={<ProtectedRoute><FiscalPage /></ProtectedRoute>} />
-        <Route path="/operacoes" element={<ProtectedRoute><OperacoesHub /></ProtectedRoute>} />
-        <Route path="/ia" element={<ProtectedRoute><IAHub /></ProtectedRoute>} />
-        <Route path="/catalog-ai" element={<ProtectedRoute><CatalogAIPage /></ProtectedRoute>} />
-        <Route path="/conta" element={<ProtectedRoute><ContaHub /></ProtectedRoute>} />
-
-        <Route path="/admin" element={<ProtectedRoute><AdminPage /></ProtectedRoute>} />
-        <Route path="/link/:linkId" element={<ProtectedRoute><CustomLinkPage /></ProtectedRoute>} />
+        {/* All protected routes with sidebar */}
         <Route element={<ProtectedLayout />}>
+          <Route path="/" element={<WarRoomPage />} />
+          <Route path="/war-room" element={<WarRoomPage />} />
+
+          {/* Hubs */}
+          <Route path="/vendas" element={<VendasHub />} />
+          <Route path="/fiscal" element={<FiscalPage />} />
+          <Route path="/operacoes" element={<OperacoesHub />} />
+          <Route path="/ia" element={<IAHub />} />
+          <Route path="/catalog-ai" element={<CatalogAIPage />} />
+          <Route path="/conta" element={<ContaHub />} />
+
+          <Route path="/admin" element={<AdminPage />} />
+          <Route path="/link/:linkId" element={<CustomLinkPage />} />
           <Route path="/ai-insights" element={<AIInsightsPage />} />
           <Route path="/whatsapp" element={<WhatsAppPage />} />
           <Route path="/whatsapp-inbox" element={<WhatsAppInboxPage />} />
           <Route path="/audit-tools" element={<AuditToolsPage />} />
-        </Route>
 
-        {/* Dev-only: preview isolado de componentes */}
-        <Route path="/dev/module-card-preview" element={<ProtectedRoute><ModuleCardPreview /></ProtectedRoute>} />
-        <Route path="/dev/ecommerce-nav-preview" element={<ProtectedRoute><EcommerceNavPreview /></ProtectedRoute>} />
+          {/* Dev-only: preview isolado de componentes */}
+          <Route path="/dev/module-card-preview" element={<ModuleCardPreview />} />
+          <Route path="/dev/ecommerce-nav-preview" element={<EcommerceNavPreview />} />
+        </Route>
 
         {/* Legacy redirects → VendasHub */}
         <Route path="/relatorios"          element={<Navigate to="/vendas?tab=relatorios" replace />} />
@@ -124,9 +125,9 @@ const AppRoutes = () => (
         <Route path="/clientes"            element={<Navigate to="/vendas?tab=clientes" replace />} />
 
         {/* Legacy redirects → OperacoesHub */}
-        <Route path="/inventory"           element={<Navigate to="/operacoes?tab=estoque" replace />} />
+        <Route path="/inventory"           element={<Navigate to="/operacoes?tab=catalogo" replace />} />
         <Route path="/import"              element={<Navigate to="/operacoes?tab=importar" replace />} />
-        <Route path="/analysis"            element={<Navigate to="/operacoes?tab=analise" replace />} />
+        <Route path="/analysis"            element={<Navigate to="/operacoes?tab=catalogo" replace />} />
         <Route path="/transportadoras"     element={<Navigate to="/operacoes?tab=transportadoras" replace />} />
         <Route path="/ecommerce-health"    element={<Navigate to="/operacoes?tab=ecommerce&sub=visao" replace />} />
         <Route path="/magento-bi"          element={<Navigate to="/operacoes?tab=ecommerce&sub=auditoria" replace />} />

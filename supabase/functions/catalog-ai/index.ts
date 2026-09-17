@@ -2,8 +2,7 @@
 // catalog-ai: PIM + SEO com IA
 // Actions: list | generate | preview | bulk-update
 // ============================================
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -37,6 +36,38 @@ async function getMagentoAuth(cfg: any) {
   throw new Error("Nenhuma credencial Magento válida");
 }
 
+async function getAdminHeaders(cfg: any): Promise<Record<string, string> | null> {
+  if (!cfg.magento_username || !cfg.magento_password) return null;
+  const base = cfg.magento_url.trim().replace(/\/+$/, "") + "/rest";
+  const resp = await fetch(`${base}/V1/integration/admin/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: cfg.magento_username, password: cfg.magento_password }),
+  });
+  if (!resp.ok) return null;
+  const token = await resp.json();
+  return { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
+}
+
+// Faz a requisição e, em caso de 401/403, tenta novamente com token de admin
+function makeFetcher(cfg: any, headers: Record<string, string>) {
+  let adminHeaders: Record<string, string> | null = null;
+  let adminTried = false;
+  return async function magentoFetch(input: string, init: RequestInit = {}): Promise<Response> {
+    let resp = await fetch(input, { ...init, headers: adminHeaders || headers });
+    if ((resp.status === 401 || resp.status === 403) && !adminHeaders) {
+      if (!adminTried) {
+        adminTried = true;
+        adminHeaders = await getAdminHeaders(cfg);
+      }
+      if (adminHeaders) {
+        resp = await fetch(input, { ...init, headers: adminHeaders });
+      }
+    }
+    return resp;
+  };
+}
+
 async function getAiConfig(supabase: any) {
   const { data: settings } = await supabase
     .from("system_settings")
@@ -55,23 +86,28 @@ async function getAiConfig(supabase: any) {
   return { model, apiUrl: "https://ai.gateway.lovable.dev/v1/chat/completions", apiKey: lovKey?.value || Deno.env.get("LOVABLE_API_KEY") || "" };
 }
 
-async function generateAI(api: any, product: any): Promise<{ name: string; description: string; short_description: string; meta_title: string; meta_description: string; }> {
-  const prompt = `Você é especialista em e-commerce e SEO. Otimize o seguinte produto Magento para vender mais e rankear melhor no Google.
+async function generateAI(api: any, product: any): Promise<{ seo_score: number; seo_diagnosis: string; name: string; description: string; short_description: string; meta_title: string; meta_description: string; }> {
+  const prompt = `Você é um Arquiteto Sênior de SEO e Especialista em E-commerce. Sua missão é diagnosticar e otimizar o produto abaixo para máxima conversão e rankeamento no Google.
 
 PRODUTO ATUAL:
-- Nome: ${product.name}
+- Nome (Título): ${product.name}
 - Descrição atual: ${product.description || "(vazia)"}
 - Descrição curta atual: ${product.short_description || "(vazia)"}
+- Meta Title: ${product.meta_title || "(vazio)"}
+- Meta Description: ${product.meta_description || "(vazia)"}
 
 REQUISITOS OBRIGATÓRIOS:
-1. name: Título REESCRITO, atraente, com palavras-chave de busca. Máx. 100 caracteres.
-2. description: Descrição HTML completa com tags <h1>, <p>, <ul>, <li>, <strong>. Inclua 3-5 benefícios, especificações técnicas e palavras-chave de conversão. Min. 400 caracteres.
-3. short_description: Resumo de 1-2 frases, máx. 200 caracteres.
-4. meta_title: Máx. 60 caracteres, focado em SEO.
-5. meta_description: Máx. 160 caracteres, com call-to-action.
+1. seo_score: Nota de 0 a 100 avaliando o SEO do texto original (0 se vazio ou ruim).
+2. seo_diagnosis: Diagnóstico de 2-3 frases sobre o texto original e o que foi melhorado.
+3. name: Título REESCRITO, atraente, com palavras-chave de busca. Máx. 100 caracteres.
+4. description: Descrição HTML completa com tags <h1>, <p>, <ul>, <li>, <strong>. Inclua 3-5 benefícios, especificações técnicas e palavras-chave de conversão. Min. 400 caracteres.
+5. short_description: Resumo focado em conversão, estritamente em HTML com tags <ul> e <li> (bullets). NUNCA use texto corrido nesta seção, apenas bullets diretos.
+6. meta_title: Máx. 60 caracteres, focado em SEO.
+7. meta_description: Máx. 160 caracteres, com call-to-action.
+8. REGRA ESTRITA: Você NÃO DEVE alterar ou sugerir mudanças para o SKU ou URL. Apenas otimize os textos.
 
-Responda APENAS em JSON válido:
-{"name":"","description":"","short_description":"","meta_title":"","meta_description":""}`;
+Responda APENAS em JSON válido com as seguintes chaves exatas:
+{"seo_score":0,"seo_diagnosis":"","name":"","description":"","short_description":"","meta_title":"","meta_description":""}`;
 
   const resp = await fetch(api.apiUrl, {
     method: "POST",
@@ -79,7 +115,7 @@ Responda APENAS em JSON válido:
     body: JSON.stringify({
       model: api.model,
       messages: [
-        { role: "system", content: "Você é um especialista em e-commerce. Sempre responda em JSON válido." },
+        { role: "system", content: "Você é um Arquiteto Sênior de SEO. Sempre responda em JSON válido." },
         { role: "user", content: prompt },
       ],
       response_format: { type: "json_object" },
@@ -96,12 +132,17 @@ Responda APENAS em JSON válido:
   return JSON.parse(content);
 }
 
-serve(async (req) => {
+Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
     const body = await req.json().catch(() => ({}));
-    const { action, pageSize = 20, currentPage = 1, products, sku, generated, product } = body;
+    const qs = new URL(req.url).searchParams;
+    const action = body.action ?? qs.get("action");
+    const pageSize = Number(body.pageSize ?? qs.get("pageSize") ?? 20);
+    const currentPage = Number(body.currentPage ?? qs.get("currentPage") ?? 1);
+    const sku = body.sku ?? qs.get("sku") ?? undefined;
+    const products = body.products;
 
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL")!,
@@ -125,12 +166,13 @@ serve(async (req) => {
     if (!cfg.magento_url) throw new Error("Magento URL não configurada");
 
     const { url, headers } = await getMagentoAuth(cfg);
+    const magentoFetch = makeFetcher(cfg, headers);
     const ai = await getAiConfig(supabase);
 
     // ─── LIST ───
     if (action === "list") {
       const listUrl = `${url}/V1/products?searchCriteria[pageSize]=${pageSize}&searchCriteria[currentPage]=${currentPage}`;
-      const resp = await fetch(listUrl, { headers });
+      const resp = await magentoFetch(listUrl);
       if (!resp.ok) throw new Error(`Magento products ${resp.status}: ${await resp.text()}`);
       const data = await resp.json();
 
@@ -160,8 +202,16 @@ serve(async (req) => {
 
     // ─── PREVIEW (gerar IA para 1 produto) ───
     if (action === "preview" && sku) {
-      const resp = await fetch(`${url}/V1/products/${encodeURIComponent(sku)}`, { headers });
-      if (!resp.ok) throw new Error(`Magento product ${resp.status}`);
+      const resp = await magentoFetch(`${url}/V1/products/${encodeURIComponent(sku)}`);
+      if (!resp.ok) {
+        const detail = await resp.text().catch(() => "");
+        if (resp.status === 401 || resp.status === 403) {
+          throw new Error(
+            "Sem permissão no Magento para ler produtos (Magento_Catalog::products). Configure usuário/senha de admin ou libere o recurso no token de integração.",
+          );
+        }
+        throw new Error(`Magento product ${resp.status}: ${detail.substring(0, 200)}`);
+      }
       const p = await resp.json();
       const ca: Record<string, string> = {};
       (p.custom_attributes || []).forEach((a: any) => { ca[a.attribute_code] = a.value; });
@@ -190,19 +240,18 @@ serve(async (req) => {
         try {
           const payload = {
             product: {
+              sku: sku,
               name: generated.name,
               custom_attributes: [
                 { attribute_code: "description", value: generated.description },
                 { attribute_code: "short_description", value: generated.short_description },
                 { attribute_code: "meta_title", value: generated.meta_title },
-                { attribute_code: "meta_description", value: generated.meta_description },
-                { attribute_code: "url_key", value: generated.url_key || sku.toLowerCase().replace(/[^a-z0-9-]/g, "-") },
+                { attribute_code: "meta_description", value: generated.meta_description }
               ],
             },
           };
-          const putResp = await fetch(`${url}/V1/products/${encodeURIComponent(sku)}`, {
+          const putResp = await magentoFetch(`${url}/V1/products/${encodeURIComponent(sku)}`, {
             method: "PUT",
-            headers,
             body: JSON.stringify(payload),
           });
           if (!putResp.ok) {

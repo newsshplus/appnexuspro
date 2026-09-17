@@ -11,7 +11,6 @@ import {
   setJsonCache,
 } from "@/lib/persistent-cache";
 
-const ONE_HOUR_MS = 60 * 60 * 1000;
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
 const CLIENT_LOCK_KEY = "nexus_auto_sync_client_lock_until";
 const RELATORIOS_CACHE_KEY = "relatorios_sales_v5";
@@ -53,6 +52,26 @@ const readBackendLastSync = async (): Promise<string | null> => {
   return data?.value || null;
 };
 
+/**
+ * Wait until backend sync finishes by polling the system_settings timestamp.
+ * Returns true if we detected a new completion, false on timeout.
+ */
+const waitForBackendSync = async (
+  previousTimestamp: string | null,
+  timeoutMs = 120_000,
+  intervalMs = 5_000,
+): Promise<boolean> => {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    await new Promise(resolve => setTimeout(resolve, intervalMs));
+    const current = await readBackendLastSync();
+    if (current && current !== previousTimestamp) {
+      return true;
+    }
+  }
+  return false;
+};
+
 export default function AutoSystemSync() {
   const { user, accessReady } = useAuth();
   const { filterSales, canSeeAll, allowedSellers, filterReady } = useSalesFilter();
@@ -70,6 +89,9 @@ export default function AutoSystemSync() {
 
     startSync("Atualizando cache de vendas");
     try {
+      // Small delay to let DB writes settle after backend sync
+      await new Promise(resolve => setTimeout(resolve, 2000));
+
       const allRows: SalesOrderCacheRow[] = [];
       let from = 0;
       let batchCount = 0;
@@ -101,10 +123,6 @@ export default function AutoSystemSync() {
       setCacheString(RELATORIOS_CACHE_TS_KEY, nowTs);
       setCacheString("rel_vendedoras", JSON.stringify([...new Set(filtered.map((d) => d.vendedora).filter(Boolean))]));
 
-      // Payment, Goals, and Comission data often depend on same Sales records but usually for specific months.
-      // We don't force-refresh every possible month key here to avoid massive IO,
-      // but the general update event below will trigger individual page reloads if they are mounted.
-
       window.dispatchEvent(new CustomEvent("nexus:sales-cache-updated"));
       await queryClient.invalidateQueries();
       updateProgress(100, filtered.length);
@@ -121,6 +139,7 @@ export default function AutoSystemSync() {
     if (lockUntil > now) return;
 
     runningRef.current = true;
+    // Lock for 20 minutes to prevent concurrent runs
     setCacheString(CLIENT_LOCK_KEY, String(now + 20 * 60 * 1000));
 
     try {
@@ -128,35 +147,60 @@ export default function AutoSystemSync() {
       if (backendLastSync) setCacheString(AUTO_SYNC_LAST_COMPLETED_KEY, backendLastSync);
 
       const backendSyncTime = backendLastSync ? Date.parse(backendLastSync) : 0;
-      const localSyncTime = Date.parse(getCacheStringSync(AUTO_SYNC_LAST_COMPLETED_KEY) || "");
       const needsBackendSync = !backendSyncTime || now - backendSyncTime >= FOUR_HOURS_MS;
 
       if (needsBackendSync) {
         startSync("Sincronização automática do sistema", 4);
-        // Fire-and-forget seguro: dispara apenas um lote por vez no orquestrador.
-        // O ciclo completo avança no backend sem manter uma requisição longa aberta.
-        void supabase.functions
-          .invoke("system-auto-sync", { body: { source: "client" } })
-          .then(({ data }) => {
-            const completedAt = (data as any)?.completedAt;
-            if (completedAt) setCacheString(AUTO_SYNC_LAST_COMPLETED_KEY, completedAt);
-            window.dispatchEvent(new CustomEvent("nexus:system-sync-completed"));
-          })
-          .catch((err) => {
-            console.info("[auto-sync] timeout do cliente, backend segue processando", err?.message);
+
+        // Capture timestamp before triggering so we can detect when it changes
+        const previousTimestamp = backendLastSync;
+
+        // Fire the backend sync
+        try {
+          const { data } = await supabase.functions.invoke("system-auto-sync", {
+            body: { source: "client" },
           });
-      } else if (!Number.isFinite(localSyncTime) || localSyncTime < backendSyncTime) {
-        setCacheString(AUTO_SYNC_LAST_COMPLETED_KEY, backendLastSync!);
+          const completedAt = (data as any)?.completedAt;
+          if (completedAt) {
+            setCacheString(AUTO_SYNC_LAST_COMPLETED_KEY, completedAt);
+          }
+        } catch (err: any) {
+          // Timeout is expected for long syncs — backend continues processing
+          const msg = err?.message || "";
+          const isTimeout = /timeout|abort|504|gateway/i.test(msg);
+          if (isTimeout) {
+            console.info("[auto-sync] client timeout, waiting for backend to finish...");
+            updateProgress(30);
+            // Poll until backend reports completion
+            const finished = await waitForBackendSync(previousTimestamp, 120_000, 5_000);
+            if (finished) {
+              const newTs = await readBackendLastSync();
+              if (newTs) setCacheString(AUTO_SYNC_LAST_COMPLETED_KEY, newTs);
+            }
+          } else {
+            console.warn("[auto-sync] backend invocation failed:", msg);
+          }
+        }
+
+        updateProgress(50);
+        window.dispatchEvent(new CustomEvent("nexus:system-sync-completed"));
+      } else {
+        const localSyncTime = Date.parse(getCacheStringSync(AUTO_SYNC_LAST_COMPLETED_KEY) || "");
+        if (!Number.isFinite(localSyncTime) || localSyncTime < backendSyncTime) {
+          setCacheString(AUTO_SYNC_LAST_COMPLETED_KEY, backendLastSync!);
+        }
       }
 
+      // Now refresh caches — data should be fresh in DB
       await refreshSalesCaches();
     } catch (err) {
       console.warn("[auto-sync] falhou", err);
     } finally {
       runningRef.current = false;
+      // Shorter lock after completion to allow next cycle sooner
       setCacheString(CLIENT_LOCK_KEY, String(Date.now() + 10 * 60 * 1000));
     }
-  }, [accessReady, filterReady, refreshSalesCaches, startSync, user]);
+  }, [accessReady, filterReady, refreshSalesCaches, startSync, updateProgress, user]);
 
   useEffect(() => {
     if (!user || !accessReady || !filterReady) return;
