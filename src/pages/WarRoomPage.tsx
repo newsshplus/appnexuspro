@@ -5,9 +5,6 @@ import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import BusinessHealthCard from "@/components/BusinessHealthCard";
 import { supabase } from "@/integrations/supabase/client";
-
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
-const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 import { useSalesFilter } from "@/hooks/useSalesFilter";
 import { useAuth } from "@/hooks/useAuth";
 import { useAiTokens } from "@/hooks/useAiTokens";
@@ -57,6 +54,9 @@ import {
   setCacheString,
   setJsonCache,
 } from "@/lib/persistent-cache";
+
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 interface SalesOrder {
   id: string;
@@ -416,17 +416,14 @@ const WarRoomPage = () => {
     const requestSalesSync = () => {
       void syncFromSheet(true);
     };
-    const onSystemSync = () => {
-      requestSalesSync();
-    };
 
     window.addEventListener("nexus:sales-cache-updated", hydrateLatestCache);
     window.addEventListener("nexus:request-sales-sync", requestSalesSync);
-    window.addEventListener("nexus:system-sync-completed", onSystemSync);
+    window.addEventListener("nexus:system-sync-completed", requestSalesSync);
     return () => {
       window.removeEventListener("nexus:sales-cache-updated", hydrateLatestCache);
       window.removeEventListener("nexus:request-sales-sync", requestSalesSync);
-      window.removeEventListener("nexus:system-sync-completed", onSystemSync);
+      window.removeEventListener("nexus:system-sync-completed", requestSalesSync);
     };
   }, [loadData, syncFromSheet]);
 
@@ -1360,12 +1357,209 @@ const WarRoomPage = () => {
           <div className="flex-1">
             <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Filtro Rápido</Label>
             <div className="flex gap-2">
-              <Button onClick={() => setFilterMode("month")}>Filtrar</Button>
+              <Select value={filterMode} onValueChange={(v: any) => setFilterMode(v)}>
+                <SelectTrigger className="w-[180px] bg-background">
+                  <SelectValue placeholder="Modo" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="month">Mensal</SelectItem>
+                  <SelectItem value="custom">Personalizado</SelectItem>
+                </SelectContent>
+              </Select>
+              {filterMode === "month" && (
+                <>
+                  <Select value={String(selectedMonth)} onValueChange={(v) => setSelectedMonth(Number(v))}>
+                    <SelectTrigger className="w-[150px] bg-background"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {MONTHS.map((m, i) => <SelectItem key={m} value={String(i)}>{m}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <Select value={String(selectedYear)} onValueChange={(v) => setSelectedYear(Number(v))}>
+                    <SelectTrigger className="w-[120px] bg-background"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {YEARS.map(y => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </>
+              )}
             </div>
           </div>
+          <div className="flex-1">
+             <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Vendedor</Label>
+             <Select value={selectedSeller} onValueChange={setSelectedSeller} disabled={!canSeeAll}>
+                <SelectTrigger className="bg-background">
+                  <SelectValue placeholder="Vendedor..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {canSeeAll && <SelectItem value="__all__">Todos os Vendedores</SelectItem>}
+                  {availableSellers.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                </SelectContent>
+             </Select>
+          </div>
+          <Button onClick={() => loadData(true)} className="gap-2 shrink-0">
+            <RefreshCw className={cn("w-4 h-4", syncing && "animate-spin")} />
+            Atualizar
+          </Button>
         </div>
+
+        <div className="mb-6">
+          <BusinessHealthCard />
+        </div>
+
+        <Tabs defaultValue="overview" className="w-full space-y-6">
+          <TabsList className="bg-card border border-border">
+            <TabsTrigger value="overview">Visão Geral</TabsTrigger>
+            <TabsTrigger value="ranking">Ranking</TabsTrigger>
+            <TabsTrigger value="ai">Análises IA</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="overview" className="space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Faturamento Líquido</CardTitle></CardHeader>
+                <CardContent><div className="text-2xl font-bold">{formatCurrency(totalFaturada)}</div></CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Ticket Médio</CardTitle></CardHeader>
+                <CardContent><div className="text-2xl font-bold">{formatCurrency(ticketMedio)}</div></CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Pedidos (Faturados)</CardTitle></CardHeader>
+                <CardContent><div className="text-2xl font-bold">{numPedidos}</div></CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Cancelamentos</CardTitle></CardHeader>
+                <CardContent><div className="text-2xl font-bold text-destructive">{formatCurrency(totalCancelada)}</div></CardContent>
+              </Card>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <Card className="col-span-1">
+                <CardHeader><CardTitle className="text-sm">Vendas por Dia (Líquido)</CardTitle></CardHeader>
+                <CardContent className="h-[300px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={byDia}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+                      <XAxis dataKey="day" fontSize={12} tickLine={false} axisLine={false} />
+                      <YAxis tickFormatter={(v) => `R$${(v/1000).toFixed(0)}k`} fontSize={12} tickLine={false} axisLine={false} />
+                      <Tooltip contentStyle={tooltipStyle} formatter={(v: any) => formatCurrency(v)} />
+                      <Area type="monotone" dataKey="total" stroke="hsl(var(--primary))" fill="hsl(var(--primary)/.2)" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </CardContent>
+              </Card>
+
+              <Card className="col-span-1">
+                <CardHeader><CardTitle className="text-sm">Top Vendedoras</CardTitle></CardHeader>
+                <CardContent className="h-[300px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={byVendedora} layout="vertical" margin={{ left: 50, right: 20 }}>
+                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="hsl(var(--border))" />
+                      <XAxis type="number" tickFormatter={(v) => `R$${(v/1000).toFixed(0)}k`} fontSize={12} />
+                      <YAxis type="category" dataKey="name" fontSize={12} tickLine={false} axisLine={false} width={80} />
+                      <Tooltip contentStyle={tooltipStyle} formatter={(v: any) => formatCurrency(v)} />
+                      <Bar dataKey="value" fill="hsl(var(--primary))" radius={[0, 4, 4, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
+
+          <TabsContent value="ranking" className="space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-sm">Ranking e Metas</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Vendedor</TableHead>
+                        <TableHead>Canal</TableHead>
+                        <TableHead className="text-right">Meta</TableHead>
+                        <TableHead className="text-right">Realizado</TableHead>
+                        <TableHead className="text-right">Falta</TableHead>
+                        <TableHead className="text-right">%</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {rankingByChannel.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={6} className="text-center py-6 text-muted-foreground">
+                            Sem metas cadastradas para o período
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        rankingByChannel.map((r, i) => (
+                          <TableRow key={i}>
+                            <TableCell className="font-medium">{r.vendedor}</TableCell>
+                            <TableCell>{r.canal}</TableCell>
+                            <TableCell className="text-right text-muted-foreground">{formatCurrency(r.meta)}</TableCell>
+                            <TableCell className="text-right font-medium">{formatCurrency(r.realizado)}</TableCell>
+                            <TableCell className="text-right text-muted-foreground">{formatCurrency(r.falta)}</TableCell>
+                            <TableCell className="text-right">
+                              <Badge variant={r.pct >= 100 ? "default" : r.pct >= 80 ? "secondary" : "destructive"}>
+                                {r.pct}%
+                              </Badge>
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="ai" className="space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <Brain className="w-4 h-4 text-primary" /> Analista Estratégico IA
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <Button onClick={handleAiAnalysis} disabled={aiLoading} className="w-full mb-4">
+                    {aiLoading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Sparkles className="w-4 h-4 mr-2" />}
+                    Gerar Análise do Período
+                  </Button>
+                  {aiAnalysis && (
+                    <div className="prose prose-sm dark:prose-invert max-w-none p-4 rounded-lg bg-secondary/30 text-xs">
+                      <ReactMarkdown>{aiAnalysis}</ReactMarkdown>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <Target className="w-4 h-4 text-primary" /> Coach de Vendas IA
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <Button onClick={handleCoachAnalysis} disabled={coachLoading} className="w-full mb-4">
+                    {coachLoading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Sparkles className="w-4 h-4 mr-2" />}
+                    Gerar Mentoria de Equipe
+                  </Button>
+                  {coachAnalysis && (
+                    <div className="prose prose-sm dark:prose-invert max-w-none p-4 rounded-lg bg-secondary/30 text-xs">
+                      <ReactMarkdown>{coachAnalysis}</ReactMarkdown>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
+        </Tabs>
+
       </AnimatedPage>
     </div>
   );
 };
+
 export default WarRoomPage;
