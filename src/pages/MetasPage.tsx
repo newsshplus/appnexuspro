@@ -1075,31 +1075,15 @@ const MetasPage = () => {
                                 <td className="py-2 px-1">
                                   <div className="flex items-center gap-1 justify-center">
                                     {(['thr_start', 'thr_media', 'thr_top', 'thr_bonus'] as const).map(k => (
-                                      <input key={k} type="number" step="0.01" value={ev[k]} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], [k]: e.target.value}}))} className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center" />
+                                      <input key={k} type="number" step="0.01" value={(ev as any)[k]} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], [k]: e.target.value}}))} className="w-[50px] px-1 py-1 bg-secondary border border-border rounded text-[10px] text-center" />
                                     ))}
                                   </div>
                                 </td>
                               ) : (
-                                <td className="py-3 px-2 font-mono text-center text-base text-muted-foreground">{thrSummary(comm)}</td>
-                              )}
-                              <td className="py-3 px-2 font-mono text-center text-base text-muted-foreground">
-                                {isEditing && ev ? (
-                                  <select value={ev.thr_mode} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], thr_mode: e.target.value as "pct" | "valor"}}))} className="px-2 py-1 bg-secondary border border-border rounded text-base font-mono">
-                                    <option value="pct">% meta</option>
-                                    <option value="valor">R$ val</option>
-                                  </select>
-                                ) : (
-                                  comm?.thr_mode === "valor" ? "Valor" : "%"
-                                )}
-                              </td>
-                              {isAdmin && (
-                                <td className="py-3 px-2 text-right">
-                                  {!bulkEditing && (
-                                    <Button variant="ghost" size="icon" onClick={() => deleteEntry(g)}>
-                                      <Trash2 className="w-4 h-4 text-destructive" />
-                                    </Button>
-                                  )}
-                                </td>
+                                <>
+                                  <td className="py-3 px-2 text-center text-xs">{thrSummary(comm)}</td>
+                                  <td className="py-3 px-2 text-center text-xs">{comm?.thr_mode === "valor" ? "R$" : "%"}</td>
+                                </>
                               )}
                             </tr>
                           );
@@ -1115,5 +1099,4 @@ const MetasPage = () => {
     </div>
   );
 };
-
 export default MetasPage;

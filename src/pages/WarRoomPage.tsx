@@ -416,14 +416,17 @@ const WarRoomPage = () => {
     const requestSalesSync = () => {
       void syncFromSheet(true);
     };
+    const onSystemSync = () => {
+      requestSalesSync();
+    };
 
     window.addEventListener("nexus:sales-cache-updated", hydrateLatestCache);
     window.addEventListener("nexus:request-sales-sync", requestSalesSync);
-    window.addEventListener("nexus:system-sync-completed", requestSalesSync);
+    window.addEventListener("nexus:system-sync-completed", onSystemSync);
     return () => {
       window.removeEventListener("nexus:sales-cache-updated", hydrateLatestCache);
       window.removeEventListener("nexus:request-sales-sync", requestSalesSync);
-      window.removeEventListener("nexus:system-sync-completed", requestSalesSync);
+      window.removeEventListener("nexus:system-sync-completed", onSystemSync);
     };
   }, [loadData, syncFromSheet]);
 
@@ -1357,26 +1360,12 @@ const WarRoomPage = () => {
           <div className="flex-1">
             <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Filtro Rápido</Label>
             <div className="flex gap-2">
-              <Button onClick={() => loadData(true)}>Recarregar Dados</Button>
+              <Button onClick={() => setFilterMode("month")}>Filtrar</Button>
             </div>
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-6">
-          <Card>
-            <CardHeader><CardTitle>Módulo War Room</CardTitle></CardHeader>
-            <CardContent>
-              <p>Os dados estão sendo carregados e sincronizados em background.</p>
-              <div className="mt-4 flex gap-4">
-                <Badge variant="outline">Pedidos: {numPedidos}</Badge>
-                <Badge variant="outline">Faturado: {formatCurrency(totalFaturada)}</Badge>
-              </div>
-            </CardContent>
-          </Card>
         </div>
       </AnimatedPage>
     </div>
   );
 };
-
 export default WarRoomPage;

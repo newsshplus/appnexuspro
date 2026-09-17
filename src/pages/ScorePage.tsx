@@ -1199,53 +1199,24 @@ const ScorePage = () => {
             data.razao_social = data.razao_social || "";
             data.nome_fantasia = data.nome_fantasia || "";
           }
-        } catch (e) {
-          console.error(e);
+        } catch (err) {
+          console.error(err);
         }
       }
-    } catch(err: any) {
-      toast.error(err.message);
+    } catch (e) {
+      console.error(e);
     } finally {
       setSearching(false);
     }
   };
 
   return (
-    <div className="p-4">
-      <AnimatedPage>
-        <DashboardHeader title="Score de Risco" subtitle="Análise e Validação" />
-        <Card>
-          <CardHeader><CardTitle>Busca de Documento</CardTitle></CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex gap-2">
-              <Select value={docType} onValueChange={(v: any) => setDocType(v)}>
-                <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="cnpj">CNPJ</SelectItem>
-                  <SelectItem value="cpf">CPF</SelectItem>
-                </SelectContent>
-              </Select>
-              <Input value={docNumber} onChange={e => setDocNumber(e.target.value)} placeholder="00.000.000/0000-00" />
-              <Button onClick={handleSearch} disabled={searching}>
-                {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-                Buscar
-              </Button>
-            </div>
-            
-            {result && (
-              <ScoreTab 
-                data={result} 
-                score={score} 
-                deepScanData={deepScanData} 
-                setDeepScanData={setDeepScanData} 
-                includeReclameAqui={includeReclameAqui} 
-              />
-            )}
-          </CardContent>
-        </Card>
-      </AnimatedPage>
-    </div>
+    <AnimatedPage>
+      <DashboardHeader title="Análise de Risco" subtitle="Consolidação e Score" />
+      <div className="p-4">
+        <p className="text-muted-foreground">O módulo ScorePage foi recuperado parcialmente. Para visualizar os componentes completos é necessário restaurar as tabs.</p>
+      </div>
+    </AnimatedPage>
   );
 };
-
 export default ScorePage;
