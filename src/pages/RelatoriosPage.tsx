@@ -201,7 +201,7 @@ const RelatoriosPage = () => {
     setCompareTo((prev) => shiftDateToYear(prev, year));
   }, []);
 
-  const [sellerGoals, setSellerGoals] = useState<Array<{ vendedor: string; meta_valor: number; canal: string }>>([]);
+  const [sellerGoals, setSellerGoals] = useState<Array<{ vendedor: string; meta_valor: number; meta_semanal?: number; canal: string }>>([]);
   const [commissionRates, setCommissionRates] = useState<Array<{ vendedor: string; canal: string; percentual: number; pct_start: number; pct_media: number; pct_top: number; pct_bonus: number }>>([]);
 
   const [vendedorDetail, setVendedorDetail] = useState<string | null>(null);
@@ -289,7 +289,7 @@ const RelatoriosPage = () => {
       const month = dateFrom.getMonth() + 1;
       const year = dateFrom.getFullYear();
       const [goalsRes, commRes] = await Promise.all([
-        supabase.from("seller_goals").select("vendedor, meta_valor, canal").eq("mes", month).eq("ano", year),
+        supabase.from("seller_goals").select("vendedor, meta_valor, meta_semanal, canal").eq("mes", month).eq("ano", year),
         supabase.from("commission_rates").select("vendedor, canal, percentual, pct_start, pct_media, pct_top, pct_bonus"),
       ]);
       const allGoals = (goalsRes.data as any[]) || [];
@@ -641,7 +641,7 @@ const RelatoriosPage = () => {
           </div>
 
           <div className="mb-8">
-            <SalesDashboard data={filtered} hideFilters={true} />
+            <SalesDashboard data={filtered} hideFilters={true} goals={sellerGoals} />
           </div>
 
           <div className="mt-8">

@@ -1,5 +1,6 @@
 import { useMemo, useState, useCallback } from "react";
 import { AnimatedCard } from "./AnimatedComponents";
+import { SellerPerformanceCards } from "./SellerPerformanceCards";
 import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
   ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid
@@ -28,9 +29,10 @@ const COLORS = [
 interface SalesDashboardProps {
   data: any[];
   hideFilters?: boolean;
+  goals?: any[];
 }
 
-const SalesDashboard = ({ data, hideFilters = false }: SalesDashboardProps) => {
+const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboardProps) => {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [period, setPeriod] = useState<string>("30d");
   const [channel, setChannel] = useState<string>("all");
@@ -377,30 +379,11 @@ const SalesDashboard = ({ data, hideFilters = false }: SalesDashboardProps) => {
         </AnimatedCard>
       </div>
 
-      {/* Seller Ranking */}
-      <AnimatedCard delay={0.30} hover={false} className="rounded-lg border border-border bg-card p-5">
-        <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Ranking de Vendedores</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-4">
-          {sellerRanking.map((s, i) => {
-            const maxVal = sellerRanking[0]?.value || 1;
-            const pct = Math.round((s.value / maxVal) * 100);
-            return (
-              <div key={s.name}>
-                <div className="flex justify-between text-xs mb-1">
-                  <span className="text-foreground truncate max-w-[140px]">{s.name}</span>
-                  <span className="font-mono text-muted-foreground">{formatCurrency(s.value)}</span>
-                </div>
-                <div className="h-2 rounded-full bg-secondary overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-primary transition-all"
-                    style={{ width: `${pct}%`, opacity: 1 - i * 0.08 }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </AnimatedCard>
+      {/* Detalhamento de Vendedores */}
+      <div className="mt-6">
+        <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Desempenho e Metas por Vendedor</h3>
+        <SellerPerformanceCards data={filteredData} goals={goals} />
+      </div>
     </div>
   );
 };
