@@ -1352,115 +1352,85 @@ const WarRoomPage = () => {
       <AnimatedPage>
         <DashboardHeader title="War Room" subtitle="Painel estratégico de vendas em tempo real" />
         
-        {/* Render filters */}
         <div className="flex flex-col md:flex-row gap-4 mb-6 items-end bg-card p-4 rounded-xl border border-border">
           <div className="flex-1">
             <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Filtro Rápido</Label>
-            <div className="flex gap-2">
-              <Button 
-                variant={filterMode === "month" ? "default" : "outline"} 
-                onClick={() => setFilterMode("month")}
-                className="text-xs"
-              >
-                Mensal
-              </Button>
-              <Button 
-                variant={filterMode === "custom" ? "default" : "outline"} 
-                onClick={() => setFilterMode("custom")}
-                className="text-xs"
-              >
-                Período
+            <div className="flex gap-2 flex-wrap">
+              <Select value={selectedSeller} onValueChange={setSelectedSeller}>
+                <SelectTrigger className="w-[180px]">
+                  <SelectValue placeholder="Vendedor" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">Todos</SelectItem>
+                  {availableSellers.map((s) => (
+                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button onClick={() => loadData(true)} variant="outline" size="icon">
+                <RefreshCw className={cn("w-4 h-4", syncing && "animate-spin")} />
               </Button>
             </div>
           </div>
-          {filterMode === "month" && (
-            <>
-              <div className="w-full md:w-auto">
-                <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Mês</Label>
-                <Select value={String(selectedMonth)} onValueChange={(val) => setSelectedMonth(Number(val))}>
-                  <SelectTrigger className="w-full md:w-[150px]">
-                    <SelectValue placeholder="Selecione o mês" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {MONTHS.map((m, idx) => (
-                      <SelectItem key={idx} value={String(idx)}>{m}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="w-full md:w-auto">
-                <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Ano</Label>
-                <Select value={String(selectedYear)} onValueChange={(val) => setSelectedYear(Number(val))}>
-                  <SelectTrigger className="w-full md:w-[100px]">
-                    <SelectValue placeholder="Ano" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {YEARS.map(y => (
-                      <SelectItem key={y} value={String(y)}>{y}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </>
-          )}
         </div>
 
-        <div className="mb-6">
-          <BusinessHealthCard />
-        </div>
+        <Tabs defaultValue="geral" className="space-y-6">
+          <TabsList>
+            <TabsTrigger value="geral">Visão Geral</TabsTrigger>
+            <TabsTrigger value="ai">Análises de IA</TabsTrigger>
+          </TabsList>
 
-        {/* Prevent unused variables in strict mode since full UI is temporarily suppressed */}
-        <div className="hidden" aria-hidden="true">
-          {typeof Tabs} {typeof TabsList} {typeof TabsTrigger} {typeof TabsContent}
-          {typeof Table} {typeof TableHeader} {typeof TableRow} {typeof TableHead} {typeof TableBody} {typeof TableCell}
-          {typeof Badge} {typeof Input} {typeof Select} {typeof SelectTrigger} {typeof SelectValue} {typeof SelectContent} {typeof SelectItem}
-          {typeof Dialog} {typeof DialogTrigger} {typeof DialogContent} {typeof DialogHeader} {typeof DialogTitle} {typeof DialogFooter}
-          {typeof AnimatedCard} {typeof SalesGeographyPanel} {typeof ExportPageButton} {typeof Calendar} {typeof Popover} {typeof PopoverTrigger} {typeof PopoverContent} {typeof ReactMarkdown}
-          
-          {typeof DollarSign} {typeof Users} {typeof TrendingUpIcon} {typeof BarChart3} {typeof CalendarIcon}
-          {typeof ShoppingCart} {typeof RefreshCw} {typeof Sparkles} {typeof Loader2} {typeof Target} {typeof Brain}
-          {typeof ChevronDown} {typeof ChevronUp} {typeof AlertTriangle} {typeof Building2} {typeof Truck} {typeof Activity} {typeof Package} {typeof Tag} {typeof Eye} {typeof Download} {typeof Info} {typeof ArrowRight} {typeof Zap}
-          {typeof Search} {typeof Pencil} {typeof Trash2} {typeof Plus} {typeof Edit2} {typeof Upload} {typeof History}
-          
-          {typeof Bar} {typeof BarChart} {typeof PieChart} {typeof Pie} {typeof Cell}
-          {typeof ResponsiveContainer} {typeof XAxis} {typeof YAxis} {typeof Tooltip} {typeof CartesianGrid} {typeof Area} {typeof AreaChart} {typeof Line} {typeof LineChart}
+          <TabsContent value="geral" className="space-y-6">
+            <BusinessHealthCard />
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm">Faturamento</CardTitle></CardHeader>
+                <CardContent><div className="text-2xl font-bold">{formatCurrency(totalFaturada)}</div></CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm">Pedidos</CardTitle></CardHeader>
+                <CardContent><div className="text-2xl font-bold">{numPedidos}</div></CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm">Ticket Médio</CardTitle></CardHeader>
+                <CardContent><div className="text-2xl font-bold">{formatCurrency(ticketMedio)}</div></CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm">Vendas Hoje</CardTitle></CardHeader>
+                <CardContent><div className="text-2xl font-bold">{formatCurrency(vendaHoje)}</div></CardContent>
+              </Card>
+            </div>
+          </TabsContent>
 
-          {typeof sheetUrlToCsv} {typeof fetchSheetData} {typeof detectAmbiguousDateFormat} {typeof parseSheetDate} {typeof dedupeSalesOrderUpserts} {typeof normalizeSheetIdentifier}
-          {typeof openExternalProductUrl}
-          {typeof getCacheString} {typeof getJsonCache} {typeof getJsonCacheSync} {typeof listCacheKeysSync} {typeof removeCacheKey} {typeof setCacheString} {typeof setJsonCache}
-          {typeof format} {typeof startOfMonth} {typeof endOfMonth} {typeof getDaysInMonth} {typeof getDate} {typeof startOfWeek} {typeof addDays}
-          {typeof cn}
-          {typeof formatCurrencyShort} {typeof tooltipStyle}
-          {typeof PIE_COLORS}
-          {typeof CACHE_KEY} {typeof CACHE_TS_KEY} {typeof CACHE_MAX_AGE}
-          
-          {totalVendas} {numPedidos} {ticketMedio} {totalDevolvida} {totalCancelada}
-          {vendaHoje} {byCanal.length} {byVendedora.length}
-          {String(mobileMenuOpen)} {String(showTodayBreakdown)} {String(isEditDialogOpen)} 
-          {String(compareYear)} {typeof handleCompareYearChange}
-          {totalGeral} {totalCalculada} {pedidosHoje} {todayBreakdown.rows.length} 
-          {prevVendasFiltered.length} {byDia.length} {byTipoCliente.length} {byEmpresa.length} 
-          {byFormaPagto.length} {vendedorByCanalData.rows.length} {freightProfit.custo} 
-          {commissionRates.length} {filteredGoals.length} {availableSellers.length} 
-          {String(loading)} {String(sheetSyncing)} {String(magentoSyncing)} 
-          {typeof syncFromMagento} {typeof handleSaveCompetitor} {typeof handleDeleteCompetitor} 
-          {inventoryLimit} {typeof setInventoryLimit} {typeof setMobileMenuOpen} {typeof setShowTodayBreakdown} {typeof setIsEditDialogOpen} {typeof setCompareYear}
-          {magentoVitals.net} {coupons.length} {abandonedCarts.length} {magentoChartData.length} 
-          {Object.keys(rfmGroups).length} {filteredInventory.length} {competitors.length}
-          {Object.keys(productImages).length} {String(competitorsCollapsed)} {competitorsPageSize} 
-          {competitorsSearch} {editingCompetitor?.id} {typeof setCompetitorsCollapsed} {typeof setCompetitorsPageSize} {typeof setCompetitorsSearch} {typeof setEditingCompetitor}
-          {rankingByChannel.length} {aiAnalysis} {coachAnalysis} {ceoAnalysis}
-          {typeof handleAiAnalysis} {typeof handleCoachAnalysis} {typeof handleCeoAnalysis} 
-          {String(aiLoading)} {String(coachLoading)} {String(ceoLoading)} {String(loadingBI)}
-          {typeof setExpandedDevSeller} {expandedDevSeller} {typeof setTodayViewDate}
-          {typeof backgroundRefreshWarRoom} {typeof backgroundRefresh} {typeof currentCacheKeyRef}
-          {typeof setAiAnalysis} {typeof setCoachAnalysis} {typeof setCeoAnalysis}
-          {typeof setRankingYear} {typeof setRankingMonth}
-          {typeof setCompareFrom} {typeof setCompareTo}
-          {typeof setTopSellersSkus} {typeof setCustomFrom} {typeof setCustomTo}
-          {String(hasTokens)} {tokensRemaining} {typeof refreshTokens}
-        </div>
+          <TabsContent value="ai" className="space-y-6">
+            <div className="flex gap-4 flex-wrap">
+              <Button onClick={handleAiAnalysis} disabled={aiLoading}>
+                {aiLoading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Brain className="w-4 h-4 mr-2" />}
+                Análise Geral
+              </Button>
+              <Button onClick={handleCoachAnalysis} disabled={coachLoading}>
+                {coachLoading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Target className="w-4 h-4 mr-2" />}
+                Coach de Vendas
+              </Button>
+              <Button onClick={handleCeoAnalysis} disabled={ceoLoading}>
+                {ceoLoading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Building2 className="w-4 h-4 mr-2" />}
+                Visão CEO
+              </Button>
+            </div>
 
+            <div className="grid grid-cols-1 gap-6">
+              {aiAnalysis && (
+                <Card><CardHeader><CardTitle>Análise Geral</CardTitle></CardHeader><CardContent><ReactMarkdown>{aiAnalysis}</ReactMarkdown></CardContent></Card>
+              )}
+              {coachAnalysis && (
+                <Card><CardHeader><CardTitle>Coach de Vendas</CardTitle></CardHeader><CardContent><ReactMarkdown>{coachAnalysis}</ReactMarkdown></CardContent></Card>
+              )}
+              {ceoAnalysis && (
+                <Card><CardHeader><CardTitle>Visão CEO</CardTitle></CardHeader><CardContent><ReactMarkdown>{ceoAnalysis}</ReactMarkdown></CardContent></Card>
+              )}
+            </div>
+          </TabsContent>
+        </Tabs>
       </AnimatedPage>
     </div>
   );
