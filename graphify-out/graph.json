@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-09-17T23:36:21.216241+00:00",
+  "generated_at": "2026-09-17T23:38:07.753363+00:00",
   "files": [
     {
       "path": "components.json",
@@ -192,6 +192,10 @@
     {
       "path": ".lovable/plan/plan-professional-installation-manual-creation-2026-08-17.md",
       "bytes": 1230
+    },
+    {
+      "path": "supabase/functions/deno.json",
+      "bytes": 83
     },
     {
       "path": "supabase/migrations/20260621112013_d5f1ce48-2804-42ef-88d7-db77baa073b1.sql",
@@ -707,7 +711,7 @@
     },
     {
       "path": "supabase/.temp/linked-project.json",
-      "bytes": 130
+      "bytes": 132
     },
     {
       "path": "supabase/functions/process-spreadsheets/index.ts",
@@ -780,10 +784,6 @@
     {
       "path": "supabase/functions/clone-goals/index.ts",
       "bytes": 4766
-    },
-    {
-      "path": "supabase/functions/magento-seo-optimizer/index.ts",
-      "bytes": 9299
     },
     {
       "path": "supabase/functions/create-user/index.ts",
@@ -2086,10 +2086,6 @@
     {
       "source": "supabase/functions/clone-goals/index.ts",
       "target": "https://esm.sh/@supabase/supabase-js@2"
-    },
-    {
-      "source": "supabase/functions/magento-seo-optimizer/index.ts",
-      "target": "@supabase/supabase-js"
     },
     {
       "source": "supabase/functions/create-user/index.ts",
