@@ -35,6 +35,12 @@ const FiscalPage = () => {
             <TabsTrigger value="classificador" className="gap-1.5 text-xs font-mono">
               <Brain className="w-3.5 h-3.5" /> Classificador IA
             </TabsTrigger>
+            <TabsTrigger value="repositorio" className="gap-1.5 text-xs font-mono">
+              <FolderOpen className="w-3.5 h-3.5" /> Repositório
+            </TabsTrigger>
+            <TabsTrigger value="compliance" className="gap-1.5 text-xs font-mono">
+              <Shield className="w-3.5 h-3.5" /> Compliance
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="ncm" className="mt-4">
             <NcmAuditor />
