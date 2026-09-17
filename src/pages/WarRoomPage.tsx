@@ -5,6 +5,9 @@ import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import BusinessHealthCard from "@/components/BusinessHealthCard";
 import { supabase } from "@/integrations/supabase/client";
+
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 import { useSalesFilter } from "@/hooks/useSalesFilter";
 import { useAuth } from "@/hooks/useAuth";
 import { useAiTokens } from "@/hooks/useAiTokens";
@@ -54,9 +57,7 @@ import {
   setCacheString,
   setJsonCache,
 } from "@/lib/persistent-cache";
-
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
-const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+import { DailySalesCard } from "@/components/DailySalesCard";
 
 interface SalesOrder {
   id: string;
@@ -1351,86 +1352,169 @@ const WarRoomPage = () => {
     <div className="p-3 sm:p-6 lg:p-8 overflow-auto">
       <AnimatedPage>
         <DashboardHeader title="War Room" subtitle="Painel estratégico de vendas em tempo real" />
-        
+
+        {/* Render filters */}
         <div className="flex flex-col md:flex-row gap-4 mb-6 items-end bg-card p-4 rounded-xl border border-border">
           <div className="flex-1">
             <Label className="text-xs text-muted-foreground uppercase tracking-wider mb-1 block">Filtro Rápido</Label>
             <div className="flex gap-2 flex-wrap">
-              <Select value={selectedSeller} onValueChange={setSelectedSeller}>
-                <SelectTrigger className="w-[180px]">
-                  <SelectValue placeholder="Vendedor" />
-                </SelectTrigger>
+              <Select value={filterMode} onValueChange={(v: any) => setFilterMode(v)}>
+                <SelectTrigger className="w-[140px] bg-secondary border-border text-foreground"><SelectValue placeholder="Modo" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="__all__">Todos</SelectItem>
-                  {availableSellers.map((s) => (
-                    <SelectItem key={s} value={s}>{s}</SelectItem>
-                  ))}
+                  <SelectItem value="month">Mensal</SelectItem>
+                  <SelectItem value="custom">Período Custom</SelectItem>
                 </SelectContent>
               </Select>
-              <Button onClick={() => loadData(true)} variant="outline" size="icon">
-                <RefreshCw className={cn("w-4 h-4", syncing && "animate-spin")} />
-              </Button>
+              
+              {filterMode === "month" ? (
+                <>
+                  <Select value={String(selectedMonth)} onValueChange={(v) => setSelectedMonth(Number(v))}>
+                    <SelectTrigger className="w-[140px] bg-secondary border-border text-foreground"><SelectValue placeholder="Mês" /></SelectTrigger>
+                    <SelectContent>
+                      {MONTHS.map((m, i) => <SelectItem key={i} value={String(i)}>{m}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <Select value={String(selectedYear)} onValueChange={(v) => setSelectedYear(Number(v))}>
+                    <SelectTrigger className="w-[100px] bg-secondary border-border text-foreground"><SelectValue placeholder="Ano" /></SelectTrigger>
+                    <SelectContent>
+                      {YEARS.map((y) => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <Input type="date" value={format(customFrom, "yyyy-MM-dd")} onChange={e => setCustomFrom(new Date(e.target.value))} className="w-36 bg-secondary border-border text-foreground" />
+                  <span className="text-muted-foreground">até</span>
+                  <Input type="date" value={format(customTo, "yyyy-MM-dd")} onChange={e => setCustomTo(new Date(e.target.value))} className="w-36 bg-secondary border-border text-foreground" />
+                </div>
+              )}
+
+              <Select value={selectedSeller} onValueChange={setSelectedSeller}>
+                <SelectTrigger className="w-[160px] bg-secondary border-border text-foreground"><SelectValue placeholder="Vendedor" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">Todos Vendedores</SelectItem>
+                  {availableSellers?.map((v: string) => <SelectItem key={v} value={v}>{v}</SelectItem>)}
+                </SelectContent>
+              </Select>
             </div>
+          </div>
+
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => syncFromSheet()} disabled={sheetSyncing}>
+              {sheetSyncing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <RefreshCw className="w-4 h-4 mr-2" />}
+              Planilha
+            </Button>
+            <Button variant="outline" onClick={() => syncFromMagento()} disabled={magentoSyncing}>
+              {magentoSyncing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <ShoppingCart className="w-4 h-4 mr-2" />}
+              Magento
+            </Button>
+            <ExportPageButton />
           </div>
         </div>
 
-        <Tabs defaultValue="geral" className="space-y-6">
-          <TabsList>
-            <TabsTrigger value="geral">Visão Geral</TabsTrigger>
-            <TabsTrigger value="ai">Análises de IA</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="geral" className="space-y-6">
-            <BusinessHealthCard />
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm">Faturamento</CardTitle></CardHeader>
-                <CardContent><div className="text-2xl font-bold">{formatCurrency(totalFaturada)}</div></CardContent>
-              </Card>
-              <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm">Pedidos</CardTitle></CardHeader>
-                <CardContent><div className="text-2xl font-bold">{numPedidos}</div></CardContent>
-              </Card>
-              <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm">Ticket Médio</CardTitle></CardHeader>
-                <CardContent><div className="text-2xl font-bold">{formatCurrency(ticketMedio)}</div></CardContent>
-              </Card>
-              <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm">Vendas Hoje</CardTitle></CardHeader>
-                <CardContent><div className="text-2xl font-bold">{formatCurrency(vendaHoje)}</div></CardContent>
-              </Card>
+        {/* KPI Cards Row */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+          <AnimatedCard delay={0.05} className="rounded-xl border border-border bg-card p-5">
+            <div className="flex flex-col gap-1">
+              <span className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Total Faturado</span>
+              <span className="text-2xl font-mono font-bold text-primary">{formatCurrency(totalFaturada)}</span>
+              <span className="text-xs text-muted-foreground">{numPedidos} pedidos faturados</span>
             </div>
-          </TabsContent>
+          </AnimatedCard>
 
-          <TabsContent value="ai" className="space-y-6">
-            <div className="flex gap-4 flex-wrap">
-              <Button onClick={handleAiAnalysis} disabled={aiLoading}>
-                {aiLoading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Brain className="w-4 h-4 mr-2" />}
-                Análise Geral
-              </Button>
-              <Button onClick={handleCoachAnalysis} disabled={coachLoading}>
-                {coachLoading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Target className="w-4 h-4 mr-2" />}
-                Coach de Vendas
-              </Button>
-              <Button onClick={handleCeoAnalysis} disabled={ceoLoading}>
-                {ceoLoading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Building2 className="w-4 h-4 mr-2" />}
-                Visão CEO
-              </Button>
+          <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-5">
+            <div className="flex flex-col gap-1">
+              <span className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Ticket Médio</span>
+              <span className="text-2xl font-mono font-bold text-foreground">{formatCurrency(ticketMedio)}</span>
+              <span className="text-xs text-muted-foreground">Por pedido faturado</span>
             </div>
+          </AnimatedCard>
 
-            <div className="grid grid-cols-1 gap-6">
-              {aiAnalysis && (
-                <Card><CardHeader><CardTitle>Análise Geral</CardTitle></CardHeader><CardContent><ReactMarkdown>{aiAnalysis}</ReactMarkdown></CardContent></Card>
-              )}
-              {coachAnalysis && (
-                <Card><CardHeader><CardTitle>Coach de Vendas</CardTitle></CardHeader><CardContent><ReactMarkdown>{coachAnalysis}</ReactMarkdown></CardContent></Card>
-              )}
-              {ceoAnalysis && (
-                <Card><CardHeader><CardTitle>Visão CEO</CardTitle></CardHeader><CardContent><ReactMarkdown>{ceoAnalysis}</ReactMarkdown></CardContent></Card>
-              )}
+          <AnimatedCard delay={0.15} className="rounded-xl border border-border bg-card p-5">
+            <div className="flex flex-col gap-1">
+              <span className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Devoluções / Cancelados</span>
+              <span className="text-2xl font-mono font-bold text-destructive">{formatCurrency(totalCancelada + totalDevolvida)}</span>
+              <span className="text-xs text-muted-foreground">Perda de receita no período</span>
             </div>
-          </TabsContent>
-        </Tabs>
+          </AnimatedCard>
+
+          <div className="animate-fade-in-up" style={{ animationDelay: '0.2s', animationFillMode: 'both' }}>
+            <DailySalesCard allData={allData} />
+          </div>
+        </div>
+
+        {/* AI Analysis Row */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+           <div className="lg:col-span-2">
+             <BusinessHealthCard 
+                data={filtered} 
+                previousData={prevVendasFiltered}
+                periodLabel={periodLabel}
+             />
+           </div>
+           <div>
+              <AnimatedCard delay={0.25} className="rounded-xl border border-border bg-card p-5 h-full flex flex-col">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-sm font-bold flex items-center gap-2">
+                    <Brain className="w-4 h-4 text-primary" /> Análise IA
+                  </h3>
+                  <Button size="sm" variant="outline" onClick={handleAiAnalysis} disabled={aiLoading || !hasTokens}>
+                    {aiLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Analisar"}
+                  </Button>
+                </div>
+                <div className="flex-1 bg-secondary/30 rounded-lg p-4 overflow-y-auto text-sm">
+                  {aiAnalysis ? (
+                    <div className="prose prose-sm dark:prose-invert">
+                       <ReactMarkdown>{aiAnalysis}</ReactMarkdown>
+                    </div>
+                  ) : (
+                    <div className="h-full flex flex-col items-center justify-center text-muted-foreground opacity-50">
+                      <Sparkles className="w-8 h-8 mb-2" />
+                      <p>Clique em Analisar para gerar insights</p>
+                    </div>
+                  )}
+                </div>
+              </AnimatedCard>
+           </div>
+        </div>
+
+        {/* Charts Row */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+          <AnimatedCard delay={0.3} className="rounded-xl border border-border bg-card p-5">
+            <h3 className="text-sm font-bold mb-4">Vendas por Vendedor</h3>
+            <div className="h-[300px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={byVendedora} layout="vertical" margin={{ top: 0, right: 0, left: 40, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="hsl(var(--border))" />
+                  <XAxis type="number" tickFormatter={(v) => formatCurrencyShort(v)} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
+                  <YAxis dataKey="name" type="category" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} width={80} />
+                  <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => formatCurrency(v)} />
+                  <Bar dataKey="value" fill="hsl(var(--primary))" radius={[0, 4, 4, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </AnimatedCard>
+
+          <AnimatedCard delay={0.35} className="rounded-xl border border-border bg-card p-5">
+            <h3 className="text-sm font-bold mb-4">Vendas por Canal</h3>
+            <div className="h-[300px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={byCanal} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={60} outerRadius={100} label={({ name, percent }) => `${name} (${(percent * 100).toFixed(0)}%)`}>
+                    {byCanal.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
+                  </Pie>
+                  <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => formatCurrency(v)} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          </AnimatedCard>
+        </div>
+        
+        {/* Sales Geography Panel */}
+        <div className="mb-6">
+          <SalesGeographyPanel data={vendasFiltered} />
+        </div>
+
       </AnimatedPage>
     </div>
   );
