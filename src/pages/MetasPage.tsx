@@ -340,8 +340,12 @@ const MetasPage = () => {
       const cancelados = metrics.cancellations;
       const weekReal = weeklyRealized[key] || 0;
       const pct = g.meta_valor > 0 ? Math.round((realizado / g.meta_valor) * 100) : 0;
-      const weekPct = g.meta_semanal > 0 ? Math.round((weekReal / g.meta_semanal) * 100) : 0;
-      return { goal: g, comm: comm || null, realizado, cancelados, weekReal, pct, weekPct };
+      
+      const weekMeta = g.meta_semanal > 0 ? g.meta_semanal : (g.meta_valor / 4);
+      const weekPct = weekMeta > 0 ? Math.round((weekReal / weekMeta) * 100) : 0;
+      const weekFalta = Math.max(0, weekMeta - weekReal);
+
+      return { goal: g, comm: comm || null, realizado, cancelados, weekReal, pct, weekPct, weekMeta, weekFalta };
     });
   }, [goals, commissions, goalRealized, weeklyRealized]);
 
@@ -981,6 +985,7 @@ const MetasPage = () => {
                            <th className="text-right py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Meta Sem.</th>
                            <th className="text-right py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Bônus Sem.</th>
                            <th className="text-right py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Sem.R.</th>
+                           <th className="text-left py-3 px-2 text-sm font-mono uppercase text-muted-foreground">Progresso Sem.</th>
                           <th className="text-center py-3 px-2 text-xs font-mono uppercase text-muted-foreground">
                             <span className="px-1 py-0.5 rounded bg-yellow-500/10 text-yellow-600 text-[10px]">Start</span>
                           </th>
@@ -999,7 +1004,7 @@ const MetasPage = () => {
                         </tr>
                       </thead>
                       <tbody>
-                        {unifiedData.map(({ goal: g, comm, realizado, cancelados, weekReal, pct, weekPct }) => {
+                        {unifiedData.map(({ goal: g, comm, realizado, cancelados, weekReal, pct, weekPct, weekMeta, weekFalta }) => {
                           const isEditing = bulkEditing && g.id && bulkValues[g.id];
                           const ev = g.id ? bulkValues[g.id] : null;
                           const tierColor = getTierColor(pct, comm, realizado);
@@ -1043,11 +1048,12 @@ const MetasPage = () => {
                                 )}
                               </td>
                               <td className={`py-3 px-2 font-mono font-bold text-right text-base ${tierColor}`}>{g.meta_valor > 0 ? `${pct}%` : "—"}</td>
+                              
                               <td className="py-3 px-2 font-mono text-right text-base font-semibold" style={{ color: 'hsl(45 80% 55%)' }}>
                                 {isEditing && ev ? (
                                   <input type="number" value={ev.meta_semanal} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], meta_semanal: e.target.value}}))}
                                     className="w-[120px] px-2 py-1.5 bg-secondary border border-border rounded text-base font-mono text-right" />
-                                ) : g.meta_semanal > 0 ? fmt(g.meta_semanal) : "—"}
+                                ) : g.meta_semanal > 0 ? fmt(g.meta_semanal) : (g.meta_valor > 0 ? <span className="text-muted-foreground text-xs" title="Meta mensal proporcional">~{fmt(g.meta_valor/4)}</span> : "—")}
                               </td>
                               <td className="py-3 px-2 font-mono text-right text-base font-semibold" style={{ color: 'hsl(45 80% 55%)' }}>
                                 {isEditing && ev ? (
@@ -1055,7 +1061,24 @@ const MetasPage = () => {
                                     className="w-[100px] px-2 py-1.5 bg-secondary border border-border rounded text-base font-mono text-right" />
                                 ) : g.bonus_semanal > 0 ? fmt(g.bonus_semanal) : "—"}
                               </td>
-                              <td className="py-3 px-2 font-mono text-foreground text-right text-base font-bold">{g.meta_semanal > 0 ? fmt(weekReal) : "—"}</td>
+                              <td className="py-3 px-2 font-mono text-foreground text-right text-base font-bold">{weekMeta > 0 ? fmt(weekReal) : "—"}</td>
+                              
+                              <td className="py-3 px-2">
+                                {weekMeta > 0 ? (
+                                  <div className="flex flex-col gap-1.5 min-w-[120px]">
+                                    <div className="flex justify-between text-[10px] font-mono text-muted-foreground leading-none">
+                                      <span className={weekPct >= 100 ? "text-emerald-500 font-bold" : "text-foreground font-bold"}>{weekPct}%</span>
+                                      <span>{weekFalta > 0 ? `Falta ${fmt(weekFalta)}` : "Batida!"}</span>
+                                    </div>
+                                    <div className="h-1.5 w-full bg-secondary rounded-full overflow-hidden">
+                                      <div className={`h-full transition-all ${weekPct >= 100 ? 'bg-emerald-500' : 'bg-primary'}`} style={{ width: `${Math.min(100, weekPct)}%` }} />
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <span className="text-muted-foreground text-center block">—</span>
+                                )}
+                              </td>
+
                               {isEditing && ev ? (
                                 <>
                                   <td className="py-2 px-1"><input type="number" step="0.01" value={ev.pct_start} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], pct_start: e.target.value}}))} className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center" /></td>
@@ -1077,29 +1100,27 @@ const MetasPage = () => {
                                     {(['thr_start', 'thr_media', 'thr_top', 'thr_bonus'] as const).map(k => (
                                       <input key={k} type="number" step="0.01" value={ev[k]}
                                         onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], [k]: e.target.value}}))}
-                                        className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center"
+                                        className="w-[60px] px-1 py-1 bg-secondary border border-border rounded text-xs font-mono text-center" 
                                       />
                                     ))}
                                   </div>
                                 </td>
                               ) : (
-                                <td className="py-3 px-2 font-mono text-center text-base text-muted-foreground">
-                                  {thrSummary(comm)}
-                                </td>
+                                <td className="py-3 px-2 font-mono text-center text-xs text-muted-foreground">{thrSummary(comm)}</td>
                               )}
-                              <td className="py-3 px-2 font-mono text-center text-base text-muted-foreground">
-                                {isEditing && ev ? (
-                                  <select value={ev.thr_mode} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], thr_mode: e.target.value as any}}))} className="px-1 py-1 bg-secondary border border-border rounded text-xs font-mono">
-                                    <option value="pct">% meta</option>
-                                    <option value="valor">Valor</option>
+                              {isEditing && ev ? (
+                                <td className="py-2 px-1">
+                                  <select value={ev.thr_mode} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], thr_mode: e.target.value as "pct" | "valor"}}))} className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-xs font-mono">
+                                    <option value="pct">%</option>
+                                    <option value="valor">R$</option>
                                   </select>
-                                ) : (comm?.thr_mode === "valor" ? "Valor" : "% Meta")}
-                              </td>
+                                </td>
+                              ) : (
+                                <td className="py-3 px-2 font-mono text-center text-xs text-muted-foreground">{comm?.thr_mode === "valor" ? "R$" : "%"}</td>
+                              )}
                               {isAdmin && (
                                 <td className="py-3 px-2 text-right">
-                                  <Button variant="ghost" size="sm" onClick={() => deleteEntry(g)} className="h-8 w-8 p-0 text-destructive hover:bg-destructive/10">
-                                    <Trash2 className="w-4 h-4" />
-                                  </Button>
+                                  <Button variant="ghost" size="icon" onClick={() => deleteEntry(g)} className="text-destructive hover:bg-destructive/10 h-7 w-7"><Trash2 className="w-3.5 h-3.5" /></Button>
                                 </td>
                               )}
                             </tr>
@@ -1111,17 +1132,6 @@ const MetasPage = () => {
                 )}
               </AnimatedCard>
 
-              {isAdmin && (
-                <CollectiveGoals
-                  mes={selectedMonth}
-                  ano={selectedYear}
-                  canais={canais}
-                  vendedores={allVendedores}
-                  isAdmin={isAdmin}
-                  realizadoPorVendedor={realizadoPorVendedor}
-                  realizadoPorVendedorCanal={realizadoPorVendedorCanal}
-                />
-              )}
             </>
           </div>
       </AnimatedPage>
