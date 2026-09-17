@@ -1200,47 +1200,49 @@ const ScorePage = () => {
             data.nome_fantasia = data.nome_fantasia || "";
           }
         } catch (e) {
-          console.warn("Edge function lookup failed", e);
+          console.error(e);
         }
-        
-        if (!data) {
-          const res = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${clean}`);
-          if (!res.ok) throw new Error("CNPJ não encontrado");
-          data = await res.json();
-        }
-        setResult(data);
-      } else {
-        throw new Error("Busca de CPF não disponível via API pública atualmente.");
       }
-    } catch (err: any) {
-      toast.error(err.message || "Erro ao consultar dados");
+    } catch(err: any) {
+      toast.error(err.message);
     } finally {
       setSearching(false);
     }
   };
 
   return (
-    <div className="p-3 sm:p-6 lg:p-8">
+    <div className="p-4">
       <AnimatedPage>
-        <DashboardHeader title="Análise de Risco" subtitle="Consulta avançada de CNPJ e CPF" />
-        <Card className="p-6 mb-6">
-          <div className="flex gap-4">
-            <Select value={docType} onValueChange={(v: any) => setDocType(v)}>
-              <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="cnpj">CNPJ</SelectItem>
-                <SelectItem value="cpf">CPF</SelectItem>
-              </SelectContent>
-            </Select>
-            <Input value={docNumber} onChange={e => setDocNumber(e.target.value)} placeholder="Digite o documento" />
-            <Button onClick={handleSearch} disabled={searching}>
-              {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-            </Button>
-          </div>
+        <DashboardHeader title="Score de Risco" subtitle="Análise e Validação" />
+        <Card>
+          <CardHeader><CardTitle>Busca de Documento</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex gap-2">
+              <Select value={docType} onValueChange={(v: any) => setDocType(v)}>
+                <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="cnpj">CNPJ</SelectItem>
+                  <SelectItem value="cpf">CPF</SelectItem>
+                </SelectContent>
+              </Select>
+              <Input value={docNumber} onChange={e => setDocNumber(e.target.value)} placeholder="00.000.000/0000-00" />
+              <Button onClick={handleSearch} disabled={searching}>
+                {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                Buscar
+              </Button>
+            </div>
+            
+            {result && (
+              <ScoreTab 
+                data={result} 
+                score={score} 
+                deepScanData={deepScanData} 
+                setDeepScanData={setDeepScanData} 
+                includeReclameAqui={includeReclameAqui} 
+              />
+            )}
+          </CardContent>
         </Card>
-        {result && (
-          <ScoreTab data={result} score={score} deepScanData={deepScanData} setDeepScanData={setDeepScanData} includeReclameAqui={includeReclameAqui} />
-        )}
       </AnimatedPage>
     </div>
   );
