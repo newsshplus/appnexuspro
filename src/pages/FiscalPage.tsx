@@ -55,6 +55,12 @@ const FiscalPage = () => {
           <TabsContent value="classificador" className="mt-4">
             <AiProcessing />
           </TabsContent>
+          <TabsContent value="repositorio" className="mt-4">
+            <RepositorioFiscal />
+          </TabsContent>
+          <TabsContent value="compliance" className="mt-4">
+            <CompliancePage />
+          </TabsContent>
         </Tabs>
       </AnimatedPage>
     </div>
