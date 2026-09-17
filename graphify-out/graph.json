@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-09-17T23:19:25.439796+00:00",
+  "generated_at": "2026-09-17T23:36:21.216241+00:00",
   "files": [
     {
       "path": "components.json",
@@ -116,6 +116,10 @@
     {
       "path": " .lovable/plan.md",
       "bytes": 1966
+    },
+    {
+      "path": ".lovasiri/sync.json",
+      "bytes": 80
     },
     {
       "path": "public/manifest.json",
@@ -1119,7 +1123,7 @@
     },
     {
       "path": "src/pages/ScorePage.tsx",
-      "bytes": 60714
+      "bytes": 105549
     },
     {
       "path": "src/pages/ImportHub.tsx",
