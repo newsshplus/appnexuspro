@@ -247,12 +247,12 @@ const RelatorioPagamentoPage = () => {
         const ano = Number(anoStr);
         const mes = Number(mesStr);
         
-        const dateFrom = format(new Date(ano, mes - 1, 1), "yyyy-MM-dd");
-        const dateTo = format(endOfMonth(new Date(ano, mes - 1, 1)), "yyyy-MM-dd");
+        const hDateFrom = format(new Date(ano, mes - 1, 1), "yyyy-MM-dd");
+        const hDateTo = format(endOfMonth(new Date(ano, mes - 1, 1)), "yyyy-MM-dd");
 
         const mData = allData.filter(d => {
           const date = d.data_pedido?.substring(0, 10);
-          return date && date >= dateFrom && date <= dateTo && d.categoria !== "Interna";
+          return date && date >= hDateFrom && date <= hDateTo && d.categoria !== "Interna";
         });
 
         const mGoals = goals.filter(g => g.ano === ano && g.mes === mes);
@@ -317,7 +317,7 @@ const RelatorioPagamentoPage = () => {
         return {
            id: mkey,
            mes, ano,
-           mesNome: MONTHS[mes - 1],
+           mesNome: MONTHS[mes - 1] ?? `Mês ${mes}`,
            faturadoTotal,
            liquidoTotal,
            metaTotal,
