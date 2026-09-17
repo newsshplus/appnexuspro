@@ -2,12 +2,14 @@ import { useState } from "react";
 import { AnimatedPage } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Receipt, Package, Brain, GitCompareArrows } from "lucide-react";
+import { Receipt, Package, Brain, GitCompareArrows, FolderOpen, Shield } from "lucide-react";
 import NcmAuditor from "@/components/NcmAuditor";
 import SimuladorIpi from "@/components/SimuladorIpi";
 import AiProcessing from "@/components/AiProcessing";
 import ComparadorSkus from "@/components/ComparadorSkus";
 import ImportImpactHistory from "@/components/ImportImpactHistory";
+import RepositorioFiscal from "@/components/RepositorioFiscal";
+import CompliancePage from "@/pages/CompliancePage";
 
 const FiscalPage = () => {
   const [tab, setTab] = useState("simulador");
