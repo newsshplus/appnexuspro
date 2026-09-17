@@ -80,9 +80,7 @@ export default function InventoryDashboard() {
   }, [products]);
 
   return (
-    <div className="p-3 sm:p-6 lg:p-8 space-y-6">
-        <h1 className="text-3xl font-bold">Gestão de Estoque (Google Feed)</h1>
-
+    <div className="space-y-6">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <Card className="cursor-pointer" onClick={() => setStatusFilter('all')}>
             <CardContent className="pt-6 flex items-center gap-3">

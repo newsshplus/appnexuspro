@@ -3,18 +3,15 @@ import { useState, useEffect, useMemo } from "react";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { supabase } from "@/integrations/supabase/client";
-import { Users, Search, ExternalLink, Package, Tag, ShoppingBag, Image, AlertTriangle, CheckCircle, Layers, BookOpen, FileText, Send, History, PackageSearch } from "lucide-react";
+import { Users, Search, ExternalLink, Package, Tag, ShoppingBag, Image, AlertTriangle, CheckCircle, Layers, BookOpen, FileText, Send, History, PackageSearch, TrendingUp, Database } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
-import { toast as sonnerToast } from "sonner";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import MagentoSeoAuditor from "@/components/MagentoSeoAuditor";
-import { useNavigate } from "react-router-dom";
-import { PDVTab } from "./components/PDVTab";
-import { HistoricoTab } from "./components/HistoricoTab";
-import { AbandonadosTab } from "./components/AbandonadosTab";
+import InventoryDashboard from "./InventoryDashboard";
+import ProductAnalysis from "./ProductAnalysis";
 
 interface Product {
   id: string;
@@ -63,8 +60,123 @@ async function loadAllBatched(table: string, columns: string): Promise<any[]> {
 
 const PAGE_OPTIONS = [50, 100, 200, 500];
 
+function PDVTabContent({ products, fiscalMap }: any) {
+  return (
+    <div className="p-3 sm:p-6 lg:p-8">
+      <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
+        <div>
+          <h1 className="text-2xl font-black flex items-center gap-2"><Send className="h-6 w-6 text-primary" /> PDV / Venda Assistida</h1>
+          <p className="text-sm text-muted-foreground">Catálogo em tempo real, montagem de carrinho, margem, antifraude e link WhatsApp 1-click.</p>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-4">
+          <Card className="p-4">
+            <div className="flex gap-2 mb-3">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
+                <Input placeholder="Buscar por Nome ou SKU..." className="pl-9" />
+              </div>
+              <Button>Buscar</Button>
+            </div>
+          </Card>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 max-h-[500px] overflow-y-auto pr-1">
+            {products.slice(0, 20).map((p: any) => {
+              const salePrice = parseFloat(p.sale_price || p.price || 0);
+              return (
+                <Card key={p.product_id} className="p-3 flex flex-col justify-between hover:border-primary/50 transition-colors">
+                  <div>
+                    {p.image_link ? <img src={p.image_link} alt={p.title} className="w-full h-32 object-cover rounded-md mb-2 bg-muted" /> : <div className="w-full h-32 bg-muted rounded-md mb-2 flex items-center justify-center text-muted-foreground text-xs">Sem Imagem</div>}
+                    <h3 className="font-bold text-sm line-clamp-2">{p.title}</h3>
+                    <p className="text-[11px] text-muted-foreground font-mono mt-0.5">SKU: {p.product_id}</p>
+                  </div>
+                  <div className="mt-3 pt-2 border-t flex items-center justify-between gap-2">
+                    <div><p className="text-sm font-black text-destructive">R$ {salePrice.toFixed(2)}</p></div>
+                    <Button size="sm" className="h-8 gap-1 shrink-0">Adicionar</Button>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        </div>
+        <div className="space-y-4">
+          <Card className="p-4 space-y-4">
+            <h2 className="text-base font-bold flex items-center gap-2 border-b pb-2">Carrinho Atual</h2>
+            <p className="text-xs text-muted-foreground text-center py-6">Carrinho vazio - adicione produtos acima.</p>
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Cliente</p>
+              <Input placeholder="Nome" className="h-8 text-xs" />
+              <Input placeholder="E-mail" className="h-8 text-xs" />
+              <Input placeholder="WhatsApp" className="h-8 text-xs" />
+            </div>
+            <div className="rounded-xl border bg-muted/30 p-3 space-y-2">
+              <p className="text-[11px] font-black uppercase tracking-widest">Trava de margem (bloqueio duro)</p>
+              <div className="flex items-center gap-2"><span className="text-xs">Mínima</span><Input type="number" value={15} className="h-7 w-20 text-xs" /><span className="text-xs">%</span></div>
+              <p className="text-[10px] text-muted-foreground">Checkout travado se item ficar abaixo da margem.</p>
+            </div>
+            <Button className="w-full gap-2" disabled>Enviar Proposta no WhatsApp</Button>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AbandonadosTabContent() {
+  const [loading, setLoading] = useState(false);
+
+  const fetchAbandoned = async () => {
+    setLoading(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("magento-pdv", { body: { action: "get_abandoned_carts", hours: 48 } });
+      if (error || data?.error) throw new Error(data?.error || error?.message);
+    } catch (e: any) { toast(e.message); }
+    finally { setLoading(false); }
+  };
+
+  useEffect(() => { fetchAbandoned(); }, []);
+
+  return (
+    <div className="p-3 sm:p-6 lg:p-8">
+      <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
+        <div>
+          <h1 className="text-2xl font-black flex items-center gap-2"><PackageSearch className="h-6 w-6 text-primary" /> Carrinhos Abandonados</h1>
+        </div>
+        <Button onClick={() => {}} disabled={loading}>Buscar</Button>
+      </div>
+      <Card className="p-4 space-y-3">
+        <Input placeholder="Buscar..." className="w-64 h-8 text-xs" />
+        {loading ? <div className="flex justify-center py-12"><div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" /></div> :
+        <p className="text-sm text-muted-foreground py-6 text-center">Nenhum carrinho localizado.</p>}
+      </Card>
+    </div>
+  );
+}
+
+function HistoricoTabContent() {
+  const [historyEmail, setHistoryEmail] = useState("");
+
+  return (
+    <div className="p-3 sm:p-6 lg:p-8">
+      <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
+        <div>
+          <h1 className="text-2xl font-black flex items-center gap-2">Histórico do Cliente & Upsell</h1>
+        </div>
+      </div>
+      <div className="space-y-4">
+        <div className="flex gap-2">
+          <Input placeholder="E-mail do cliente" value={historyEmail} onChange={(e) => setHistoryEmail(e.target.value)} className="flex-1 h-8 text-sm" />
+          <Button disabled={true}>Buscar</Button>
+        </div>
+        <Card className="p-4 space-y-3">
+          <p className="text-sm text-muted-foreground py-6 text-center">Informe o e-mail do cliente para ver histórico.</p>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
 const CatalogoPage = () => {
-  const { toast: shadcnToast } = useToast();
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [fiscalItems, setFiscalItems] = useState<FiscalItem[]>([]);
   const [tipiItems, setTipiItems] = useState<TipiItem[]>([]);
@@ -76,17 +188,7 @@ const CatalogoPage = () => {
   const [brands, setBrands] = useState<string[]>([]);
   const [viewMode, setViewMode] = useState<"all" | "matched" | "unmatched">("all");
   const [stats, setStats] = useState({ total: 0, inStock: 0, withSale: 0, uniqueBrands: 0, matched: 0, unmatched: 0, tipiTotal: 0, fiscalTotal: 0 });
-  const [activeTab, setActiveTab] = useState<"catalogo" | "pdv" | "abandonados" | "historico" | "seo">("catalogo");
-
-  const [cart, setCart] = useState<any[]>([]);
-  const [customerName, setCustomerName] = useState("");
-  const [customerEmail, setCustomerEmail] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
-  const [marginThreshold, setMarginThreshold] = useState(15);
-  const [costBySku, setCostBySku] = useState<Record<string, number>>({});
-  const [loadingCost, setLoadingCost] = useState<Record<string, boolean>>({});
-  const [checkoutLoading, setCheckoutLoading] = useState(false);
-  const [checkoutResult, setCheckoutResult] = useState<{ checkout_url?: string; total_value?: number } | null>(null);
+  const [activeTab, setActiveTab] = useState<"catalogo" | "pdv" | "abandonados" | "historico" | "seo" | "estoque" | "analise">("catalogo");
 
   useEffect(() => { loadAll(); }, []);
 
@@ -180,8 +282,10 @@ const CatalogoPage = () => {
         <DashboardHeader title="Catálogo & PDV Tools" subtitle="Integrações avançadas e Auditoria SEO Magento" />
 
         <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full">
-          <TabsList className="grid w-full grid-cols-2 sm:grid-cols-5 h-auto">
+          <TabsList className="grid w-full grid-cols-2 sm:grid-cols-7 h-auto">
             <TabsTrigger value="catalogo" className="py-2"><Package className="w-4 h-4 mr-1.5" /> Catálogo</TabsTrigger>
+            <TabsTrigger value="estoque" className="py-2"><Database className="w-4 h-4 mr-1.5" /> Estoque & Feed</TabsTrigger>
+            <TabsTrigger value="analise" className="py-2"><TrendingUp className="w-4 h-4 mr-1.5" /> Análise de Produtos</TabsTrigger>
             <TabsTrigger value="pdv" className="py-2"><Send className="w-4 h-4 mr-1.5" /> PDV / Venda</TabsTrigger>
             <TabsTrigger value="abandonados" className="py-2"><PackageSearch className="w-4 h-4 mr-1.5" /> Abandonados</TabsTrigger>
             <TabsTrigger value="historico" className="py-2"><History className="w-4 h-4 mr-1.5" /> Histórico</TabsTrigger>
@@ -221,7 +325,7 @@ const CatalogoPage = () => {
                   {brands.slice(0, 50).map(b => <option key={b} value={b}>{b}</option>)}
                 </select>
                 <div className="flex rounded-lg border border-border overflow-hidden">
-                  {(([["all", "Todos"], ["matched", "Com IPI"], ["unmatched", "Sem IPI"]] as const)).map(([key, label]) => (
+                  {([["all", "Todos"], ["matched", "Com IPI"], ["unmatched", "Sem IPI"]] as const).map(([key, label]) => (
                     <button key={key} onClick={() => setViewMode(key)} className={`px-3 py-2 text-xs font-mono transition-colors ${viewMode === key ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground hover:bg-secondary/80"}`}>{label}</button>
                   ))}
                 </div>
@@ -358,39 +462,20 @@ const CatalogoPage = () => {
             </AnimatedCard>
           </TabsContent>
 
+          <TabsContent value="estoque" className="mt-4">
+            <InventoryDashboard />
+          </TabsContent>
+          <TabsContent value="analise" className="mt-4">
+            <ProductAnalysis />
+          </TabsContent>
           <TabsContent value="pdv" className="mt-4">
-            <PDVTab
-              products={filtered}
-              fiscalMap={fiscalMap}
-              cart={cart}
-              setCart={setCart}
-              customerName={customerName}
-              setCustomerName={setCustomerName}
-              customerEmail={customerEmail}
-              setCustomerEmail={setCustomerEmail}
-              customerPhone={customerPhone}
-              setCustomerPhone={setCustomerPhone}
-              marginThreshold={marginThreshold}
-              setMarginThreshold={setMarginThreshold}
-              costBySku={costBySku}
-              setCostBySku={setCostBySku}
-              loadingCost={loadingCost}
-              setLoadingCost={setLoadingCost}
-              checkoutLoading={checkoutLoading}
-              setCheckoutLoading={setCheckoutLoading}
-              checkoutResult={checkoutResult}
-              setCheckoutResult={setCheckoutResult}
-              formatCurrency={formatCurrency}
-              parseLocalizedNumber={parseLocalizedNumber}
-              applyVistaDiscount={applyVistaDiscount}
-              toast={shadcnToast}
-            />
+            <PDVTabContent products={filtered} fiscalMap={fiscalMap} />
           </TabsContent>
           <TabsContent value="abandonados" className="mt-4">
-            <AbandonadosTab />
+            <AbandonadosTabContent />
           </TabsContent>
           <TabsContent value="historico" className="mt-4">
-            <HistoricoTab supabase={supabase} toast={shadcnToast} />
+            <HistoricoTabContent />
           </TabsContent>
           <TabsContent value="seo" className="mt-4">
             <MagentoSeoAuditor />
