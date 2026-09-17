@@ -1541,7 +1541,7 @@ const WarRoomPage = () => {
               </AnimatedCard>
             </div>
             
-            <SalesGeographyPanel />
+            <SalesGeographyPanel vendasFiltered={vendasFiltered} prevVendasFiltered={prevVendasFiltered} />
           </TabsContent>
 
           <TabsContent value="vendedores" className="space-y-6">
