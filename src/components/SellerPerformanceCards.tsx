@@ -1,7 +1,8 @@
 import React, { useMemo } from "react";
 import { AnimatedCard } from "./AnimatedComponents";
 import { Progress } from "@/components/ui/progress";
-import { CheckCircle, TrendingUp, Clock } from "lucide-react";
+import { CheckCircle, TrendingUp, Clock, CalendarRange } from "lucide-react";
+import { startOfWeek, endOfWeek, format } from "date-fns";
 
 interface SellerPerformanceCardsProps {
   data: any[];
