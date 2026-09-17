@@ -39,21 +39,23 @@ export const SellerPerformanceCards: React.FC<SellerPerformanceCardsProps> = ({ 
       if (dia && dia >= weekStart && dia <= weekEnd) stats[seller].semana += val;
     });
 
-    const goalsMap = new Map<string, any>();
+    const goalsMap = new Map<string, { meta: number; semanal: number }>();
     goals.forEach(g => {
-      const existing = goalsMap.get(g.vendedor);
-      if (!existing || (g.meta_valor > existing.meta_valor)) {
-        goalsMap.set(g.vendedor, g);
-      }
+      const cur = goalsMap.get(g.vendedor) || { meta: 0, semanal: 0 };
+      cur.meta += Number(g.meta_valor) || 0;
+      cur.semanal += Number(g.meta_semanal) || 0;
+      goalsMap.set(g.vendedor, cur);
     });
 
     return Object.entries(stats).map(([name, s]) => {
       const goal = goalsMap.get(name);
-      const meta = goal?.meta_valor || 0;
-      const metaSemanal = goal?.meta_semanal || (meta / 4);
+      const meta = goal?.meta || 0;
+      const metaSemanal = goal?.semanal || (meta / 4);
       const pct = meta > 0 ? (s.faturado / meta) * 100 : 0;
       const falta = Math.max(0, meta - s.faturado);
       const ticket = s.pedidos > 0 ? s.faturado / s.pedidos : 0;
+      const pctSemana = metaSemanal > 0 ? (s.semana / metaSemanal) * 100 : 0;
+      const faltaSemana = Math.max(0, metaSemanal - s.semana);
 
       return {
         name,
@@ -64,9 +66,12 @@ export const SellerPerformanceCards: React.FC<SellerPerformanceCardsProps> = ({ 
         metaSemanal,
         pct,
         falta,
+        semana: s.semana,
+        pctSemana,
+        faltaSemana,
       };
     }).sort((a, b) => b.faturado - a.faturado);
-  }, [data, goals]);
+  }, [data, goals, weekStart, weekEnd]);
 
   if (sellerStats.length === 0) return null;
 
