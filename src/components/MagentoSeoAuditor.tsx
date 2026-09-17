@@ -67,7 +67,8 @@ export default function MagentoSeoAuditor() {
       const { data, error } = await supabase.functions.invoke("magento-seo-optimizer", {
         body: { 
           action: mode === "random" ? "random-audit" : "sku-audit",
-          skus: skusToAudit
+          skus: skusToAudit,
+          limit: mode === "random" ? 25 : undefined
         }
       });
 
@@ -77,15 +78,28 @@ export default function MagentoSeoAuditor() {
         return;
       }
 
-      const formatted = data.products.map((p: any) => ({
-        ...p,
-        current_name: p.suggested?.suggested_name || p.original?.name || "",
-        current_short_description: p.suggested?.suggested_short_description || p.original?.short_description || "",
-        current_description: p.suggested?.suggested_description || p.original?.description || "",
-        current_meta_description: p.suggested?.suggested_meta_description || p.original?.meta_description || "",
-        current_dimensions: p.original?.dimensions || "",
-        current_weight: p.original?.weight || "",
-      }));
+      const formatted = data.products.map((p: any) => {
+        let desc = p.suggested?.suggested_description || p.original?.description || "";
+        const weightStr = String(p.original?.weight || "");
+        const dimStr = String(p.original?.dimensions || "");
+
+        if (weightStr && !desc.includes(weightStr)) {
+          desc += `\n<p><strong>Peso:</strong> ${weightStr} kg</p>`;
+        }
+        if (dimStr && !desc.includes(dimStr)) {
+          desc += `\n<p><strong>Dimensões:</strong> ${dimStr}</p>`;
+        }
+
+        return {
+          ...p,
+          current_name: p.suggested?.suggested_name || p.original?.name || "",
+          current_short_description: p.suggested?.suggested_short_description || p.original?.short_description || "",
+          current_description: desc,
+          current_meta_description: p.suggested?.suggested_meta_description || p.original?.meta_description || "",
+          current_dimensions: dimStr,
+          current_weight: weightStr,
+        };
+      });
       
       setProducts(formatted);
       toast({ title: "Auditoria concluída", description: `${formatted.length} produtos analisados com sucesso.` });

@@ -122,7 +122,7 @@ const AppRoutes = () => (
         <Route path="/metas"               element={<Navigate to="/vendas?tab=metas" replace />} />
         <Route path="/pagamento"           element={<Navigate to="/vendas?tab=pagamento" replace />} />
         <Route path="/abandoned-carts"     element={<Navigate to="/vendas?tab=carrinhos" replace />} />
-        <Route path="/clientes"            element={<Navigate to="/vendas?tab=clientes" replace />} />
+        <Route path="/clientes"            element={<Navigate to="/operacoes?tab=catalogo" replace />} />
 
         {/* Legacy redirects → OperacoesHub */}
         <Route path="/inventory"           element={<Navigate to="/operacoes?tab=estoque" replace />} />
