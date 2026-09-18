@@ -78,6 +78,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       const permMap: Record<string, boolean> = {};
       perms?.forEach(p => { permMap[p.menu_key] = p.allowed; });
       setMenuPermissions(permMap);
+      // Marca acesso pronto sempre que os dados carregam com sucesso
+      setAccessReady(true);
     } catch (error: any) {
       console.error("Error loading user data:", error);
       // Fallback temporário para o admin caso as tabelas do banco recém-conectado ainda não existam
@@ -89,6 +91,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           setMenuPermissions(prev => ({ ...prev, can_upload: true }));
         }
       }
+      // Independe do motivo da falha, o acesso é marcado como pronto para não bloquear a UI
+      setAccessReady(true);
     }
   }, []);
 
