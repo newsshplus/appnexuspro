@@ -78,8 +78,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       const permMap: Record<string, boolean> = {};
       perms?.forEach(p => { permMap[p.menu_key] = p.allowed; });
       setMenuPermissions(permMap);
-      // Marca acesso pronto sempre que os dados carregam com sucesso
-      setAccessReady(true);
     } catch (error: any) {
       console.error("Error loading user data:", error);
       // Fallback temporário para o admin caso as tabelas do banco recém-conectado ainda não existam
@@ -91,27 +89,26 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           setMenuPermissions(prev => ({ ...prev, can_upload: true }));
         }
       }
-      // Independe do motivo da falha, o acesso é marcado como pronto para não bloquear a UI
+    } finally {
+      // Garante que o acesso seja liberado independentemente do resultado
       setAccessReady(true);
     }
+    return Promise.resolve();
+  }, []); // <-- Dependência vazia para estabilidade
   }, []);
 
   useEffect(() => {
-    let mounted = true;
+    const abortCtrl = new AbortController();
 
     const applySession = (nextSession: Session | null) => {
-      if (!mounted) return;
+      if (abortCtrl.signal.aborted) return;
       setSession(nextSession);
       setUser(nextSession?.user ?? null);
       setLoading(false);
 
       if (nextSession?.user) {
         setAccessReady(false);
-        setTimeout(() => {
-          void loadUserData(nextSession.user).finally(() => {
-            if (mounted) setAccessReady(true);
-          });
-        }, 0);
+        void loadUserData(nextSession.user);
       } else {
         setIsAdmin(false);
         setIsFinanceiro(false);
@@ -121,34 +118,41 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
     };
 
-    // 1. Restaura sessão salva IMEDIATAMENTE antes do listener para evitar atrasos
-    supabase.auth.getSession().then(({ data: { session: restored } }) => {
-      if (restored && mounted) {
-        applySession(restored);
+    const load = async () => {
+      if (abortCtrl.signal.aborted) return;
+      try {
+        const { data: { session: restored } } = await supabase.auth.getSession();
+        if (abortCtrl.signal.aborted) return;
+        applySession(restored ?? null);
+      } catch (err) {
+        if (!abortCtrl.signal.aborted) {
+          console.warn("[auth] falha ao restaurar sessão inicial", err);
+          setLoading(false);
+          setAccessReady(true);
+        }
       }
-    }).catch((err) => {
-      console.warn("[auth] falha ao restaurar sessão inicial", err);
-    });
+    };
+    void load();
 
-    // 2. Listener para eventos de autenticação
+    // Listener para eventos de autenticação
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      applySession(nextSession);
+      if (!abortCtrl.signal.aborted) applySession(nextSession);
     });
 
-    // 3. Failsafe: nunca deixa a tela presa no loader (reduzido para 4s para maior agilidade)
+    // Failsafe: nunca deixa a tela presa no loader
     const failsafe = window.setTimeout(() => {
-      if (mounted && loading) {
+      if (!abortCtrl.signal.aborted && loading) {
         setLoading(false);
         setAccessReady(true);
       }
     }, 4000);
 
     return () => {
-      mounted = false;
+      abortCtrl.abort();
       window.clearTimeout(failsafe);
       subscription.unsubscribe();
     };
-  }, [loadUserData]);
+  }, []); // <-- Dependência vazia: roda uma vez
 
 
   const signOut = async () => {
