@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-09-17T23:38:07.753363+00:00",
+  "generated_at": "2026-09-18T07:53:42.553616+00:00",
   "files": [
     {
       "path": "components.json",
@@ -967,7 +967,7 @@
     },
     {
       "path": "src/hooks/useAuth.tsx",
-      "bytes": 5767
+      "bytes": 5988
     },
     {
       "path": "src/hooks/useSalesFilter.tsx",
