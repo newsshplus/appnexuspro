@@ -1,4 +1,4 @@
-import { useState, useEffect, createContext, useContext, useCallback, useRef } from "react";
+import { useState, useEffect, createContext, useContext, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { User, Session } from "@supabase/supabase-js";
 
@@ -33,8 +33,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [isFinanceiro, setIsFinanceiro] = useState(false);
   const [sellerAssignment, setSellerAssignment] = useState<SellerAssignment | null>(null);
   const [menuPermissions, setMenuPermissions] = useState<Record<string, boolean>>({});
-
-  const currentTokenRef = useRef<string | null | undefined>(undefined);
 
   const loadUserData = useCallback(async (currentUser: User) => {
     try {
@@ -91,33 +89,25 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           setMenuPermissions(prev => ({ ...prev, can_upload: true }));
         }
       }
-    } finally {
-      // Garante que o acesso seja liberado independentemente do resultado
-      setAccessReady(true);
-      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    const abortCtrl = new AbortController();
+    let mounted = true;
 
     const applySession = (nextSession: Session | null) => {
-      if (abortCtrl.signal.aborted) return;
-      
-      const newToken = nextSession?.access_token ?? null;
-      if (currentTokenRef.current === newToken) {
-        setLoading(false); // [Fix] Garante que loading vira false mesmo em retornos antecipados
-        return;
-      }
-      currentTokenRef.current = newToken;
-
+      if (!mounted) return;
       setSession(nextSession);
       setUser(nextSession?.user ?? null);
       setLoading(false);
 
       if (nextSession?.user) {
         setAccessReady(false);
-        void loadUserData(nextSession.user);
+        setTimeout(() => {
+          void loadUserData(nextSession.user).finally(() => {
+            if (mounted) setAccessReady(true);
+          });
+        }, 0);
       } else {
         setIsAdmin(false);
         setIsFinanceiro(false);
@@ -127,42 +117,30 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
     };
 
-    const load = async () => {
-      if (abortCtrl.signal.aborted) return;
-      try {
-        const { data: { session: restored }, error } = await supabase.auth.getSession();
-        if (error) throw error;
-        if (abortCtrl.signal.aborted) return;
-        applySession(restored ?? null);
-      } catch (err) {
-        if (!abortCtrl.signal.aborted) {
-          console.warn("[auth] falha ao restaurar sessão inicial", err);
-          setLoading(false);
-          setAccessReady(true);
-        }
-      } finally {
-        if (!abortCtrl.signal.aborted) {
-          setLoading(false);
-        }
+    // 1. Restaura sessão salva IMEDIATAMENTE antes do listener para evitar atrasos
+    supabase.auth.getSession().then(({ data: { session: restored } }) => {
+      if (restored && mounted) {
+        applySession(restored);
       }
-    };
-    void load();
-
-    // Listener para eventos de autenticação
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (!abortCtrl.signal.aborted) applySession(nextSession);
+    }).catch((err) => {
+      console.warn("[auth] falha ao restaurar sessão inicial", err);
     });
 
-    // Failsafe: nunca deixa a tela presa no loader
+    // 2. Listener para eventos de autenticação
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      applySession(nextSession);
+    });
+
+    // 3. Failsafe: nunca deixa a tela presa no loader (reduzido para 4s para maior agilidade)
     const failsafe = window.setTimeout(() => {
-      if (!abortCtrl.signal.aborted) {
+      if (mounted && loading) {
         setLoading(false);
         setAccessReady(true);
       }
     }, 4000);
 
     return () => {
-      abortCtrl.abort();
+      mounted = false;
       window.clearTimeout(failsafe);
       subscription.unsubscribe();
     };
@@ -171,7 +149,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const signOut = async () => {
     await supabase.auth.signOut();
-    currentTokenRef.current = null;
     setUser(null);
     setSession(null);
     setIsAdmin(false);

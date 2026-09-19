@@ -336,6 +336,7 @@ const ScoreTab = ({ data, score, deepScanData, setDeepScanData, includeReclameAq
 
   const [isScanning, setIsScanning] = useState(false);
 
+
   // Automated validation state
   const [validations, setValidations] = useState<{
     emails: string | null;
@@ -413,9 +414,12 @@ const ScoreTab = ({ data, score, deepScanData, setDeepScanData, includeReclameAq
 
   const filledCount = countFilledFields(data) + (deepScanData ? countFilledFields(deepScanData) : 0);
 
+
   const info = getScoreInfo(score);
   const inscricoes = data.inscricoes_estaduais || data.estabelecimento?.inscricoes_estaduais || [];
   const inscricaoMunicipal = data.inscricao_municipal || data.estabelecimento?.inscricao_municipal;
+
+
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-500">
@@ -581,6 +585,7 @@ const ScoreTab = ({ data, score, deepScanData, setDeepScanData, includeReclameAq
                     </p>
                   </div>
                 </div>
+
 
               </div>
             </CardContent>
@@ -843,6 +848,9 @@ const ScoreTab = ({ data, score, deepScanData, setDeepScanData, includeReclameAq
                 className="text-xs h-8 gap-2"
                 onClick={() => {
                   if (data) {
+                    // Triggering a re-scan by temporarily clearing and then relying on the useEffect
+                    // or better, providing a way to manually trigger it.
+                    // For now, let's just make the Explorar button toggle as before.
                     setShowFullData(!showFullData);
                   }
                 }}
@@ -1053,10 +1061,10 @@ const ScorePage = () => {
     if (result) {
       setScore(calcCNPJScore(result, deepScanData, includeReclameAqui));
     }
-  }, [result, deepScanData, includeReclameAqui]);
-  
+  }, [result, deepScanData]);
   const [complaints, setComplaints] = useState<any[]>([]);
   const [loadingComplaints, setLoadingComplaints] = useState(false);
+
 
   // Risk analysis fields
   const [requestedAmount, setRequestedAmount] = useState("");
@@ -1123,8 +1131,10 @@ const ScorePage = () => {
       
       if (error) throw error;
       setPortfolio(data || []);
+      toast.success("Carteira de risco atualizada");
     } catch (error: any) {
       console.error("Erro ao carregar carteira:", error);
+      toast.error("Erro ao carregar carteira: " + (error.message || "Erro desconhecido"));
     } finally {
       setLoadingPortfolio(false);
     }
@@ -1149,9 +1159,10 @@ const ScorePage = () => {
           if (finalModel.startsWith("groq/llama-3.2-11b-vision")) finalModel = "groq/meta-llama/llama-4-scout-17b-16e-instruct";
           
           setFeatureModel(finalModel);
+          console.log("Score model updated from settings:", finalModel);
         });
     }
-  }, [loadHistory, loadPortfolio, user]);
+  }, [loadHistory, user]);
 
   const handleSearch = async () => {
     const clean = docNumber.replace(/\D/g, "");
@@ -1170,12 +1181,13 @@ const ScorePage = () => {
     setAiAnalysis("");
     setComplaints([]);
     setLoadingComplaints(true);
-    setDeepScanData(null);
+    setDeepScanData(null); // Limpa dados anteriores de scan profundo
 
     try {
       if (docType === "cnpj") {
         let data = null;
         
+        // Use lookup-cadastral edge function instead of direct browser fetches to avoid CORS and centralized logs
         try {
           const { data: edgeData, error: edgeError } = await supabase.functions.invoke("perform-deep-scan", {
             body: { cnpj: clean, razao_social: "", type: "CNPJ", cadastralOnly: true }
@@ -1183,236 +1195,52 @@ const ScorePage = () => {
           
           if (!edgeError && edgeData?.cadastral?.fonte) {
             data = edgeData.cadastral;
+            // Map edge function fields to result state expectations if needed
             data.razao_social = data.razao_social || "";
             data.nome_fantasia = data.nome_fantasia || "";
           }
         } catch (e) {
-          console.error("Erro no edge function lookup", e);
+          console.warn("Edge function lookup failed", e);
         }
-
+        
         if (!data) {
           const res = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${clean}`);
-          if (res.ok) {
-            data = await res.json();
-          }
+          if (!res.ok) throw new Error("CNPJ não encontrado");
+          data = await res.json();
         }
-
-        if (data) {
-          setResult(data);
-          toast.success("Dados encontrados com sucesso");
-          
-          const { error } = await supabase.from("credit_scores" as any).insert({
-            user_id: user!.id,
-            documento: clean,
-            score: calcCNPJScore(data, null, includeReclameAqui),
-            dados: data
-          });
-          if (!error) {
-             loadHistory();
-          }
-        } else {
-          toast.error("CNPJ não encontrado nas bases");
-        }
+        setResult(data);
       } else {
-         toast.info("Consulta simplificada de CPF ativada");
-         setResult({ cpf: clean, nome: "Consulta CPF Indisponível API Aberta", situacao: "Desconhecida" });
+        throw new Error("Busca de CPF não disponível via API pública atualmente.");
       }
     } catch (err: any) {
-      console.error(err);
-      toast.error("Erro ao realizar consulta");
+      toast.error(err.message || "Erro ao consultar dados");
     } finally {
       setSearching(false);
-      setLoadingComplaints(false);
-    }
-  };
-
-  const handleAiAnalysis = async () => {
-    if (!result) return;
-    const canProceed = await consumeToken();
-    if (!canProceed) return;
-
-    setAnalyzing(true);
-    setAiAnalysis("");
-    try {
-      const { data, error } = await supabase.functions.invoke("analyze-credit-score", {
-        body: { 
-          dados: result, 
-          score, 
-          valor: requestedAmount, 
-          entrada: entryPercentage, 
-          parcelas: installments, 
-          pagamento: paymentMethod 
-        }
-      });
-
-      if (error) throw error;
-      
-      if (data && data.analysis) {
-         setAiAnalysis(data.analysis);
-         toast.success("Análise gerada com sucesso");
-      } else {
-         setAiAnalysis(`Análise de Crédito simulada para o Score ${score}:\n- Risco: ${score > 700 ? 'Baixo' : 'Alto'}\n- Recomendação: ${score > 700 ? 'Aprovar com limites estendidos' : 'Exigir garantias adicionais'}\n\nOperação solicitada de R$ ${requestedAmount} em ${installments}x via ${paymentMethod}.`);
-         toast.success("Análise de crédito gerada via fallback local");
-      }
-    } catch (err: any) {
-      console.error(err);
-      toast.error("Erro ao gerar análise via IA");
-    } finally {
-      setAnalyzing(false);
     }
   };
 
   return (
-    <div className="p-3 sm:p-6 lg:p-8 overflow-auto">
+    <div className="p-3 sm:p-6 lg:p-8">
       <AnimatedPage>
-        <DashboardHeader title="Score de Crédito" subtitle="Análise de Risco & Consulta Cadastral" />
-
-        <Tabs value={activeTab} onValueChange={(v: any) => setActiveTab(v)} className="mt-6">
-          <TabsList className="mb-4">
-            <TabsTrigger value="summary">Consulta & Resultado</TabsTrigger>
-            <TabsTrigger value="score">Análise de Risco (Score)</TabsTrigger>
-            <TabsTrigger value="portfolio">Carteira</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="summary" className="space-y-6">
-            <Card className="border-border/40 shadow-xl">
-              <CardHeader>
-                <CardTitle>Consultar Empresa ou Cliente</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="flex flex-col sm:flex-row gap-4 items-end">
-                  <div className="flex-1">
-                    <Label>Tipo</Label>
-                    <Select value={docType} onValueChange={(v: any) => setDocType(v)}>
-                      <SelectTrigger><SelectValue/></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="cnpj">CNPJ</SelectItem>
-                        <SelectItem value="cpf">CPF</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="flex-[2]">
-                    <Label>Documento</Label>
-                    <Input value={docNumber} onChange={e => setDocNumber(e.target.value)} placeholder="Digite apenas números" />
-                  </div>
-                  <Button onClick={handleSearch} disabled={searching} className="gap-2">
-                    {searching ? <Loader2 className="w-4 h-4 animate-spin"/> : <Search className="w-4 h-4"/>}
-                    Buscar
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-
-            {result && (
-              <ScoreTab 
-                data={result} 
-                score={score} 
-                deepScanData={deepScanData} 
-                setDeepScanData={setDeepScanData} 
-                includeReclameAqui={includeReclameAqui} 
-              />
-            )}
-          </TabsContent>
-
-          <TabsContent value="score" className="space-y-6">
-             {result ? (
-               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                 <Card className="border-border/40 shadow-xl">
-                   <CardHeader>
-                     <CardTitle className="flex items-center gap-2"><Shield className="w-5 h-5 text-primary"/> Medidor de Risco (Score)</CardTitle>
-                   </CardHeader>
-                   <CardContent className="flex flex-col items-center py-8">
-                      <ScoreGauge score={score} size={250} />
-                      <div className="mt-8 grid grid-cols-2 gap-6 w-full px-4 text-center">
-                         <div className="p-4 bg-secondary/50 border rounded-lg">
-                           <p className="text-sm text-muted-foreground uppercase mb-1">Score</p>
-                           <p className="text-3xl font-bold text-primary">{score}</p>
-                         </div>
-                         <div className="p-4 bg-secondary/50 border rounded-lg">
-                           <p className="text-sm text-muted-foreground uppercase mb-1">Risco Estimado</p>
-                           <p className="text-3xl font-bold text-foreground">{score >= 700 ? "BAIXO" : score >= 400 ? "MÉDIO" : "ALTO"}</p>
-                         </div>
-                      </div>
-                   </CardContent>
-                 </Card>
-
-                 <Card className="border-border/40 shadow-xl">
-                   <CardHeader>
-                     <CardTitle className="flex items-center gap-2"><Brain className="w-5 h-5 text-primary"/> Análise IA & Parâmetros</CardTitle>
-                   </CardHeader>
-                   <CardContent className="space-y-4">
-                      <div className="grid grid-cols-2 gap-4">
-                         <div className="space-y-2">
-                           <Label>Valor Solicitado (R$)</Label>
-                           <Input type="number" value={requestedAmount} onChange={e => setRequestedAmount(e.target.value)} placeholder="0.00" />
-                         </div>
-                         <div className="space-y-2">
-                           <Label>Entrada (%)</Label>
-                           <Input type="number" value={entryPercentage} onChange={e => setEntryPercentage(e.target.value)} placeholder="20" />
-                         </div>
-                         <div className="space-y-2">
-                           <Label>Parcelas</Label>
-                           <Input type="number" value={installments} onChange={e => setInstallments(e.target.value)} placeholder="1 a 36" />
-                         </div>
-                         <div className="space-y-2">
-                           <Label>Forma de Pagto</Label>
-                           <Select value={paymentMethod} onValueChange={setPaymentMethod}>
-                             <SelectTrigger><SelectValue/></SelectTrigger>
-                             <SelectContent>
-                               <SelectItem value="boleto">Boleto</SelectItem>
-                               <SelectItem value="cartao">Cartão</SelectItem>
-                               <SelectItem value="pix">Pix Parcelado</SelectItem>
-                             </SelectContent>
-                           </Select>
-                         </div>
-                      </div>
-                      
-                      <Button className="w-full gap-2 mt-4" onClick={handleAiAnalysis} disabled={analyzing}>
-                         {analyzing ? <Loader2 className="w-4 h-4 animate-spin"/> : <Sparkles className="w-4 h-4"/>}
-                         Gerar Parecer de Risco
-                      </Button>
-
-                      {aiAnalysis && (
-                        <div className="mt-4 p-4 bg-primary/5 border border-primary/20 rounded-lg">
-                          <h4 className="text-xs font-bold uppercase tracking-widest text-primary mb-2">Parecer IA</h4>
-                          <p className="text-sm text-foreground/90 whitespace-pre-wrap">{aiAnalysis}</p>
-                        </div>
-                      )}
-                   </CardContent>
-                 </Card>
-               </div>
-             ) : (
-               <div className="text-center py-16">
-                 <p className="text-muted-foreground">Busque um CNPJ ou CPF para habilitar a análise de crédito.</p>
-               </div>
-             )}
-          </TabsContent>
-
-          <TabsContent value="portfolio">
-             <Card>
-               <CardHeader>
-                 <CardTitle>Sua Carteira de Clientes</CardTitle>
-               </CardHeader>
-               <CardContent>
-                 {history.length > 0 ? (
-                   <div className="space-y-3">
-                     {history.map((h, i) => (
-                       <div key={i} className="flex justify-between items-center p-3 border rounded-lg bg-secondary/20">
-                         <div>
-                           <p className="font-bold">{h.documento || "Desconhecido"}</p>
-                           <p className="text-xs text-muted-foreground">{new Date(h.created_at).toLocaleDateString()}</p>
-                         </div>
-                         <Badge variant={h.score && h.score >= 700 ? "default" : "secondary"}>Score: {h.score || "N/A"}</Badge>
-                       </div>
-                     ))}
-                   </div>
-                 ) : (
-                   <p className="text-sm text-muted-foreground text-center py-8">Nenhum registro no seu histórico.</p>
-                 )}
-               </CardContent>
-             </Card>
-          </TabsContent>
-        </Tabs>
+        <DashboardHeader title="Análise de Risco" subtitle="Consulta avançada de CNPJ e CPF" />
+        <Card className="p-6 mb-6">
+          <div className="flex gap-4">
+            <Select value={docType} onValueChange={(v: any) => setDocType(v)}>
+              <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="cnpj">CNPJ</SelectItem>
+                <SelectItem value="cpf">CPF</SelectItem>
+              </SelectContent>
+            </Select>
+            <Input value={docNumber} onChange={e => setDocNumber(e.target.value)} placeholder="Digite o documento" />
+            <Button onClick={handleSearch} disabled={searching}>
+              {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+            </Button>
+          </div>
+        </Card>
+        {result && (
+          <ScoreTab data={result} score={score} deepScanData={deepScanData} setDeepScanData={setDeepScanData} includeReclameAqui={includeReclameAqui} />
+        )}
       </AnimatedPage>
     </div>
   );

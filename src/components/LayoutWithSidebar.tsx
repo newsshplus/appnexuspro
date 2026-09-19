@@ -9,10 +9,10 @@ interface ProtectedLayoutProps {
 }
 
 const ProtectedLayout = ({ children }: ProtectedLayoutProps) => {
-  const { user, loading, accessReady } = useAuth();
+  const { user, loading } = useAuth();
   const location = useLocation();
 
-  if (loading || (user && !accessReady)) {
+  if (loading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Loader2 className="w-8 h-8 animate-spin text-primary" />
