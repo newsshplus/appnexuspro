@@ -1,4 +1,4 @@
-import { useState, useEffect, createContext, useContext, useCallback } from "react";
+import { useState, useEffect, createContext, useContext, useCallback, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { User, Session } from "@supabase/supabase-js";
 
@@ -33,6 +33,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [isFinanceiro, setIsFinanceiro] = useState(false);
   const [sellerAssignment, setSellerAssignment] = useState<SellerAssignment | null>(null);
   const [menuPermissions, setMenuPermissions] = useState<Record<string, boolean>>({});
+
+  const currentTokenRef = useRef<string | null | undefined>(undefined);
 
   const loadUserData = useCallback(async (currentUser: User) => {
     try {
@@ -93,14 +95,20 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       // Garante que o acesso seja liberado independentemente do resultado
       setAccessReady(true);
     }
-    return Promise.resolve();
-  }, []); // <-- Dependência vazia para estabilidade
+  }, []);
 
   useEffect(() => {
     const abortCtrl = new AbortController();
 
     const applySession = (nextSession: Session | null) => {
       if (abortCtrl.signal.aborted) return;
+      
+      const newToken = nextSession?.access_token ?? null;
+      if (currentTokenRef.current === newToken) {
+        return;
+      }
+      currentTokenRef.current = newToken;
+
       setSession(nextSession);
       setUser(nextSession?.user ?? null);
       setLoading(false);
@@ -140,7 +148,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     // Failsafe: nunca deixa a tela presa no loader
     const failsafe = window.setTimeout(() => {
-      if (!abortCtrl.signal.aborted && loading) {
+      if (!abortCtrl.signal.aborted && currentTokenRef.current === undefined) {
         setLoading(false);
         setAccessReady(true);
       }
@@ -151,11 +159,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       window.clearTimeout(failsafe);
       subscription.unsubscribe();
     };
-  }, [loadUserData, loading]);
+  }, [loadUserData]);
 
 
   const signOut = async () => {
     await supabase.auth.signOut();
+    currentTokenRef.current = null;
     setUser(null);
     setSession(null);
     setIsAdmin(false);

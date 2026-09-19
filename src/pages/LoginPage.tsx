@@ -13,13 +13,13 @@ const LoginPage = () => {
   const [submitting, setSubmitting] = useState(false);
   const [isMagicLink, setIsMagicLink] = useState(false);
   const navigate = useNavigate();
-  const { user, loading } = useAuth();
+  const { user, loading, accessReady } = useAuth();
 
   useEffect(() => {
-    if (!loading && user) {
+    if (!loading && user && accessReady) {
       navigate("/", { replace: true });
     }
-  }, [loading, user, navigate]);
+  }, [loading, user, accessReady, navigate]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
