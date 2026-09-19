@@ -1075,15 +1075,18 @@ const MetasPage = () => {
                                 <td className="py-2 px-1">
                                   <div className="flex items-center gap-1 justify-center">
                                     {(['thr_start', 'thr_media', 'thr_top', 'thr_bonus'] as const).map(k => (
-                                      <input key={k} type="number" step="0.01" value={(ev as any)[k]} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], [k]: e.target.value}}))} className="w-[50px] px-1 py-1 bg-secondary border border-border rounded text-[10px] text-center" />
+                                      <input key={k} type="number" step="0.01" value={(ev as any)[k]} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], [k]: e.target.value}}))} className="w-[60px] px-1 py-1 bg-secondary border border-border rounded text-xs font-mono text-center" />
                                     ))}
                                   </div>
                                 </td>
                               ) : (
-                                <>
-                                  <td className="py-3 px-2 text-center text-xs">{thrSummary(comm)}</td>
-                                  <td className="py-3 px-2 text-center text-xs">{comm?.thr_mode === "valor" ? "R$" : "%"}</td>
-                                </>
+                                <td className="py-3 px-2 font-mono text-center text-xs text-muted-foreground">{thrSummary(comm)}</td>
+                              )}
+                              <td className="py-3 px-2 font-mono text-center text-xs text-muted-foreground">{isEditing && ev ? ev.thr_mode : (comm?.thr_mode || "pct")}</td>
+                              {isAdmin && (
+                                <td className="py-3 px-2 text-right">
+                                  <Button variant="ghost" size="icon" onClick={() => deleteEntry(g)} className="text-destructive hover:text-destructive/80 h-8 w-8"><Trash2 className="w-4 h-4" /></Button>
+                                </td>
                               )}
                             </tr>
                           );
@@ -1099,4 +1102,5 @@ const MetasPage = () => {
     </div>
   );
 };
+
 export default MetasPage;
