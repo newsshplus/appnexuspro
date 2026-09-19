@@ -22,7 +22,6 @@ const DataContext = createContext<DataContextType>({
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [clients, setClientsState] = useState<Client[]>([]);
   const [campaigns, setCampaignsState] = useState<Campaign[]>([]);
-  const [loaded, setLoaded] = useState(false);
 
   // Load from persistent cache on mount
   useEffect(() => {
@@ -36,8 +35,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (cp) setCampaignsState(cp);
       } catch (e) {
         console.error("[DataContext] init error", e);
-      } finally {
-        setLoaded(true);
       }
     };
     init();

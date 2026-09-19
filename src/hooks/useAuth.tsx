@@ -94,6 +94,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     } finally {
       // Garante que o acesso seja liberado independentemente do resultado
       setAccessReady(true);
+      setLoading(false);
     }
   }, []);
 
@@ -105,6 +106,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       
       const newToken = nextSession?.access_token ?? null;
       if (currentTokenRef.current === newToken) {
+        setLoading(false); // [Fix] Garante que loading vira false mesmo em retornos antecipados
         return;
       }
       currentTokenRef.current = newToken;
@@ -128,7 +130,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     const load = async () => {
       if (abortCtrl.signal.aborted) return;
       try {
-        const { data: { session: restored } } = await supabase.auth.getSession();
+        const { data: { session: restored }, error } = await supabase.auth.getSession();
+        if (error) throw error;
         if (abortCtrl.signal.aborted) return;
         applySession(restored ?? null);
       } catch (err) {
@@ -136,6 +139,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           console.warn("[auth] falha ao restaurar sessão inicial", err);
           setLoading(false);
           setAccessReady(true);
+        }
+      } finally {
+        if (!abortCtrl.signal.aborted) {
+          setLoading(false);
         }
       }
     };
@@ -148,7 +155,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     // Failsafe: nunca deixa a tela presa no loader
     const failsafe = window.setTimeout(() => {
-      if (!abortCtrl.signal.aborted && currentTokenRef.current === undefined) {
+      if (!abortCtrl.signal.aborted) {
         setLoading(false);
         setAccessReady(true);
       }
