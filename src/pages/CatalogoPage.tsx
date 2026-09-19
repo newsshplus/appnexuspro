@@ -1,14 +1,13 @@
-import { useState, useEffect, useMemo } from "react";
-
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { supabase } from "@/integrations/supabase/client";
-import { Users, Search, ExternalLink, Package, Tag, ShoppingBag, Image, AlertTriangle, CheckCircle, Layers, BookOpen, FileText, Send, History, PackageSearch } from "lucide-react";
+import { Users, Search, ExternalLink, Package, Tag, ShoppingBag, Image, AlertTriangle, CheckCircle, Layers, BookOpen, FileText, Send, History, PackageSearch, RefreshCw } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import MagentoSeoAuditor from "@/components/MagentoSeoAuditor";
 
 interface Product {
@@ -122,13 +121,15 @@ function PDVTabContent({ products, fiscalMap }: any) {
 
 function AbandonadosTabContent() {
   const [loading, setLoading] = useState(false);
+  const [abandonedCarts, setAbandonedCarts] = useState<any[]>([]);
 
   const fetchAbandoned = async () => {
     setLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke("magento-pdv", { body: { action: "get_abandoned_carts", hours: 48 } });
       if (error || data?.error) throw new Error(data?.error || error?.message);
-    } catch (e: any) { toast(e.message); }
+      setAbandonedCarts(data?.carts || []);
+    } catch (e: any) { toast.error(e.message); }
     finally { setLoading(false); }
   };
 
@@ -140,12 +141,56 @@ function AbandonadosTabContent() {
         <div>
           <h1 className="text-2xl font-black flex items-center gap-2"><PackageSearch className="h-6 w-6 text-primary" /> Carrinhos Abandonados</h1>
         </div>
-        <Button onClick={() => {}} disabled={loading}>Buscar</Button>
+        <Button onClick={fetchAbandoned} disabled={loading} className="gap-2">
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          Sincronizar
+        </Button>
       </div>
-      <Card className="p-4 space-y-3">
-        <Input placeholder="Buscar..." className="w-64 h-8 text-xs" />
-        {loading ? <div className="flex justify-center py-12"><div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" /></div> :
-        <p className="text-sm text-muted-foreground py-6 text-center">Nenhum carrinho localizado.</p>}
+      <Card className="p-4 space-y-4">
+        <div className="flex justify-between items-center">
+          <Input placeholder="Buscar carrinho..." className="w-64 h-8 text-xs" />
+          <Badge variant="outline">{abandonedCarts.length} encontrados (48h)</Badge>
+        </div>
+        {loading ? (
+          <div className="flex justify-center py-12"><div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" /></div>
+        ) : abandonedCarts.length === 0 ? (
+          <p className="text-sm text-muted-foreground py-6 text-center">Nenhum carrinho localizado recentemente.</p>
+        ) : (
+          <div className="border rounded-lg overflow-hidden">
+            <table className="w-full text-sm">
+              <thead className="bg-secondary/50 border-b border-border">
+                <tr>
+                  <th className="text-left py-2.5 px-3 text-[10px] font-mono uppercase text-muted-foreground">ID/Data</th>
+                  <th className="text-left py-2.5 px-3 text-[10px] font-mono uppercase text-muted-foreground">Cliente</th>
+                  <th className="text-right py-2.5 px-3 text-[10px] font-mono uppercase text-muted-foreground">Valor</th>
+                  <th className="text-center py-2.5 px-3 text-[10px] font-mono uppercase text-muted-foreground">Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {abandonedCarts.map((cart: any) => (
+                  <tr key={cart.id || cart.quote_id} className="border-b border-border/50 hover:bg-secondary/30">
+                    <td className="py-2.5 px-3">
+                      <div className="font-mono text-primary font-bold">#{cart.quote_id || cart.id}</div>
+                      <div className="text-[10px] text-muted-foreground">{cart.created_at ? new Date(cart.created_at).toLocaleString('pt-BR') : '—'}</div>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <div className="font-semibold">{cart.customer_name || "Visitante"}</div>
+                      <div className="text-[10px] text-muted-foreground">{cart.customer_email || "Sem e-mail"}</div>
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono font-bold text-destructive">
+                      R$ {Number(cart.cart_total || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    </td>
+                    <td className="py-2.5 px-3 text-center">
+                      <Button size="sm" variant="outline" className="h-7 text-[10px]" onClick={() => window.open(`https://wa.me/?text=Olá ${cart.customer_name || ''}`, '_blank')}>
+                        Chamar no WhatsApp
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </div>
   );

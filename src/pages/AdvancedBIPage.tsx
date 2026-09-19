@@ -1,4 +1,3 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { AnimatedPage } from "@/components/AnimatedComponents";
 import {
@@ -21,7 +20,6 @@ import { toast } from "sonner";
 import {
   XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, AreaChart, Area
 } from "recharts";
-import { utils, writeFile } from "xlsx";
 import { Badge } from "@/components/ui/badge";
 import { useCouponPerformance } from "@/hooks/useCouponPerformance";
 import { useAbandonedCartsPeriod } from "@/hooks/useAbandonedCartsPeriod";
@@ -160,7 +158,6 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
     allowedCoupons: isAdmin ? null : (sellerCoupons.length > 0 ? sellerCoupons : null),
   });
 
-  // 1. Conexão e Endpoints do Magento 2 (Fetch Direto via REST API)
   const magentoDirectFetch = async (endpoint: string, params: string) => {
     const { data: settings } = await supabase.from("system_settings").select("key, value").in("key", ["magento_url", "magento_access_token"]);
     const magentoUrl = settings?.find((s: any) => s.key === "magento_url")?.value?.replace(/\/$/, "");
@@ -390,10 +387,21 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
   };
 
   const exportTable = (data: any[], fileName: string) => {
-    const ws = utils.json_to_sheet(data);
-    const wb = utils.book_new();
-    utils.book_append_sheet(wb, ws, "Dados");
-    writeFile(wb, `${fileName}.xlsx`);
+    if (!data || data.length === 0) return;
+    const headers = Object.keys(data[0]);
+    const csvContent = [
+      headers.join(","),
+      ...data.map(row => headers.map(h => `"${String(row[h] || "").replace(/"/g, '""')}"`).join(","))
+    ].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.setAttribute("href", url);
+    link.setAttribute("download", `${fileName}.csv`);
+    link.style.visibility = "hidden";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   const deleteCompetitor = async (id: string) => {
@@ -598,15 +606,6 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
       )}
 
       {embedded && (
-        <div className="flex justify-end mb-4">
-          <Button onClick={handleSync} disabled={syncing} size="sm" className="gap-2 bg-primary hover:bg-primary/90">
-            {syncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Activity className="w-4 h-4" />}
-            Sincronizar Dados Magento
-          </Button>
-        </div>
-      )}
-
-      {embedded && (
         <div className="flex justify-end gap-3 mb-4">
           <Button 
             variant="outline" 
@@ -639,8 +638,9 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         {!embedded && (
-          <TabsList className="grid w-full grid-cols-2 lg:grid-cols-4 h-auto">
+          <TabsList className="grid w-full grid-cols-2 lg:grid-cols-5 h-auto">
             <TabsTrigger value="auditoria">Auditoria de Cupons</TabsTrigger>
+            <TabsTrigger value="checkout">Checkout Health</TabsTrigger>
             <TabsTrigger value="clientes">Matriz RFM</TabsTrigger>
             <TabsTrigger value="estoque">Estoque Preditivo</TabsTrigger>
             <TabsTrigger value="concorrentes">Monitor de Margens</TabsTrigger>
@@ -716,6 +716,57 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
               </CardContent>
             </Card>
           </div>
+        </TabsContent>
+
+        {/* ---------- CHECKOUT HEALTH ---------- */}
+        <TabsContent value="checkout" className="space-y-4">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <div className="space-y-1">
+                <CardTitle>Checkout Health & Carrinhos Abandonados</CardTitle>
+                <CardDescription>Visão geral de perdas no checkout do período</CardDescription>
+              </div>
+              <Button onClick={handleSync} disabled={syncing} size="sm" variant="outline" className="gap-2">
+                <RefreshCw className={cn("w-4 h-4", syncing && "animate-spin")} />
+                Sincronizar Carrinhos
+              </Button>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                <StatCard title="Carrinhos Abandonados" value={abandonedCartsCount.toString()} icon={ShoppingCart} sub="No período selecionado" />
+                <StatCard title="Valor Total Retido" value={brl(cartTotal)} icon={DollarSign} sub="Receita potencial perdida" />
+                <StatCard title="Ticket Médio Abandonado" value={brl(cartAvg)} icon={TrendingUp} sub="Por carrinho" />
+              </div>
+              <div className="rounded-md border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Data</TableHead>
+                      <TableHead>Cliente</TableHead>
+                      <TableHead>E-mail</TableHead>
+                      <TableHead className="text-right">Valor</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {!abandonedCarts || abandonedCarts.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={4} className="text-center py-6 text-muted-foreground">Nenhum carrinho abandonado encontrado no período.</TableCell>
+                      </TableRow>
+                    ) : (
+                      abandonedCarts.map((cart: any) => (
+                        <TableRow key={cart.id}>
+                          <TableCell>{cart.created_at ? format(new Date(cart.created_at), "dd/MM/yyyy HH:mm") : "—"}</TableCell>
+                          <TableCell>{cart.customer_name || "Visitante"}</TableCell>
+                          <TableCell>{cart.customer_email || "—"}</TableCell>
+                          <TableCell className="text-right text-destructive font-semibold">{brl(cart.cart_total)}</TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* ---------- MATRIZ RFM ---------- */}

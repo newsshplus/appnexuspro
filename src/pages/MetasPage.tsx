@@ -1,11 +1,10 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { Target, Plus, Trash2, Save, Loader2, Search, Copy, Pencil, Check, X, Upload } from "lucide-react";
+import { Target, Plus, Trash2, Save, Loader2, Search, Copy, Pencil, Check, X, Upload, RefreshCw } from "lucide-react";
 import { MetasAiPlan } from "@/components/MetasAiPlan";
 import CollectiveGoals from "@/components/CollectiveGoals";
 import { toast } from "@/hooks/use-toast";
@@ -13,7 +12,6 @@ import { format, startOfMonth, endOfMonth, startOfWeek, addDays } from "date-fns
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { getJsonCache, removeCacheKey, setCacheString, setJsonCache } from "@/lib/persistent-cache";
-import { read, utils as xlsxUtils } from "xlsx";
 
 const MONTHS = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 const YEARS = [2024, 2025, 2026];
@@ -142,7 +140,7 @@ const MetasPage = () => {
     };
   }, [selectedMonth, selectedYear]);
 
-  const { data: cachedMetas, refresh: forceRefresh } = useCachedData<{
+  const { data: cachedMetas, refresh: forceRefresh, refreshing } = useCachedData<{
     allSalesData: SalesOrderMin[];
     canais: string[];
     goals: SellerGoal[];
@@ -550,27 +548,30 @@ const MetasPage = () => {
     setCloneTargetMonths(prev => prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]);
   };
 
-  const handleImportGoals = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportGoals = async (e: any) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setSaving(true);
     try {
-      const data = await file.arrayBuffer();
-      const workbook = read(data);
-      const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rows = xlsxUtils.sheet_to_json(worksheet) as any[];
+      const text = await file.text();
+      const rows = text.split("\n").map((r: string) => r.split(","));
+      const headers = rows[0].map((h: string) => h.trim().toLowerCase());
+      
+      const formattedGoals = rows.slice(1).map((r: string[]) => {
+        const obj: any = {};
+        headers.forEach((h: string, i: number) => { obj[h] = r[i]?.trim(); });
+        return {
+          vendedor: obj.vendedor || obj.Vendedor,
+          mes: Number(obj.mes || obj.Mes || obj.Mês) || selectedMonth,
+          ano: Number(obj.ano || obj.Ano) || selectedYear,
+          canal: obj.canal || obj.Canal || "",
+          meta_valor: Number(obj.meta_valor || obj.Meta || obj['Meta Valor'] || obj.meta) || 0,
+          meta_semanal: Number(obj.meta_semanal || obj['Meta Semanal'] || obj.semanal) || 0,
+          bonus_semanal: Number(obj.bonus_semanal || obj['Bônus Semanal'] || obj.bonus) || 0,
+        };
+      }).filter((g: any) => g.vendedor);
 
-      const formattedGoals = rows.map(r => ({
-        vendedor: r.vendedor || r.Vendedor,
-        mes: Number(r.mes || r.Mes || r.Mês) || selectedMonth,
-        ano: Number(r.ano || r.Ano) || selectedYear,
-        canal: r.canal || r.Canal || "",
-        meta_valor: Number(r.meta_valor || r.Meta || r['Meta Valor'] || r.meta) || 0,
-        meta_semanal: Number(r.meta_semanal || r['Meta Semanal'] || r.semanal) || 0,
-        bonus_semanal: Number(r.bonus_semanal || r['Bônus Semanal'] || r.bonus) || 0,
-      })).filter(g => g.vendedor);
-
-      if (formattedGoals.length === 0) throw new Error("Nenhuma meta válida encontrada na planilha. Verifique se há a coluna 'vendedor'.");
+      if (formattedGoals.length === 0) throw new Error("Nenhuma meta válida encontrada no CSV. Verifique se há a coluna 'vendedor'.");
 
       const { error } = await supabase.from("seller_goals").upsert(formattedGoals, { onConflict: "vendedor,mes,ano,canal" });
       if (error) throw error;
@@ -769,6 +770,9 @@ const MetasPage = () => {
 
                 {isAdmin && (
                   <div className="flex gap-2">
+                    <Button variant="outline" className="gap-2 font-mono text-sm" onClick={() => loadData(true)} disabled={refreshing || saving}>
+                      <RefreshCw className={cn("w-4 h-4", refreshing && "animate-spin")} /> Atualizar
+                    </Button>
                     <Dialog open={cloneOpen} onOpenChange={setCloneOpen}>
                       <DialogTrigger asChild>
                         <Button variant="outline" className="gap-2 font-mono text-sm">
@@ -826,7 +830,7 @@ const MetasPage = () => {
                       </DialogContent>
                     </Dialog>
                     <div className="relative">
-                      <input type="file" id="import-goals" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleImportGoals} disabled={saving} />
+                      <input type="file" id="import-goals" accept=".csv" className="hidden" onChange={handleImportGoals} disabled={saving} />
                       <Button variant="outline" className="gap-2 font-mono text-sm" onClick={() => document.getElementById('import-goals')?.click()} disabled={saving}>
                         {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
                         Importar
@@ -1085,42 +1089,35 @@ const MetasPage = () => {
                                   <td className="py-2 px-1"><input type="number" step="0.01" value={ev.pct_media} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], pct_media: e.target.value}}))} className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center" /></td>
                                   <td className="py-2 px-1"><input type="number" step="0.01" value={ev.pct_top} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], pct_top: e.target.value}}))} className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center" /></td>
                                   <td className="py-2 px-1"><input type="number" step="0.01" value={ev.pct_bonus} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], pct_bonus: e.target.value}}))} className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-base font-mono text-center" /></td>
+                                  <td className="py-2 px-1" colSpan={2}>
+                                    <div className="flex flex-col gap-1">
+                                      <select value={ev.tier_mode} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], tier_mode: e.target.value as any}}))} className="w-full px-1 py-1 bg-secondary border border-border rounded text-[10px] font-mono">
+                                        <option value="pct">% da meta</option><option value="valor">Valor (R$)</option>
+                                      </select>
+                                      <select value={ev.thr_mode} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], thr_mode: e.target.value as any}}))} className="w-full px-1 py-1 bg-secondary border border-border rounded text-[10px] font-mono">
+                                        <option value="pct">Níveis: %</option><option value="valor">Níveis: R$</option>
+                                      </select>
+                                    </div>
+                                  </td>
                                 </>
                               ) : (
                                 <>
-                                  <td className="py-3 px-2 font-mono text-center text-base text-muted-foreground">{fmtTier(comm?.pct_start, comm)}</td>
-                                  <td className="py-3 px-2 font-mono text-center text-base" style={{ color: 'hsl(45 80% 55%)' }}>{fmtTier(comm?.pct_media, comm)}</td>
-                                  <td className="py-3 px-2 font-mono text-center text-base text-accent">{fmtTier(comm?.pct_top, comm)}</td>
-                                  <td className="py-3 px-2 font-mono text-center text-base text-purple-500">{fmtTier(comm?.pct_bonus, comm)}</td>
+                                  <td className={`py-3 px-2 font-mono text-center font-bold text-sm ${comm?.pct_start ? "text-yellow-600" : "text-muted-foreground"}`}>{fmtTier(comm?.pct_start, comm)}</td>
+                                  <td className={`py-3 px-2 font-mono text-center font-bold text-sm ${comm?.pct_media ? "text-primary" : "text-muted-foreground"}`}>{fmtTier(comm?.pct_media, comm)}</td>
+                                  <td className={`py-3 px-2 font-mono text-center font-bold text-sm ${comm?.pct_top ? "text-accent" : "text-muted-foreground"}`}>{fmtTier(comm?.pct_top, comm)}</td>
+                                  <td className={`py-3 px-2 font-mono text-center font-bold text-sm ${comm?.pct_bonus ? "text-purple-500" : "text-muted-foreground"}`}>{fmtTier(comm?.pct_bonus, comm)}</td>
+                                  <td className="py-3 px-2 font-mono text-center text-xs text-muted-foreground">{thrSummary(comm)}</td>
+                                  <td className="py-3 px-2 font-mono text-center text-xs font-bold whitespace-nowrap">
+                                    <span className={tierColor}>{tierLabel}</span>
+                                  </td>
                                 </>
                               )}
-                              {isEditing && ev ? (
-                                <td className="py-2 px-1">
-                                  <div className="flex items-center gap-1 justify-center">
-                                    {(['thr_start', 'thr_media', 'thr_top', 'thr_bonus'] as const).map(k => (
-                                      <input key={k} type="number" step="0.01" value={ev[k]}
-                                        onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], [k]: e.target.value}}))}
-                                        className="w-[60px] px-1 py-1 bg-secondary border border-border rounded text-xs font-mono text-center" 
-                                      />
-                                    ))}
-                                  </div>
-                                </td>
-                              ) : (
-                                <td className="py-3 px-2 font-mono text-center text-xs text-muted-foreground">{thrSummary(comm)}</td>
-                              )}
-                              {isEditing && ev ? (
-                                <td className="py-2 px-1">
-                                  <select value={ev.thr_mode} onChange={e => setBulkValues(v => ({...v, [g.id!]: {...v[g.id!], thr_mode: e.target.value as "pct" | "valor"}}))} className="w-[70px] px-1 py-1 bg-secondary border border-border rounded text-xs font-mono">
-                                    <option value="pct">%</option>
-                                    <option value="valor">R$</option>
-                                  </select>
-                                </td>
-                              ) : (
-                                <td className="py-3 px-2 font-mono text-center text-xs text-muted-foreground">{comm?.thr_mode === "valor" ? "R$" : "%"}</td>
-                              )}
+
                               {isAdmin && (
                                 <td className="py-3 px-2 text-right">
-                                  <Button variant="ghost" size="icon" onClick={() => deleteEntry(g)} className="text-destructive hover:bg-destructive/10 h-7 w-7"><Trash2 className="w-3.5 h-3.5" /></Button>
+                                  <Button variant="ghost" size="icon" onClick={() => deleteEntry(g)} className="text-muted-foreground hover:text-destructive h-8 w-8">
+                                    <Trash2 className="w-4 h-4" />
+                                  </Button>
                                 </td>
                               )}
                             </tr>
@@ -1131,7 +1128,6 @@ const MetasPage = () => {
                   </div>
                 )}
               </AnimatedCard>
-
             </>
           </div>
       </AnimatedPage>
