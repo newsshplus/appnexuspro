@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-09-19T12:21:41.154054+00:00",
+  "generated_at": "2026-09-19T12:29:02.187205+00:00",
   "files": [
     {
       "path": "components.json",
@@ -1059,7 +1059,7 @@
     },
     {
       "path": "src/pages/MetasPage.tsx",
-      "bytes": 61042
+      "bytes": 61443
     },
     {
       "path": "src/pages/AnalyticsPage.tsx",
@@ -1131,7 +1131,7 @@
     },
     {
       "path": "src/pages/WarRoomPage.tsx",
-      "bytes": 69134
+      "bytes": 63821
     },
     {
       "path": "src/pages/TransportadorasPage.tsx",
