@@ -95,7 +95,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
     return Promise.resolve();
   }, []); // <-- Dependência vazia para estabilidade
-  }, []);
 
   useEffect(() => {
     const abortCtrl = new AbortController();
@@ -152,7 +151,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       window.clearTimeout(failsafe);
       subscription.unsubscribe();
     };
-  }, []); // <-- Dependência vazia: roda uma vez
+  }, [loadUserData, loading]);
 
 
   const signOut = async () => {
@@ -174,4 +173,3 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 };
 
 export const useAuth = () => useContext(AuthContext);
-
