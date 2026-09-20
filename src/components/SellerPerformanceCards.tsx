@@ -1,8 +1,8 @@
 import { AnimatedCard } from "./AnimatedComponents";
-import { CheckCircle, TrendingUp, Clock, AlertTriangle } from "lucide-react";
-import { startOfWeek, endOfWeek, startOfMonth, endOfMonth, differenceInDays, format } from "date-fns";
+import { CheckCircle, TrendingUp, Clock } from "lucide-react";
+import { startOfWeek, endOfWeek, format, differenceInBusinessDays, startOfMonth, endOfMonth } from "date-fns";
 
-export interface SellerPerformanceCardsProps {
+interface SellerPerformanceCardsProps {
   data: any[];
   goals?: any[];
 }
@@ -15,32 +15,32 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
     });
   };
 
-  const now = new Date();
-  
-  const weekStart = startOfWeek(now, { weekStartsOn: 1 });
-  const weekEnd = endOfWeek(now, { weekStartsOn: 1 });
-  const monthStart = startOfMonth(now);
-  const monthEnd = endOfMonth(now);
+  const today = new Date();
+  const weekStart = startOfWeek(today, { weekStartsOn: 1 });
+  const weekEnd = endOfWeek(today, { weekStartsOn: 1 });
+  const monthStart = startOfMonth(today);
+  const monthEnd = endOfMonth(today);
 
-  const weekStartStr = format(weekStart, "yyyy-MM-dd");
-  const weekEndStr = format(weekEnd, "yyyy-MM-dd");
+  const weekDaysTotal = Math.max(1, differenceInBusinessDays(weekEnd, weekStart) + 1);
+  const weekDaysPassed = Math.max(0, differenceInBusinessDays(today, weekStart) + 1);
+  const weekDaysLeft = Math.max(0, weekDaysTotal - weekDaysPassed);
 
-  const daysInWeek = differenceInDays(weekEnd, weekStart) + 1;
-  const elapsedWeek = differenceInDays(now, weekStart) + 1;
-  const expectedWeekPct = Math.min(1, Math.max(0, elapsedWeek / daysInWeek)) * 100;
+  const monthDaysTotal = Math.max(1, differenceInBusinessDays(monthEnd, monthStart) + 1);
+  const monthDaysPassed = Math.max(0, differenceInBusinessDays(today, monthStart) + 1);
+  const monthDaysLeft = Math.max(0, monthDaysTotal - monthDaysPassed);
 
-  const daysInMonth = differenceInDays(monthEnd, monthStart) + 1;
-  const elapsedMonth = differenceInDays(now, monthStart) + 1;
-  const expectedMonthPct = Math.min(1, Math.max(0, elapsedMonth / daysInMonth)) * 100;
+  const expectedWeekPct = (weekDaysPassed / weekDaysTotal) * 100;
+  const expectedMonthPct = (monthDaysPassed / monthDaysTotal) * 100;
 
-  const getProgressColor = (actualPct: number, expectedPct: number) => {
-    if (actualPct >= 100) return "bg-emerald-500";
-    if (actualPct >= expectedPct) return "bg-emerald-400";
-    if (actualPct >= expectedPct * 0.8) return "bg-amber-400";
-    return "bg-rose-500";
+  const getProgressColor = (pct: number, expected: number) => {
+    if (pct >= 100) return "bg-emerald-500";
+    if (pct >= expected * 0.9) return "bg-amber-500";
+    return "bg-destructive";
   };
 
-  const stats: Record<string, { faturado: number; pedidos: number; semana: number }> = {};
+  const statsMap: Record<string, { faturado: number; pedidos: number; semana: number }> = {};
+  const wStartStr = format(weekStart, "yyyy-MM-dd");
+  const wEndStr = format(weekEnd, "yyyy-MM-dd");
 
   data.forEach((row: any) => {
     if (row.status && ["Cancelada", "Devolvida", "Dev. Integ.", "Dev. Parc."].includes(row.status)) return;
@@ -50,12 +50,12 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
     const val = row.valorSemFrete ?? row.valorItens ?? row.valor_sem_frete ?? row.valor_total ?? 0;
     const dia = String(row.data || row.data_pedido || "").slice(0, 10);
 
-    if (!stats[seller]) {
-      stats[seller] = { faturado: 0, pedidos: 0, semana: 0 };
+    if (!statsMap[seller]) {
+      statsMap[seller] = { faturado: 0, pedidos: 0, semana: 0 };
     }
-    stats[seller].faturado += val;
-    stats[seller].pedidos += 1;
-    if (dia && dia >= weekStartStr && dia <= weekEndStr) stats[seller].semana += val;
+    statsMap[seller].faturado += val;
+    statsMap[seller].pedidos += 1;
+    if (dia && dia >= wStartStr && dia <= wEndStr) statsMap[seller].semana += val;
   });
 
   const goalsMap = new Map<string, { meta: number; semanal: number }>();
@@ -66,7 +66,7 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
     goalsMap.set(g.vendedor, cur);
   });
 
-  const sellerStats = Object.entries(stats).map(([name, s]) => {
+  const sellerStats = Object.entries(statsMap).map(([name, s]) => {
     const goal = goalsMap.get(name);
     const meta = goal?.meta || 0;
     const metaSemanal = goal?.semanal || (meta / 4);
@@ -102,94 +102,75 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
           <div className="flex justify-between items-start mb-4 relative z-10">
             <div>
               <h3 className="text-sm font-bold text-foreground">{s.name}</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">{s.pedidos} pedidos faturados</p>
+              <p className="text-xs text-muted-foreground mt-0.5">{s.pedidos} pedidos | Ticket {formatCurrency(s.ticket)}</p>
             </div>
             {s.pct >= 100 ? (
               <div className="p-1.5 bg-emerald-500/10 rounded-full" title="Meta Batida!">
                 <CheckCircle className="w-4 h-4 text-emerald-500" />
               </div>
-            ) : s.pct >= expectedMonthPct ? (
-              <div className="p-1.5 bg-emerald-400/10 rounded-full" title="No ritmo ideal">
-                <TrendingUp className="w-4 h-4 text-emerald-400" />
-              </div>
-            ) : s.pct >= expectedMonthPct * 0.8 ? (
-              <div className="p-1.5 bg-amber-500/10 rounded-full" title="Atenção ao ritmo">
-                <Clock className="w-4 h-4 text-amber-500" />
+            ) : s.pct >= expectedMonthPct * 0.9 ? (
+              <div className="p-1.5 bg-amber-500/10 rounded-full" title="No Ritmo">
+                <TrendingUp className="w-4 h-4 text-amber-500" />
               </div>
             ) : (
-              <div className="p-1.5 bg-rose-500/10 rounded-full" title="Abaixo do ritmo">
-                <AlertTriangle className="w-4 h-4 text-rose-500" />
+              <div className="p-1.5 bg-destructive/10 rounded-full" title="Abaixo do Ritmo">
+                <Clock className="w-4 h-4 text-destructive" />
               </div>
             )}
           </div>
 
           <div className="space-y-4 relative z-10">
-            {/* Mensal */}
-            <div>
-              <div className="flex justify-between text-xs mb-1.5">
-                <span className="text-muted-foreground">Progresso Mensal</span>
-                <span className="font-bold text-foreground">{s.pct.toFixed(1)}%</span>
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-xs mb-1">
+                <span className="text-muted-foreground font-bold">META MENSAL</span>
+                <span className="text-muted-foreground text-[10px]">{monthDaysLeft} dias úteis rest.</span>
               </div>
-              <div className="h-2 w-full bg-secondary rounded-full overflow-hidden relative">
-                <div 
-                  className={`h-full transition-all duration-500 ${getProgressColor(s.pct, expectedMonthPct)}`} 
-                  style={{ width: `${Math.min(s.pct, 100)}%` }} 
-                />
-                <div 
-                  className="absolute top-0 bottom-0 w-0.5 bg-foreground/30 z-10" 
-                  style={{ left: `${expectedMonthPct}%` }}
-                  title={`Progresso ideal: ${expectedMonthPct.toFixed(1)}%`}
-                />
-              </div>
-            </div>
-
-            {/* Semanal */}
-            <div>
-              <div className="flex justify-between text-xs mb-1.5">
-                <span className="text-muted-foreground">Progresso Semanal</span>
-                <span className="font-bold text-foreground">{s.pctSemana.toFixed(1)}%</span>
-              </div>
-              <div className="h-2 w-full bg-secondary rounded-full overflow-hidden relative">
-                <div 
-                  className={`h-full transition-all duration-500 ${getProgressColor(s.pctSemana, expectedWeekPct)}`} 
-                  style={{ width: `${Math.min(s.pctSemana, 100)}%` }} 
-                />
-                <div 
-                  className="absolute top-0 bottom-0 w-0.5 bg-foreground/30 z-10" 
-                  style={{ left: `${expectedWeekPct}%` }}
-                  title={`Progresso ideal na semana: ${expectedWeekPct.toFixed(1)}%`}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 pt-3 border-t border-border/50">
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Mês: Faturado</p>
-                <p className="text-xs font-mono font-bold text-foreground">{formatCurrency(s.faturado)}</p>
-              </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Mês: Falta</p>
-                <p className="text-xs font-mono font-bold text-destructive">{s.meta > 0 ? formatCurrency(s.falta) : "—"}</p>
-              </div>
-              
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Semana: Faturado</p>
-                <p className="text-xs font-mono font-bold text-foreground">{formatCurrency(s.semana)}</p>
-              </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Semana: Falta</p>
-                <p className="text-xs font-mono font-bold text-destructive">{s.metaSemanal > 0 ? formatCurrency(s.faltaSemana) : "—"}</p>
-              </div>
-
-              <div className="col-span-2 flex justify-between items-center bg-secondary/30 p-2.5 rounded-lg border border-border/50 mt-1">
+              <div className="grid grid-cols-3 gap-2 mb-1 text-[10px]">
                 <div>
-                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Ticket Médio (Mês)</p>
-                  <p className="text-xs font-mono font-bold text-foreground mt-0.5">{formatCurrency(s.ticket)}</p>
+                  <span className="block text-muted-foreground">Total</span>
+                  <span className="font-bold">{formatCurrency(s.meta)}</span>
                 </div>
-                <div className="text-right">
-                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Meta Mensal</p>
-                  <p className="text-xs font-mono font-bold text-primary mt-0.5">{s.meta > 0 ? formatCurrency(s.meta) : "Não definida"}</p>
+                <div>
+                  <span className="block text-muted-foreground">Atingido</span>
+                  <span className="font-bold text-primary">{formatCurrency(s.faturado)}</span>
                 </div>
+                <div>
+                  <span className="block text-muted-foreground">Falta</span>
+                  <span className="font-bold text-destructive">{formatCurrency(s.falta)}</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-full bg-secondary h-2 rounded-full overflow-hidden">
+                  <div className={`h-full ${getProgressColor(s.pct, expectedMonthPct)}`} style={{ width: `${Math.min(s.pct, 100)}%` }} />
+                </div>
+                <span className="text-xs font-bold w-10 text-right">{s.pct.toFixed(0)}%</span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-3 border-t border-border/50">
+              <div className="flex justify-between text-xs mb-1">
+                <span className="text-muted-foreground font-bold">META SEMANAL</span>
+                <span className="text-muted-foreground text-[10px]">{weekDaysLeft} dias úteis rest.</span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 mb-1 text-[10px]">
+                <div>
+                  <span className="block text-muted-foreground">Total</span>
+                  <span className="font-bold">{formatCurrency(s.metaSemanal)}</span>
+                </div>
+                <div>
+                  <span className="block text-muted-foreground">Atingido</span>
+                  <span className="font-bold text-primary">{formatCurrency(s.semana)}</span>
+                </div>
+                <div>
+                  <span className="block text-muted-foreground">Falta</span>
+                  <span className="font-bold text-destructive">{formatCurrency(s.faltaSemana)}</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-full bg-secondary h-2 rounded-full overflow-hidden">
+                  <div className={`h-full ${getProgressColor(s.pctSemana, expectedWeekPct)}`} style={{ width: `${Math.min(s.pctSemana, 100)}%` }} />
+                </div>
+                <span className="text-xs font-bold w-10 text-right">{s.pctSemana.toFixed(0)}%</span>
               </div>
             </div>
           </div>

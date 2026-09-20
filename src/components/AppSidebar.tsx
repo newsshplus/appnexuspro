@@ -1,6 +1,4 @@
-import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard, FileBarChart, Receipt, Truck,
@@ -15,10 +13,9 @@ import {
   Monitor, Smartphone, Wifi, Lock, Unlock, Eye,
   TrendingUp, DollarSign, CreditCard, ShoppingCart,
   Layers, Grid, List, Filter, Sliders, Terminal,
-  Code, Bug, Rocket, Flame, Zap as ZapIcon, Landmark,
+  Code, Bug, Rocket, Flame, Landmark,
   Sun, Moon
 } from "lucide-react";
-
 
 const iconMap: Record<string, LucideIcon> = {
   "external-link": ExternalLink, "link": Link, "globe": Globe, "file-text": FileText,
@@ -44,6 +41,7 @@ const getIconComponent = (iconName: string | null): LucideIcon => {
   if (!iconName) return ExternalLink;
   return iconMap[iconName] || ExternalLink;
 };
+
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "@/hooks/useTheme";
 
@@ -85,9 +83,21 @@ const navGroups: NavGroup[] = [
   },
   {
     key: "vendas",
-    label: "Vendas",
+    label: "Vendas & PDV",
     icon: BarChart3,
-    items: [{ icon: BarChart3, label: "Vendas", path: "/vendas" }],
+    items: [
+      { icon: BarChart3, label: "Relatórios de Vendas", path: "/relatorios" },
+      { icon: ShoppingCart, label: "PDV Assistido", path: "/catalogo" },
+    ],
+  },
+  {
+    key: "ecommerce",
+    label: "E-commerce",
+    icon: ShoppingBag,
+    items: [
+      { icon: Search, label: "Auditoria SEO", path: "/catalog-ai" },
+      { icon: TrendingUp, label: "Relatórios Avançados", path: "/magento-bi" },
+    ],
   },
   {
     key: "fiscal",
@@ -125,12 +135,10 @@ const navGroups: NavGroup[] = [
   },
 ];
 
-
-// Flat list for permission checks in admin
 export const allNavItems = navGroups.flatMap(g => g.items);
 
 const useNavHelpers = () => {
-  const location = useLocation();
+  const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
   const { isAdmin, menuPermissions } = useAuth();
   const [customLinks, setCustomLinks] = useState<CustomLink[]>([]);
 
@@ -154,38 +162,36 @@ const useNavHelpers = () => {
   };
 
   const isActive = (path: string) => {
-    if (path === "/") return location.pathname === "/" || location.pathname === "/war-room";
-    if (path === "/relatorios") return location.pathname === "/relatorios";
-    if (path === "/metas") return location.pathname === "/metas";
-    if (path === "/fiscal") return ["/fiscal", "/repositorio", "/ncm-auditor", "/simulador", "/classificador"].includes(location.pathname);
-    if (path === "/whatsapp-inbox") return ["/whatsapp", "/whatsapp-inbox"].includes(location.pathname);
-    return location.pathname.startsWith(path);
+    if (path === "/") return pathname === "/" || pathname === "/war-room";
+    if (path === "/relatorios") return pathname === "/relatorios";
+    if (path === "/metas") return pathname === "/metas";
+    if (path === "/fiscal") return ["/fiscal", "/repositorio", "/ncm-auditor", "/simulador", "/classificador"].includes(pathname);
+    if (path === "/whatsapp-inbox") return ["/whatsapp", "/whatsapp-inbox"].includes(pathname);
+    return pathname.startsWith(path);
   };
 
   const isGroupActive = (group: NavGroup) => group.items.some(i => isActive(i.path));
 
-  return { isAllowed, isActive, isGroupActive, isAdmin, location, customLinks };
+  return { isAllowed, isActive, isGroupActive, isAdmin, pathname, customLinks };
 };
 
-/* ─── Mobile top bar + drawer ─── */
 const MobileHeader = () => {
   const [open, setOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const navigate = useNavigate();
-  const { isActive, isAllowed, isGroupActive, isAdmin, location, customLinks } = useNavHelpers();
+  const { isActive, isAllowed, isGroupActive, isAdmin, pathname, customLinks } = useNavHelpers();
   const { signOut, user } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
-
-  const go = (path: string) => { navigate(path); setOpen(false); };
+  const go = (path: string) => { 
+    if (typeof window !== "undefined") window.location.href = path;
+  };
   const toggleGroup = (key: string) => setOpenGroups(prev => ({ ...prev, [key]: !prev[key] }));
 
-  // Auto-open active group
   useEffect(() => {
     const active: Record<string, boolean> = {};
     navGroups.forEach(g => { if (isGroupActive(g)) active[g.key] = true; });
     setOpenGroups(prev => ({ ...prev, ...active }));
-  }, [location.pathname]);
+  }, [pathname]);
 
   return (
     <div className="md:hidden fixed top-0 left-0 right-0 z-50 h-16 bg-background/95 backdrop-blur-md border-b border-border flex items-center px-4 gap-3 shadow-sm">
@@ -266,7 +272,7 @@ const MobileHeader = () => {
               <button onClick={() => go("/admin")}
                 className={cn(
                   "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all duration-150 mt-2",
-                  location.pathname === "/admin" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                  pathname === "/admin" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                 )}>
                 <UserCog className="w-4 h-4 flex-shrink-0" />
                 <span>Admin</span>
@@ -278,7 +284,7 @@ const MobileHeader = () => {
                   <button key={link.id} onClick={() => go(`/link/${link.id}`)}
                     className={cn(
                       "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all duration-150",
-                      location.pathname === `/link/${link.id}` ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                      pathname === `/link/${link.id}` ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                     )}>
                     {(() => { const IC = getIconComponent(link.icon); return <IC className="w-4 h-4 flex-shrink-0" />; })()}
                     <span>{link.label}</span>
@@ -309,8 +315,7 @@ const MobileHeader = () => {
                 <span>Alterar Senha</span>
               </button>
             </ChangePasswordDialog>
-
-            <button onClick={() => { signOut(); navigate("/login"); setOpen(false); }}
+            <button onClick={() => { signOut(); go("/login"); setOpen(false); }}
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] text-destructive hover:bg-destructive/10 transition-colors">
               <LogOut className="w-4 h-4 flex-shrink-0" />
               <span>Sair</span>
@@ -329,13 +334,11 @@ const MobileHeader = () => {
   );
 };
 
-/* ─── Desktop sidebar ─── */
 const AppSidebar = () => {
   const [collapsed, setCollapsed] = useState(true);
   const [hovered, setHovered] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const navigate = useNavigate();
-  const { isActive, isAllowed, isGroupActive, isAdmin, location, customLinks } = useNavHelpers();
+  const { isActive, isAllowed, isGroupActive, isAdmin, pathname, customLinks } = useNavHelpers();
   const { signOut, user } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
@@ -344,14 +347,17 @@ const AppSidebar = () => {
 
   const isExpanded = !collapsed || hovered;
 
+  const go = (path: string) => {
+    if (typeof window !== "undefined") window.location.href = path;
+  };
+
   const toggleGroup = (key: string) => setOpenGroups(prev => ({ ...prev, [key]: !prev[key] }));
 
-  // Auto-open active group
   useEffect(() => {
     const active: Record<string, boolean> = {};
     navGroups.forEach(g => { if (isGroupActive(g)) active[g.key] = true; });
     setOpenGroups(prev => ({ ...prev, ...active }));
-  }, [location.pathname]);
+  }, [pathname]);
 
   useEffect(() => {
     if (!user) return;
@@ -423,13 +429,12 @@ const AppSidebar = () => {
             const GroupIcon = group.icon;
             const groupActive = isGroupActive(group);
 
-            // Single item group — render as flat button
             if (isSingle) {
               const item = visibleItems[0];
               const Icon = item.icon;
               const active = isActive(item.path);
               return (
-                <button key={group.key} onClick={() => navigate(item.path)}
+                <button key={group.key} onClick={() => go(item.path)}
                   className={cn(
                     "w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-semibold transition-all duration-300 group",
                     active ? "bg-primary text-primary-foreground shadow-md shadow-primary/20" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -447,10 +452,9 @@ const AppSidebar = () => {
               );
             }
 
-            // Multi-item group — collapsible
             return (
               <div key={group.key}>
-                <button onClick={() => isExpanded ? toggleGroup(group.key) : navigate(visibleItems[0].path)}
+                <button onClick={() => isExpanded ? toggleGroup(group.key) : go(visibleItems[0].path)}
                   className={cn(
                     "w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[11px] font-bold uppercase tracking-widest transition-all duration-300",
                     groupActive ? "text-primary" : "text-sidebar-foreground/50 hover:text-sidebar-foreground"
@@ -478,7 +482,7 @@ const AppSidebar = () => {
                         {visibleItems.map(({ icon: Icon, label, path }) => {
                           const active = isActive(path);
                           return (
-                            <button key={path} onClick={() => navigate(path)}
+                            <button key={path} onClick={() => go(path)}
                               className={cn(
                                 "w-full flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-all duration-300",
                                 active ? "bg-primary/10 text-primary font-semibold" : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
@@ -497,10 +501,10 @@ const AppSidebar = () => {
           })}
 
           {isAdmin && (
-            <button onClick={() => navigate("/admin")}
+            <button onClick={() => go("/admin")}
               className={cn(
                 "w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-semibold transition-all duration-300 mt-2",
-                location.pathname === "/admin"
+                pathname === "/admin"
                   ? "bg-primary text-primary-foreground shadow-md shadow-primary/20"
                   : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               )}
@@ -519,9 +523,9 @@ const AppSidebar = () => {
           {customLinks.filter(link => isAllowed(`/link/${link.id}`)).length > 0 && (
             <div className="mt-2 pt-2 border-t border-sidebar-border/50 space-y-0.5">
               {customLinks.filter(link => isAllowed(`/link/${link.id}`)).map(link => {
-                const active = location.pathname === `/link/${link.id}`;
+                const active = pathname === `/link/${link.id}`;
                 return (
-                  <button key={link.id} onClick={() => navigate(`/link/${link.id}`)}
+                  <button key={link.id} onClick={() => go(`/link/${link.id}`)}
                     className={cn(
                       "w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-all duration-150",
                       active
@@ -588,7 +592,6 @@ const AppSidebar = () => {
             </AnimatePresence>
           </button>
           <ChangePasswordDialog>
-
             <button
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors"
               title={!isExpanded ? "Alterar Senha" : undefined}>
@@ -600,7 +603,7 @@ const AppSidebar = () => {
               </AnimatePresence>
             </button>
           </ChangePasswordDialog>
-          <button onClick={() => { signOut(); navigate("/login"); }}
+          <button onClick={() => { signOut(); go("/login"); }}
             className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] text-destructive hover:bg-destructive/10 transition-colors"
             title={!isExpanded ? "Sair" : undefined}>
             <LogOut className="w-4 h-4 flex-shrink-0" />

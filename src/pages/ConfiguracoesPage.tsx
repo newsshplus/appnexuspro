@@ -1,5 +1,3 @@
-import { useState, useEffect } from "react";
-
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { 
@@ -10,13 +8,13 @@ import {
   Palette, 
   Globe, 
   Save, 
-  Check, 
   KeyRound, 
   Loader2, 
   BrainCircuit, 
   Sparkles,
   ShoppingCart,
-  Users
+  Users,
+  RefreshCw
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -63,6 +61,13 @@ const ConfiguracoesPage = () => {
     aiModel: "groq/openai/gpt-oss-120b",
   });
 
+  const [magentoUrl, setMagentoUrl] = useState("");
+  const [magentoConsumerKey, setMagentoConsumerKey] = useState("");
+  const [magentoConsumerSecret, setMagentoConsumerSecret] = useState("");
+  const [magentoAccessToken, setMagentoAccessToken] = useState("");
+  const [testingMagento, setTestingMagento] = useState(false);
+  const [magentoTestResult, setMagentoTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -87,6 +92,10 @@ const ConfiguracoesPage = () => {
           if (item.key === "enable_ai_insights") s.enableAiInsights = item.value === "true";
           if (item.key === "enable_whatsapp_integration") s.enableWhatsappIntegration = item.value === "true";
           if (item.key === "enable_audit_tools") s.enableAuditTools = item.value === "true";
+          if (item.key === "magento_url") setMagentoUrl(item.value);
+          if (item.key === "magento_consumer_key") setMagentoConsumerKey(item.value);
+          if (item.key === "magento_consumer_secret") setMagentoConsumerSecret(item.value);
+          if (item.key === "magento_access_token") setMagentoAccessToken(item.value);
         });
         setSettings(s);
       }
@@ -114,6 +123,10 @@ const ConfiguracoesPage = () => {
         { key: "enable_ai_insights", value: settings.enableAiInsights.toString() },
         { key: "enable_whatsapp_integration", value: settings.enableWhatsappIntegration.toString() },
         { key: "enable_audit_tools", value: settings.enableAuditTools.toString() },
+        { key: "magento_url", value: magentoUrl },
+        { key: "magento_consumer_key", value: magentoConsumerKey },
+        { key: "magento_consumer_secret", value: magentoConsumerSecret },
+        { key: "magento_access_token", value: magentoAccessToken },
       ];
 
       for (const s of settingsToSave) {
@@ -160,10 +173,34 @@ const ConfiguracoesPage = () => {
     }
   };
 
+  const handleTestMagento = async () => {
+    setTestingMagento(true);
+    setMagentoTestResult(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("magento-products", {
+        body: { pageSize: 1, page: 1, source: "admin-test" },
+      });
+      if (error) throw error;
+      if (data?.success !== false) {
+        setMagentoTestResult({ ok: true, message: "Conexão OK — API respondeu com sucesso." });
+        toast.success("Integração válida com Magento");
+      } else {
+        throw new Error(data?.message || "Resposta inesperada da API.");
+      }
+    } catch (err: any) {
+      const msg = err?.message || String(err);
+      setMagentoTestResult({ ok: false, message: `Falha: ${msg}` });
+      toast.error("Falha na integração: " + msg);
+    } finally {
+      setTestingMagento(false);
+    }
+  };
+
   const tabs = [
     { key: "geral", label: "Geral", icon: <Settings className="w-4 h-4" /> },
     { key: "seguranca", label: "Segurança", icon: <KeyRound className="w-4 h-4" /> },
     { key: "integracoes", label: "Integrações", icon: <Database className="w-4 h-4" /> },
+    { key: "magento", label: "Magento 2", icon: <ShoppingCart className="w-4 h-4" /> },
     { key: "feature-flags", label: "Feature Flags", icon: <BrainCircuit className="w-4 h-4" /> },
     { key: "notificacoes", label: "Notificações", icon: <Bell className="w-4 h-4" /> },
     { key: "fiscal", label: "Fiscal", icon: <Shield className="w-4 h-4" /> },
@@ -184,7 +221,6 @@ const ConfiguracoesPage = () => {
           <DashboardHeader title="Configurações" subtitle="Configurações do sistema NEXUS-CORE" />
 
           <div className="flex gap-6">
-            {/* Tabs sidebar */}
             <AnimatedCard delay={0.05} hover={false} className="w-56 flex-shrink-0 rounded-lg border border-border bg-card p-3">
               <div className="space-y-1">
                 {tabs.map(tab => (
@@ -199,46 +235,57 @@ const ConfiguracoesPage = () => {
               </div>
             </AnimatedCard>
 
-            {/* Content */}
             <div className="flex-1 space-y-6">
-              {activeTab === "integracoes" && (
+              {activeTab === "magento" && (
                 <AnimatedCard delay={0.1} hover={false} className="rounded-lg border border-border bg-card p-6">
                   <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-6 flex items-center gap-2">
-                    <Database className="w-4 h-4 text-primary" /> Integrações de Dados
+                    <ShoppingCart className="w-4 h-4 text-primary" /> Conexão Magento 2
                   </h3>
-                  <div className="space-y-4">
-                    <div className="p-4 rounded-lg bg-secondary/50 border border-border flex items-center justify-between">
-                      <div className="flex items-center gap-4">
-                        <div className="w-12 h-12 rounded-lg bg-card border border-border flex items-center justify-center">
-                          <ShoppingCart className="w-6 h-6 text-primary" />
+                  <div className="space-y-5 max-w-lg">
+                    <div>
+                      <label className="text-xs font-mono text-muted-foreground mb-1.5 block">Store URL</label>
+                      <Input value={magentoUrl} onChange={e => setMagentoUrl(e.target.value)} placeholder="https://sua-loja.com.br" className="bg-secondary" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-mono text-muted-foreground mb-1.5 block">Access Token</label>
+                      <Input value={magentoAccessToken} onChange={e => setMagentoAccessToken(e.target.value)} placeholder="Token de Integração" className="bg-secondary" />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <label className="text-xs font-mono text-muted-foreground mb-1.5 block">Consumer Key</label>
+                        <Input value={magentoConsumerKey} onChange={e => setMagentoConsumerKey(e.target.value)} className="bg-secondary" />
+                      </div>
+                      <div>
+                        <label className="text-xs font-mono text-muted-foreground mb-1.5 block">Consumer Secret</label>
+                        <Input value={magentoConsumerSecret} onChange={e => setMagentoConsumerSecret(e.target.value)} className="bg-secondary" />
+                      </div>
+                    </div>
+                    <div className="pt-4 border-t border-border">
+                      <p className="text-xs font-bold mb-3">Sincronização Ativa</p>
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between p-3 rounded-lg bg-secondary/50 border border-border">
+                          <span className="text-sm">Estoque</span>
+                          <Toggle checked={true} onChange={() => {}} />
                         </div>
-                        <div>
-                          <p className="text-sm font-bold text-foreground">Estoque Inteligente</p>
-                          <p className="text-[10px] text-muted-foreground">WooCommerce / Magento 2</p>
+                        <div className="flex items-center justify-between p-3 rounded-lg bg-secondary/50 border border-border">
+                          <span className="text-sm">Pedidos</span>
+                          <Toggle checked={true} onChange={() => {}} />
+                        </div>
+                        <div className="flex items-center justify-between p-3 rounded-lg bg-secondary/50 border border-border">
+                          <span className="text-sm">Carrinhos Abandonados</span>
+                          <Toggle checked={true} onChange={() => {}} />
                         </div>
                       </div>
-                      <Button 
-                        size="sm" 
-                        variant="outline" 
-                        className="font-mono text-[10px]"
-                        onClick={() => window.location.href = "/ecommerce-integracao"}
-                      >
-                        Configurar
-                      </Button>
                     </div>
-
-                    <div className="p-4 rounded-lg bg-secondary/20 border border-border border-dashed flex items-center justify-between opacity-60">
-                      <div className="flex items-center gap-4">
-                        <div className="w-12 h-12 rounded-lg bg-card border border-border flex items-center justify-center">
-                          <Users className="w-6 h-6 text-muted-foreground" />
-                        </div>
-                        <div>
-                          <p className="text-sm font-bold text-foreground">CRM Integration</p>
-                          <p className="text-[10px] text-muted-foreground">HubSpot / Salesforce (Em breve)</p>
-                        </div>
+                    <Button onClick={handleTestMagento} disabled={testingMagento} className="w-full gap-2">
+                      {testingMagento ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                      Testar Conexão
+                    </Button>
+                    {magentoTestResult && (
+                      <div className={`p-3 rounded text-sm ${magentoTestResult.ok ? 'bg-emerald-500/10 text-emerald-500' : 'bg-red-500/10 text-red-500'}`}>
+                        {magentoTestResult.message}
                       </div>
-                      <Badge variant="secondary" className="text-[8px]">EM BREVE</Badge>
-                    </div>
+                    )}
                   </div>
                 </AnimatedCard>
               )}
@@ -312,286 +359,12 @@ const ConfiguracoesPage = () => {
                 </AnimatedCard>
               )}
 
-              {activeTab === "feature-flags" && (
-                <AnimatedCard delay={0.1} hover={false} className="rounded-lg border border-border bg-card p-6">
-                  <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-6 flex items-center gap-2">
-                    <BrainCircuit className="w-4 h-4 text-primary" /> Feature Flags
-                  </h3>
-                  <div className="space-y-4 max-w-lg">
-                    <div className="flex items-center justify-between p-4 rounded-lg bg-secondary/50 border border-border">
-                      <div>
-                        <p className="text-sm font-bold text-foreground">AI Insights</p>
-                        <p className="text-[10px] text-muted-foreground">Habilita o painel avançado de IA, KPIs e recomendações automáticas</p>
-                      </div>
-                      <Toggle checked={settings.enableAiInsights} onChange={(v) => setSettings({ ...settings, enableAiInsights: v })} />
-                    </div>
-                    <div className="flex items-center justify-between p-4 rounded-lg bg-secondary/50 border border-border">
-                      <div>
-                        <p className="text-sm font-bold text-foreground">WhatsApp Integration</p>
-                        <p className="text-[10px] text-muted-foreground">Ativa canais de mensagens, notificações e automação via WhatsApp</p>
-                      </div>
-                      <Toggle checked={settings.enableWhatsappIntegration} onChange={(v) => setSettings({ ...settings, enableWhatsappIntegration: v })} />
-                    </div>
-                    <div className="flex items-center justify-between p-4 rounded-lg bg-secondary/50 border border-border">
-                      <div>
-                        <p className="text-sm font-bold text-foreground">Audit Tools</p>
-                        <p className="text-[10px] text-muted-foreground">Habilita ferramentas de auditoria e logs de performance</p>
-                      </div>
-                      <Toggle checked={settings.enableAuditTools} onChange={(v) => setSettings({ ...settings, enableAuditTools: v })} />
-                    </div>
-                  </div>
-                </AnimatedCard>
-              )}
-
-              {activeTab === "fiscal" && (
-                <AnimatedCard delay={0.1} hover={false} className="rounded-lg border border-border bg-card p-6">
-                  <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-6 flex items-center gap-2">
-                    <Shield className="w-4 h-4 text-primary" /> Configurações Fiscais
-                  </h3>
-                  <div className="space-y-5 max-w-lg">
-                    <div className="flex items-center justify-between p-3 rounded-lg bg-secondary/50 border border-border">
-                      <div>
-                        <p className="text-sm text-foreground">Auditoria Automática</p>
-                        <p className="text-[10px] text-muted-foreground">Executar auditoria NCM periodicamente</p>
-                      </div>
-                      <Toggle checked={settings.autoAudit} onChange={(v) => setSettings({ ...settings, autoAudit: v })} />
-                    </div>
-                    <div>
-                      <label className="text-xs font-mono text-muted-foreground mb-1.5 block">Frequência de Auditoria</label>
-                      <select value={settings.auditFrequency} onChange={(e) => setSettings({ ...settings, auditFrequency: e.target.value })}
-                        className="w-full px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary">
-                        <option value="daily">Diária</option>
-                        <option value="weekly">Semanal</option>
-                        <option value="monthly">Mensal</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-xs font-mono text-muted-foreground mb-1.5 block">Limite de Risco</label>
-                      <select value={settings.riskThreshold} onChange={(e) => setSettings({ ...settings, riskThreshold: e.target.value })}
-                        className="w-full px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary">
-                        <option value="low">Baixo</option>
-                        <option value="medium">Médio</option>
-                        <option value="high">Alto</option>
-                      </select>
-                    </div>
-                  </div>
-                </AnimatedCard>
-              )}
-
-              {activeTab === "aparencia" && (
-                <AnimatedCard delay={0.1} hover={false} className="rounded-lg border border-border bg-card p-6">
-                  <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-6 flex items-center gap-2">
-                    <Palette className="w-4 h-4 text-primary" /> Aparência
-                  </h3>
-                  <div className="space-y-5 max-w-lg">
-                    {[
-                      { label: "Modo Escuro", desc: "Interface com tema escuro", key: "darkMode" as const },
-                      { label: "Vista Compacta", desc: "Reduzir espaçamento entre elementos", key: "compactView" as const },
-                      { label: "Animações", desc: "Exibir animações e transições", key: "showAnimations" as const },
-                    ].map(item => (
-                      <div key={item.key} className="flex items-center justify-between p-3 rounded-lg bg-secondary/50 border border-border">
-                        <div>
-                          <p className="text-sm text-foreground">{item.label}</p>
-                          <p className="text-[10px] text-muted-foreground">{item.desc}</p>
-                        </div>
-                        <Toggle checked={settings[item.key]} onChange={(v) => setSettings({ ...settings, [item.key]: v })} />
-                      </div>
-                    ))}
-                  </div>
-                </AnimatedCard>
-              )}
-
-              {activeTab === "ia" && (
-                <div className="space-y-6">
-                  <AnimatedCard delay={0.1} hover={false} className="rounded-lg border border-border bg-card p-6">
-                    <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-6 flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-primary" /> Configurações de IA Hub
-                    </h3>
-                    <div className="space-y-5">
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div>
-                          <label className="text-xs font-mono text-muted-foreground mb-1.5 block">Modelo de IA Global</label>
-                          <select 
-                            value={settings.aiModel} 
-                            onChange={(e) => setSettings({ ...settings, aiModel: e.target.value })}
-                            className="w-full px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                          >
-                            <option value="groq/openai/gpt-oss-120b">GPT-OSS 120B (Groq - Recomendado)</option>
-                            <option value="google/gemini-2.0-flash">Gemini 2.0 Flash</option>
-                            <option value="google/gemini-pro">Gemini 1.5 Pro</option>
-                            <option value="grok/grok-2-latest">Grok 2 (xAI)</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="text-xs font-mono text-muted-foreground mb-1.5 block">Modelo de IA (Criação)</label>
-                          <select 
-                            value={settings.contentAiModel} 
-                            onChange={(e) => setSettings({ ...settings, contentAiModel: e.target.value })}
-                            className="w-full px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                          >
-                            <option value="google/gemini-2.0-flash">Gemini 2.0 Flash</option>
-                            <option value="google/gemini-3-flash-preview">Gemini 3 Flash</option>
-                            <option value="groq/openai/gpt-oss-120b">GPT-OSS 120B (Groq)</option>
-                            <option value="grok/grok-2-latest">Grok 2 (xAI)</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="text-xs font-mono text-muted-foreground mb-1.5 block">Idioma Padrão</label>
-                          <input 
-                            type="text" 
-                            value={settings.creativeDefaultLanguage}
-                            onChange={(e) => setSettings({ ...settings, creativeDefaultLanguage: e.target.value })}
-                            placeholder="Ex: Português do Brasil"
-                            className="w-full px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </AnimatedCard>
-
-                  <AnimatedCard delay={0.15} hover={false} className="rounded-lg border border-border bg-card p-6">
-                    <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-6 flex items-center gap-2">
-                      <BrainCircuit className="w-4 h-4 text-primary" /> Prompts de Análise & Geração
-                    </h3>
-                    <div className="space-y-6">
-                      <div className="grid grid-cols-1 gap-6">
-                        <div>
-                          <label className="text-xs font-mono text-muted-foreground mb-1.5 block uppercase">Prompt Mestre de Criação</label>
-                          <p className="text-[10px] text-muted-foreground mb-3">Este prompt é injetado em todas as gerações do Estúdio Criativo e Títulos Virais.</p>
-                          <textarea 
-                            value={settings.creativeMasterPrompt}
-                            onChange={(e) => setSettings({ ...settings, creativeMasterPrompt: e.target.value })}
-                            className="w-full h-32 px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-mono"
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-border">
-                          <div>
-                            <label className="text-xs font-mono text-muted-foreground mb-1.5 block uppercase">Prompt: Consultor Social</label>
-                            <textarea 
-                              value={settings.promptSocialConsultant}
-                              onChange={(e) => setSettings({ ...settings, promptSocialConsultant: e.target.value })}
-                              placeholder="Personalize a lógica do Consultor de Redes Sociais..."
-                              className="w-full h-40 px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-mono"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-xs font-mono text-muted-foreground mb-1.5 block uppercase">Prompt: Ideia → Conteúdo</label>
-                            <textarea 
-                              value={settings.promptIdeaToContent}
-                              onChange={(e) => setSettings({ ...settings, promptIdeaToContent: e.target.value })}
-                              placeholder="Personalize a lógica da aba Ideia → Conteúdo..."
-                              className="w-full h-40 px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-mono"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-border">
-                          <div>
-                            <label className="text-xs font-mono text-muted-foreground mb-1.5 block uppercase">Prompt: Geração Detalhada</label>
-                            <textarea 
-                              value={settings.promptDetailedGeneration}
-                              onChange={(e) => setSettings({ ...settings, promptDetailedGeneration: e.target.value })}
-                              placeholder="Personalize a geração detalhada de conteúdo..."
-                              className="w-full h-40 px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-mono"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-xs font-mono text-muted-foreground mb-1.5 block uppercase">Prompt: Estúdio Criativo</label>
-                            <textarea 
-                              value={settings.promptCreativeStudio}
-                              onChange={(e) => setSettings({ ...settings, promptCreativeStudio: e.target.value })}
-                              placeholder="Personalize o plano de ação disruptivo..."
-                              className="w-full h-40 px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-mono"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-border">
-                          <div>
-                            <label className="text-xs font-mono text-muted-foreground mb-1.5 block uppercase">Prompt: Títulos Virais</label>
-                            <textarea 
-                              value={settings.promptViralHooks}
-                              onChange={(e) => setSettings({ ...settings, promptViralHooks: e.target.value })}
-                              placeholder="Personalize o gerador de frases de impacto..."
-                              className="w-full h-40 px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-mono"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-xs font-mono text-muted-foreground mb-1.5 block uppercase">Prompt: Análise de Vendedores</label>
-                            <textarea 
-                              value={settings.promptSellerAnalysis}
-                              onChange={(e) => setSettings({ ...settings, promptSellerAnalysis: e.target.value })}
-                              placeholder="Personalize o Coach de Vendas (Dashboard)..."
-                              className="w-full h-40 px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-mono"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-border">
-                          <div>
-                            <label className="text-xs font-mono text-muted-foreground mb-1.5 block uppercase">Prompt: Análise de Crédito</label>
-                            <textarea 
-                              value={settings.promptCreditAnalysis}
-                              onChange={(e) => setSettings({ ...settings, promptCreditAnalysis: e.target.value })}
-                              placeholder="Personalize a lógica do Analista de Risco de Crédito..."
-                              className="w-full h-40 px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-mono"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-xs font-mono text-muted-foreground mb-1.5 block uppercase">Prompt: Simulação Fiscal (NCM/IPI)</label>
-                            <textarea 
-                              value={settings.promptFiscalSim}
-                              onChange={(e) => setSettings({ ...settings, promptFiscalSim: e.target.value })}
-                              placeholder="Personalize a lógica do Especialista Tributário..."
-                              className="w-full h-40 px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-mono"
-                            />
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-1 gap-6 pt-4 border-t border-border">
-                          <div>
-                            <label className="text-xs font-mono text-muted-foreground mb-1.5 block uppercase">Prompt: Análise Técnica NCM</label>
-                            <textarea 
-                              value={settings.promptNcmAnalysis}
-                              onChange={(e) => setSettings({ ...settings, promptNcmAnalysis: e.target.value })}
-                              placeholder="Personalize a lógica da Auditoria NCM..."
-                              className="w-full h-40 px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-mono"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </AnimatedCard>
-                </div>
-              )}
-
-              {/* Save button */}
               <div className="flex justify-end">
                 <button onClick={handleSave}
                   className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-mono font-bold hover:bg-primary/90 transition-colors">
                   <Save className="w-4 h-4" /> Salvar Configurações
                 </button>
               </div>
-
-              {/* System Info */}
-              <AnimatedCard delay={0.2} hover={false} className="rounded-lg border border-border bg-card p-5">
-                <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4 flex items-center gap-2">
-                  <Database className="w-4 h-4 text-primary" /> Informações do Sistema
-                </h3>
-                <div className="grid grid-cols-2 gap-3">
-                  {[
-                    { label: "Versão", value: "v2.4.1" },
-                    { label: "Banco de Dados", value: "Lovable Cloud" },
-                    { label: "Última Atualização", value: new Date().toLocaleDateString("pt-BR") },
-                    { label: "Status", value: "Operacional" },
-                  ].map(info => (
-                    <div key={info.label} className="p-3 rounded-lg bg-secondary/50 border border-border">
-                      <p className="text-[10px] font-mono text-muted-foreground">{info.label}</p>
-                      <p className="text-sm font-mono text-foreground font-bold">{info.value}</p>
-                    </div>
-                  ))}
-                </div>
-              </AnimatedCard>
             </div>
           </div>
         </AnimatedPage>
