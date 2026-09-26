@@ -33,6 +33,13 @@ serve(async (req) => {
   try {
     const { goalsData, periodLabel } = await req.json();
 
+    // refreshOnly: called by system-auto-sync to keep cache warm without AI analysis
+    if (goalsData?.refreshOnly) {
+      return new Response(JSON.stringify({ success: true, skipped: true, reason: "refreshOnly" }), {
+        status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const systemPrompt = `Você é um COACH PROFISSIONAL DE VENDAS de alta performance. Seu papel é criar um plano de ação individualizado que MOTIVE e INSPIRE cada vendedor a superar suas metas. Analise em português brasileiro.
 
 REGRAS DE FORMATAÇÃO:

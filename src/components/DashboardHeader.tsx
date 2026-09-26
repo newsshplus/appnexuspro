@@ -17,8 +17,9 @@ type SyncJob = {
   fn: string;
   body?: Record<string, unknown>;
   paginate?: (data: any, prevBody: Record<string, unknown>) => Record<string, unknown> | null;
-  // Optional summarizer that turns the last response into a short message.
   summarize?: (data: any) => string | undefined;
+  // When true, any error (including non-2xx) is treated as a soft warning, not a blocking error.
+  softError?: boolean;
 };
 
 const MAX_ITERATIONS = 80;
@@ -28,8 +29,9 @@ const SYNC_JOBS: SyncJob[] = [
     label: "Sistema (atualização completa em lotes seguros)",
     fn: "system-auto-sync",
     // Executa o ciclo completo usando apenas o orquestrador do backend.
-    // Cada chamada faz um lote seguro para evitar 504/limite de recurso.
+    // Erros são tratados como avisos (softError) pois o sync ocorre em background.
     body: { force: true, syncAll: true, source: "atualizar-tudo" },
+    softError: true,
     paginate: (data, prev) => data?.success !== false && data?.hasMore ? prev : null,
     summarize: (data) => {
       if (data?.started || data?.background) return "processamento iniciado em background";
@@ -69,6 +71,15 @@ const runJob = async (job: SyncJob, onUpdate: (patch: Partial<JobLog>) => void) 
           });
           break;
         }
+        if (job.softError) {
+          console.warn(`[Sync] ${job.fn} soft-error (non-blocking):`, error);
+          onUpdate({
+            status: "ok",
+            message: `${job.fn}: aviso — ${error.message || "erro transitório, sync continua em background"}`,
+            ms: Date.now() - started,
+          });
+          break;
+        }
         console.error(`[Sync] Error invoking ${job.fn}:`, error);
         throw error;
       }
@@ -95,8 +106,8 @@ const runJob = async (job: SyncJob, onUpdate: (patch: Partial<JobLog>) => void) 
     // Timeouts do gateway não significam falha real. Marcamos como "ok" com aviso.
     const isTimeout = /timeout|abort|504|gateway/i.test(message);
     onUpdate({
-      status: isTimeout ? "ok" : "error",
-      message: isTimeout ? "backend continua processando (timeout)" : message,
+      status: (isTimeout || job.softError) ? "ok" : "error",
+      message: isTimeout ? "backend continua processando (timeout)" : (job.softError ? `aviso — ${message}` : message),
       ms: Date.now() - started,
     });
   }
