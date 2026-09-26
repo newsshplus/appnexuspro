@@ -28,8 +28,9 @@ export default function ImportHub() {
       cliente: r.empresa || r.cliente || null,
       vendedora: r.representante || null,
       forma_pagto: r.formaPagto || null,
+      quantidade: r.quantidade || 1,
       valor_total: typeof r.valorItens === "number" ? r.valorItens : parseFloat(String(r.valorItens || "0").replace(/[^\d,.-]/g, "").replace(",", ".")) || 0,
-      status: "Faturada",
+      status: r.status || "Faturada",
     }));
     const { error } = await supabase.from("sales_orders").upsert(records, { onConflict: "numero_pedido", ignoreDuplicates: false });
     if (error) throw new Error(error.message);
