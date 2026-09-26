@@ -71,24 +71,27 @@ async function createCheckoutLink(body: any) {
   const cfg = await getConfig();
   const { url, headers } = await getMagentoAuth(cfg);
 
-  // 1. Criar carrinho (quote) para guest
-  const cartResp = await fetch(`${url}/V1/carts/mine`, {
+  // 1. Criar carrinho guest (funciona com token admin/integração)
+  const cartResp = await fetch(`${url}/V1/guest-carts`, {
     method: "POST",
     headers,
   });
-  if (!cartResp.ok) throw new Error("Falha ao criar carrinho no Magento");
-  const quoteId = await cartResp.json();
+  if (!cartResp.ok) {
+    const cartErr = await cartResp.text();
+    throw new Error(`Falha ao criar carrinho no Magento: ${cartErr.slice(0, 200)}`);
+  }
+  const maskedId = await cartResp.json(); // string (masked cart id)
 
-  // 2. Adicionar itens ao carrinho
+  // 2. Adicionar itens ao carrinho guest
   for (const item of items) {
-    const addResp = await fetch(`${url}/V1/carts/mine/items`, {
+    const addResp = await fetch(`${url}/V1/guest-carts/${maskedId}/items`, {
       method: "POST",
       headers,
       body: JSON.stringify({
         cart_item: {
           sku: item.sku,
           qty: item.quantity,
-          quote_id: quoteId,
+          quote_id: maskedId,
         },
       }),
     });
@@ -98,36 +101,15 @@ async function createCheckoutLink(body: any) {
     }
   }
 
-  // 3. Se tiver email, tentar vincular cliente ou criar guest
-  if (customer.email) {
-    // Buscar cliente existente
-    const custResp = await fetch(
-      `${url}/V1/customers/search?searchCriteria[filterGroups][0][filters][0][field]=email&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(customer.email)}`,
-      { headers }
-    );
-    if (custResp.ok) {
-      const custData = await custResp.json();
-      if (custData.items?.length) {
-        const custId = custData.items[0].id;
-        // Atribuir cliente ao carrinho
-        await fetch(`${url}/V1/carts/mine`, {
-          method: "PUT",
-          headers,
-          body: JSON.stringify({ cart: { customer_id: custId } }),
-        });
-      }
-    }
-  }
+  // 3. Coletar totais
+  const totalsResp = await fetch(`${url}/V1/guest-carts/${maskedId}/totals`, { headers });
+  const totals = totalsResp.ok ? await totalsResp.json() : { grand_total: 0 };
 
-  // 4. Coletar totais
-  const totalsResp = await fetch(`${url}/V1/carts/mine/totals`, { headers });
-  const totals = await totalsResp.json();
+  // 4. Gerar link de checkout do Magento (guest cart)
+  const baseUrl = cfg.magento_url.trim().replace(/\/+$/, "");
+  const checkoutUrl = `${baseUrl}/checkout/?guestQuoteId=${maskedId}`;
 
-  // 5. Gerar link de checkout do Magento (guest cart)
-  const baseUrl = cfg.magento_url.replace("/rest", "");
-  const checkoutUrl = `${baseUrl}/checkout/cart/?quote_id=${quoteId}`;
-
-  // 6. Salvar PDV order local (se tabela existir)
+  // 5. Salvar PDV order local (se tabela existir)
   try {
     await sb.from("pdv_orders").insert({
       organization_id: body.organization_id || null,
@@ -135,7 +117,7 @@ async function createCheckoutLink(body: any) {
       customer_name: customer.name,
       customer_email: customer.email,
       customer_phone: customer.phone,
-      quote_id: quoteId,
+      quote_id: maskedId,
       items,
       total_value: totals.grand_total || 0,
       status: "awaiting_payment",
@@ -147,7 +129,7 @@ async function createCheckoutLink(body: any) {
 
   return {
     ok: true,
-    quote_id: quoteId,
+    quote_id: maskedId,
     checkout_url: checkoutUrl,
     total_value: totals.grand_total || 0,
     whatsapp_msg: `Olá ${customer.name}, segue o link para pagamento do seu pedido (R$ ${Number(totals.grand_total || 0).toFixed(2)}): ${checkoutUrl}`,

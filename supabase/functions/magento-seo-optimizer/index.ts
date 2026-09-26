@@ -111,7 +111,7 @@ Deno.serve(async (req: Request) => {
         const skus = (body.skus || []).slice(0, 10).map((s: string) => s.trim()).filter(Boolean).join(',');
         if (!skus) throw new Error("Nenhum SKU válido fornecido");
         
-        const res = await fetch(`${magentoUrl}/rest/V1/products?searchCriteria[filter_groups][0][filters][0][field]=sku&searchCriteria[filter_groups][0][filters][0][value]=${skus}&searchCriteria[filter_groups][0][filters][0][condition_type]=in`, { headers: mHeaders });
+        const res = await fetch(`${magentoUrl}/rest/V1/products?searchCriteria[filterGroups][0][filters][0][field]=sku&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(skus)}&searchCriteria[filterGroups][0][filters][0][conditionType]=in`, { headers: mHeaders });
         if (res.ok) {
           const data = await res.json();
           items = data.items || [];
