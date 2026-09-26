@@ -22,15 +22,29 @@ export default function ImportHub() {
     }
     const dateFmt = detectAmbiguousDateFormat(rows);
     const records = rows.map(r => ({
-      numero_pedido: r.nota || null,
-      data_pedido: r.data ? parseSheetDate(r.data, dateFmt) : null,
-      nome_cliente: r.cliente || null,
-      cliente: r.empresa || r.cliente || null,
-      vendedora: r.representante || null,
+      numero_pedido: r.nota || "-",
+      data_pedido: r.data ? parseSheetDate(r.data, dateFmt) : new Date().toISOString().substring(0, 10),
+      nome_cliente: r.nomeCliente || r.cliente || null,
+      cliente: r.empresa || r.cliente || "-",
+      vendedora: r.representante || "-",
+      sku: r.sku || "-",
+      descricao: r.descricao || r.nota || "-",
       forma_pagto: r.formaPagto || null,
       quantidade: r.quantidade || 1,
+      valor_unitario: r.valorUnitario || r.valorItens || 0,
       valor_total: typeof r.valorItens === "number" ? r.valorItens : parseFloat(String(r.valorItens || "0").replace(/[^\d,.-]/g, "").replace(",", ".")) || 0,
+      valor_frete: r.valorFrete || null,
+      valor_sem_frete: r.valorSemFrete || null,
       status: r.status || "Faturada",
+      canal: r.canal || null,
+      estado: r.estado || null,
+      cidade: r.cidade || null,
+      categoria: r.categoria || null,
+      matriz_filial: r.matrizFilial || null,
+      tipo_cliente: r.tipoCliente || null,
+      tipo_frete: r.tipoFrete || null,
+      transportadora: r.transportadora || null,
+      requisicao_parceiro: r.requisicaoParceiro || null,
     }));
     const { error } = await supabase.from("sales_orders").upsert(records, { onConflict: "numero_pedido", ignoreDuplicates: false });
     if (error) throw new Error(error.message);
