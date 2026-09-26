@@ -186,8 +186,10 @@ const ConfiguracoesPage = () => {
         body: { pageSize: 1, page: 1, source: "admin-test" },
       });
       if (error) throw error;
-      if (data?.success !== false) {
-        setMagentoTestResult({ ok: true, message: "Conexão OK — API respondeu com sucesso." });
+      if (data?.error) throw new Error(data.error);
+      if (data?.skipped) throw new Error(data?.message || "Credenciais Magento incompletas. Verifique URL e Access Token.");
+      if (data?.success !== false && (data?.products !== undefined || data?.summary !== undefined)) {
+        setMagentoTestResult({ ok: true, message: "Conexão OK — API Magento respondeu com sucesso." });
         toast.success("Integração válida com Magento");
       } else {
         throw new Error(data?.message || "Resposta inesperada da API.");

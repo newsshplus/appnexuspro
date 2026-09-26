@@ -72,6 +72,7 @@ export default function MagentoSeoAuditor() {
       });
 
       if (error) throw error;
+      if (data?.error) throw new Error(data.error);
       if (!data?.products || data.products.length === 0) {
         toast({ title: "Nenhum produto", description: "Não foram retornados produtos da auditoria." });
         return;
