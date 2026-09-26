@@ -29,6 +29,7 @@ serve(async (req) => {
     const parsedPage = Number(url.searchParams.get("page") ?? requestBody.page ?? 1);
     const parsedPageSize = Number(url.searchParams.get("pageSize") ?? requestBody.pageSize ?? 1000);
     const fetchAll = url.searchParams.get("fetchAll") === "true" || requestBody.fetchAll === true;
+    const searchTerm = (url.searchParams.get("search_term") ?? (requestBody.search_term as string) ?? "").trim();
     
     const currentPage = Number.isFinite(parsedPage) && parsedPage > 0 ? Math.floor(parsedPage) : 1;
     const pageSize = Number.isFinite(parsedPageSize) && parsedPageSize > 0
@@ -57,6 +58,7 @@ serve(async (req) => {
         "magento_consumer_secret",
         "magento_username",
         "magento_password",
+        "magento_access_token",
       ]);
 
     if (settingsError) {
@@ -79,7 +81,7 @@ serve(async (req) => {
     const adminUser = cfg.magento_username;
     const adminPass = cfg.magento_password;
 
-    if (!magentoUrl || !consumerKey || !consumerSecret || !adminUser || !adminPass) {
+    if (!magentoUrl || (!adminUser && !adminPass && !cfg.magento_access_token)) {
       return new Response(
         JSON.stringify({ success: true, skipped: true, message: "Integração Magento não configurada. Acesse o Admin > E-commerce para configurar." }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -125,14 +127,26 @@ serve(async (req) => {
 
 
     // 2. Fetch a single page of simple products; frontend aggregates pages.
-    const buildProductsParams = (page: number) => new URLSearchParams({
-      "searchCriteria[pageSize]": String(pageSize),
-      "searchCriteria[currentPage]": String(page),
-      "searchCriteria[filterGroups][0][filters][0][field]": "type_id",
-      "searchCriteria[filterGroups][0][filters][0][value]": "simple",
-      "searchCriteria[filterGroups][0][filters][0][conditionType]": "eq",
-      "fields": "items[id,sku,name,price,status,type_id,visibility,created_at,updated_at,custom_attributes,extension_attributes],search_criteria,total_count",
-    });
+    const buildProductsParams = (page: number) => {
+      const p = new URLSearchParams({
+        "searchCriteria[pageSize]": String(pageSize),
+        "searchCriteria[currentPage]": String(page),
+        "searchCriteria[filterGroups][0][filters][0][field]": "type_id",
+        "searchCriteria[filterGroups][0][filters][0][value]": "simple",
+        "searchCriteria[filterGroups][0][filters][0][conditionType]": "eq",
+        "fields": "items[id,sku,name,price,status,type_id,visibility,created_at,updated_at,custom_attributes,extension_attributes],search_criteria,total_count",
+      });
+      if (searchTerm) {
+        // Filter by name OR sku (two filters in same group = OR)
+        p.set("searchCriteria[filterGroups][1][filters][0][field]", "name");
+        p.set("searchCriteria[filterGroups][1][filters][0][value]", `%${searchTerm}%`);
+        p.set("searchCriteria[filterGroups][1][filters][0][conditionType]", "like");
+        p.set("searchCriteria[filterGroups][1][filters][1][field]", "sku");
+        p.set("searchCriteria[filterGroups][1][filters][1][value]", `%${searchTerm}%`);
+        p.set("searchCriteria[filterGroups][1][filters][1][conditionType]", "like");
+      }
+      return p;
+    };
 
     const fetchProductsPage = async (page: number) => {
       const params = buildProductsParams(page);

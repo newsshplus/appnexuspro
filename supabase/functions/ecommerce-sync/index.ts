@@ -100,50 +100,61 @@ serve(async (req) => {
         
         // Use the existing magento-products logic to fetch real data
         console.log("Calling magento-products with fetchAll: true");
-        const { data: healthData, error: productsError } = await supabaseClient.functions.invoke("magento-products", {
-          body: { fetchAll: true, pageSize: 1000 },
-        });
-
-        if (productsError) throw productsError;
-
-        const productsSynced = healthData.products?.length || 0;
+        let productsSynced = 0;
         let productsUpdated = 0;
+        let syncWarning: string | null = null;
 
-        // Upsert into magento_inventory for the rest of the system
-        if (healthData.products && healthData.products.length > 0) {
-          console.log(`Upserting ${healthData.products.length} products into magento_inventory...`);
-          const inventoryData = healthData.products.map((p: any) => ({
-            sku: p.sku,
-            qty: p.stock ?? 0,
-            product_name: p.name || 'Sem nome',
-            is_in_stock: p.is_in_stock ?? false,
-            updated_at: new Date().toISOString()
-          }));
-          console.log(`Mapped ${inventoryData.length} products for upsert. First product name: ${inventoryData[0]?.product_name}`);
+        try {
+          const { data: healthData, error: productsError } = await supabaseAdmin.functions.invoke("magento-products", {
+            body: { fetchAll: true, pageSize: 1000 },
+          });
 
-          // Batch upsert to avoid issues with large datasets
-          const batchSize = 500;
-          for (let i = 0; i < inventoryData.length; i += batchSize) {
-            const batch = inventoryData.slice(i, i + batchSize);
-            const { error: upsertError } = await supabaseAdmin
-              .from('magento_inventory')
-              .upsert(batch, { onConflict: 'sku' });
-            
-            if (upsertError) {
-              console.error(`Error upserting batch ${i}:`, upsertError);
-            } else {
-              productsUpdated += batch.length;
+          if (productsError) {
+            syncWarning = `Aviso: magento-products retornou erro: ${productsError.message || productsError}`;
+            console.warn(syncWarning);
+          } else if (healthData?.skipped) {
+            syncWarning = healthData.message || "Integração Magento não configurada.";
+            console.warn(syncWarning);
+          } else if (healthData?.products && healthData.products.length > 0) {
+            productsSynced = healthData.products.length;
+            console.log(`Upserting ${healthData.products.length} products into magento_inventory...`);
+            const inventoryData = healthData.products.map((p: any) => ({
+              sku: p.sku,
+              qty: p.stock ?? 0,
+              product_name: p.name || 'Sem nome',
+              is_in_stock: p.is_in_stock ?? false,
+              updated_at: new Date().toISOString()
+            }));
+
+            const batchSize = 500;
+            for (let i = 0; i < inventoryData.length; i += batchSize) {
+              const batch = inventoryData.slice(i, i + batchSize);
+              const { error: upsertError } = await supabaseAdmin
+                .from('magento_inventory')
+                .upsert(batch, { onConflict: 'sku' });
+              if (upsertError) {
+                console.error(`Error upserting batch ${i}:`, upsertError);
+              } else {
+                productsUpdated += batch.length;
+              }
             }
           }
+        } catch (innerErr: any) {
+          syncWarning = `Erro ao buscar produtos: ${innerErr.message}`;
+          console.error(syncWarning);
         }
 
-        // Update log to success with real data
+        const syncMessage = syncWarning
+          ? `Sincronização parcial. ${productsSynced} produtos. Aviso: ${syncWarning}`
+          : `Sincronização concluída com sucesso. ${productsSynced} produtos processados.`;
+
+        // Update log to success
         if (log) {
           await supabaseAdmin
             .from('ecommerce_sync_logs')
             .update({
-              status: 'success',
-              message: `Sincronização concluída com sucesso. ${productsSynced} produtos processados.`,
+              status: syncWarning ? 'warning' : 'success',
+              message: syncMessage,
               products_synced: productsSynced,
               products_updated: productsUpdated,
             })
@@ -156,10 +167,11 @@ serve(async (req) => {
           .update({ last_sync_at: new Date().toISOString() })
           .eq('id', integration_id)
 
-        return new Response(JSON.stringify({ 
-          success: true, 
+        return new Response(JSON.stringify({
+          success: true,
           products_synced: productsSynced,
-          products_updated: productsUpdated
+          products_updated: productsUpdated,
+          warning: syncWarning,
         }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
           status: 200,
