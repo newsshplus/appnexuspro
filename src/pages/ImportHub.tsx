@@ -6,11 +6,34 @@ import { Upload, FileSpreadsheet, AlertCircle, ArrowLeft } from "lucide-react";
 import { processSpreadsheet } from "@/services/spreadsheetService";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
+import GoogleSheetsSync from "@/components/GoogleSheetsSync";
+import { supabase } from "@/integrations/supabase/client";
+import { type SalesRow } from "@/lib/google-sheets";
 
 
 export default function ImportHub() {
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+
+  const handleSheetData = async (rows: SalesRow[]) => {
+    if (!rows.length) {
+      toast.error("Nenhum dado encontrado na planilha.");
+      return;
+    }
+    const records = rows.map(r => ({
+      numero_pedido: r.nota || null,
+      data_pedido: r.data || null,
+      nome_cliente: r.cliente || null,
+      cliente: r.empresa || r.cliente || null,
+      vendedora: r.representante || null,
+      forma_pagamento: r.formaPagto || null,
+      valor_total: typeof r.valorItens === "number" ? r.valorItens : parseFloat(String(r.valorItens || "0").replace(/[^\d,.-]/g, "").replace(",", ".")) || 0,
+      status: "Faturada",
+    }));
+    const { error } = await supabase.from("sales_orders").upsert(records, { onConflict: "numero_pedido", ignoreDuplicates: false });
+    if (error) throw new Error(error.message);
+    toast.success(`${records.length} pedidos sincronizados do Google Sheets.`);
+  };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'purchase' | 'sale') => {
     const file = e.target.files?.[0];
@@ -96,6 +119,14 @@ export default function ImportHub() {
               <p className="font-semibold">Como funciona o Mapeamento Inteligente?</p>
               <p className="text-muted-foreground">A IA identifica automaticamente as colunas, mesmo que os nomes variem entre as planilhas. Basta garantir que dados essenciais como SKU e Data estejam presentes.</p>
             </div>
+          </div>
+
+          <div className="space-y-2">
+            <h2 className="text-xl font-bold flex items-center gap-2">
+              <FileSpreadsheet className="w-5 h-5 text-primary" /> Sincronizar Google Sheets
+            </h2>
+            <p className="text-sm text-muted-foreground">Importe pedidos diretamente de uma planilha Google Sheets compartilhada.</p>
+            <GoogleSheetsSync onDataLoaded={handleSheetData} />
           </div>
         </div>
     </div>

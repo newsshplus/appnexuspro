@@ -3,8 +3,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { supabase } from "@/integrations/supabase/client";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Loader2, Package, Tag, MessageSquare, CreditCard, Truck, User, MapPin, Building2, Calendar, DollarSign, Search, History, RefreshCw, AlertTriangle, Hash, FileText } from "lucide-react";
+import { Loader2, Package, Tag, MessageSquare, CreditCard, Truck, User, MapPin, Building2, Calendar, DollarSign, Search, History, RefreshCw, AlertTriangle, Hash, FileText, Send } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
 
 interface SaleLike {
   id: string;
@@ -93,6 +94,7 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
   const [pushing, setPushing] = useState(false);
   const [nfeKey, setNfeKey] = useState("");
   const [trackingUrl, setTrackingUrl] = useState("");
+  const [whatsappOpen, setWhatsappOpen] = useState(false);
 
   const incrementId = magento?.increment_id || (sale as any)?.requisicao_parceiro || null;
 
@@ -331,6 +333,16 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
           <Field label="Matriz/Filial" value={sale.matriz_filial} />
           <Field label="Tipo Cliente" value={sale.tipo_cliente} />
           <Field label="Cidade / UF" icon={MapPin} value={[sale.cidade, sale.estado].filter(Boolean).join(" / ")} />
+          <div className="col-span-full flex justify-end pt-1">
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5 text-xs border-emerald-500/40 text-emerald-600 hover:bg-emerald-500/10"
+              onClick={() => setWhatsappOpen(true)}
+            >
+              <MessageSquare className="w-3.5 h-3.5" /> Enviar WhatsApp
+            </Button>
+          </div>
           <Field label="Forma Pagamento" icon={CreditCard} value={sale.forma_pagto} />
           <Field label="Tipo Frete" icon={Truck} value={sale.tipo_frete} />
           <Field label="Transportadora / ICMS UF Dest." value={sale.icms_uf_destino ? brl(sale.icms_uf_destino) : undefined} />
@@ -638,6 +650,14 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
           )}
         </div>
       </DialogContent>
+
+      <WhatsAppSendModal
+        open={whatsappOpen}
+        onOpenChange={setWhatsappOpen}
+        contactName={sale.nome_cliente || sale.cliente || "Cliente"}
+        contactPhone={""}
+        defaultMessage={`Olá! Estamos entrando em contato sobre o pedido #${sale.numero_pedido}. Como podemos ajudar?`}
+      />
     </Dialog>
   );
 }

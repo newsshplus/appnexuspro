@@ -20,6 +20,7 @@ import AlertRulesManager from "@/components/AlertRulesManager";
 import HealthCheck from "@/components/HealthCheck";
 import WhatsAppInboxesManager from "@/components/WhatsAppInboxesManager";
 import AiProvidersManager from "@/components/AiProvidersManager";
+import AdminFeatureFlags from "@/components/AdminFeatureFlags";
 import { getJsonCache, setJsonCache } from "@/lib/persistent-cache";
 import { DEFAULT_CAMBIO_TARGET_RATE, DEFAULT_CAMBIO_VARIATION_THRESHOLD, DEFAULT_CAMBIO_ALERT_MODE, CambioAlertMode } from "@/lib/cambio-alerts";
 
@@ -67,6 +68,7 @@ type AiFeatureDef = { key: string; label: string; desc: string; icon: string; va
 
 const AdminPage = () => {
   const { isAdmin } = useAuth();
+  const [featureFlags, setFeatureFlags] = useState<Record<string, boolean>>({});
   const [users, setUsers] = useState<UserRow[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [activeSellers, setActiveSellers] = useState<string[]>([]);
@@ -306,12 +308,17 @@ const AdminPage = () => {
         "groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key", "pexels_api_key", "unsplash_api_key", "pixabay_api_key", "stability_api_key", "scraper_api_key", 
         "google_feed_url", "magento_url", "magento_consumer_key", "magento_consumer_secret", "magento_access_token", "magento_username", "magento_password",
         "cambio_target_rate", "cambio_variation_threshold", "cambio_alert_mode", "cambio_currencies",
-        "groq_api_key_1", "groq_api_key_2", "groq_api_key_3"
+        "groq_api_key_1", "groq_api_key_2", "groq_api_key_3",
+        "enable_ai_insights", "enable_whatsapp_integration", "enable_audit_tools"
       ]);
       if (data) {
         const keys: Record<string, string> = { groq_api_key: "", grok_api_key: "", openai_api_key: "", gemini_api_key: "", pexels_api_key: "", unsplash_api_key: "", pixabay_api_key: "", stability_api_key: "", scraper_api_key: "" };
         let loadedGroqKey = "";
+        const flags: Record<string, boolean> = {};
         data.forEach((s: any) => {
+          if (["enable_ai_insights", "enable_whatsapp_integration", "enable_audit_tools"].includes(s.key)) {
+            flags[s.key] = s.value === "true";
+          }
           if (s.key === "sheets_url") setSheetsUrl(s.value || "");
           if (s.key === "sheets_gid") setSheetsGid(s.value || "0");
           if (s.key === "ai_model") setAiModel(s.value || "groq/a plataforma/llamaoss-120b");
@@ -342,6 +349,7 @@ const AdminPage = () => {
           if (s.key === "cambio_currencies") setCambioCurrencies(s.value || "USD,EUR,CHF,GBP");
         });
         setAiKeys(keys);
+        setFeatureFlags(flags);
         if (loadedGroqKey) {
           loadGroqModels(loadedGroqKey);
         }
@@ -478,6 +486,9 @@ const AdminPage = () => {
             <TabsTrigger value="ia" className="gap-1.5 text-xs font-mono">
               <Brain className="w-3.5 h-3.5" /> <span className="hidden sm:inline">IA</span>
             </TabsTrigger>
+            <TabsTrigger value="flags" className="gap-1.5 text-xs font-mono">
+              <Zap className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Flags</span>
+            </TabsTrigger>
             <TabsTrigger value="health" className="gap-1.5 text-xs font-mono">
               <Activity className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Diagnóstico</span>
             </TabsTrigger>
@@ -556,6 +567,17 @@ const AdminPage = () => {
           <TabsContent value="ia">
             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
               <AiProvidersManager />
+            </AnimatedCard>
+          </TabsContent>
+          <TabsContent value="flags">
+            <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+              <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2 mb-5">
+                <Zap className="w-4 h-4 text-primary" /> Feature Flags Globais
+              </h3>
+              <p className="text-xs text-muted-foreground mb-5">
+                Acesso rápido para ativar/desativar módulos do sistema para todos os usuários. As mesmas opções também ficam disponíveis em Configurações → Feature Flags.
+              </p>
+              <AdminFeatureFlags flags={featureFlags} setFlags={setFeatureFlags} />
             </AnimatedCard>
           </TabsContent>
           <TabsContent value="health">
