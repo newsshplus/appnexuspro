@@ -51,6 +51,8 @@ interface CommissionRate {
   pct_media: number;
   pct_top: number;
   pct_bonus: number;
+  /** Quando "valor", os campos pct_start/media/top/bonus são um valor fixo em R$, não um percentual */
+  tier_mode?: "pct" | "valor";
   /** Attainment levels configured in Metas (defaults: 60/80/100/101) */
   thr_mode?: "pct" | "valor";
   thr_start?: number;
@@ -107,7 +109,7 @@ const RelatorioPagamentoPage = () => {
     }
     const [goalsRes, commRes] = await Promise.all([
       supabase.from("seller_goals").select("vendedor, meta_valor, meta_semanal, bonus_semanal, canal").eq("mes", month).eq("ano", selectedYear),
-      supabase.from("commission_rates").select("vendedor, canal, percentual, pct_start, pct_media, pct_top, pct_bonus, thr_mode, thr_start, thr_media, thr_top, thr_bonus"),
+      supabase.from("commission_rates").select("vendedor, canal, percentual, pct_start, pct_media, pct_top, pct_bonus, tier_mode, thr_mode, thr_start, thr_media, thr_top, thr_bonus"),
     ]);
     const nextAllData = filterSales(rows);
     const allGoals = (goalsRes.data as SellerGoal[]) || [];
@@ -210,12 +212,17 @@ const RelatorioPagamentoPage = () => {
                         canalDev.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
         
         let rate = c.percentual || 0;
-        if (hitLevel(c, "bonus", pctAtingido, totalLiquido)) rate = c.pct_bonus;
-        else if (hitLevel(c, "top", pctAtingido, totalLiquido)) rate = c.pct_top;
-        else if (hitLevel(c, "media", pctAtingido, totalLiquido)) rate = c.pct_media;
-        else if (hitLevel(c, "start", pctAtingido, totalLiquido)) rate = c.pct_start;
-        
-        comissaoValor += canalLiq * (rate / 100);
+        let tierHit = false;
+        if (hitLevel(c, "bonus", pctAtingido, totalLiquido)) { rate = c.pct_bonus; tierHit = true; }
+        else if (hitLevel(c, "top", pctAtingido, totalLiquido)) { rate = c.pct_top; tierHit = true; }
+        else if (hitLevel(c, "media", pctAtingido, totalLiquido)) { rate = c.pct_media; tierHit = true; }
+        else if (hitLevel(c, "start", pctAtingido, totalLiquido)) { rate = c.pct_start; tierHit = true; }
+
+        // Quando a faixa é configurada "por R$" (tier_mode === "valor"), o campo
+        // pct_* guarda o valor fixo em reais da faixa batida, não um percentual.
+        comissaoValor += (tierHit && c.tier_mode === "valor")
+          ? rate
+          : canalLiq * (rate / 100);
       });
 
       return {

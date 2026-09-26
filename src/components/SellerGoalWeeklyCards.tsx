@@ -31,6 +31,8 @@ interface CommissionRate {
   pct_media: number;
   pct_top: number;
   pct_bonus: number;
+  /** Quando "valor", os campos pct_start/media/top/bonus são um valor fixo em R$, não um percentual */
+  tier_mode?: "pct" | "valor";
   thr_mode?: "pct" | "valor";
   thr_start?: number;
   thr_media?: number;
@@ -178,7 +180,8 @@ export default function SellerGoalWeeklyCards({
         }
       }
 
-      const commissionValue = (realizado * commissionPct) / 100;
+      const isValorMode = comm?.tier_mode === "valor";
+      const commissionValue = isValorMode ? commissionPct : (realizado * commissionPct) / 100;
       const totalGanho = commissionValue + totalWeekBonus;
 
       return {
@@ -195,6 +198,7 @@ export default function SellerGoalWeeklyCards({
         weekBreakdown,
         commissionPct,
         commissionValue,
+        isValorMode,
         tierLabel,
         totalGanho,
       };
@@ -295,7 +299,11 @@ export default function SellerGoalWeeklyCards({
                 <div className="pt-1 flex items-center justify-between">
                   <div className="text-[10px] text-muted-foreground">
                     {s.commissionPct > 0 ? (
-                      <>Comissão <span className="font-bold text-foreground">{s.commissionPct}%</span> ({fmt(s.commissionValue)})</>
+                      s.isValorMode ? (
+                        <>Comissão fixa da faixa: <span className="font-bold text-foreground">{fmt(s.commissionValue)}</span></>
+                      ) : (
+                        <>Comissão <span className="font-bold text-foreground">{s.commissionPct}%</span> ({fmt(s.commissionValue)})</>
+                      )
                     ) : (
                       "Sem comissão na faixa atual"
                     )}
