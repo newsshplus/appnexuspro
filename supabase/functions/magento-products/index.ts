@@ -473,9 +473,11 @@ serve(async (req) => {
     );
   } catch (err: any) {
     console.error("Magento products error:", err.message || err);
+    // Return 200 with error details so the frontend can display the real message
+    // instead of a generic "Edge Function returned non-2xx" toast
     return new Response(
-      JSON.stringify({ error: err.message }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      JSON.stringify({ success: false, error: err.message, products: [], summary: null }),
+      { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }
 });

@@ -211,6 +211,6 @@ Retorne APENAS um JSON válido no exato formato abaixo (sem markdown adicional, 
     throw new Error("Action desconhecida: " + action);
 
   } catch (error: any) {
-    return new Response(JSON.stringify({ error: error.message }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ error: error.message, products: [] }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   }
 });
