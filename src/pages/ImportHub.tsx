@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import GoogleSheetsSync from "@/components/GoogleSheetsSync";
 import { supabase } from "@/integrations/supabase/client";
-import { type SalesRow, parseSheetDate, detectAmbiguousDateFormat } from "@/lib/google-sheets";
+import { type SalesRow, parseSheetDate, detectAmbiguousDateFormat, dedupeSalesOrderUpserts } from "@/lib/google-sheets";
 
 
 export default function ImportHub() {
@@ -46,7 +46,8 @@ export default function ImportHub() {
       transportadora: r.transportadora || null,
       requisicao_parceiro: r.requisicaoParceiro || null,
     }));
-    const { error } = await supabase.from("sales_orders").upsert(records, { onConflict: "numero_pedido", ignoreDuplicates: false });
+    const deduped = dedupeSalesOrderUpserts(records as any[]) as typeof records;
+    const { error } = await supabase.from("sales_orders").upsert(deduped, { onConflict: "numero_pedido", ignoreDuplicates: false });
     if (error) throw new Error(error.message);
     toast.success(`${records.length} pedidos sincronizados do Google Sheets.`);
   };
