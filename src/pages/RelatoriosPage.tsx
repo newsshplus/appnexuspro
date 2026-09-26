@@ -453,17 +453,20 @@ const RelatoriosPage = () => {
     let cancel = false;
     (async () => {
       try {
-        const { data } = await supabase
-          .from("magento_orders")
-          .select("increment_id,magento_order_id,coupon_code,customer_note")
-          .or(`increment_id.in.(${ids.map(i => `"${i}"`).join(",")}),magento_order_id.in.(${ids.map(i => `"${i}"`).join(",")})`);
-        if (cancel) return;
-        const m = new Map<string, any>();
-        (data || []).forEach((r: any) => {
-          if (r.increment_id) m.set(r.increment_id, { coupon_code: r.coupon_code, customer_note: r.customer_note });
-          if (r.magento_order_id) m.set(r.magento_order_id, { coupon_code: r.coupon_code, customer_note: r.customer_note });
-        });
-        setMagentoInfo(m);
+        const m = new Map<string, { coupon_code: string | null; customer_note: string | null }>();
+        const BATCH = 100;
+        for (let i = 0; i < ids.length && !cancel; i += BATCH) {
+          const chunk = ids.slice(i, i + BATCH);
+          const { data } = await supabase
+            .from("magento_orders")
+            .select("increment_id,magento_order_id,coupon_code,customer_note")
+            .in("increment_id", chunk);
+          (data || []).forEach((r: any) => {
+            if (r.increment_id) m.set(r.increment_id, { coupon_code: r.coupon_code, customer_note: r.customer_note });
+            if (r.magento_order_id) m.set(r.magento_order_id, { coupon_code: r.coupon_code, customer_note: r.customer_note });
+          });
+        }
+        if (!cancel) setMagentoInfo(m);
       } catch (e) { console.warn("[magento-info]", e); }
     })();
     return () => { cancel = true; };
@@ -541,8 +544,10 @@ const RelatoriosPage = () => {
         const isTeleVendas = ((o as any).categoria || "").toString().trim().toLowerCase() === "tele vendas";
         const hasCoupon = isTeleVendas && !!mInfo?.coupon_code;
         const hasNote = isTeleVendas && !!mInfo?.customer_note;
-        const pulledFromMagento = isTeleVendas && !!reqParc && !!o.vendedora && o.vendedora.trim().toUpperCase() !== "HF";
-        const highlight = pulledFromMagento || hasCoupon || hasNote;
+        const hasVendedor = !!o.vendedora && o.vendedora.trim() !== "" && o.vendedora.trim().toUpperCase() !== "HF";
+        // show for validation: TeleVendas + Magento ref (with or without vendedor) or has coupon/note
+        const pulledFromMagento = isTeleVendas && !!reqParc;
+        const highlight = (pulledFromMagento && (hasVendedor || !o.vendedora || o.vendedora.trim() === "")) || hasCoupon || hasNote;
         return highlight && !isValidated;
       });
     }
@@ -701,7 +706,7 @@ const RelatoriosPage = () => {
                       const reqParc = (row.requisicao_parceiro || "").toString().trim();
                       const mInfo = reqParc ? magentoInfo.get(reqParc) : undefined;
                       const isTeleVendas = (row.categoria || "").toString().trim().toLowerCase() === "tele vendas";
-                      const pulledFromMagento = isTeleVendas && !!reqParc && !!row.vendedora && row.vendedora.trim().toUpperCase() !== "HF";
+                      const pulledFromMagento = isTeleVendas && !!reqParc;
                       const hasCoupon = isTeleVendas && !!mInfo?.coupon_code;
                       const hasNote = isTeleVendas && !!mInfo?.customer_note;
                       

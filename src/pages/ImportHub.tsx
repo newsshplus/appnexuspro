@@ -26,7 +26,7 @@ export default function ImportHub() {
       data_pedido: r.data ? parseSheetDate(r.data, dateFmt) : new Date().toISOString().substring(0, 10),
       nome_cliente: r.nomeCliente || r.cliente || null,
       cliente: r.empresa || r.cliente || "-",
-      vendedora: r.representante || "-",
+      vendedora: r.representante || "",
       sku: r.sku || "-",
       descricao: r.descricao || r.nota || "-",
       forma_pagto: r.formaPagto || null,
