@@ -8,9 +8,10 @@ import { DashboardHeader } from "@/components/DashboardHeader";
 import { supabase } from "@/integrations/supabase/client";
 import { useSalesFilter } from "@/hooks/useSalesFilter";
 import { useActivityLog } from "@/hooks/useActivityLog";
-import { FileText, Download, Eye, Loader2, Printer, RefreshCw } from "lucide-react";
+import { FileText, Download, Eye, Loader2, Printer, RefreshCw, Calculator, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/hooks/use-toast";
 import { getJsonCache, removeCacheKey, setCacheString, setJsonCache } from "@/lib/persistent-cache";
 import { cn } from "@/lib/utils";
@@ -41,6 +42,11 @@ interface SellerGoal {
   meta_semanal: number;
   bonus_semanal: number;
   canal: string;
+}
+
+interface SellerGoalHistory extends SellerGoal {
+  mes: number;
+  ano: number;
 }
 
 interface CommissionRate {
@@ -151,6 +157,24 @@ const RelatorioPagamentoPage = () => {
 
   useEffect(() => { void loadData(false); }, [loadData]);
 
+  // Metas de todos os meses (para a aba de Histórico de Referência), independente do filtro atual de mês/ano.
+  const fetchGoalsHistory = useCallback(async () => {
+    const { data } = await supabase.from("seller_goals").select("vendedor, meta_valor, meta_semanal, bonus_semanal, canal, mes, ano");
+    const allGoals = (data as SellerGoalHistory[]) || [];
+    const allowed = new Set((allowedSellers || []).map(s => s.trim().toLowerCase()));
+    return canSeeAll ? allGoals : allGoals.filter(g => allowed.has((g.vendedor || "").trim().toLowerCase()));
+  }, [canSeeAll, allowedSellers]);
+
+  const [goalsHistory, setGoalsHistory] = useState<SellerGoalHistory[]>([]);
+  const { data: cachedGoalsHistory, refresh: refreshGoalsHistory } = useCachedData<SellerGoalHistory[]>(
+    "payment_goals_history_v1",
+    fetchGoalsHistory,
+    { onSuccess: (data) => setGoalsHistory(data) }
+  );
+  useEffect(() => {
+    if (cachedGoalsHistory) setGoalsHistory(cachedGoalsHistory);
+  }, [cachedGoalsHistory]);
+
   // Log every time user loads/changes the report period
   useEffect(() => {
     logAction("page_access", `Consultou Pagamento — ${MONTHS[selectedMonth]}/${selectedYear}`, "/pagamento");
@@ -239,6 +263,88 @@ const RelatorioPagamentoPage = () => {
     }).sort((a, b) => b.totalLiquido - a.totalLiquido);
   }, [goals, monthData, commissions, selectedYear, selectedMonth]);
 
+  // Histórico de referência: totais por mês/ano em que existam metas cadastradas.
+  const historyData = useMemo(() => {
+    const monthsSet = new Set(goalsHistory.map(g => `${g.ano}-${g.mes}`));
+    const monthKeys = Array.from(monthsSet).sort((a, b) => {
+      const [ya, ma] = a.split("-");
+      const [yb, mb] = b.split("-");
+      return (Number(yb) - Number(ya)) || (Number(mb) - Number(ma));
+    });
+
+    return monthKeys.map(mkey => {
+      const [anoStr, mesStr] = mkey.split("-");
+      const ano = Number(anoStr);
+      const mes = Number(mesStr);
+
+      const hDateFrom = format(new Date(ano, mes - 1, 1), "yyyy-MM-dd");
+      const hDateTo = format(endOfMonth(new Date(ano, mes - 1, 1)), "yyyy-MM-dd");
+
+      const mData = allData.filter(d => {
+        const date = d.data_pedido?.substring(0, 10);
+        return date && date >= hDateFrom && date <= hDateTo && d.categoria !== "Interna";
+      });
+
+      const mGoals = goalsHistory.filter(g => g.ano === ano && g.mes === mes);
+      const vendedores = [...new Set(mGoals.map(g => g.vendedor))];
+
+      let faturadoTotal = 0;
+      let liquidoTotal = 0;
+      let metaTotal = 0;
+      let comissaoTotal = 0;
+
+      vendedores.forEach(vendedor => {
+        const vendedorGoals = mGoals.filter(g => g.vendedor === vendedor);
+        const vendedorSales = mData.filter(d => d.vendedora === vendedor);
+        const vendedorComms = commissions.filter(c => c.vendedor === vendedor);
+
+        const faturadas = vendedorSales.filter(d => d.status === "Faturada");
+        const devolvidas = vendedorSales.filter(d => ["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status));
+
+        const totalFaturado = faturadas.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
+        const totalDevolvido = devolvidas.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
+        const totalLiquido = totalFaturado - totalDevolvido;
+        const tMeta = vendedorGoals.reduce((a, b) => a + (b.meta_valor || 0), 0);
+        const pctAtingido = tMeta > 0 ? (totalLiquido / tMeta) * 100 : 0;
+
+        let comissaoValor = 0;
+        vendedorComms.forEach(c => {
+          const canalSales = faturadas.filter(s => s.canal === c.canal || s.categoria === c.canal);
+          const canalDev = devolvidas.filter(s => s.canal === c.canal || s.categoria === c.canal);
+          const canalLiq = canalSales.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0) -
+                          canalDev.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
+
+          let rate = c.percentual || 0;
+          let tierHit = false;
+          if (hitLevel(c, "bonus", pctAtingido, totalLiquido)) { rate = c.pct_bonus; tierHit = true; }
+          else if (hitLevel(c, "top", pctAtingido, totalLiquido)) { rate = c.pct_top; tierHit = true; }
+          else if (hitLevel(c, "media", pctAtingido, totalLiquido)) { rate = c.pct_media; tierHit = true; }
+          else if (hitLevel(c, "start", pctAtingido, totalLiquido)) { rate = c.pct_start; tierHit = true; }
+
+          comissaoValor += (tierHit && c.tier_mode === "valor") ? rate : canalLiq * (rate / 100);
+        });
+
+        const bonusSemanas = vendedorGoals.reduce((a, b) => a + (b.bonus_semanal || 0), 0);
+
+        faturadoTotal += totalFaturado;
+        liquidoTotal += totalLiquido;
+        metaTotal += tMeta;
+        comissaoTotal += (comissaoValor + bonusSemanas);
+      });
+
+      return {
+        id: mkey,
+        mes, ano,
+        mesNome: MONTHS[mes - 1] ?? `Mês ${mes}`,
+        faturadoTotal,
+        liquidoTotal,
+        metaTotal,
+        comissaoTotal,
+        pctAtingido: metaTotal > 0 ? (liquidoTotal / metaTotal) * 100 : 0,
+      };
+    });
+  }, [allData, goalsHistory, commissions]);
+
   const handleDownloadPdf = () => {
     toast({ title: "Iniciando download do PDF..." });
   };
@@ -261,87 +367,138 @@ const RelatorioPagamentoPage = () => {
             subtitle="Cálculo de comissões e metas mensais"
           />
           
-          <AnimatedCard>
-            <div className="flex flex-wrap gap-4 items-end">
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Ano</label>
-                <select
-                  value={selectedYear}
-                  onChange={e => setSelectedYear(Number(e.target.value))}
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
-                </select>
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Mês</label>
-                <select
-                  value={selectedMonth}
-                  onChange={e => setSelectedMonth(Number(e.target.value))}
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  {MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}
-                </select>
-              </div>
-              <Button onClick={() => forceRefresh()} className="gap-2">
-                <RefreshCw className="w-4 h-4" /> Atualizar
-              </Button>
-            </div>
-          </AnimatedCard>
+          <Tabs defaultValue="atual" className="w-full">
+            <TabsList className="mb-4 bg-secondary/50 border border-border">
+              <TabsTrigger value="atual"><Calculator className="w-4 h-4 mr-2" /> Mês Atual</TabsTrigger>
+              <TabsTrigger value="historico"><History className="w-4 h-4 mr-2" /> Histórico de Referência</TabsTrigger>
+            </TabsList>
 
-          <SellerGoalWeeklyCards
-            sellerGoals={goals}
-            commissionRates={commissions}
-            allData={monthData}
-            year={selectedYear}
-            month={selectedMonth}
-          />
+            <TabsContent value="atual" className="mt-0 space-y-6">
+              <AnimatedCard>
+                <div className="flex flex-wrap gap-4 items-end">
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium">Ano</label>
+                    <select
+                      value={selectedYear}
+                      onChange={e => setSelectedYear(Number(e.target.value))}
+                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    >
+                      {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+                    </select>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium">Mês</label>
+                    <select
+                      value={selectedMonth}
+                      onChange={e => setSelectedMonth(Number(e.target.value))}
+                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    >
+                      {MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}
+                    </select>
+                  </div>
+                  <Button onClick={() => { forceRefresh(); refreshGoalsHistory(); }} className="gap-2">
+                    <RefreshCw className="w-4 h-4" /> Atualizar
+                  </Button>
+                </div>
+              </AnimatedCard>
 
-          <AnimatedCard>
-            <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4 flex items-center gap-2">
-              <FileText className="w-4 h-4 text-primary" /> Tabela Completa (para exportação)
-            </h3>
-            <div className="overflow-x-auto rounded-md border">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="bg-muted/50 border-b">
-                    <th className="p-3 text-left">Vendedor</th>
-                    <th className="p-3 text-right">Faturado</th>
-                    <th className="p-3 text-right">Devolvido</th>
-                    <th className="p-3 text-right">Líquido</th>
-                    <th className="p-3 text-right">Meta</th>
-                    <th className="p-3 text-right">% Meta</th>
-                    <th className="p-3 text-right">Comissão</th>
-                    <th className="p-3 text-right">Bônus</th>
-                    <th className="p-3 text-right font-bold">Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {reportData.map((row) => (
-                    <tr key={row.vendedor} className="border-b hover:bg-muted/30 transition-colors">
-                      <td className="p-3 font-medium">{row.vendedor}</td>
-                      <td className="p-3 text-right">{fmt(row.totalFaturado)}</td>
-                      <td className="p-3 text-right text-red-500">{fmt(row.totalDevolvido)}</td>
-                      <td className="p-3 text-right font-semibold">{fmt(row.totalLiquido)}</td>
-                      <td className="p-3 text-right">{fmt(row.totalMeta)}</td>
-                      <td className="p-3 text-right">
-                        <span className={cn(
-                          "px-2 py-0.5 rounded-full text-[10px] font-bold",
-                          row.pctAtingido >= 100 ? "bg-green-100 text-green-700" : 
-                          row.pctAtingido >= 80 ? "bg-blue-100 text-blue-700" : "bg-orange-100 text-orange-700"
-                        )}>
-                          {row.pctAtingido.toFixed(1)}%
-                        </span>
-                      </td>
-                      <td className="p-3 text-right">{fmt(row.comissaoValor)}</td>
-                      <td className="p-3 text-right">{fmt(row.bonusSemanas)}</td>
-                      <td className="p-3 text-right font-bold text-primary">{fmt(row.totalReceber)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </AnimatedCard>
+              <SellerGoalWeeklyCards
+                sellerGoals={goals}
+                commissionRates={commissions}
+                allData={monthData}
+                year={selectedYear}
+                month={selectedMonth}
+              />
+
+              <AnimatedCard>
+                <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-primary" /> Tabela Completa (para exportação)
+                </h3>
+                <div className="overflow-x-auto rounded-md border">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="bg-muted/50 border-b">
+                        <th className="p-3 text-left">Vendedor</th>
+                        <th className="p-3 text-right">Faturado</th>
+                        <th className="p-3 text-right">Devolvido</th>
+                        <th className="p-3 text-right">Líquido</th>
+                        <th className="p-3 text-right">Meta</th>
+                        <th className="p-3 text-right">% Meta</th>
+                        <th className="p-3 text-right">Comissão</th>
+                        <th className="p-3 text-right">Bônus</th>
+                        <th className="p-3 text-right font-bold">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {reportData.map((row) => (
+                        <tr key={row.vendedor} className="border-b hover:bg-muted/30 transition-colors">
+                          <td className="p-3 font-medium">{row.vendedor}</td>
+                          <td className="p-3 text-right">{fmt(row.totalFaturado)}</td>
+                          <td className="p-3 text-right text-red-500">{fmt(row.totalDevolvido)}</td>
+                          <td className="p-3 text-right font-semibold">{fmt(row.totalLiquido)}</td>
+                          <td className="p-3 text-right">{fmt(row.totalMeta)}</td>
+                          <td className="p-3 text-right">
+                            <span className={cn(
+                              "px-2 py-0.5 rounded-full text-[10px] font-bold",
+                              row.pctAtingido >= 100 ? "bg-green-100 text-green-700" :
+                              row.pctAtingido >= 80 ? "bg-blue-100 text-blue-700" : "bg-orange-100 text-orange-700"
+                            )}>
+                              {row.pctAtingido.toFixed(1)}%
+                            </span>
+                          </td>
+                          <td className="p-3 text-right">{fmt(row.comissaoValor)}</td>
+                          <td className="p-3 text-right">{fmt(row.bonusSemanas)}</td>
+                          <td className="p-3 text-right font-bold text-primary">{fmt(row.totalReceber)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </AnimatedCard>
+            </TabsContent>
+
+            <TabsContent value="historico" className="mt-0">
+              <AnimatedCard>
+                <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4 flex items-center gap-2">
+                  <History className="w-4 h-4 text-primary" /> Comparativo Mês a Mês
+                </h3>
+                <div className="overflow-x-auto rounded-md border">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="bg-muted/50 border-b">
+                        <th className="p-3 text-left">Período</th>
+                        <th className="p-3 text-right">Meta Total</th>
+                        <th className="p-3 text-right">Líquido Atingido</th>
+                        <th className="p-3 text-right">% Atingimento</th>
+                        <th className="p-3 text-right text-primary">Comissões Pagas</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {historyData.length === 0 ? (
+                        <tr><td colSpan={5} className="p-6 text-center text-muted-foreground">Nenhum histórico encontrado.</td></tr>
+                      ) : historyData.map(h => (
+                        <tr key={h.id} className="border-b hover:bg-muted/30 transition-colors">
+                          <td className="p-3 font-medium capitalize">{h.mesNome} / {h.ano}</td>
+                          <td className="p-3 text-right">{fmt(h.metaTotal)}</td>
+                          <td className="p-3 text-right font-semibold">{fmt(h.liquidoTotal)}</td>
+                          <td className="p-3 text-right">
+                            <span className={cn(
+                              "px-2 py-0.5 rounded-full text-[10px] font-bold",
+                              h.pctAtingido >= 100 ? "bg-green-100 text-green-700" :
+                              h.pctAtingido >= 80 ? "bg-blue-100 text-blue-700" : "bg-orange-100 text-orange-700"
+                            )}>
+                              {h.pctAtingido.toFixed(1)}%
+                            </span>
+                          </td>
+                          <td className="p-3 text-right font-bold text-primary">{fmt(h.comissaoTotal)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </AnimatedCard>
+            </TabsContent>
+          </Tabs>
         </div>
       </AnimatedPage>
 
