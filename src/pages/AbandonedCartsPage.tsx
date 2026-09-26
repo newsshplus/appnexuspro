@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { motion, AnimatePresence } from "framer-motion";
@@ -84,6 +85,7 @@ const TRIGGER_STEPS = [
 ];
 
 const AbandonedCartsPage = () => {
+  const navigate = useNavigate();
   const [carts, setCarts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -1151,7 +1153,7 @@ const AbandonedCartsPage = () => {
               <Button 
                 onClick={() => {
                   setIsSyncModalOpen(false);
-                  window.location.href = "/admin?tab=ecommerce";
+                  navigate("/admin?tab=ecommerce");
                 }} 
                 className="gap-2 font-mono text-[10px]"
               >

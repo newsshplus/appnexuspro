@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
@@ -27,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
 const ConfiguracoesPage = () => {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState("geral");
   const [newPassword, setNewPassword] = useState("");
@@ -261,7 +263,7 @@ const ConfiguracoesPage = () => {
                         size="sm" 
                         variant="outline" 
                         className="font-mono text-[10px]"
-                        onClick={() => window.location.href = "/ecommerce-integracao"}
+                        onClick={() => navigate("/conta?tab=integracao")}
                       >
                         Configurar
                       </Button>

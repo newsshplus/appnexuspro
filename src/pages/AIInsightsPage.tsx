@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useFeatureFlags } from "@/hooks/useFeatureFlags";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
@@ -10,6 +11,7 @@ import { Loader2, TrendingUp, TrendingDown, Activity, PieChart, DollarSign, BarC
 import { toast } from "sonner";
 
 const AIInsightsPage = () => {
+  const navigate = useNavigate();
   const { isEnabled, loading: flagsLoading } = useFeatureFlags();
   const [loading, setLoading] = useState(true);
   const [kpiData, setKpiData] = useState<any>(null);
@@ -56,7 +58,7 @@ const AIInsightsPage = () => {
             <p className="text-muted-foreground mb-6">
               O módulo AI Insights precisa ser ativado pelo Admin nas Configurações → Feature Flags.
             </p>
-            <Button onClick={() => window.location.href = "/configuracoes?tab=feature-flags"}>
+            <Button onClick={() => navigate("/conta?tab=configuracoes")}>
               Ativar Agora
             </Button>
           </AnimatedCard>

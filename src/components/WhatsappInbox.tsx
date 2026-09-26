@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useFeatureFlags } from "@/hooks/useFeatureFlags";
@@ -50,6 +51,7 @@ interface Message {
 }
 
 export default function WhatsappInbox() {
+  const navigate = useNavigate();
   const { user, isAdmin } = useAuth();
   const { isEnabled, loading: flagsLoading } = useFeatureFlags();
 
@@ -297,7 +299,7 @@ export default function WhatsappInbox() {
           <p className="text-muted-foreground mb-6">
             Ative "WhatsApp Integration" em Configurações → Feature Flags.
           </p>
-          <Button onClick={() => window.location.href = "/configuracoes?tab=feature-flags"}>
+          <Button onClick={() => navigate("/conta?tab=configuracoes")}>
             Ativar Agora
           </Button>
         </AnimatedCard>
