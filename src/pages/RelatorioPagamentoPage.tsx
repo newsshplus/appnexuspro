@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { toast } from "@/hooks/use-toast";
 import { getJsonCache, removeCacheKey, setCacheString, setJsonCache } from "@/lib/persistent-cache";
 import { cn } from "@/lib/utils";
+import SellerGoalWeeklyCards from "@/components/SellerGoalWeeklyCards";
 
 const MONTHS = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 const YEARS = [2024, 2025, 2026];
@@ -254,11 +255,11 @@ const RelatorioPagamentoPage = () => {
           />
           
           <AnimatedCard>
-            <div className="flex flex-wrap gap-4 items-end mb-6">
+            <div className="flex flex-wrap gap-4 items-end">
               <div className="space-y-2">
                 <label className="text-sm font-medium">Ano</label>
-                <select 
-                  value={selectedYear} 
+                <select
+                  value={selectedYear}
                   onChange={e => setSelectedYear(Number(e.target.value))}
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
@@ -267,8 +268,8 @@ const RelatorioPagamentoPage = () => {
               </div>
               <div className="space-y-2">
                 <label className="text-sm font-medium">Mês</label>
-                <select 
-                  value={selectedMonth} 
+                <select
+                  value={selectedMonth}
                   onChange={e => setSelectedMonth(Number(e.target.value))}
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
@@ -279,7 +280,20 @@ const RelatorioPagamentoPage = () => {
                 <RefreshCw className="w-4 h-4" /> Atualizar
               </Button>
             </div>
+          </AnimatedCard>
 
+          <SellerGoalWeeklyCards
+            sellerGoals={goals}
+            commissionRates={commissions}
+            allData={monthData}
+            year={selectedYear}
+            month={selectedMonth}
+          />
+
+          <AnimatedCard>
+            <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4 flex items-center gap-2">
+              <FileText className="w-4 h-4 text-primary" /> Tabela Completa (para exportação)
+            </h3>
             <div className="overflow-x-auto rounded-md border">
               <table className="w-full text-sm">
                 <thead>
