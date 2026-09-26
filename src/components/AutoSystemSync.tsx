@@ -11,51 +11,41 @@ import {
   setJsonCache,
 } from "@/lib/persistent-cache";
 
-const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
+// Auto-sync every 12h
+const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
 const CLIENT_LOCK_KEY = "nexus_auto_sync_client_lock_until";
+
+// Keys kept in sync with WarRoomPage/RelatoriosPage fetchers
 const RELATORIOS_CACHE_KEY = "relatorios_sales_v5";
 const RELATORIOS_CACHE_TS_KEY = "relatorios_sales_v5_ts";
-const SALES_SELECT_FIELDS = "id,numero_pedido,data_pedido,vendedora,cliente,sku,descricao,quantidade,valor_unitario,valor_total,valor_sem_frete,valor_frete,status,empresa,canal,estado,cidade,forma_pagto,categoria,matriz_filial,tipo_cliente,icms_uf_destino";
+
+// Debounce constants for realtime smart-triggers
+const REALTIME_SALES_DEBOUNCE_MS = 8_000;   // batch rapid inserts
+const REALTIME_WA_DEBOUNCE_MS   = 3_000;
+const REALTIME_GOALS_DEBOUNCE_MS = 5_000;
+
+const SALES_SELECT_FIELDS =
+  "id,numero_pedido,data_pedido,vendedora,cliente,sku,descricao,quantidade," +
+  "valor_unitario,valor_total,valor_sem_frete,valor_frete,status,empresa," +
+  "canal,estado,cidade,forma_pagto,categoria,matriz_filial,tipo_cliente,icms_uf_destino";
 
 interface SalesOrderCacheRow {
-  id: string;
-  numero_pedido: string;
-  data_pedido: string;
-  vendedora: string;
-  cliente: string;
-  sku?: string | null;
-  descricao?: string | null;
-  quantidade?: number | null;
-  valor_unitario?: number | null;
-  valor_total: number;
-  valor_sem_frete: number;
-  valor_frete: number;
-  status: string;
-  empresa: string;
-  canal: string;
-  estado: string;
-  cidade: string;
-  forma_pagto: string;
-  categoria: string;
-  matriz_filial: string;
-  tipo_cliente: string;
-  icms_uf_destino: number;
+  id: string; numero_pedido: string; data_pedido: string; vendedora: string;
+  cliente: string; sku?: string | null; descricao?: string | null;
+  quantidade?: number | null; valor_unitario?: number | null;
+  valor_total: number; valor_sem_frete: number; valor_frete: number;
+  status: string; empresa: string; canal: string; estado: string;
+  cidade: string; forma_pagto: string; categoria: string;
+  matriz_filial: string; tipo_cliente: string; icms_uf_destino: number;
 }
 
 const readBackendLastSync = async (): Promise<string | null> => {
   const { data } = await (supabase as any)
-    .from("system_settings")
-    .select("value")
-    .eq("key", "system_auto_sync_last_completed_at")
-    .maybeSingle();
-
+    .from("system_settings").select("value")
+    .eq("key", "system_auto_sync_last_completed_at").maybeSingle();
   return data?.value || null;
 };
 
-/**
- * Wait until backend sync finishes by polling the system_settings timestamp.
- * Returns true if we detected a new completion, false on timeout.
- */
 const waitForBackendSync = async (
   previousTimestamp: string | null,
   timeoutMs = 120_000,
@@ -65,9 +55,7 @@ const waitForBackendSync = async (
   while (Date.now() - start < timeoutMs) {
     await new Promise(resolve => setTimeout(resolve, intervalMs));
     const current = await readBackendLastSync();
-    if (current && current !== previousTimestamp) {
-      return true;
-    }
+    if (current && current !== previousTimestamp) return true;
   }
   return false;
 };
@@ -79,17 +67,24 @@ export default function AutoSystemSync() {
   const queryClient = useQueryClient();
   const runningRef = useRef(false);
 
+  // Debounce timer refs for realtime triggers
+  const salesDebounceRef  = useRef<ReturnType<typeof setTimeout>>();
+  const waDebounceRef     = useRef<ReturnType<typeof setTimeout>>();
+  const goalsDebounceRef  = useRef<ReturnType<typeof setTimeout>>();
+
   const allowedScopeKey = useMemo(() => {
     if (canSeeAll) return "all";
-    return (allowedSellers || []).map((seller) => seller.trim().toLowerCase()).sort().join("|") || "none";
+    return (allowedSellers || []).map((s) => s.trim().toLowerCase()).sort().join("|") || "none";
   }, [canSeeAll, allowedSellers]);
 
+  // ──────────────────────────────────────────────────────────────────────────
+  // CORE: rebuild the sales cache from DB and broadcast to all pages
+  // ──────────────────────────────────────────────────────────────────────────
   const refreshSalesCaches = useCallback(async () => {
     if (!filterReady) return;
 
     startSync("Atualizando cache de vendas");
     try {
-      // Small delay to let DB writes settle after backend sync
       await new Promise(resolve => setTimeout(resolve, 2000));
 
       const allRows: SalesOrderCacheRow[] = [];
@@ -108,29 +103,66 @@ export default function AutoSystemSync() {
         allRows.push(...(data as SalesOrderCacheRow[]));
         from += 1000;
         batchCount++;
-        updateProgress(Math.min(90, batchCount * 20), allRows.length);
+        updateProgress(Math.min(85, batchCount * 20), allRows.length);
         if (data.length < 1000) break;
       }
 
       const filtered = filterSales(allRows);
       const nowTs = String(Date.now());
       const warRoomCacheKey = `warroom_v5_${allowedScopeKey}`;
-      const warRoomCacheTsKey = `warroom_v5_ts_${allowedScopeKey}`;
 
       setJsonCache(warRoomCacheKey, filtered);
-      setCacheString(warRoomCacheTsKey, nowTs);
+      setCacheString(`warroom_v5_ts_${allowedScopeKey}`, nowTs);
       setJsonCache(RELATORIOS_CACHE_KEY, filtered);
       setCacheString(RELATORIOS_CACHE_TS_KEY, nowTs);
-      setCacheString("rel_vendedoras", JSON.stringify([...new Set(filtered.map((d) => d.vendedora).filter(Boolean))]));
+      setCacheString("rel_vendedoras", JSON.stringify(
+        [...new Set(filtered.map((d) => d.vendedora).filter(Boolean))]
+      ));
 
       window.dispatchEvent(new CustomEvent("nexus:sales-cache-updated"));
-      await queryClient.invalidateQueries();
       updateProgress(100, filtered.length);
     } finally {
       endSync();
     }
   }, [allowedScopeKey, endSync, filterReady, filterSales, queryClient, startSync, updateProgress]);
 
+  // ──────────────────────────────────────────────────────────────────────────
+  // HELPER: invalidate auxiliary caches (metas, transportadoras, whatsapp…)
+  // so all pages reload their own data on next access
+  // ──────────────────────────────────────────────────────────────────────────
+  const invalidateAuxCaches = useCallback(() => {
+    // React Query caches — every page that queries these will re-fetch
+    queryClient.invalidateQueries({ queryKey: ["seller-goals"] });
+    queryClient.invalidateQueries({ queryKey: ["commission-rates"] });
+    queryClient.invalidateQueries({ queryKey: ["magento-orders"] });
+    queryClient.invalidateQueries({ queryKey: ["freight-records"] });
+    queryClient.invalidateQueries({ queryKey: ["abandoned-carts"] });
+    queryClient.invalidateQueries({ queryKey: ["whatsapp-inboxes"] });
+    queryClient.invalidateQueries({ queryKey: ["whatsapp-messages"] });
+    queryClient.invalidateQueries({ queryKey: ["sales-orders"] });
+    queryClient.invalidateQueries({ queryKey: ["transportadoras"] });
+    queryClient.invalidateQueries({ queryKey: ["nf-records"] });
+    queryClient.invalidateQueries({ queryKey: ["ai-models"] });
+
+    // useCachedData persistent caches — bump the timestamp so they re-fetch on next read
+    // Each page uses keys like "nexus_cache_v5_<key>_ts"
+    const staleTs = String(0); // force stale
+    const auxKeys = [
+      "metas_page", "relatorio_pagamento", "warroom_goals",
+      "seller_goals_all", "commission_rates",
+      "freight_sheet", "transportadoras_catalog",
+      "whatsapp_inbox", "abandoned_carts",
+    ];
+    auxKeys.forEach(k => setCacheString(`nexus_cache_v5_ts_${k}`, staleTs));
+
+    // Broadcast so any page currently open refreshes immediately
+    window.dispatchEvent(new CustomEvent("nexus:force-refresh-all"));
+    window.dispatchEvent(new CustomEvent("global-data-refresh"));
+  }, [queryClient]);
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // MAIN AUTO-SYNC CYCLE
+  // ──────────────────────────────────────────────────────────────────────────
   const runAutoSync = useCallback(async () => {
     if (!user || !accessReady || !filterReady || runningRef.current) return;
 
@@ -139,7 +171,6 @@ export default function AutoSystemSync() {
     if (lockUntil > now) return;
 
     runningRef.current = true;
-    // Lock for 20 minutes to prevent concurrent runs
     setCacheString(CLIENT_LOCK_KEY, String(now + 20 * 60 * 1000));
 
     try {
@@ -147,31 +178,24 @@ export default function AutoSystemSync() {
       if (backendLastSync) setCacheString(AUTO_SYNC_LAST_COMPLETED_KEY, backendLastSync);
 
       const backendSyncTime = backendLastSync ? Date.parse(backendLastSync) : 0;
-      const needsBackendSync = !backendSyncTime || now - backendSyncTime >= FOUR_HOURS_MS;
+      const needsBackendSync = !backendSyncTime || now - backendSyncTime >= TWELVE_HOURS_MS;
 
       if (needsBackendSync) {
         startSync("Sincronização automática do sistema", 4);
-
-        // Capture timestamp before triggering so we can detect when it changes
         const previousTimestamp = backendLastSync;
 
-        // Fire the backend sync
         try {
           const { data } = await supabase.functions.invoke("system-auto-sync", {
             body: { source: "client" },
           });
           const completedAt = (data as any)?.completedAt;
-          if (completedAt) {
-            setCacheString(AUTO_SYNC_LAST_COMPLETED_KEY, completedAt);
-          }
+          if (completedAt) setCacheString(AUTO_SYNC_LAST_COMPLETED_KEY, completedAt);
         } catch (err: any) {
-          // Timeout is expected for long syncs — backend continues processing
           const msg = err?.message || "";
           const isTimeout = /timeout|abort|504|gateway/i.test(msg);
           if (isTimeout) {
-            console.info("[auto-sync] client timeout, waiting for backend to finish...");
+            console.info("[auto-sync] client timeout, polling backend...");
             updateProgress(30);
-            // Poll until backend reports completion
             const finished = await waitForBackendSync(previousTimestamp, 120_000, 5_000);
             if (finished) {
               const newTs = await readBackendLastSync();
@@ -191,31 +215,106 @@ export default function AutoSystemSync() {
         }
       }
 
-      // Now refresh caches — data should be fresh in DB
       await refreshSalesCaches();
+      invalidateAuxCaches();
     } catch (err) {
       console.warn("[auto-sync] falhou", err);
     } finally {
       runningRef.current = false;
-      // Shorter lock after completion to allow next cycle sooner
       setCacheString(CLIENT_LOCK_KEY, String(Date.now() + 10 * 60 * 1000));
     }
-  }, [accessReady, filterReady, refreshSalesCaches, startSync, updateProgress, user]);
+  }, [accessReady, filterReady, refreshSalesCaches, invalidateAuxCaches, startSync, updateProgress, user]);
 
+  // ──────────────────────────────────────────────────────────────────────────
+  // REALTIME: watch key tables and trigger targeted refreshes automatically
+  // ──────────────────────────────────────────────────────────────────────────
+  useEffect(() => {
+    if (!user || !accessReady) return;
+
+    // 1. New/updated sales orders → rebuild sales cache (debounced)
+    const salesChannel = supabase
+      .channel("nexus-realtime-sales")
+      .on("postgres_changes", { event: "*", schema: "public", table: "sales_orders" }, () => {
+        clearTimeout(salesDebounceRef.current);
+        salesDebounceRef.current = setTimeout(() => {
+          console.info("[realtime] sales_orders changed → rebuilding cache");
+          void refreshSalesCaches();
+        }, REALTIME_SALES_DEBOUNCE_MS);
+      })
+      .subscribe();
+
+    // 2. WhatsApp messages → notify inbox pages
+    const waChannel = supabase
+      .channel("nexus-realtime-whatsapp")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "whatsapp_messages" }, () => {
+        clearTimeout(waDebounceRef.current);
+        waDebounceRef.current = setTimeout(() => {
+          console.info("[realtime] whatsapp_messages new message");
+          queryClient.invalidateQueries({ queryKey: ["whatsapp-messages"] });
+          queryClient.invalidateQueries({ queryKey: ["whatsapp-inboxes"] });
+          window.dispatchEvent(new CustomEvent("nexus:whatsapp-new-message"));
+        }, REALTIME_WA_DEBOUNCE_MS);
+      })
+      .subscribe();
+
+    // 3. Seller goals / commission rates → invalidate metas/pagamento caches
+    const goalsChannel = supabase
+      .channel("nexus-realtime-goals")
+      .on("postgres_changes", { event: "*", schema: "public", table: "seller_goals" }, () => {
+        clearTimeout(goalsDebounceRef.current);
+        goalsDebounceRef.current = setTimeout(() => {
+          console.info("[realtime] seller_goals changed");
+          queryClient.invalidateQueries({ queryKey: ["seller-goals"] });
+          setCacheString("nexus_cache_v5_ts_metas_page", String(0));
+          setCacheString("nexus_cache_v5_ts_relatorio_pagamento", String(0));
+          window.dispatchEvent(new CustomEvent("global-data-refresh"));
+        }, REALTIME_GOALS_DEBOUNCE_MS);
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "commission_rates" }, () => {
+        clearTimeout(goalsDebounceRef.current);
+        goalsDebounceRef.current = setTimeout(() => {
+          console.info("[realtime] commission_rates changed");
+          queryClient.invalidateQueries({ queryKey: ["commission-rates"] });
+          setCacheString("nexus_cache_v5_ts_metas_page", String(0));
+          window.dispatchEvent(new CustomEvent("global-data-refresh"));
+        }, REALTIME_GOALS_DEBOUNCE_MS);
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(salesChannel);
+      supabase.removeChannel(waChannel);
+      supabase.removeChannel(goalsChannel);
+      clearTimeout(salesDebounceRef.current);
+      clearTimeout(waDebounceRef.current);
+      clearTimeout(goalsDebounceRef.current);
+    };
+  }, [user, accessReady, queryClient, refreshSalesCaches]);
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // SCHEDULE: initial boot (10s delay) + every 12h
+  // Also listen for manual "system-sync-completed" to rebuild caches
+  // ──────────────────────────────────────────────────────────────────────────
   useEffect(() => {
     if (!user || !accessReady || !filterReady) return;
 
     const initialTimer = window.setTimeout(() => void runAutoSync(), 10_000);
-    const interval = window.setInterval(() => void runAutoSync(), FOUR_HOURS_MS);
-    const refreshAfterManualSync = () => void refreshSalesCaches();
-    window.addEventListener("nexus:system-sync-completed", refreshAfterManualSync);
+    const interval = window.setInterval(() => void runAutoSync(), TWELVE_HOURS_MS);
+
+    const onSystemSyncCompleted = () => void refreshSalesCaches();
+    window.addEventListener("nexus:system-sync-completed", onSystemSyncCompleted);
+
+    // When "Atualizar Tudo" finishes, also invalidate aux caches
+    const onForceRefreshAll = () => invalidateAuxCaches();
+    window.addEventListener("nexus:force-refresh-all", onForceRefreshAll);
 
     return () => {
       window.clearTimeout(initialTimer);
       window.clearInterval(interval);
-      window.removeEventListener("nexus:system-sync-completed", refreshAfterManualSync);
+      window.removeEventListener("nexus:system-sync-completed", onSystemSyncCompleted);
+      window.removeEventListener("nexus:force-refresh-all", onForceRefreshAll);
     };
-  }, [accessReady, filterReady, refreshSalesCaches, runAutoSync, user]);
+  }, [accessReady, filterReady, refreshSalesCaches, runAutoSync, invalidateAuxCaches, user]);
 
   return null;
 }

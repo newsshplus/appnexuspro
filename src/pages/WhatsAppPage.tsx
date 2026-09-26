@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useFeatureFlags } from "@/hooks/useFeatureFlags";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
@@ -10,6 +11,7 @@ import { Loader2, MessageSquare, Bell, CheckCircle, XCircle, Clock } from "lucid
 import { toast } from "sonner";
 
 const WhatsAppPage = () => {
+  const navigate = useNavigate();
   const { isEnabled, loading: flagsLoading } = useFeatureFlags();
   const [loading, setLoading] = useState(true);
   const [inbox, setInbox] = useState<any>(null);
@@ -46,7 +48,7 @@ const WhatsAppPage = () => {
             <p className="text-muted-foreground mb-6">
               O WhatsApp Integration precisa ser ativado pelo Admin nas Configurações → Feature Flags.
             </p>
-            <Button onClick={() => window.location.href = "/configuracoes?tab=feature-flags"}>
+            <Button onClick={() => navigate("/conta?tab=configuracoes")}>
               Ativar Agora
             </Button>
           </AnimatedCard>
@@ -90,7 +92,7 @@ const WhatsAppPage = () => {
                 <div className="text-center py-4">
                   <XCircle className="w-8 h-8 mx-auto text-muted-foreground mb-2" />
                   <p className="text-sm text-muted-foreground">Nenhuma instância configurada</p>
-                  <Button variant="outline" size="sm" className="mt-2 w-full" onClick={() => window.location.href = "/configuracoes?tab=integracoes"}>
+                  <Button variant="outline" size="sm" className="mt-2 w-full" onClick={() => navigate("/conta?tab=integracao")}>
                     Configurar Evolution API
                   </Button>
                 </div>
@@ -135,7 +137,7 @@ const WhatsAppPage = () => {
               <MessageSquare className="w-6 h-6" />
               <span>Enviar Notificação</span>
             </Button>
-            <Button variant="outline" className="h-20 flex flex-col items-center justify-center gap-2" onClick={() => window.location.href = "/whatsapp-inbox"}>
+            <Button variant="outline" className="h-20 flex flex-col items-center justify-center gap-2" onClick={() => navigate("/whatsapp-inbox")}>
               <CheckCircle className="w-6 h-6" />
               <span>Abrir Caixa de Entrada</span>
             </Button>

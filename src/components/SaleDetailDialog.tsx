@@ -1,9 +1,11 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Loader2, Package, Tag, MessageSquare, CreditCard, Truck, User, MapPin, Building2, Calendar, DollarSign, Search, History, RefreshCw, AlertTriangle, FileText, CheckCircle } from "lucide-react";
+import { Loader2, Package, Tag, MessageSquare, CreditCard, Truck, User, MapPin, Building2, Calendar, DollarSign, Search, History, RefreshCw, AlertTriangle, Hash, FileText, Send } from "lucide-react";
+import { toast } from "@/hooks/use-toast";
+import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
 
 interface SaleLike {
   id: string;
@@ -92,6 +94,7 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
   const [pushing, setPushing] = useState(false);
   const [nfeKey, setNfeKey] = useState("");
   const [trackingUrl, setTrackingUrl] = useState("");
+  const [whatsappOpen, setWhatsappOpen] = useState(false);
 
   const incrementId = magento?.increment_id || (sale as any)?.requisicao_parceiro || null;
 
@@ -176,8 +179,9 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
     const run = async () => {
       setLoading(true);
       try {
-        let magentoNum = (sale?.requisicao_parceiro || "").toString().trim().replace(/^"|"$/g, "");
-        if (!magentoNum && sale?.numero_pedido) {
+        // Sempre releitura fresca da linha para evitar cache local sem requisicao_parceiro
+        let magentoNum = (sale.requisicao_parceiro || "").toString().trim().replace(/^"|"$/g, "");
+        if (!magentoNum && sale.numero_pedido) {
           const { data: fresh } = await supabase
             .from("sales_orders")
             .select("requisicao_parceiro")
@@ -209,7 +213,8 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
 
         if (cancel) return;
         setMagento(found as any);
-        if (magentoNum && sale && !sale.requisicao_parceiro) {
+        // Sincroniza o número em memória para o header e mensagens exibirem "Magento #..."
+        if (magentoNum && !sale.requisicao_parceiro) {
           (sale as any).requisicao_parceiro = magentoNum;
         }
 
@@ -221,6 +226,7 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
           if (!cancel) setItems((its as any) || []);
         }
 
+        // Busca customer_note + comentários do Magento sob demanda
         if (found?.increment_id) {
           try {
             const { data: notesData } = await supabase.functions.invoke("magento-order-details", {
@@ -243,10 +249,11 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
         if (!cancel) setLoading(false);
       }
     };
-    if (sale) void run();
+    void run();
     return () => { cancel = true; };
   }, [sale]);
 
+  // Buscar histórico completo do cliente (todas as NFs)
   useEffect(() => {
     if (!sale) { setHistory([]); return; }
     let cancel = false;
@@ -303,7 +310,7 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
             Pedido #{sale.numero_pedido}
             <span className="ml-2 text-xs font-normal text-muted-foreground">{sale.status}</span>
             {sale.requisicao_parceiro && (
-              <span className="ml-2 text-xs font-normal text-accent" title="Nº do pedido no Magento">
+              <span className="ml-2 text-xs font-normal text-accent" title="Nº do pedido no Magento (Requisição Parceiro)">
                 · Magento #{sale.requisicao_parceiro}
               </span>
             )}
@@ -311,7 +318,13 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
         </DialogHeader>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 border-b border-border pb-3 mb-3">
-          <Field label="Cliente" icon={User} value={(sale.nome_cliente ? `${sale.nome_cliente} (cód. ${sale.cliente})` : sale.cliente)} />
+          <Field
+            label="Cliente"
+            icon={User}
+            value={
+              (sale.nome_cliente ? `${sale.nome_cliente} (cód. ${sale.cliente})` : sale.cliente)
+            }
+          />
           <Field label="Vendedora" icon={User} value={sale.vendedora} />
           <Field label="Data" icon={Calendar} value={new Date(sale.data_pedido).toLocaleDateString("pt-BR")} />
           <Field label="Empresa" icon={Building2} value={sale.empresa} />
@@ -320,9 +333,19 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
           <Field label="Matriz/Filial" value={sale.matriz_filial} />
           <Field label="Tipo Cliente" value={sale.tipo_cliente} />
           <Field label="Cidade / UF" icon={MapPin} value={[sale.cidade, sale.estado].filter(Boolean).join(" / ")} />
+          <div className="col-span-full flex justify-end pt-1">
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5 text-xs border-emerald-500/40 text-emerald-600 hover:bg-emerald-500/10"
+              onClick={() => setWhatsappOpen(true)}
+            >
+              <MessageSquare className="w-3.5 h-3.5" /> Enviar WhatsApp
+            </Button>
+          </div>
           <Field label="Forma Pagamento" icon={CreditCard} value={sale.forma_pagto} />
           <Field label="Tipo Frete" icon={Truck} value={sale.tipo_frete} />
-          <Field label="Transportadora / ICMS" value={sale.icms_uf_destino ? brl(sale.icms_uf_destino) : undefined} />
+          <Field label="Transportadora / ICMS UF Dest." value={sale.icms_uf_destino ? brl(sale.icms_uf_destino) : undefined} />
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
@@ -359,56 +382,95 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
           </p>
           {loading ? (
             <div className="flex items-center gap-2 py-4 text-xs text-muted-foreground">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Buscando dados...
+              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Buscando dados do Magento...
             </div>
           ) : magento ? (
             <>
+              {/* Cupom em Destaque */}
+              {(magentoNotes.totals?.coupon_code || magento.coupon_code) && (
+                <div className="mb-4 p-3 rounded-lg bg-green-500/10 border border-green-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-1.5 bg-green-500/20 rounded-md">
+                      <Tag className="w-5 h-5 text-green-600 dark:text-green-400" />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-mono uppercase text-green-700 dark:text-green-400 font-bold">Cupom Aplicado</p>
+                      <p className="text-sm font-semibold text-foreground tracking-tight">{magentoNotes.totals?.coupon_code || magento.coupon_code}</p>
+                    </div>
+                  </div>
+                  <div className="sm:text-right">
+                     <p className="text-[10px] font-mono uppercase text-green-700 dark:text-green-400">Desconto Total</p>
+                     <p className="text-sm font-bold text-green-600 dark:text-green-400">{brl(magentoNotes.totals?.discount_amount ?? magento.discount_amount ?? 0)}</p>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 mb-3">
                 <Field label="Increment ID" value={magento.increment_id} />
+                <Field label="Order ID" value={magento.magento_order_id} />
+                <Field label="Cliente Magento" value={magento.customer_name} />
+                <Field label="E-mail" value={magento.customer_email} />
                 <Field label="Status Magento" value={magento.status} />
                 <Field label="Data Pedido" value={new Date(magento.order_date).toLocaleString("pt-BR")} />
+                <Field label="Método Pagamento" icon={CreditCard} value={magento.payment_method} />
+                <Field label="Canal / Plataforma" value={[magento.canal, magento.source_platform].filter(Boolean).join(" · ")} />
+                <Field label="Subtotal" icon={DollarSign} value={brl(magentoNotes.totals?.subtotal ?? magento.subtotal)} />
+                <Field label="Impostos" value={brl(magentoNotes.totals?.tax_amount ?? magento.tax_amount)} />
+                <Field label="Frete Magento" icon={Truck} value={brl(magentoNotes.totals?.shipping_amount ?? magento.shipping_amount)} />
                 <Field label="Total Magento" value={brl(magentoNotes.totals?.grand_total ?? magento.total_amount)} />
               </div>
 
-              <div className="mt-4 p-4 rounded-xl border border-border bg-card shadow-sm">
-                <h4 className="text-xs font-mono uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-2">
-                  <Truck className="w-4 h-4 text-primary" /> Comparação de Frete
-                </h4>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border/50">
-                    <p className="text-[10px] uppercase text-muted-foreground font-semibold mb-1">Nota Fiscal (NFe)</p>
-                    <p className="text-lg font-mono font-bold text-foreground">{brl(sale.valor_frete)}</p>
-                  </div>
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border/50">
-                    <p className="text-[10px] uppercase text-muted-foreground font-semibold mb-1">Calculado no Magento</p>
-                    <p className="text-lg font-mono font-bold text-foreground">{brl(magentoNotes.totals?.shipping_amount ?? magento.shipping_amount)}</p>
-                  </div>
-                </div>
-                <div className="mt-3">
-                  {(() => {
-                    const freteNfe = Number(sale.valor_frete || 0);
-                    const freteMagento = Number(magentoNotes.totals?.shipping_amount ?? magento.shipping_amount ?? 0);
-                    const diff = freteNfe - freteMagento;
-                    const diffPct = freteMagento > 0 ? (Math.abs(diff) / freteMagento) * 100 : 0;
+              {/* Observações e Histórico de Status */}
+              {(magentoNotes.customer_note || magentoNotes.comments.length > 0) && (
+                <div className="mt-5 mb-4">
+                  <h4 className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-1.5 border-b border-border pb-2">
+                    <MessageSquare className="w-3.5 h-3.5" /> Observações e Histórico (Magento)
+                  </h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Mensagem do Cliente */}
+                    {magentoNotes.customer_note ? (
+                      <div className="p-3 rounded-md bg-yellow-500/10 border border-yellow-500/30 flex flex-col h-full">
+                        <p className="text-[10px] font-mono uppercase text-yellow-700 dark:text-yellow-400 mb-2 font-bold flex items-center gap-1.5">
+                          <User className="w-3.5 h-3.5" /> Observação do Cliente
+                        </p>
+                        <div className="flex-1 text-sm text-foreground whitespace-pre-wrap italic opacity-90">
+                          "{magentoNotes.customer_note}"
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-3 rounded-md bg-muted/30 border border-border flex items-center justify-center text-muted-foreground text-xs italic">
+                        Sem observação do cliente.
+                      </div>
+                    )}
                     
-                    if (Math.abs(diff) <= 0.01) {
-                      return (
-                        <Badge className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20 w-full justify-center py-1.5 text-sm gap-2">
-                          <CheckCircle className="w-4 h-4" /> Frete Batido (Valores Idênticos)
-                        </Badge>
-                      );
-                    } else {
-                      return (
-                        <Badge className="bg-red-500/10 text-red-500 border-red-500/20 w-full justify-center py-1.5 text-sm gap-2 flex-col sm:flex-row items-center">
-                          <AlertTriangle className="w-4 h-4" /> 
-                          <span>Divergência de {brl(Math.abs(diff))} ({diffPct.toFixed(1)}%)</span>
-                          <span className="text-[10px] ml-1">({diff > 0 ? 'NFe maior' : 'Magento maior'})</span>
-                        </Badge>
-                      );
-                    }
-                  })()}
+                    {/* Histórico de Status */}
+                    <div className="p-3 rounded-md bg-accent/5 border border-accent/20 flex flex-col h-full max-h-56 overflow-y-auto">
+                      <p className="text-[10px] font-mono uppercase text-accent mb-3 font-bold flex items-center gap-1.5">
+                        <History className="w-3.5 h-3.5" /> Histórico de Status
+                      </p>
+                      {magentoNotes.comments.length > 0 ? (
+                        <div className="space-y-3.5 relative before:absolute before:inset-0 before:ml-[5px] before:-translate-x-px before:h-full before:w-[2px] before:bg-gradient-to-b before:from-transparent before:via-accent/30 before:to-transparent">
+                          {magentoNotes.comments.map((c, i) => (
+                            <div key={i} className="relative flex items-start gap-3 text-xs">
+                              <div className="w-3 h-3 mt-1 rounded-full bg-background border-[2px] border-accent shrink-0 z-10 shadow-sm" />
+                              <div className="flex-1 pb-3 border-b border-border/40 last:border-0 last:pb-0">
+                                <div className="flex items-center flex-wrap gap-1.5 mb-1 text-[10px]">
+                                  {c.created_at && <span className="font-mono font-medium text-muted-foreground">{new Date(c.created_at).toLocaleString("pt-BR")}</span>}
+                                  {c.status && <span className="px-1.5 py-0.5 rounded-sm bg-accent/20 text-accent font-semibold">{c.status}</span>}
+                                  {c.is_visible_on_front && <span className="px-1.5 py-0.5 rounded-sm bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 shadow-sm" title="Visível ao cliente">Visível</span>}
+                                </div>
+                                {c.comment && <p className="text-foreground whitespace-pre-wrap mt-1 leading-relaxed">{c.comment}</p>}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-muted-foreground italic text-center py-4 flex-1 flex items-center justify-center">Sem histórico de atualizações.</p>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {items.length > 0 && (
                 <div className="overflow-x-auto border border-border rounded-md mt-4">
@@ -436,14 +498,166 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
                   </table>
                 </div>
               )}
+
+              {/* Enriquecimento: Pagamento, Frete, Rastreio, Cupom */}
+              {magento && (
+                <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-lg bg-muted/30 border border-border/50">
+                  <Field label="Pagamento" icon={CreditCard} value={magentoNotes.payment?.title || magento.payment_method} />
+                  <Field label="Método" value={magentoNotes.payment?.method} />
+                  <Field label="Meio" value={magentoNotes.payment?.po_number ? `PIX/Boleto (${magentoNotes.payment.po_number})` : magentoNotes.payment?.cc_type ? `Cartão ${magentoNotes.payment.cc_type} •••• ${magentoNotes.payment.last_four}` : undefined} />
+                  <Field label="Rastreio" icon={Truck} value={magentoNotes.tracking?.numbers?.join(", ") || magentoNotes.tracking?.shipping_description} />
+                  <Field label="Transportadora" value={magentoNotes.tracking?.carrier} />
+                  <Field label="Canal/Marketplace" value={magentoNotes.source?.platform} />
+                  <Field label="Origem/HUB" value={magentoNotes.source?.hub} />
+                </div>
+              )}
+
+              {/* Alerta de Divergência de Valores */}
+              {magento && magentoNotes.totals && (
+                <div className="mt-3 p-3 rounded-md bg-destructive/10 border border-destructive/30">
+                  <div className="flex items-center gap-2 mb-1">
+                    <AlertTriangle className="w-4 h-4 text-destructive" />
+                    <span className="text-sm font-semibold text-destructive">⚠ Divergência Detectada</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="p-2 bg-destructive/10 rounded">
+                      <p className="font-mono text-destructive">Magento: {brl(magentoNotes.totals?.grand_total ?? magento.total_amount)}</p>
+                      <p className="text-muted-foreground">Total Magento</p>
+                    </div>
+                    <div className="p-2 bg-primary/10 rounded">
+                      <p className="font-mono text-primary">{brl((magento as any).valor_total)}</p>
+                      <p className="text-muted-foreground">Total NEXUS (NF)</p>
+                    </div>
+                  </div>
+                  {(Math.abs((magentoNotes.totals?.grand_total ?? magento.total_amount ?? 0) - ((magento as any).valor_total ?? 0)) > 0.01) && (
+                    <p className="text-xs text-destructive mt-2">⚠️ Divergência de {brl(Math.abs((magentoNotes.totals?.grand_total ?? magento.total_amount ?? 0) - ((magento as any).valor_total ?? 0)))} detectada!</p>
+                  )}
+                </div>
+              )}
+
+              {/* Sincronização Inversa: Enviar NF + Rastreio para Magento */}
+              {magento && magentoNotes.totals && (
+                <div className="mt-3 pt-3 border-t border-border">
+                  <p className="text-xs font-mono uppercase text-muted-foreground mb-2 flex items-center gap-1.5">
+                    <FileText className="w-3 h-3" /> Sincronização Inversa (NEXUS → Magento)
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      placeholder="Chave NFe (44 dígitos)"
+                      className="text-xs"
+                      onChange={(e) => setNfeKey(e.target.value)}
+                      value={nfeKey}
+                    />
+                    <Input
+                      placeholder="Link Rastreio / Código"
+                      className="text-xs"
+                      onChange={(e) => setTrackingUrl(e.target.value)}
+                      value={trackingUrl}
+                    />
+                  </div>
+                  <Button
+                    size="sm"
+                    className="w-full mt-2 bg-primary hover:bg-primary/90"
+                    onClick={pushToMagento}
+                    disabled={pushing}
+                  >
+                    {pushing ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <FileText className="w-3 h-3 mr-1" />}
+                    Enviar NF + Rastreio para Magento
+                  </Button>
+                </div>
+              )}
             </>
           ) : (
-            <div className="bg-amber-500/15 p-3 rounded text-amber-800 dark:text-amber-300 text-sm flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4" /> Pedido não localizado ou sem Requisição Parceiro.
+            <div className="space-y-3">
+              <div className="bg-amber-500/15 border-l-4 border-amber-400 p-3 rounded-r text-amber-800 dark:text-amber-300 text-sm flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>
+                    {sale.requisicao_parceiro
+                      ? <>Requisição parceiro <b>#{sale.requisicao_parceiro}</b> ainda não foi validada no Magento.</>
+                      : "Pedido sem Requisição Parceiro — origem direta com o cliente (não veio do Magento)."}
+                  </span>
+                </div>
+                {sale.requisicao_parceiro && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={fetchMagento}
+                    disabled={loading}
+                    className="h-7 gap-1.5 text-xs shrink-0 border-amber-400/50 hover:bg-amber-500/10"
+                  >
+                    {loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                    Buscar agora
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Histórico completo do cliente */}
+        <div className="border-t border-border pt-3 mt-3">
+          <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+            <p className="text-xs font-mono uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <History className="w-3 h-3" /> Histórico do Cliente
+              <span className="text-[10px] text-accent">({filteredHistory.length}{filteredHistory.length !== history.length ? `/${history.length}` : ""} NFs)</span>
+            </p>
+            <div className="relative">
+              <Search className="w-3 h-3 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={histQuery}
+                onChange={(e) => setHistQuery(e.target.value)}
+                placeholder="Buscar por NF, cliente ou Magento..."
+                className="h-7 pl-7 text-xs w-64"
+              />
+            </div>
+          </div>
+          {historyLoading ? (
+            <div className="flex items-center gap-2 py-3 text-xs text-muted-foreground">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Carregando histórico...
+            </div>
+          ) : filteredHistory.length === 0 ? (
+            <p className="text-xs text-muted-foreground italic py-2">Nenhum pedido encontrado.</p>
+          ) : (
+            <div className="overflow-x-auto border border-border rounded-md max-h-64 overflow-y-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-secondary/40 sticky top-0">
+                  <tr>
+                    <th className="text-left px-2 py-1.5 font-mono text-[10px] uppercase text-muted-foreground">Data/Hora</th>
+                    <th className="text-left px-2 py-1.5 font-mono text-[10px] uppercase text-muted-foreground">NF</th>
+                    <th className="text-left px-2 py-1.5 font-mono text-[10px] uppercase text-muted-foreground">Magento</th>
+                    <th className="text-left px-2 py-1.5 font-mono text-[10px] uppercase text-muted-foreground">Vendedora</th>
+                    <th className="text-left px-2 py-1.5 font-mono text-[10px] uppercase text-muted-foreground">Status</th>
+                    <th className="text-right px-2 py-1.5 font-mono text-[10px] uppercase text-muted-foreground">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredHistory.map((h) => (
+                    <tr key={h.id} className={`border-t border-border ${h.numero_pedido === sale.numero_pedido ? "bg-primary/10" : ""}`}>
+                      <td className="px-2 py-1.5 font-mono text-muted-foreground whitespace-nowrap">
+                        {h.data_pedido ? new Date(h.data_pedido).toLocaleString("pt-BR") : "—"}
+                      </td>
+                      <td className="px-2 py-1.5 font-mono text-primary font-bold">{h.numero_pedido || "—"}</td>
+                      <td className="px-2 py-1.5 font-mono text-accent">{h.requisicao_parceiro || "—"}</td>
+                      <td className="px-2 py-1.5 truncate max-w-[140px]">{h.vendedora || "—"}</td>
+                      <td className="px-2 py-1.5 text-[10px]">{h.status || "—"}</td>
+                      <td className="px-2 py-1.5 text-right font-mono">{brl(h.valor_sem_frete ?? h.valor_total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
       </DialogContent>
+
+      <WhatsAppSendModal
+        open={whatsappOpen}
+        onOpenChange={setWhatsappOpen}
+        contactName={sale.nome_cliente || sale.cliente || "Cliente"}
+        contactPhone={""}
+        defaultMessage={`Olá! Estamos entrando em contato sobre o pedido #${sale.numero_pedido}. Como podemos ajudar?`}
+      />
     </Dialog>
   );
 }

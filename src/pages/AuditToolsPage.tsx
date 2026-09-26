@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useFeatureFlags } from "@/hooks/useFeatureFlags";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
@@ -41,6 +42,7 @@ interface DiscountLog {
 }
 
 const AuditToolsPage = () => {
+  const navigate = useNavigate();
   const { isEnabled, loading: flagsLoading } = useFeatureFlags();
   const [loading, setLoading] = useState(true);
   const [logs, setLogs] = useState<AuditLog[]>([]);
@@ -137,7 +139,7 @@ const AuditToolsPage = () => {
             <p className="text-muted-foreground mb-6">
               As Audit Tools precisam ser ativadas pelo Admin nas Configurações → Feature Flags.
             </p>
-            <Button onClick={() => window.location.href = "/configuracoes?tab=feature-flags"}>
+            <Button onClick={() => navigate("/conta?tab=configuracoes")}>
               Ativar Agora
             </Button>
           </AnimatedCard>
