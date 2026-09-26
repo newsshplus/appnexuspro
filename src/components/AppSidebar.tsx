@@ -1,3 +1,5 @@
+import { useState, useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -138,7 +140,7 @@ const navGroups: NavGroup[] = [
 export const allNavItems = navGroups.flatMap(g => g.items);
 
 const useNavHelpers = () => {
-  const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
+  const location = useLocation();
   const { isAdmin, menuPermissions } = useAuth();
   const [customLinks, setCustomLinks] = useState<CustomLink[]>([]);
 
@@ -162,36 +164,35 @@ const useNavHelpers = () => {
   };
 
   const isActive = (path: string) => {
-    if (path === "/") return pathname === "/" || pathname === "/war-room";
-    if (path === "/relatorios") return pathname === "/relatorios";
-    if (path === "/metas") return pathname === "/metas";
-    if (path === "/fiscal") return ["/fiscal", "/repositorio", "/ncm-auditor", "/simulador", "/classificador"].includes(pathname);
-    if (path === "/whatsapp-inbox") return ["/whatsapp", "/whatsapp-inbox"].includes(pathname);
-    return pathname.startsWith(path);
+    if (path === "/") return location.pathname === "/" || location.pathname === "/war-room";
+    if (path === "/relatorios") return location.pathname === "/relatorios";
+    if (path === "/metas") return location.pathname === "/metas";
+    if (path === "/fiscal") return ["/fiscal", "/repositorio", "/ncm-auditor", "/simulador", "/classificador"].includes(location.pathname);
+    if (path === "/whatsapp-inbox") return ["/whatsapp", "/whatsapp-inbox"].includes(location.pathname);
+    return location.pathname.startsWith(path);
   };
 
   const isGroupActive = (group: NavGroup) => group.items.some(i => isActive(i.path));
 
-  return { isAllowed, isActive, isGroupActive, isAdmin, pathname, customLinks };
+  return { isAllowed, isActive, isGroupActive, isAdmin, location, customLinks };
 };
 
 const MobileHeader = () => {
   const [open, setOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const { isActive, isAllowed, isGroupActive, isAdmin, pathname, customLinks } = useNavHelpers();
+  const { isActive, isAllowed, isGroupActive, isAdmin, location, customLinks } = useNavHelpers();
   const { signOut, user } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
-  const go = (path: string) => { 
-    if (typeof window !== "undefined") window.location.href = path;
-  };
+  const navigate = useNavigate();
+  const go = (path: string) => { navigate(path); };
   const toggleGroup = (key: string) => setOpenGroups(prev => ({ ...prev, [key]: !prev[key] }));
 
   useEffect(() => {
     const active: Record<string, boolean> = {};
     navGroups.forEach(g => { if (isGroupActive(g)) active[g.key] = true; });
     setOpenGroups(prev => ({ ...prev, ...active }));
-  }, [pathname]);
+  }, [location.pathname]);
 
   return (
     <div className="md:hidden fixed top-0 left-0 right-0 z-50 h-16 bg-background/95 backdrop-blur-md border-b border-border flex items-center px-4 gap-3 shadow-sm">
@@ -272,7 +273,7 @@ const MobileHeader = () => {
               <button onClick={() => go("/admin")}
                 className={cn(
                   "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all duration-150 mt-2",
-                  pathname === "/admin" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                  location.pathname === "/admin" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                 )}>
                 <UserCog className="w-4 h-4 flex-shrink-0" />
                 <span>Admin</span>
@@ -284,7 +285,7 @@ const MobileHeader = () => {
                   <button key={link.id} onClick={() => go(`/link/${link.id}`)}
                     className={cn(
                       "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all duration-150",
-                      pathname === `/link/${link.id}` ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                      location.pathname === `/link/${link.id}` ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                     )}>
                     {(() => { const IC = getIconComponent(link.icon); return <IC className="w-4 h-4 flex-shrink-0" />; })()}
                     <span>{link.label}</span>
@@ -338,7 +339,7 @@ const AppSidebar = () => {
   const [collapsed, setCollapsed] = useState(true);
   const [hovered, setHovered] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const { isActive, isAllowed, isGroupActive, isAdmin, pathname, customLinks } = useNavHelpers();
+  const { isActive, isAllowed, isGroupActive, isAdmin, location, customLinks } = useNavHelpers();
   const { signOut, user } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
@@ -347,9 +348,8 @@ const AppSidebar = () => {
 
   const isExpanded = !collapsed || hovered;
 
-  const go = (path: string) => {
-    if (typeof window !== "undefined") window.location.href = path;
-  };
+  const navigate = useNavigate();
+  const go = (path: string) => { navigate(path); };
 
   const toggleGroup = (key: string) => setOpenGroups(prev => ({ ...prev, [key]: !prev[key] }));
 
@@ -357,7 +357,7 @@ const AppSidebar = () => {
     const active: Record<string, boolean> = {};
     navGroups.forEach(g => { if (isGroupActive(g)) active[g.key] = true; });
     setOpenGroups(prev => ({ ...prev, ...active }));
-  }, [pathname]);
+  }, [location.pathname]);
 
   useEffect(() => {
     if (!user) return;
@@ -504,7 +504,7 @@ const AppSidebar = () => {
             <button onClick={() => go("/admin")}
               className={cn(
                 "w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-semibold transition-all duration-300 mt-2",
-                pathname === "/admin"
+                location.pathname === "/admin"
                   ? "bg-primary text-primary-foreground shadow-md shadow-primary/20"
                   : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               )}
@@ -523,7 +523,7 @@ const AppSidebar = () => {
           {customLinks.filter(link => isAllowed(`/link/${link.id}`)).length > 0 && (
             <div className="mt-2 pt-2 border-t border-sidebar-border/50 space-y-0.5">
               {customLinks.filter(link => isAllowed(`/link/${link.id}`)).map(link => {
-                const active = pathname === `/link/${link.id}`;
+                const active = location.pathname === `/link/${link.id}`;
                 return (
                   <button key={link.id} onClick={() => go(`/link/${link.id}`)}
                     className={cn(

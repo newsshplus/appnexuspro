@@ -1,3 +1,5 @@
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { cn } from "@/lib/utils";
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
