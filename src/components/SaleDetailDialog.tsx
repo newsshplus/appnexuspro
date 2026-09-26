@@ -325,7 +325,7 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
   if (!sale) return null;
 
   const isTeleVendas = (sale.categoria || "").toString().trim().toLowerCase() === "tele vendas";
-  const isMagentoPulled = isTeleVendas && (!!magento || !!sale.requisicao_parceiro);
+  const isMagentoPulled = isTeleVendas && !!magento && !!sale.vendedora && sale.vendedora.trim().toUpperCase() !== "HF" && sale.vendedora.trim() !== "-";
 
   // Análise de vínculo com vendedora
   const couponCode = magentoNotes.totals?.coupon_code || magento?.coupon_code || null;
