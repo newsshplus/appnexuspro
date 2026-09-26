@@ -226,18 +226,41 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
           if (!cancel) setItems((its as any) || []);
         }
 
-        // Busca customer_note + comentários do Magento sob demanda
-        if (found?.increment_id) {
+        // Busca customer_note + comentários — também quando pedido ainda não está na DB local
+        const idForNotes = found?.increment_id || magentoNum;
+        if (idForNotes) {
           try {
             const { data: notesData } = await supabase.functions.invoke("magento-order-details", {
-              body: { incrementId: found.increment_id },
+              body: { incrementId: idForNotes },
             });
             if (!cancel && notesData) {
               setMagentoNotes({
                 customer_note: notesData.customer_note || null,
                 comments: notesData.comments || [],
                 totals: notesData.totals || null,
+                payment: notesData.payment || null,
+                tracking: notesData.tracking || null,
+                source: notesData.source || null,
               });
+              // Quando não encontrou na DB local mas veio do Magento ao vivo, popula estado
+              if (!found && notesData.entity_id) {
+                if (!cancel) setMagento({
+                  id: String(notesData.entity_id),
+                  increment_id: idForNotes,
+                  magento_order_id: String(notesData.entity_id),
+                  customer_name: notesData.customer_firstname ? `${notesData.customer_firstname} ${notesData.customer_lastname || ''}`.trim() : undefined,
+                  customer_email: notesData.customer_email,
+                  status: notesData.status || "Tempo Real",
+                  order_date: notesData.created_at || new Date().toISOString(),
+                  total_amount: notesData.totals?.grand_total || 0,
+                  coupon_code: notesData.totals?.coupon_code,
+                  payment_method: notesData.payment?.method,
+                  subtotal: notesData.totals?.subtotal,
+                  tax_amount: notesData.totals?.tax_amount,
+                  shipping_amount: notesData.totals?.shipping_amount,
+                  discount_amount: notesData.totals?.discount_amount,
+                } as MagentoOrder);
+              }
             }
           } catch (e) {
             console.warn("[sale-detail] notas magento:", e);
@@ -295,7 +318,25 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
   if (!sale) return null;
 
   const isTeleVendas = (sale.categoria || "").toString().trim().toLowerCase() === "tele vendas";
-  const isMagentoPulled = isTeleVendas && !!magento && !!sale.vendedora && sale.vendedora.trim().toUpperCase() !== "HF";
+  const isMagentoPulled = isTeleVendas && (!!magento || !!sale.requisicao_parceiro);
+
+  // Análise de vínculo com vendedora
+  const couponCode = magentoNotes.totals?.coupon_code || magento?.coupon_code || null;
+  const vendedoraNorm = (sale.vendedora || "").trim();
+  const isRealVendedora = !!vendedoraNorm && vendedoraNorm.toUpperCase() !== "HF" && vendedoraNorm !== "-";
+  const observacoesLow = (sale.observacoes || "").toLowerCase();
+  const magentoNoteLow = (magentoNotes.customer_note || "").toLowerCase();
+  const vendedoraLow = vendedoraNorm.toLowerCase();
+  let vendorLinkReason: string | null = null;
+  if (couponCode) {
+    vendorLinkReason = `Cupom aplicado: ${couponCode}`;
+  } else if (isRealVendedora && vendedoraLow.length > 1) {
+    if (observacoesLow.includes(vendedoraLow)) {
+      vendorLinkReason = "Nome da vendedora encontrado em Observações do pedido";
+    } else if (magentoNoteLow.includes(vendedoraLow)) {
+      vendorLinkReason = "Nome da vendedora encontrado em Observações do Magento";
+    }
+  }
 
   return (
     <Dialog open={!!sale} onOpenChange={(o) => !o && onClose()}>
@@ -388,7 +429,7 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
             <>
               {/* Cupom em Destaque */}
               {(magentoNotes.totals?.coupon_code || magento.coupon_code) && (
-                <div className="mb-4 p-3 rounded-lg bg-green-500/10 border border-green-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+                <div className="mb-3 p-3 rounded-lg bg-green-500/10 border border-green-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <div className="p-1.5 bg-green-500/20 rounded-md">
                       <Tag className="w-5 h-5 text-green-600 dark:text-green-400" />
@@ -401,6 +442,39 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
                   <div className="sm:text-right">
                      <p className="text-[10px] font-mono uppercase text-green-700 dark:text-green-400">Desconto Total</p>
                      <p className="text-sm font-bold text-green-600 dark:text-green-400">{brl(magentoNotes.totals?.discount_amount ?? magento.discount_amount ?? 0)}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Vínculo com Vendedora (TeleVendas) */}
+              {isTeleVendas && (
+                <div className={`mb-4 p-3 rounded-lg border flex flex-col gap-2 ${vendorLinkReason ? "bg-blue-500/10 border-blue-500/30" : "bg-muted/30 border-border"}`}>
+                  <div className="flex items-start gap-2.5">
+                    <Tag className={`w-4 h-4 mt-0.5 shrink-0 ${vendorLinkReason ? "text-blue-500" : "text-muted-foreground"}`} />
+                    <div>
+                      <p className={`text-xs font-semibold ${vendorLinkReason ? "text-blue-700 dark:text-blue-300" : "text-muted-foreground"}`}>
+                        {vendorLinkReason
+                          ? `Vínculo com vendedora${isRealVendedora ? ` ${vendedoraNorm}` : ""} identificado`
+                          : "Sem vínculo com vendedora identificado"}
+                      </p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {vendorLinkReason || "Nenhum cupom, observação do pedido ou nota Magento contém o nome da vendedora."}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 text-[11px] border-t border-border/40 pt-2">
+                    <div className={`flex items-center gap-1 px-2 py-1 rounded ${couponCode ? "bg-green-500/20 text-green-700 dark:text-green-300 font-medium" : "text-muted-foreground"}`}>
+                      <Tag className="w-3 h-3 shrink-0" />
+                      {couponCode ? `Cupom ✓` : "Sem cupom"}
+                    </div>
+                    <div className={`flex items-center gap-1 px-2 py-1 rounded ${isRealVendedora && observacoesLow.includes(vendedoraLow) ? "bg-blue-500/20 text-blue-700 dark:text-blue-300 font-medium" : "text-muted-foreground"}`}>
+                      <FileText className="w-3 h-3 shrink-0" />
+                      {isRealVendedora && observacoesLow.includes(vendedoraLow) ? "Obs. pedido ✓" : "Sem obs."}
+                    </div>
+                    <div className={`flex items-center gap-1 px-2 py-1 rounded ${isRealVendedora && magentoNoteLow.includes(vendedoraLow) ? "bg-blue-500/20 text-blue-700 dark:text-blue-300 font-medium" : "text-muted-foreground"}`}>
+                      <MessageSquare className="w-3 h-3 shrink-0" />
+                      {isRealVendedora && magentoNoteLow.includes(vendedoraLow) ? "Obs. Magento ✓" : "Sem nota"}
+                    </div>
                   </div>
                 </div>
               )}
@@ -569,28 +643,70 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
             </>
           ) : (
             <div className="space-y-3">
-              <div className="bg-amber-500/15 border-l-4 border-amber-400 p-3 rounded-r text-amber-800 dark:text-amber-300 text-sm flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>
-                    {sale.requisicao_parceiro
-                      ? <>Requisição parceiro <b>#{sale.requisicao_parceiro}</b> ainda não foi validada no Magento.</>
-                      : "Pedido sem Requisição Parceiro — origem direta com o cliente (não veio do Magento)."}
-                  </span>
+              {isTeleVendas ? (
+                /* Análise de vínculo para pedidos TeleVendas não encontrados no Magento */
+                <div className={`p-3 rounded-lg border ${vendorLinkReason ? "bg-blue-500/10 border-blue-500/30" : "bg-muted/30 border-border"}`}>
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <div className="flex items-start gap-2.5">
+                      <Tag className={`w-4 h-4 mt-0.5 shrink-0 ${vendorLinkReason ? "text-blue-500" : "text-muted-foreground"}`} />
+                      <div>
+                        <p className={`text-sm font-semibold ${vendorLinkReason ? "text-blue-700 dark:text-blue-300" : ""}`}>
+                          {vendorLinkReason
+                            ? `Vínculo com vendedora${isRealVendedora ? ` ${vendedoraNorm}` : ""} identificado`
+                            : "Sem vínculo com vendedora identificado"}
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {vendorLinkReason || "Nenhum cupom, observação do pedido ou nota Magento contém o nome da vendedora."}
+                        </p>
+                        {sale.requisicao_parceiro && (
+                          <p className="text-xs text-muted-foreground mt-1">
+                            Magento #{sale.requisicao_parceiro} — não encontrado na base local
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    {sale.requisicao_parceiro && (
+                      <Button variant="outline" size="sm" onClick={fetchMagento} disabled={loading}
+                        className="h-7 gap-1.5 text-xs shrink-0">
+                        {loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                        Buscar
+                      </Button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 text-[11px] border-t border-border/40 pt-2">
+                    <div className={`flex items-center gap-1 px-2 py-1 rounded ${couponCode ? "bg-green-500/20 text-green-700 dark:text-green-300 font-medium" : "text-muted-foreground"}`}>
+                      <Tag className="w-3 h-3 shrink-0" />
+                      {couponCode ? `Cupom ✓` : "Sem cupom"}
+                    </div>
+                    <div className={`flex items-center gap-1 px-2 py-1 rounded ${isRealVendedora && observacoesLow.includes(vendedoraLow) ? "bg-blue-500/20 text-blue-700 dark:text-blue-300 font-medium" : "text-muted-foreground"}`}>
+                      <FileText className="w-3 h-3 shrink-0" />
+                      {isRealVendedora && observacoesLow.includes(vendedoraLow) ? "Obs. pedido ✓" : "Sem obs."}
+                    </div>
+                    <div className={`flex items-center gap-1 px-2 py-1 rounded ${isRealVendedora && magentoNoteLow.includes(vendedoraLow) ? "bg-blue-500/20 text-blue-700 dark:text-blue-300 font-medium" : "text-muted-foreground"}`}>
+                      <MessageSquare className="w-3 h-3 shrink-0" />
+                      {isRealVendedora && magentoNoteLow.includes(vendedoraLow) ? "Obs. Magento ✓" : "Sem nota"}
+                    </div>
+                  </div>
                 </div>
-                {sale.requisicao_parceiro && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={fetchMagento}
-                    disabled={loading}
-                    className="h-7 gap-1.5 text-xs shrink-0 border-amber-400/50 hover:bg-amber-500/10"
-                  >
-                    {loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
-                    Buscar agora
-                  </Button>
-                )}
-              </div>
+              ) : (
+                <div className="bg-amber-500/15 border-l-4 border-amber-400 p-3 rounded-r text-amber-800 dark:text-amber-300 text-sm flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>
+                      {sale.requisicao_parceiro
+                        ? <>Requisição parceiro <b>#{sale.requisicao_parceiro}</b> ainda não foi validada no Magento.</>
+                        : "Pedido sem Requisição Parceiro — origem direta com o cliente (não veio do Magento)."}
+                    </span>
+                  </div>
+                  {sale.requisicao_parceiro && (
+                    <Button variant="outline" size="sm" onClick={fetchMagento} disabled={loading}
+                      className="h-7 gap-1.5 text-xs shrink-0 border-amber-400/50 hover:bg-amber-500/10">
+                      {loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                      Buscar agora
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
