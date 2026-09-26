@@ -34,8 +34,13 @@ export function useCachedData<T>(
   const onSuccessRef = useRef(onSuccess);
   onSuccessRef.current = onSuccess;
 
+  // Start as true only if there's no cache yet — checked synchronously from memory/localStorage
+  const hasSyncCache = (() => {
+    try { return !!window?.localStorage?.getItem(CACHE_PREFIX + key); } catch { return false; }
+  })();
   const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Don't show a spinner if we expect to have cached data — show it immediately on mount
+  const [loading, setLoading] = useState(!hasSyncCache);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<Error | null>(null);
 
@@ -75,7 +80,7 @@ export function useCachedData<T>(
     }
   }, [key, fullKey, tsKey, enabled]);
 
-  // Initial load - only run once on mount
+  // Initial load - stale-while-revalidate: show cache immediately, fetch fresh in background
   useEffect(() => {
     if (!enabled) {
       setLoading(false);
@@ -86,28 +91,34 @@ export function useCachedData<T>(
     let cancelled = false;
 
     const init = async () => {
-      setLoading(true);
-
       try {
-        // 1. Try to get from persistent cache
-        const cached = await getJsonCache<T>(fullKey);
-        const timestamp = Number(await getCacheString(tsKey) || 0);
+        // 1. Try localStorage first (synchronous, zero latency) for instant paint
+        let cached: T | null = null;
+        try {
+          const raw = window?.localStorage?.getItem(fullKey);
+          if (raw) cached = JSON.parse(raw) as T;
+        } catch { /* ignore */ }
+
+        // 2. If not in localStorage, check IndexedDB (slower but larger capacity)
+        if (!cached) {
+          cached = await getJsonCache<T>(fullKey);
+        }
 
         if (isMounted && !cancelled && cached) {
           setData(cached);
-          setLoading(false);
+          setLoading(false); // paint immediately with cached data
         }
 
-        // 2. Decide if we need to fetch fresh data
+        // 3. Check if stale — fetch in background without blocking the UI
+        const timestamp = Number(await getCacheString(tsKey) || 0);
         const isStale = !timestamp || (Date.now() - timestamp > maxAgeMs);
 
         if (!cancelled && (isStale || !cached)) {
-          // Use debounce skip=false but only if not already fetching
-          await refresh();
+          await refresh(false, true);
         }
       } catch (err) {
         console.error(`[useCachedData:${key}] init error`, err);
-        if (isMounted && !cancelled) await refresh();
+        if (isMounted && !cancelled) await refresh(false, true);
       } finally {
         if (isMounted && !cancelled) setLoading(false);
       }

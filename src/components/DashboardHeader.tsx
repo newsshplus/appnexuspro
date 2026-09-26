@@ -114,20 +114,16 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
     if (refreshing) return;
     setRefreshing(true);
 
-    // 1. Clear ALL persistent cache (IndexedDB + localStorage) before triggering sync
-    await clearAllCaches();
-
-    // 2. Invalidate all React Query caches
+    // 1. Invalidate React Query caches (pages reuse stale data while re-fetching)
     queryClient.invalidateQueries();
-    queryClient.removeQueries();
 
     const initial: JobLog[] = SYNC_JOBS.map((j) => ({ label: j.label, status: "pending" }));
     setLogs(initial);
     setLogOpen(true);
-    
-    // Start sync - this emits the global-data-refresh event directly to active hooks
+
+    // Start sync - emits global-data-refresh to all useCachedData hooks
     startSync("Iniciando atualização completa do sistema");
-    // Kick off client-side sales sheet sync in parallel (WarRoomPage/RelatoriosPage listen).
+    // Signal pages that have their own sync logic (e.g. RelatoriosPage sheet sync)
     window.dispatchEvent(new CustomEvent("nexus:request-sales-sync"));
 
     let completed = 0;
@@ -152,18 +148,25 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
       const completedAt = new Date().toISOString();
       setCacheString(AUTO_SYNC_LAST_COMPLETED_KEY, completedAt);
 
-      // 3. Force individual invalidation for critical dashboard queries
-      queryClient.invalidateQueries({ queryKey: ["magento-orders"] });
-      queryClient.invalidateQueries({ queryKey: ["seller-goals"] });
-      queryClient.invalidateQueries({ queryKey: ["freight-records"] });
-      queryClient.invalidateQueries({ queryKey: ["abandoned-carts"] });
-      queryClient.invalidateQueries({ queryKey: ["commission-rates"] });
-      queryClient.invalidateQueries({ queryKey: ["sales-orders"] });
+      // 3. Invalidate ALL module caches so every page reloads fresh data
+      const allQueryKeys = [
+        "magento-orders", "seller-goals", "freight-records", "abandoned-carts",
+        "commission-rates", "sales-orders", "transportadoras", "nf-records",
+        "whatsapp-inboxes", "whatsapp-messages", "ai-models",
+      ];
+      allQueryKeys.forEach(k => queryClient.invalidateQueries({ queryKey: [k] }));
 
-      // 4. Dispatch events to all pages ensuring post-process updates
+      // 4. Bust useCachedData persistent timestamps so every stale page re-fetches
+      const auxCacheKeys = [
+        "metas_page", "relatorio_pagamento", "warroom_goals",
+        "seller_goals_all", "commission_rates", "freight_sheet",
+        "transportadoras_catalog", "whatsapp_inbox", "abandoned_carts",
+      ];
+      auxCacheKeys.forEach(k => setCacheString(`nexus_cache_v5_ts_${k}`, String(0)));
+
+      // 5. Broadcast to all open pages
       window.dispatchEvent(new CustomEvent("nexus:system-sync-completed"));
       window.dispatchEvent(new CustomEvent("nexus:sales-cache-updated"));
-      window.dispatchEvent(new CustomEvent("nexus:clear-all-caches"));
       window.dispatchEvent(new CustomEvent("nexus:force-refresh-all"));
       window.dispatchEvent(new CustomEvent("global-data-refresh"));
       
