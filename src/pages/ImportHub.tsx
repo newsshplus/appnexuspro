@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import GoogleSheetsSync from "@/components/GoogleSheetsSync";
 import { supabase } from "@/integrations/supabase/client";
-import { type SalesRow } from "@/lib/google-sheets";
+import { type SalesRow, parseSheetDate, detectAmbiguousDateFormat } from "@/lib/google-sheets";
 
 
 export default function ImportHub() {
@@ -20,9 +20,10 @@ export default function ImportHub() {
       toast.error("Nenhum dado encontrado na planilha.");
       return;
     }
+    const dateFmt = detectAmbiguousDateFormat(rows);
     const records = rows.map(r => ({
       numero_pedido: r.nota || null,
-      data_pedido: r.data || null,
+      data_pedido: r.data ? parseSheetDate(r.data, dateFmt) : null,
       nome_cliente: r.cliente || null,
       cliente: r.empresa || r.cliente || null,
       vendedora: r.representante || null,
