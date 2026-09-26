@@ -372,13 +372,21 @@ Deno.serve(async (req: any) => {
           comment: c.comment,
           status: c.status,
           created_at: c.created_at,
-          is_visible_on_front: c.is_visible_on_front,
+          is_visible_on_front: !!c.is_visible_on_front,
+          is_customer_notified: !!c.is_customer_notified,
         }));
       }
     } catch (_) { /* ignore */ }
 
     const allComments = [
-      ...statusHistories.map((s: any) => ({ entity_id: s.entity_id, comment: s.comment, status: s.status, created_at: s.created_at, is_visible_on_front: s.is_visible_on_front })),
+      ...statusHistories.map((s: any) => ({
+        entity_id: s.entity_id,
+        comment: s.comment,
+        status: s.status,
+        created_at: s.created_at,
+        is_visible_on_front: !!s.is_visible_on_front,
+        is_customer_notified: !!s.is_customer_notified,
+      })),
       ...comments,
     ].filter((c) => c.comment || c.entity_id);
 
@@ -398,6 +406,12 @@ Deno.serve(async (req: any) => {
     } catch (_) { /* ignore */ }
 
     return new Response(JSON.stringify({
+      entity_id: order.entity_id,
+      status: order.status,
+      created_at: order.created_at,
+      customer_firstname: order.customer_firstname,
+      customer_lastname: order.customer_lastname,
+      customer_email: order.customer_email,
       customer_note: customerNote,
       orderComment,
       comments: allComments,
@@ -407,6 +421,7 @@ Deno.serve(async (req: any) => {
         carrier: trackingCarrier,
         numbers: trackingNumbers,
         shipping_description: order.shipping_description || null,
+        shipping_method: order.shipping_method || null,
       },
       items,
       source: {
