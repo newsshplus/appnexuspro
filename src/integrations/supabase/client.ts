@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 
-const supabaseUrl = "https://gonjjnkolsqudazdnqvz.supabase.co";
-const supabasePublishableKey = "sb_publishable_cWLMdsbysxMg-ObAVvAOeg_yF9ue1GL";
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
+const supabasePublishableKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 const memory = new Map<string, string>();
 const resilientStorage = {
   getItem(key: string) {
