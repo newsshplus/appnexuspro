@@ -80,7 +80,7 @@ restart_runtime() {
 }
 
 verify() {
-  local base="${SUPABASE_URL:-https://spnexuspro.nextsolutions.pt}"
+  local base="${SUPABASE_URL:-https://sbnexuspro.nextsolutions.pt}"
   local key="${SUPABASE_ANON_KEY:-}"
   echo "==> Verificando Functions em $base"
   for fn in "${TARGETS[@]}"; do

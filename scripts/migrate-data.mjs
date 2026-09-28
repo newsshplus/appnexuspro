@@ -66,7 +66,7 @@ const ONLY = arg("tables", "")
 
 const SOURCE_URL = process.env.SOURCE_URL || "https://gonjjnkolsqudazdnqvz.supabase.co";
 const SOURCE_KEY = process.env.SOURCE_KEY;
-const TARGET_URL = process.env.TARGET_URL || "https://spnexuspro.nextsolutions.pt";
+const TARGET_URL = process.env.TARGET_URL || "https://sbnexuspro.nextsolutions.pt";
 const TARGET_KEY = process.env.TARGET_KEY;
 
 if (!SOURCE_KEY || !TARGET_KEY) {

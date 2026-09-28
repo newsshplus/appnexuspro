@@ -40,7 +40,7 @@ jobs:
         env:
           # O build precisa de um endpoint válido mesmo sem .env no CI:
           # sem isso as Edge Functions caem no fallback self-hosted.
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://spnexuspro.nextsolutions.pt' }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://sbnexuspro.nextsolutions.pt' }}
 
   edge-functions:
     name: Sintaxe das Edge Functions

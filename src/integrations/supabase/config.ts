@@ -12,7 +12,7 @@
 
 const env = (import.meta.env ?? {}) as Record<string, string | undefined>;
 
-export const FALLBACK_SUPABASE_URL = "https://spnexuspro.nextsolutions.pt";
+export const FALLBACK_SUPABASE_URL = "https://sbnexuspro.nextsolutions.pt";
 
 export const FALLBACK_SUPABASE_ANON_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.ewogICJyb2xlIjogImFub24iLAogICJpc3MiOiAic3VwYWJhc2UiLAogICJpYXQiOiAxNzE1MDUwODAwLAogICJleHAiOiAxODcyODE3MjAwCn0.BWi2V8aiMRO0lvqju-YWU_wF88_llb2NlA03GnaTRFc";
