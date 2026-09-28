@@ -274,6 +274,109 @@ Deno.serve(async (req: any) => {
     // Nova autenticação unificada
     const { url, headers } = await getMagentoAuth(cfg);
 
+    // ──────────────────────────────────────────────────────────
+    // SEARCH: busca flexível no Magento (pedido, cliente, cupom, vendedora)
+    // Devolve candidatos para o painel laranja do detalhe do pedido.
+    // ──────────────────────────────────────────────────────────
+    if (action === "search") {
+      const term = String(payload.term ?? "").trim();
+      if (!term) {
+        return new Response(JSON.stringify({ matched: false, candidates: [], reason: "empty" }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const numeric = term.replace(/\D/g, "");
+
+      // searchCriteria: filtros dentro do MESMO grupo são combinados com OR,
+      // e grupos diferentes com AND. Tudo vai no grupo 1 = "pedido OU cliente OU cupom".
+      const orFilters: Record<string, string> = {};
+      let i = 0;
+      if (numeric) {
+        orFilters[`searchCriteria[filterGroups][1][filters][${i}][field]`] = "increment_id";
+        orFilters[`searchCriteria[filterGroups][1][filters][${i}][value]`] = term;
+        orFilters[`searchCriteria[filterGroups][1][filters][${i}][conditionType]`] = "like";
+        i++;
+      }
+      for (const field of ["customer_firstname", "customer_lastname", "customer_email", "coupon_code"]) {
+        orFilters[`searchCriteria[filterGroups][1][filters][${i}][field]`] = field;
+        orFilters[`searchCriteria[filterGroups][1][filters][${i}][value]`] = term;
+        orFilters[`searchCriteria[filterGroups][1][filters][${i}][conditionType]`] = "like";
+        i++;
+      }
+
+      const params = new URLSearchParams({
+        ...orFilters,
+        "searchCriteria[pageSize]": "20",
+        "searchCriteria[sortOrders][0][field]": "created_at",
+        "searchCriteria[sortOrders][0][direction]": "DESC",
+      });
+
+      const url2 = `${url}/V1/orders?${params.toString()}`;
+      let sResp = await fetch(url2, { headers });
+
+      if (sResp.status === 401 || sResp.status === 403) {
+        const adminToken = await getAdminToken(cfg, url);
+        if (adminToken) {
+          headers["Authorization"] = `Bearer ${adminToken}`;
+          sResp = await fetch(url2, { headers });
+        }
+      }
+
+      if (!sResp.ok) {
+        return new Response(JSON.stringify({
+          matched: false,
+          candidates: [],
+          reason: "http_error",
+          status: sResp.status,
+        }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+
+      const sData = await sResp.json();
+      const itemsFound = sData.items || [];
+
+      const candidates = itemsFound.map((o: any) => ({
+        entity_id: o.entity_id,
+        increment_id: o.increment_id,
+        status: o.status,
+        created_at: o.created_at,
+        customer_firstname: o.customer_firstname,
+        customer_lastname: o.customer_lastname,
+        customer_email: o.customer_email,
+        coupon_code: o.coupon_code || null,
+        grand_total: o.base_grand_total ?? o.grand_total ?? null,
+        shipping_amount: o.base_shipping_amount ?? o.shipping_amount ?? null,
+        payment_method: o.payment?.method || null,
+        seller: null as string | null,
+      }));
+
+      // Tenta casar a vendedora nas notas/comentários dos candidatos
+      const sellerTerm = String(payload.seller ?? "").trim();
+      if (sellerTerm && candidates.length > 0) {
+        const sellerLow = sellerTerm.toLowerCase();
+        await Promise.all(
+          candidates.map(async (c: any) => {
+            try {
+              const cResp = await fetch(`${url}/V1/orders/${c.entity_id}/comments`, { headers });
+              if (!cResp.ok) return;
+              const cData = await cResp.json();
+              const itemsComments = cData.items || [];
+              const hit = itemsComments.find((x: any) =>
+                String(x.message || x.comment || "").toLowerCase().includes(sellerLow)
+              );
+              if (hit) c.seller = hit.message || hit.comment;
+            } catch { /* ignora falha por candidato */ }
+          })
+        );
+      }
+
+      return new Response(JSON.stringify({
+        matched: candidates.length > 0,
+        candidates,
+        reason: candidates.length > 0 ? "ok" : "no_match",
+      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
     const searchUrl = `${url}/V1/orders?searchCriteria[filterGroups][0][filters][0][field]=increment_id&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(incrementId)}`;
     let oResp = await fetch(searchUrl, { headers });
 

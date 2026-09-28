@@ -7,8 +7,6 @@ import { DashboardHeader } from "@/components/DashboardHeader";
 import SalesDashboard from "@/components/SalesDashboard";
 import { supabase } from "@/integrations/supabase/client";
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
-const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 import { useSalesFilter } from "@/hooks/useSalesFilter";
 import { useAuth } from "@/hooks/useAuth";
 import { useAiTokens } from "@/hooks/useAiTokens";

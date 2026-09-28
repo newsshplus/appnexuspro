@@ -96,6 +96,7 @@ const MetasPage = () => {
   const [cloneOpen, setCloneOpen] = useState(false);
   const [cloneTargetMonths, setCloneTargetMonths] = useState<string[]>([]);
   const [cloning, setCloning] = useState(false);
+  const [monthsWithGoals, setMonthsWithGoals] = useState<Map<string, number>>(new Map());
   const currentCacheKeyRef = useRef<string | null>(null);
 
   const fetchMetasData = useCallback(async () => {
@@ -168,6 +169,35 @@ const MetasPage = () => {
       setCommissions(cachedMetas.commissions);
     }
   }, [cachedMetas]);
+
+  // Quais meses já têm metas cadastradas (referência rápida para o operador)
+  useEffect(() => {
+    let cancel = false;
+    supabase
+      .from("seller_goals")
+      .select("ano, mes")
+      .then(({ data }) => {
+        if (cancel || !data) return;
+        const counts = new Map<string, number>();
+        (data as Array<{ ano: number; mes: number }>).forEach(r => {
+          const k = `${r.ano}-${r.mes}`;
+          counts.set(k, (counts.get(k) || 0) + 1);
+        });
+        setMonthsWithGoals(counts);
+      });
+    return () => { cancel = true; };
+  }, [goals, cachedMetas]);
+
+  const mesesComMetas = useMemo(() => {
+    return Array.from(monthsWithGoals.entries())
+      .map(([k, count]) => {
+        const [ano, mes] = k.split("-").map(Number);
+        return { ano, mes, count };
+      })
+      .filter(m => m.ano === selectedYear)
+      .sort((a, b) => a.mes - b.mes);
+  }, [monthsWithGoals, selectedYear]);
+
 
   const loadData = useCallback(async (force = false) => {
     if (force) forceRefresh();
@@ -763,11 +793,44 @@ const MetasPage = () => {
                   <label className="text-xs font-mono text-muted-foreground uppercase block mb-1.5">Mês de Referência</label>
                   <select value={selectedMonth} onChange={e => setSelectedMonth(Number(e.target.value))}
                     className="px-4 py-2.5 bg-secondary border border-border rounded-lg text-sm font-mono text-foreground">
-                    {MONTHS.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
+                    {MONTHS.map((m, i) => {
+                      const count = monthsWithGoals.get(`${selectedYear}-${i + 1}`) || 0;
+                      return (
+                        <option key={i} value={i + 1}>
+                          {m}{count > 0 ? ` (${count} meta${count > 1 ? "s" : ""})` : ""}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
                 <div className="text-sm font-mono text-muted-foreground bg-secondary/50 px-4 py-2.5 rounded-lg border border-border">
                   <span className="text-primary font-bold">{vendedoresDoMes.length}</span> vendedor(es) com vendas
+                </div>
+                <div className="text-sm font-mono text-muted-foreground bg-secondary/50 px-4 py-2.5 rounded-lg border border-border col-span-full">
+                  {mesesComMetas.length === 0 ? (
+                    <span className="opacity-70">Nenhum mês com metas cadastradas em {selectedYear}.</span>
+                  ) : (
+                    <>
+                      <span className="uppercase text-[10px] tracking-wider block mb-1">Meses com metas em {selectedYear}</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {mesesComMetas.map(m => (
+                          <button
+                            key={m.mes}
+                            onClick={() => setSelectedMonth(m.mes)}
+                            title={`${MONTHS[m.mes - 1]}/${selectedYear}: ${m.count} meta(s)`}
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors ${
+                              m.mes === selectedMonth
+                                ? "bg-primary text-primary-foreground border-primary"
+                                : "bg-primary/10 text-primary border-primary/30 hover:bg-primary/20"
+                            }`}
+                          >
+                            {MONTHS[m.mes - 1].slice(0, 3)}/{selectedYear}
+                            <span className="ml-1 opacity-70">{m.count}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {isAdmin && (

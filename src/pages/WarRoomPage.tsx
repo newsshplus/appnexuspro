@@ -5,9 +5,7 @@ import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import BusinessHealthCard from "@/components/BusinessHealthCard";
 import { supabase } from "@/integrations/supabase/client";
-
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
-const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+import { streamEdge } from "@/lib/edge-functions";
 import { useSalesFilter } from "@/hooks/useSalesFilter";
 import { useAuth } from "@/hooks/useAuth";
 import { useAiTokens } from "@/hooks/useAiTokens";
@@ -945,21 +943,9 @@ const WarRoomPage = () => {
         };
       });
 
-      const session = (await supabase.auth.getSession()).data.session;
-      const resp = await fetch(`${SUPABASE_URL}/functions/v1/analyze-seller-pace`, {
-        method: "POST",
-        headers: { 
-          "Content-Type": "application/json", 
-          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-          ...(session?.access_token && { "X-Client-Info": "supabase-js", "Authorization": `Bearer ${session.access_token}` })
-        },
-        body: JSON.stringify({ sellers, nicho: coachNicho || undefined }),
+      const resp = await streamEdge("analyze-seller-pace", {
+        body: { sellers, nicho: coachNicho || undefined },
       });
-
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({ error: "Erro desconhecido" }));
-        throw new Error(err.error || `Erro ${resp.status}`);
-      }
 
       const reader = resp.body?.getReader();
       if (!reader) throw new Error("Stream indisponível");
@@ -1094,21 +1080,9 @@ const WarRoomPage = () => {
           };
         });
 
-      const session = (await supabase.auth.getSession()).data.session;
-      const resp = await fetch(`${SUPABASE_URL}/functions/v1/analyze-ceo-team`, {
-        method: "POST",
-        headers: { 
-          "Content-Type": "application/json", 
-          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-          ...(session?.access_token && { "X-Client-Info": "supabase-js", "Authorization": `Bearer ${session.access_token}` })
-        },
-        body: JSON.stringify({ sellers, periodLabel: rankingPeriodLabel, freightProfit: { receita: freightProfit.receita, custo: freightProfit.custo, lucro: freightProfit.receita - freightProfit.custo } }),
+      const resp = await streamEdge("analyze-ceo-team", {
+        body: { sellers, periodLabel: rankingPeriodLabel, freightProfit: { receita: freightProfit.receita, custo: freightProfit.custo, lucro: freightProfit.receita - freightProfit.custo } },
       });
-
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({ error: "Erro desconhecido" }));
-        throw new Error(err.error || `Erro ${resp.status}`);
-      }
 
       const reader = resp.body?.getReader();
       if (!reader) throw new Error("Stream indisponível");
@@ -1210,21 +1184,9 @@ const WarRoomPage = () => {
         por_vendedor: prevByVendedor,
       };
 
-      const session = (await supabase.auth.getSession()).data.session;
-      const resp = await fetch(`${SUPABASE_URL}/functions/v1/analyze-sales`, {
-        method: "POST",
-        headers: { 
-          "Content-Type": "application/json", 
-          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-          ...(session?.access_token && { "X-Client-Info": "supabase-js", "Authorization": `Bearer ${session.access_token}` })
-        },
-        body: JSON.stringify({ currentPeriod, previousPeriod, periodLabel }),
+      const resp = await streamEdge("analyze-sales", {
+        body: { currentPeriod, previousPeriod, periodLabel },
       });
-
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({ error: "Erro desconhecido" }));
-        throw new Error(err.error || `Erro ${resp.status}`);
-      }
 
       const reader = resp.body?.getReader();
       if (!reader) throw new Error("Stream indisponível");

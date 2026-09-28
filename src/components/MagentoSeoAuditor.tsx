@@ -8,9 +8,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Loader2, Search, Check, Bot, AlertTriangle, Dices, List } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { invokeEdge } from "@/lib/edge-functions";
 import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+
+const MAX_AUDIT_SKUS = 25;
 
 interface AuditedProduct {
   sku: string;
@@ -36,11 +38,11 @@ export default function MagentoSeoAuditor() {
 
   useEffect(() => {
     // Load store views on mount
-    supabase.functions.invoke("magento-seo-optimizer", { body: { action: "list-store-views" } })
+    invokeEdge<any[]>("magento-seo-optimizer", { body: { action: "list-store-views" } })
       .then(res => {
-        if (res.data && Array.isArray(res.data)) {
-          setStoreViews(res.data);
-          if (res.data.length > 0) setSelectedStoreView(res.data[0].code);
+        if (Array.isArray(res) && res.length > 0) {
+          setStoreViews(res);
+          setSelectedStoreView(res[0].code);
         }
       })
       .catch(err => console.error("Erro ao buscar store views", err));
@@ -58,20 +60,19 @@ export default function MagentoSeoAuditor() {
           setLoading(false);
           return;
         }
-        if (skusToAudit.length > 10) {
-           skusToAudit = skusToAudit.slice(0, 10);
-           toast({ title: "Aviso", description: "Apenas os primeiros 10 SKUs serão processados.", variant: "default" });
+        if (skusToAudit.length > MAX_AUDIT_SKUS) {
+           skusToAudit = skusToAudit.slice(0, MAX_AUDIT_SKUS);
+           toast({ title: "Aviso", description: `Apenas os primeiros ${MAX_AUDIT_SKUS} SKUs serão processados.`, variant: "default" });
         }
       }
 
-      const { data, error } = await supabase.functions.invoke("magento-seo-optimizer", {
-        body: { 
+      const data = await invokeEdge<any>("magento-seo-optimizer", {
+        body: {
           action: mode === "random" ? "random-audit" : "sku-audit",
           skus: skusToAudit
         }
       });
 
-      if (error) throw error;
       if (data?.error) throw new Error(data.error);
       if (!data?.products || data.products.length === 0) {
         toast({ title: "Nenhum produto", description: "Não foram retornados produtos da auditoria." });
@@ -107,9 +108,9 @@ export default function MagentoSeoAuditor() {
 
     setIsUpdating(true);
     try {
-      const { error } = await supabase.functions.invoke("magento-seo-optimizer", {
-        body: { 
-          action: "update-product-seo", 
+      const result = await invokeEdge<any>("magento-seo-optimizer", {
+        body: {
+          action: "update-product-seo",
           productId: p.sku,
           storeViewCode: selectedStoreView,
           name: p.current_name,
@@ -120,7 +121,7 @@ export default function MagentoSeoAuditor() {
           dimensions: p.current_dimensions
         }
       });
-      if (error) throw error;
+      if (result?.error) throw new Error(result.error);
       
       setProducts(prev => prev.filter(prod => prod.sku !== updatingSku));
       setUpdatingSku(null);

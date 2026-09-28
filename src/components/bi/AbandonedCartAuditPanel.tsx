@@ -2,15 +2,12 @@ import React, { useState, useMemo } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Brain, Loader2, Sparkles, BarChart3, ShoppingCart, Truck, Tag } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { streamEdge } from "@/lib/edge-functions";
 import { toast } from "sonner";
 import ReactMarkdown from "react-markdown";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
-
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
-const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 export function AbandonedCartAuditPanel({ carts, open, onOpenChange }: { carts: any[]; open: boolean; onOpenChange: (open: boolean) => void }) {
   const [loading, setLoading] = useState(false);
@@ -66,27 +63,16 @@ export function AbandonedCartAuditPanel({ carts, open, onOpenChange }: { carts: 
         top_produtos_abandonados: stats.topProducts
       };
 
-      const session = (await supabase.auth.getSession()).data.session;
-      const resp = await fetch(`${SUPABASE_URL}/functions/v1/analyze-sales`, {
-        method: "POST",
-        headers: { 
-          "Content-Type": "application/json", 
-          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-          ...(session?.access_token && { "X-Client-Info": "supabase-js", "Authorization": `Bearer ${session.access_token}` })
-        },
-        body: JSON.stringify({ 
+      const resp = await streamEdge("analyze-sales", {
+        body: { 
           currentPeriod, 
           previousPeriod: null, 
           periodLabel: "Auditoria de Conversão e Atrito", 
           nicho: "Analista de BI e Conversão para E-commerce Magento 2. Instruções OBRIGATÓRIAS: 1) Analise se o 'frete médio' informado é alto frente ao valor dos produtos e se gerou atrito. 2) Crie uma estratégia recomendada. 3) Escreva um e-mail pronto (COPY) super conversivo para os clientes que abandonaram, focando nos top produtos, e oferecendo uma condição especial para fechamento (ex: cupom ou frete grátis parametrizado). SEJA DIRETO E OBJETIVO."
-        }),
+        },
       });
 
-      if (!resp.ok) {
-        throw new Error(`Erro na API de IA: ${resp.status}`);
-      }
-
-      const reader = resp.body?.getReader();
+      const reader = resp.body.getReader();
       if (!reader) throw new Error("Stream indisponível");
       const decoder = new TextDecoder();
       let textBuffer = "";

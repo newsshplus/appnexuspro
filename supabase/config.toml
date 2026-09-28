@@ -1,4 +1,4 @@
-project_id = "spnexuspro"
+project_id = "sbnexuspro"
 
 [functions.analyze-sales]
 verify_jwt = false
@@ -7,4 +7,31 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.fetch-google-feed]
+verify_jwt = false
+
+[functions.catalog-ai]
+verify_jwt = false
+
+[functions.magento-seo-optimizer]
+verify_jwt = false
+
+[functions.magento-order-details]
+verify_jwt = false
+
+[functions.magento-pdv]
+verify_jwt = false
+
+[functions.analyze-credit-score]
+verify_jwt = false
+
+[functions.perform-deep-scan]
+verify_jwt = false
+
+[functions.analyze-goals]
+verify_jwt = false
+
+[functions.analyze-ceo-team]
+verify_jwt = false
+
+[functions.analyze-seller-pace]
 verify_jwt = false

@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Loader2, Package, Tag, MessageSquare, CreditCard, Truck, User, MapPin, Building2, Calendar, DollarSign, Search, History, RefreshCw, AlertTriangle, Hash, FileText, Send } from "lucide-react";
+import { invokeEdge } from "@/lib/edge-functions";
 import { toast } from "@/hooks/use-toast";
 import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
 
@@ -103,13 +104,40 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
   const [trackingUrl, setTrackingUrl] = useState("");
   const [whatsappOpen, setWhatsappOpen] = useState(false);
 
+  // Painel laranja: busca o pedido direto no Magento quando não há vínculo local
+  const [liveSearch, setLiveSearch] = useState<{ term: string; seller: string } | null>(null);
+  const [liveResult, setLiveResult] = useState<any>(null);
+  const [liveSearching, setLiveSearching] = useState(false);
+  const [liveError, setLiveError] = useState<string | null>(null);
+
+  const runLiveSearch = useCallback(async (term: string) => {
+    const clean = term.trim();
+    setLiveSearch({ term: clean, seller: vendedoraNorm });
+    setLiveResult(null);
+    setLiveError(null);
+
+    if (!clean) return;
+    setLiveSearching(true);
+    try {
+      const data = await invokeEdge<any>("magento-order-details", {
+        body: { action: "search", term: clean, seller: vendedoraNorm || undefined },
+      });
+      if (data?.error) throw new Error(data.error);
+      setLiveResult(data);
+    } catch (e: any) {
+      setLiveError(e?.message || "Não foi possível consultar o Magento");
+    } finally {
+      setLiveSearching(false);
+    }
+  }, [vendedoraNorm]);
+
   const incrementId = magento?.increment_id || (sale as any)?.requisicao_parceiro || null;
 
   const fetchMagento = useCallback(async () => {
     if (!incrementId) return;
     setLoading(true);
     try {
-      const { data } = await supabase.functions.invoke("magento-order-details", {
+      const data = await invokeEdge<any>("magento-order-details", {
         body: { incrementId },
       });
       if (data) {
@@ -166,7 +194,7 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
     if (!incrementId) return;
     setPushing(true);
     try {
-      await supabase.functions.invoke("magento-order-details", {
+      await invokeEdge("magento-order-details", {
         body: { incrementId, action: "push", nfeKey, trackingUrl },
       });
       await fetchMagento();
@@ -237,7 +265,7 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
         const idForNotes = found?.increment_id || magentoNum;
         if (idForNotes) {
           try {
-            const { data: notesData } = await supabase.functions.invoke("magento-order-details", {
+            const notesData = await invokeEdge<any>("magento-order-details", {
               body: { incrementId: idForNotes },
             });
             if (!cancel && notesData) {
@@ -714,6 +742,76 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
                       <MessageSquare className="w-3 h-3 shrink-0" />
                       {isRealVendedora && magentoNoteLow.includes(vendedoraLow) ? "Obs. Magento ✓" : "Sem nota"}
                     </div>
+                  </div>
+
+                  {/* Campo laranja: busca o pedido direto no Magento */}
+                  <div className="border-t border-border/40 pt-2">
+                    <div className="flex items-center gap-1.5">
+                      <Input
+                        value={liveSearch?.term ?? ""}
+                        onChange={(e) => setLiveSearch({ term: e.target.value, seller: vendedoraNorm })}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void runLiveSearch(liveSearch?.term ?? "");
+                        }}
+                        placeholder="Buscar no Magento por pedido, cliente, cupom ou vendedora..."
+                        className="h-7 text-xs border-amber-400/60 bg-amber-500/5 focus-visible:ring-amber-400/40"
+                      />
+                      <Button
+                        size="sm"
+                        onClick={() => void runLiveSearch(liveSearch?.term ?? "")}
+                        disabled={liveSearching || !(liveSearch?.term ?? "").trim()}
+                        className="h-7 gap-1.5 text-xs shrink-0 bg-amber-500 hover:bg-amber-600 text-white"
+                      >
+                        {liveSearching ? <Loader2 className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3" />}
+                        Buscar
+                      </Button>
+                    </div>
+
+                    {liveError && (
+                      <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300">{liveError}</p>
+                    )}
+
+                    {liveResult?.candidates?.length > 0 && (
+                      <div className="mt-2 space-y-1.5">
+                        {liveResult.candidates.map((c: any) => (
+                          <div
+                            key={c.entity_id}
+                            className="rounded-md border border-amber-400/50 bg-amber-500/10 px-2.5 py-2 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                              <span className="font-bold">Magento #{c.increment_id}</span>
+                              <span className="text-amber-800 dark:text-amber-200">
+                                {[c.customer_firstname, c.customer_lastname].filter(Boolean).join(" ")}
+                              </span>
+                              {c.coupon_code && (
+                                <span className="inline-flex items-center gap-1 font-medium">
+                                  <Tag className="w-3 h-3" /> {c.coupon_code}
+                                </span>
+                              )}
+                              {c.seller && (
+                                <span className="inline-flex items-center gap-1 font-medium text-amber-900 dark:text-amber-100">
+                                  <User className="w-3 h-3" /> {c.seller}
+                                </span>
+                              )}
+                              <span className="ml-auto font-semibold">
+                                {Number(c.grand_total || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-amber-800/80 dark:text-amber-200/80">
+                              {c.status}
+                              {c.created_at ? ` — ${new Date(c.created_at).toLocaleString("pt-BR")}` : ""}
+                              {c.payment_method ? ` — ${c.payment_method}` : ""}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {liveResult && liveResult.candidates?.length === 0 && !liveError && (
+                      <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+                        Nenhum pedido encontrado no Magento para “{liveResult.term ?? liveSearch?.term}”.
+                      </p>
+                    )}
                   </div>
                 </div>
               ) : (

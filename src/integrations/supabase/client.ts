@@ -1,8 +1,11 @@
 import { createClient } from "@supabase/supabase-js";
+import { SUPABASE_ANON_KEY, SUPABASE_URL } from "@/integrations/supabase/config";
 
 // Self-hosted Supabase — sbnexuspro.nextsolutions.pt
-const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string) || "https://sbnexuspro.nextsolutions.pt";
-const supabasePublishableKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string) || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.ewogICJyb2xlIjogImFub24iLAogICJpc3MiOiAic3VwYWJhc2UiLAogICJpYXQiOiAxNzE1MDUwODAwLAogICJleHAiOiAxODcyODE3MjAwCn0.BWi2V8aiMRO0lvqju-YWU_wF88_llb2NlA03GnaTRFc";
+// URL e chave vêm de ./config (env var com fallback explícito), evitando que o
+// build de produção fique sem endpoint e quebre todas as chamadas de Edge Function.
+const supabaseUrl = SUPABASE_URL;
+const supabasePublishableKey = SUPABASE_ANON_KEY;
 const memory = new Map<string, string>();
 const resilientStorage = {
   getItem(key: string) {

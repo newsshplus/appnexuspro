@@ -89,7 +89,7 @@ const navGroups: NavGroup[] = [
     icon: BarChart3,
     items: [
       { icon: BarChart3, label: "Relatórios de Vendas", path: "/relatorios" },
-      { icon: ShoppingCart, label: "PDV Assistido", path: "/catalogo" },
+      { icon: ShoppingCart, label: "PDV Assistido", path: "/operacoes?tab=catalogo&sub=pdv" },
     ],
   },
   {

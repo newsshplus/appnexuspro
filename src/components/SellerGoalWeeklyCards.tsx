@@ -129,6 +129,8 @@ export default function SellerGoalWeeklyCards({
       const weekBonus = goal.bonus_semanal || 0;
       let totalWeekBonus = 0;
 
+      const todayStr = format(new Date(), "yyyy-MM-dd");
+
       const weekBreakdown = weeks.map(week => {
         const weekSales = canalSales.filter(d => {
           const date = d.data_pedido?.substring(0, 10);
@@ -139,8 +141,12 @@ export default function SellerGoalWeeklyCards({
           0
         );
         const hit = weekMeta > 0 && weekReal >= weekMeta;
+        const pct = weekMeta > 0 ? Math.round((weekReal / weekMeta) * 100) : 0;
+        const falta = Math.max(0, weekMeta - weekReal);
+        const isCurrent = todayStr >= week.start && todayStr <= week.end;
+        const isFuture = todayStr < week.start;
         if (hit) totalWeekBonus += weekBonus;
-        return { ...week, weekReal, hit };
+        return { ...week, weekReal, hit, pct, falta, isCurrent, isFuture };
       });
       const weeksAchieved = weekBreakdown.filter(w => w.hit).length;
 
@@ -255,6 +261,13 @@ export default function SellerGoalWeeklyCards({
                     <span className="font-mono text-muted-foreground">
                       {fmt(s.realizado)} <span className="opacity-50">/ {fmt(s.meta)}</span>
                     </span>
+                    <span className="font-mono text-muted-foreground">
+                      {s.pct >= 100 ? (
+                        <span className="text-emerald-500 font-bold">Meta batida ✓</span>
+                      ) : (
+                        <>Faltam {fmt(s.meta - s.realizado)}</>
+                      )}
+                    </span>
                   </div>
                   <Progress value={Math.min(s.pct, 100)} className={`h-2 ${color.bg}`} />
                 </div>
@@ -278,14 +291,59 @@ export default function SellerGoalWeeklyCards({
                           className={`flex-1 flex items-center justify-center py-1.5 rounded-md text-[9px] font-bold gap-1 ${
                             w.hit
                               ? "bg-emerald-500/15 text-emerald-500"
-                              : "bg-secondary text-muted-foreground/60"
-                          }`}
+                              : w.isCurrent
+                                ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                                : w.isFuture
+                                  ? "bg-secondary text-muted-foreground/40"
+                                  : "bg-secondary text-muted-foreground/60"
+                          } ${w.isCurrent ? "ring-1 ring-amber-500/50" : ""}`}
                         >
                           {w.hit ? <CheckCircle2 className="w-3 h-3" /> : <Circle className="w-3 h-3" />}
                           S{wi + 1}
                         </div>
                       ))}
                     </div>
+
+                    {/* Barra de progresso por semana, com realizado e falta */}
+                    <div className="mt-2.5 space-y-2">
+                      {s.weekBreakdown.map((w, wi) => (
+                        <div key={w.start}>
+                          <div className="flex items-center justify-between text-[10px] mb-1">
+                            <span className={`font-mono ${w.isCurrent ? "font-bold text-foreground" : "text-muted-foreground"}`}>
+                              S{wi + 1}
+                              {w.isCurrent && <span className="ml-1 text-amber-600 dark:text-amber-400">(atual)</span>}
+                            </span>
+                            <span className="font-mono text-muted-foreground">
+                              {fmt(w.weekReal)} <span className="opacity-50">/ {fmt(s.weekMeta)}</span>
+                            </span>
+                          </div>
+                          <Progress
+                            value={Math.min(w.pct, 100)}
+                            className={`h-1.5 ${
+                              w.hit
+                                ? "[&>div]:!bg-emerald-500"
+                                : w.isFuture
+                                  ? "[&>div]:!bg-muted-foreground/20"
+                                  : "[&>div]:!bg-amber-500"
+                            }`}
+                          />
+                          <div className="mt-0.5 text-[9px] font-mono">
+                            {w.hit ? (
+                              <span className="text-emerald-500 font-bold">
+                                Meta batida{s.weekBonus > 0 ? ` — bônus ${fmt(s.weekBonus)}` : ""}
+                              </span>
+                            ) : w.isFuture ? (
+                              <span className="text-muted-foreground/60">Ainda não começou</span>
+                            ) : (
+                              <span className="text-amber-600 dark:text-amber-400">
+                                Faltam {fmt(w.falta)} ({100 - w.pct > 0 ? 100 - w.pct : 0}%)
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
                     {s.totalWeekBonus > 0 && (
                       <div className="mt-2 text-[10px] text-right">
                         <span className="text-muted-foreground uppercase tracking-wider mr-1">Bônus semanal:</span>

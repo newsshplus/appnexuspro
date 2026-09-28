@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { supabase } from "@/integrations/supabase/client";
@@ -234,6 +235,23 @@ const CatalogoPage = () => {
   const [stats, setStats] = useState({ total: 0, inStock: 0, withSale: 0, uniqueBrands: 0, matched: 0, unmatched: 0, tipiTotal: 0, fiscalTotal: 0 });
   const [activeTab, setActiveTab] = useState<"catalogo" | "pdv" | "abandonados" | "historico" | "seo">("catalogo");
 
+  // Deep-link interno: /operacoes?tab=catalogo&sub=pdv abre direto o PDV Assistido
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    const sub = searchParams.get("sub");
+    if (sub && (VALID_SUBS as readonly string[]).includes(sub)) {
+      setActiveTab(sub as typeof activeTab);
+    }
+  }, [searchParams]);
+
+  const handleSubTabChange = (value: string) => {
+    setActiveTab(value as typeof activeTab);
+    const next = new URLSearchParams(searchParams);
+    next.set("sub", value);
+    setSearchParams(next, { replace: true });
+  };
+
   useEffect(() => { loadAll(); }, []);
 
   const loadAll = async () => {
@@ -325,7 +343,7 @@ const CatalogoPage = () => {
       <AnimatedPage>
         <DashboardHeader title="Catálogo & PDV Tools" subtitle="Integrações avançadas e Auditoria SEO Magento" />
 
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full">
+        <Tabs value={activeTab} onValueChange={handleSubTabChange} className="w-full">
           <TabsList className="grid w-full grid-cols-2 sm:grid-cols-5 h-auto">
             <TabsTrigger value="catalogo" className="py-2"><Package className="w-4 h-4 mr-1.5" /> Catálogo</TabsTrigger>
             <TabsTrigger value="pdv" className="py-2"><Send className="w-4 h-4 mr-1.5" /> PDV / Venda</TabsTrigger>

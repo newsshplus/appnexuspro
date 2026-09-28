@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { edgeAuthHeaders, edgeFunctionUrl } from "@/integrations/supabase/config";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CheckCircle2, XCircle, Loader2, RefreshCw, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -98,14 +99,10 @@ export function HealthCheck() {
         const timeoutId = setTimeout(() => controller.abort(), 5000);
 
         const response = await fetch(
-          `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/${fn}`,
+          edgeFunctionUrl(fn),
           {
             method: "POST",
-            headers: {
-              Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
-              apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || "",
-              "Content-Type": "application/json",
-            },
+            headers: edgeAuthHeaders({ "Content-Type": "application/json" }),
             body: JSON.stringify({}),
             signal: controller.signal,
           }
@@ -114,7 +111,17 @@ export function HealthCheck() {
         clearTimeout(timeoutId);
         const duration = Date.now() - start;
 
-        if (response.status === 404) {
+        // Função respondendo 500 com "could not find an appropriate entrypoint"
+        // = código não implantado no self-hosted (não é problema de credencial).
+        const probe = await response.clone().text().catch(() => "");
+        if (/could not find an appropriate entrypoint|InvalidWorkerCreation/i.test(probe)) {
+          newResults.push({
+            name: `Function: ${fn}`,
+            status: "error",
+            message: "Não implantada no self-hosted (sem entrypoint)",
+            duration,
+          });
+        } else if (response.status === 404) {
           newResults.push({
             name: `Function: ${fn}`,
             status: "error",
