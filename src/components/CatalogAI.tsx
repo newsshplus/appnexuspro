@@ -57,6 +57,21 @@ const authHeaders = {
   apikey: SUPABASE_KEY,
 };
 
+async function catalogFetch(input: string, init?: RequestInit): Promise<any> {
+  const resp = await fetch(input, init);
+  if (!resp.ok) {
+    throw new Error(`Edge Function catalog-ai retornou ${resp.status} ${resp.statusText}`);
+  }
+  const contentType = resp.headers.get("content-type") || "";
+  if (!contentType.includes("application/json")) {
+    const text = await resp.text();
+    throw new Error(
+      `Resposta inesperada da Edge Function (${resp.status}, ${contentType || "sem content-type"}): ${text.slice(0, 200).trim()}`
+    );
+  }
+  return resp.json();
+}
+
 export function CatalogAI() {
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -81,11 +96,11 @@ export function CatalogAI() {
   const loadProducts = useCallback(async () => {
     setLoading(true);
     try {
-      const resp = await fetch(
+      const resp = await catalogFetch(
         `${SUPABASE_URL}/functions/v1/catalog-ai?action=list&pageSize=${pageSize}&currentPage=${currentPage}`,
         { headers: authHeaders }
       );
-      const data = await resp.json();
+      const data = resp;
       if (data.success) {
         setProducts((data.items || []).map((p: MagentoProduct) => ({ ...p, aiStatus: "idle" as RowStatus })));
         setTotalProducts(data.total || 0);
@@ -124,11 +139,10 @@ export function CatalogAI() {
   const selectedProducts = useMemo(() => products.filter((p) => selected.has(p.sku)), [products, selected]);
 
   const fetchGenerated = async (sku: string): Promise<{ original: MagentoProduct; generated: GeneratedContent }> => {
-    const resp = await fetch(
+    const data = await catalogFetch(
       `${SUPABASE_URL}/functions/v1/catalog-ai?action=preview&sku=${encodeURIComponent(sku)}`,
       { headers: authHeaders }
     );
-    const data = await resp.json();
     if (!data.success) throw new Error(data.error || "Erro ao gerar conteúdo");
     return { original: data.original, generated: data.generated };
   };
@@ -180,12 +194,11 @@ export function CatalogAI() {
     setBulkRunning(true);
     setBulkProgress({ current: 0, total: toUpdate.length });
     try {
-      const resp = await fetch(`${SUPABASE_URL}/functions/v1/catalog-ai?action=bulk-update`, {
+      const data = await catalogFetch(`${SUPABASE_URL}/functions/v1/catalog-ai?action=bulk-update`, {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({ products: toUpdate.map((p) => ({ sku: p.sku, generated: p.generated })) }),
       });
-      const data = await resp.json();
       if (!data.success) throw new Error(data.error || "Erro no update em lote");
       (data.results || []).forEach((r: { sku: string; success: boolean; error?: string }) => {
         setProducts((prev) => prev.map((p) => (p.sku === r.sku ? { ...p, aiStatus: r.success ? "success" : "error", error: r.error } : p)));
