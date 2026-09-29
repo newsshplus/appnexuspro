@@ -40,12 +40,15 @@ export default function MagentoSeoAuditor() {
     // Load store views on mount
     invokeEdge<any[]>("magento-seo-optimizer", { body: { action: "list-store-views" } })
       .then(res => {
-        if (Array.isArray(res) && res.length > 0) {
-          setStoreViews(res);
-          setSelectedStoreView(res[0].code);
-        }
+        const views = Array.isArray(res) ? res : [];
+        setStoreViews(views);
+        setSelectedStoreView(views[0]?.code || "all");
       })
-      .catch(err => console.error("Erro ao buscar store views", err));
+      .catch(err => {
+        console.error("Erro ao buscar store views", err);
+        setStoreViews([]);
+        setSelectedStoreView("all");
+      });
   }, []);
 
   const handleAudit = async (mode: "random" | "sku") => {
@@ -289,7 +292,7 @@ export default function MagentoSeoAuditor() {
                   <SelectValue placeholder="Selecione a loja..." />
                 </SelectTrigger>
                 <SelectContent>
-                  {storeViews.length === 0 && <SelectItem value="default">Default (Padrão)</SelectItem>}
+                  {storeViews.length === 0 && <SelectItem value="all">Todas as lojas (all)</SelectItem>}
                   {storeViews.map((sv: any) => (
                     <SelectItem key={sv.code} value={sv.code}>{sv.name} ({sv.code})</SelectItem>
                   ))}

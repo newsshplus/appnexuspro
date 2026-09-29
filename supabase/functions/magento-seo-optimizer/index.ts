@@ -44,10 +44,19 @@ Deno.serve(async (req: Request) => {
 
     // ACTION 1: LIST STORE VIEWS
     if (action === "list-store-views") {
-      const res = await fetch(`${magentoUrl}/rest/V1/store/storeViews`, { headers: mHeaders });
-      if (!res.ok) throw new Error("Falha ao buscar store views do Magento");
-      const data = await res.json();
-      return new Response(JSON.stringify(data), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      const configuredCode = settings?.find((s: any) => s.key === "magento_store_view_code")?.value?.trim();
+      const fallback = [{ id: 0, code: configuredCode || "all", name: configuredCode ? `Store View: ${configuredCode}` : "Todas as lojas (all)", is_active: true, store_group_id: 0, website_id: 0 }];
+
+      try {
+        const res = await fetch(`${magentoUrl}/rest/V1/store/storeViews`, { headers: mHeaders });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const views = Array.isArray(data) && data.length > 0 ? data : fallback;
+        return new Response(JSON.stringify(views), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      } catch (e) {
+        console.error("storeViews indisponivel, usando fallback:", e);
+        return new Response(JSON.stringify(fallback), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
     }
 
     // ACTION 2: UPDATE PRODUCT SEO
