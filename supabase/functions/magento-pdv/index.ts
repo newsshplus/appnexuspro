@@ -105,11 +105,24 @@ async function createCheckoutLink(body: any) {
   const totalsResp = await fetch(`${url}/V1/guest-carts/${maskedId}/totals`, { headers });
   const totals = totalsResp.ok ? await totalsResp.json() : { grand_total: 0 };
 
-  // 4. Gerar link de checkout do Magento (guest cart)
+  // 4. Adicionar comentário com identificação do vendedor no quote (Magento 2)
+  if (seller_id) {
+    try {
+      await fetch(`${url}/V1/guest-carts/${maskedId}/comments`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ comment: `Vendedor NEXUS: ${seller_id}` }),
+      });
+    } catch (_) {
+      // Comentário é opcional, ignora erro
+    }
+  }
+
+  // 5. Gerar link de checkout do Magento (guest cart)
   const baseUrl = cfg.magento_url.trim().replace(/\/+$/, "");
   const checkoutUrl = `${baseUrl}/checkout/?guestQuoteId=${maskedId}`;
 
-  // 5. Salvar PDV order local (se tabela existir)
+  // 6. Salvar PDV order local (se tabela existir)
   try {
     await sb.from("pdv_orders").insert({
       organization_id: body.organization_id || null,
@@ -299,7 +312,68 @@ async function riskScore(body: any) {
 }
 
 // ──────────────────────────────────────────────────────────────
-// 5. HISTÓRICO DO CLIENTE + UPSELL (RELATED PRODUCTS)
+// 6. BUSCA DE CLIENTE POR EMAIL NO MAGENTO 2
+// ──────────────────────────────────────────────────────────────
+async function searchCustomerByEmail(body: any) {
+  const { email } = body;
+  if (!email) throw new Error("E-mail obrigatório");
+
+  const cfg = await getConfig();
+  const { url, headers } = await getMagentoAuth(cfg);
+
+  // Buscar cliente por email na API do Magento
+  const searchUrl = `${url}/V1/customers/search?searchCriteria[filterGroups][0][filters][0][field]=email&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(email)}&searchCriteria[pageSize]=1`;
+  
+  const res = await fetch(searchUrl, { headers });
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(`Erro ao buscar cliente: ${err}`);
+  }
+
+  const data = await res.json();
+  const customer = data.items?.[0] || null;
+  
+  if (!customer) {
+    return { ok: true, found: false, customer: null };
+  }
+
+  // Buscar endereços do cliente
+  const addresses = customer.addresses || [];
+  const defaultBilling = addresses.find((a: any) => a.default_billing) || addresses[0];
+  const defaultShipping = addresses.find((a: any) => a.default_shipping) || addresses[0];
+
+  return {
+    ok: true,
+    found: true,
+    customer: {
+      id: customer.entity_id,
+      email: customer.email,
+      firstname: customer.firstname,
+      lastname: customer.lastname,
+      telephone: defaultBilling?.telephone || defaultShipping?.telephone || "",
+      billing_address: defaultBilling ? {
+        firstname: defaultBilling.firstname,
+        lastname: defaultBilling.lastname,
+        street: defaultBilling.street,
+        city: defaultBilling.city,
+        region: defaultBilling.region,
+        postcode: defaultBilling.postcode,
+        country_id: defaultBilling.country_id,
+        telephone: defaultBilling.telephone,
+      } : null,
+      shipping_address: defaultShipping ? {
+        firstname: defaultShipping.firstname,
+        lastname: defaultShipping.lastname,
+        street: defaultShipping.street,
+        city: defaultShipping.city,
+        region: defaultShipping.region,
+        postcode: defaultShipping.postcode,
+        country_id: defaultShipping.country_id,
+        telephone: defaultShipping.telephone,
+      } : null,
+    }
+  };
+}
 // ──────────────────────────────────────────────────────────────
 async function customerHistory(body: any) {
   const { customer_email, customer_id } = body;
@@ -406,6 +480,8 @@ serve(async (req) => {
         return new Response(JSON.stringify(await customerHistory(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       case "related_products":
         return new Response(JSON.stringify(await relatedProducts(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      case "search_customer_by_email":
+        return new Response(JSON.stringify(await searchCustomerByEmail(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       default:
         return new Response(JSON.stringify({ error: `Ação desconhecida: ${action}` }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }

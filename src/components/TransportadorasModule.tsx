@@ -398,6 +398,7 @@ const TransportadorasModule = () => {
           vendedor: s.vendedora || "",
           canal: s.categoria || "",
           tipo_frete: s.tipo_frete || "",
+          auditado: false,
         };
       });
 

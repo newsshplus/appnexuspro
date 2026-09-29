@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Search, ShoppingCart, Plus, Minus, Trash2, Send, CheckCircle, ShieldAlert, Calculator, TrendingUp, MessageCircle, Barcode, AlertTriangle, Truck, DollarSign, Tag } from "lucide-react";
+import { Search, ShoppingCart, Plus, Minus, Trash2, Send, CheckCircle, ShieldAlert, Calculator, TrendingUp, MessageCircle, Barcode, AlertTriangle, Truck, DollarSign, Tag, UserCheck, Loader2, ExternalLink } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -104,10 +104,41 @@ export function PDVTab({
   const [discountAuthorized, setDiscountAuthorized] = useState(false);
   const [globalShipping, setGlobalShipping] = useState<string>("");
   const [shippingMethod, setShippingMethod] = useState<string>("correios");
+  // Customer search state
+  const [loadingCustomerSearch, setLoadingCustomerSearch] = useState(false);
+  const [customerFound, setCustomerFound] = useState(false);
 
   useEffect(() => {
     setDiscountAuthorized(false);
   }, [cart]);
+
+  // Buscar cliente no Magento 2 por e-mail
+  const searchCustomerByEmail = async (email: string) => {
+    if (!email.trim()) return;
+    setLoadingCustomerSearch(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("magento-pdv", {
+        body: { action: "search_customer_by_email", email },
+      });
+      if (error || data?.error) throw new Error(data?.error || error?.message);
+      
+      if (data.found && data.customer) {
+        const c = data.customer;
+        setCustomerName(`${c.firstname} ${c.lastname}`.trim());
+        if (!customerEmail && c.email) setCustomerEmail(c.email);
+        if (!customerPhone && c.telephone) setCustomerPhone(c.telephone);
+        setCustomerFound(true);
+        toast({ title: "Cliente encontrado", description: "Dados preenchidos automaticamente do Magento 2." });
+      } else {
+        setCustomerFound(false);
+        toast({ title: "Cliente não encontrado", description: "E-mail não cadastrado no Magento 2. O cliente pode se cadastrar via link rápido.", variant: "destructive" });
+      }
+    } catch (e: any) {
+      toast({ title: "Erro na busca", description: e.message, variant: "destructive" });
+    } finally {
+      setLoadingCustomerSearch(false);
+    }
+  };
 
   const calcMargin = (sale: number, cost: number, discountPct: number) => {
     const eff = sale * (1 - discountPct / 100);
@@ -441,7 +472,30 @@ export function PDVTab({
               <div className="space-y-2">
                 <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Cliente</p>
                 <Input placeholder="Nome" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="h-8 text-xs" />
-                <Input placeholder="E-mail" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} className="h-8 text-xs" />
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="E-mail"
+                    value={customerEmail}
+                    onChange={(e) => { setCustomerEmail(e.target.value); setCustomerFound(false); }}
+                    className="h-8 text-xs flex-1"
+                    onKeyDown={(e) => e.key === 'Enter' && !loadingCustomerSearch && searchCustomerByEmail(e.currentTarget.value)}
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => searchCustomerByEmail(customerEmail)}
+                    disabled={loadingCustomerSearch || !customerEmail.trim()}
+                    className="h-8 shrink-0"
+                    title="Buscar cliente no Magento 2"
+                  >
+                    {loadingCustomerSearch ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserCheck className="w-4 h-4" />}
+                  </Button>
+                </div>
+                {customerFound && (
+                  <p className="text-[10px] text-emerald-600 flex items-center gap-1">
+                    <UserCheck className="w-3 h-3" /> Cliente encontrado no Magento 2 — dados preenchidos automaticamente
+                  </p>
+                )}
                 <Input placeholder="WhatsApp" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} className="h-8 text-xs" />
               </div>
 

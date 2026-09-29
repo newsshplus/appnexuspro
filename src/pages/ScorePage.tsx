@@ -1367,7 +1367,7 @@ const ScorePage = () => {
 
       const uniqueUploadedUrls = Array.from(new Set(uploadedUrls));
 
-      const { data, error } = await invokeEdge<{ analysis: string; error?: string }>("analyze-credit-score", {
+      const response = await invokeEdge<{ analysis: string; error?: string }>("analyze-credit-score", {
         body: {
           document_type: docType,
           document_number: docNumber.replace(/\D/g, ""),
@@ -1388,9 +1388,9 @@ const ScorePage = () => {
 
 
       let currentAnalysis = "Análise não disponível";
-      if (error) {
+      if (response?.error) {
         // Se der erro de créditos ou similar na Groq, mostramos a mensagem amigável da imagem
-        const errorMsg = error?.message || "";
+        const errorMsg = response.error || "";
         
         if (errorMsg.includes("credit") || errorMsg.includes("limit") || errorMsg.includes("insufficient")) {
           if (isAdmin) {
@@ -1399,10 +1399,10 @@ const ScorePage = () => {
             currentAnalysis = "### ⚠️ Serviço de IA temporariamente indisponível\n\nO sistema de inteligência artificial está sem créditos no momento. Por favor, entre em contato com o administrador para recarregar os créditos de IA.\n\nEnquanto isso, os dados básicos do score e do solicitante permanecem disponíveis acima para análise manual.";
           }
         } else {
-          throw error;
+          throw new Error(errorMsg);
         }
       } else {
-        currentAnalysis = data?.analysis || "Análise não disponível";
+        currentAnalysis = response?.analysis || "Análise não disponível";
       }
       
       setAiAnalysis(currentAnalysis);

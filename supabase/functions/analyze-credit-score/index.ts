@@ -9,6 +9,31 @@ const DEFAULT_MODEL = "google/gemini-3-flash-preview";
 const LOVABLE_GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
 const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY")!;
 
+// Token limits per model (approximate)
+const MODEL_TOKEN_LIMITS: Record<string, number> = {
+  "google/gemini-3-flash-preview": 1000000,
+  "google/gemini-1.5-flash": 1000000,
+  "openai/gpt-oss-120b": 128000,
+  "llama-3.1-8b-instant": 131072,
+  "gemma2-9b-it": 8192,
+  "meta-llama/llama-4-scout-17b-16e-instruct": 131072,
+  "meta-llama/llama-4-maverick-17b-128e-instruct": 131072,
+};
+
+function estimateTokens(text: string): number {
+  // Rough estimation: 1 token ≈ 4 characters for Portuguese
+  return Math.ceil(text.length / 4);
+}
+
+function truncateToTokenLimit(text: string, maxTokens: number): string {
+  const estimatedTokens = estimateTokens(text);
+  if (estimatedTokens <= maxTokens) return text;
+  // Truncate proportionally
+  const ratio = maxTokens / estimatedTokens;
+  const newLength = Math.floor(text.length * ratio * 0.9); // 90% safety margin
+  return text.slice(0, newLength) + "\n\n[...TRUNCADO POR LIMITE DE TOKENS...]";
+}
+
 const GROQ_VISION_MODELS = new Set([
   "meta-llama/llama-4-scout-17b-16e-instruct",
   "meta-llama/llama-4-maverick-17b-128e-instruct",
@@ -44,7 +69,8 @@ async function executeLLMTask(
 ) {
   const groqKey = systemSettings?.groq_api_key;
   
-  // 1. Busca modelos da categoria no registro (prioriza ativos e depois gratuitos)
+  // Determine which model will be used first to get token limit
+  let modelToUse = DEFAULT_MODEL;
   const { data: registryModels } = await sb
     .from('ai_model_registry')
     .select('*')
@@ -54,13 +80,22 @@ async function executeLLMTask(
 
   const modelsToTry = registryModels || [];
   
-  // Adiciona o modelo selecionado pelo cliente no topo se for Groq
   if (clientModel?.startsWith("groq/") && groqKey) {
     const mId = clientModel.replace("groq/", "");
     if (!modelsToTry.find((m: any) => m.model_id === mId)) {
       modelsToTry.unshift({ model_id: mId, provider: 'groq' });
     }
   }
+  
+  if (modelsToTry.length > 0) {
+    modelToUse = modelsToTry[0].model_id;
+  } else if (!LOVABLE_API_KEY && groqKey) {
+    modelToUse = (clientModel?.startsWith("groq/") ? clientModel.replace("groq/", "") : DEFAULT_SCORE_MODEL);
+  }
+  
+  const maxTokensForModel = MODEL_TOKEN_LIMITS[modelToUse] || 8000;
+  // Reserve tokens for system prompt + response, use 80% of limit for prompt
+  const maxPromptTokens = Math.floor(maxTokensForModel * 0.7);
 
   for (const modelConfig of modelsToTry) {
     try {
@@ -79,7 +114,7 @@ async function executeLLMTask(
         body: JSON.stringify({
           model: modelConfig.model_id,
           messages,
-          max_tokens: 5000,
+          max_tokens: Math.min(5000, Math.floor(MODEL_TOKEN_LIMITS[modelConfig.model_id] * 0.2 || 5000)),
         }),
       });
 
@@ -96,13 +131,15 @@ async function executeLLMTask(
 
   // Final Fallback: usa Groq se não houver chave Lovable configurada
   if (!LOVABLE_API_KEY && groqKey) {
+    const fallbackModel = (clientModel?.startsWith("groq/") ? clientModel.replace("groq/", "") : DEFAULT_SCORE_MODEL);
+    const fallbackMaxTokens = Math.min(5000, Math.floor(MODEL_TOKEN_LIMITS[fallbackModel] * 0.2 || 5000));
     return fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { "Authorization": `Bearer ${groqKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: (clientModel?.startsWith("groq/") ? clientModel.replace("groq/", "") : "llama-3.3-70b-versatile"),
+        model: fallbackModel,
         messages,
-        max_tokens: 5000,
+        max_tokens: fallbackMaxTokens,
       }),
     });
   }
@@ -330,41 +367,48 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data, null, 2) : "Nenhuma informaç�
  
  ## INSTRUÇÕES DE ANÁLISE (OBRIGATÓRIAS - NÃO SEJA GENÉRICO)
  
-  ### PASSO 1 — EXTRAÇÃO E CORRELAÇÃO DE DADOS REAIS
-  - Liste os dados REAIS encontrados nos DOCUMENTOS ANEXADOS (Uploads), no Dossiê Profundo e no Reclame Aqui.
-  - **FOCO NOS UPLOADS**: Se houver extratos, balanços ou relatórios de bureaus (Serasa), extraia os números exatos e datas. Use esses dados para validar a veracidade das informações cadastrais.
-  - **PONTO CRÍTICO**: Analise especificamente as reclamações sobre "Vendas ao crédito para terceiros com problemas internos". Se houver reclamações desse tipo, identifique como isso afeta a confiabilidade do solicitante.
-  - Liste os vazamentos em fóruns ou redes sociais, descreva o impacto específico para esta empresa.
-  - Se a empresa não tem presença digital, analise isso como um risco de "empresa fantasma" ou "recém-criada".
+ ### PASSO 1 — EXTRAÇÃO E CORRELAÇÃO DE DADOS REAIS
+ - Liste os dados REAIS encontrados nos DOCUMENTOS ANEXADOS (Uploads), no Dossiê Profundo e no Reclame Aqui.
+ - **FOCO NOS UPLOADS**: Se houver extratos, balanços ou relatórios de bureaus (Serasa), extraia os números exatos e datas. Use esses dados para validar a veracidade das informações cadastrais.
+ - **PONTO CRÍTICO**: Analise especificamente as reclamações sobre "Vendas ao crédito para terceiros com problemas internos". Se houver reclamações desse tipo, identifique como isso afeta a confiabilidade do solicitante.
+ - Liste os vazamentos em fóruns ou redes sociais, descreva o impacto específico para esta empresa.
+ - Se a empresa não tem presença digital, analise isso como um risco de "empresa fantasma" ou "recém-criada".
 
-### PASSO 2 — ANÁLISE PREDITIVA CUSTOMIZADA
-1. Classifique o risco de forma precisa: **BAIXO**, **MÉDIO**, **ALTO** ou **CRÍTICO**.
-2. Proponha cenários que contenham números ou situações específicas da empresa:
-   - **Melhor Caso**: Projeção otimista baseada na saúde atual.
-   - **Pior Caso**: Projeção pessimista considerando as fragilidades (ex: os vazamentos encontrados).
-   - **Caso Base**: O caminho mais provável.
+ ### PASSO 2 — ANÁLISE PREDITIVA CUSTOMIZADA
+ 1. Classifique o risco de forma precisa: **BAIXO**, **MÉDIO**, **ALTO** ou **CRÍTICO**.
+ 2. Proponha cenários que contenham números ou situações específicas da empresa:
+    - **Melhor Caso**: Projeção otimista baseada na saúde atual.
+    - **Pior Caso**: Projeção pessimista considerando as fragilidades (ex: os vazamentos encontrados).
+    - **Caso Base**: O caminho mais provável.
 
-### PASSO 3 — OUTPUT ESTRUTURADO EM MARKDOWN
-A resposta deve seguir EXATAMENTE esta estrutura em Markdown, sendo altamente específica para esta empresa:
+ ### PASSO 3 — OUTPUT ESTRUTURADO EM MARKDOWN
+ A resposta deve seguir EXATAMENTE esta estrutura em Markdown, sendo altamente específica para esta empresa:
 
-### Pontos Chave da Análise
-(Insights acionáveis sobre os dados principais)
+ ### Pontos Chave da Análise
+ (Insights acionáveis sobre os dados principais)
 
-### Riscos e Oportunidades
-(O que ameaça a operação e o que a favorece)
+ ### Riscos e Oportunidades
+ (O que ameaça a operação e o que a favorece)
 
-### Geração de Cenários
-(Detalhar Melhor, Pior e Base com dados reais)
+ ### Geração de Cenários
+ (Detalhar Melhor, Pior e Base com dados reais)
 
-### Recomendações Estratégicas
-(Ações concretas para mitigar riscos ou otimizar a aprovação)
+ ### Recomendações Estratégicas
+ (Ações concretas para mitigar riscos ou otimizar a aprovação)
 
-### Conclusão Geral
-(Resumo conciso com veredito: ✅ APROVADO, ⚠️ APROVADO COM RESSALVAS ou ❌ REPROVADO)`;
+ ### Conclusão Geral
+ (Resumo conciso com veredito: ✅ APROVADO, ⚠️ APROVADO COM RESSALVAS ou ❌ REPROVADO)`;
 
+    // Determine model for token limit
+    let modelForTokens = DEFAULT_MODEL;
+    if (clientModel?.startsWith("groq/") && s.groq_api_key) {
+      modelForTokens = clientModel.replace("groq/", "");
+    }
+    const maxPromptTokens = Math.floor((MODEL_TOKEN_LIMITS[modelForTokens] || 8000) * 0.7);
+    const finalPromptText = truncateToTokenLimit(promptText, maxPromptTokens);
 
     // Build multimodal content array
-    const userContent: any[] = [{ type: "text", text: promptText }];
+    const userContent: any[] = [{ type: "text", text: finalPromptText }];
 
     // Add images for multimodal analysis (limiting to max 5 images to avoid API errors)
     if (images && Array.isArray(images) && images.length > 0) {
@@ -383,7 +427,7 @@ A resposta deve seguir EXATAMENTE esta estrutura em Markdown, sendo altamente es
 
     const messages = [
       { role: "system", content: systemPrompt },
-      { role: "user", content: hasVisualAttachments && userContent.length > 1 ? userContent : promptText },
+      { role: "user", content: hasVisualAttachments && userContent.length > 1 ? userContent : finalPromptText },
     ];
 
 
