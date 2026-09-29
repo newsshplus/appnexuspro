@@ -102,7 +102,7 @@ async function executeLLMTask(
     .eq('is_active', true)
     .order('is_free', { ascending: false });
 
-  const modelsToTry = registryModels || [];
+  const modelsToTry: { model_id: string; provider: string; [key: string]: any }[] = registryModels || [];
   
   const preferredModel = clientModel || s.content_ai_model || s.ai_model || "";
   if (preferredModel.startsWith("groq/") && s.groq_api_key) {

@@ -165,7 +165,7 @@ async function extractSpecs(raw: string, ourPrice = 0, cfg: AiCfg): Promise<Prod
       avoid: Array.isArray(p.avoid) ? p.avoid.map((s: any) => String(s)).slice(0, 12) : [],
       numeric_specs: numeric,
       capacity_kg: typeof p.capacity_kg === "number" ? p.capacity_kg : fallback.capacity_kg,
-      dim_cm: Array.isArray(p.dim_cm) && p.dim_cm.length ? p.dim_cm.map((n: any) => Number(n)).filter((n) => n > 0) : fallback.dim_cm,
+      dim_cm: Array.isArray(p.dim_cm) && p.dim_cm.length ? p.dim_cm.map((n: any) => Number(n)).filter((n: any) => n > 0) : fallback.dim_cm,
       shelves: typeof p.shelves === "number" ? p.shelves : fallback.shelves,
       material: p.material ? String(p.material) : undefined,
     });
