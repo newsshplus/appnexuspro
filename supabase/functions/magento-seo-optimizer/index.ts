@@ -105,8 +105,8 @@ Deno.serve(async (req: Request) => {
 
     // ACTION 3: AUDIT RANDOM OR BY SKU
     if (action === "random-audit" || action === "sku-audit") {
-      let items = [];
-      
+      let items: any[] = [];
+
       if (action === "random-audit") {
         // Random page between 1 and 20, pageSize 25
         const page = Math.floor(Math.random() * 20) + 1;
@@ -116,15 +116,19 @@ Deno.serve(async (req: Request) => {
           items = data.items || [];
         }
       } else {
-        // Specific SKUs (até 25 por lote)
-        const skus = (body.skus || []).slice(0, 25).map((s: string) => s.trim()).filter(Boolean).join(',');
-        if (!skus) throw new Error("Nenhum SKU válido fornecido");
-        
-        const res = await fetch(`${magentoUrl}/rest/V1/products?searchCriteria[filterGroups][0][filters][0][field]=sku&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(skus)}&searchCriteria[filterGroups][0][filters][0][conditionType]=in`, { headers: mHeaders });
-        if (res.ok) {
-          const data = await res.json();
-          items = data.items || [];
-        }
+        // Specific SKUs (até 25 por lote) — busca direta por SKU (não depende de filterGroups)
+        const skus = (body.skus || []).slice(0, 25).map((s: string) => String(s).trim()).filter(Boolean);
+        if (skus.length === 0) throw new Error("Nenhum SKU válido fornecido");
+
+        const results = await Promise.all(skus.map(async (sku: string) => {
+          const res = await fetch(`${magentoUrl}/rest/V1/products/${encodeURIComponent(sku)}`, { headers: mHeaders });
+          if (!res.ok) {
+            console.error(`[seo] SKU ${sku} -> HTTP ${res.status}`);
+            return null;
+          }
+          return await res.json();
+        }));
+        items = results.filter(Boolean);
       }
 
       if (items.length === 0) {
