@@ -639,7 +639,7 @@ const TransportadorasModule = () => {
   const parseSheetDate = (dateStr: string): string | null => {
     if (!dateStr) return null;
     if (/^\d{4}-\d{2}-\d{2}/.test(dateStr)) return dateStr.substring(0, 10);
-    const parts = dateStr.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    const parts = dateStr.match(/(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
     if (parts) return `${parts[3]}-${parts[2].padStart(2, "0")}-${parts[1].padStart(2, "0")}`;
     return null;
   };

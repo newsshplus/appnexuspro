@@ -7,11 +7,11 @@ const corsHeaders = {
 
 function extractJson(raw: string): unknown {
   let cleaned = raw.replace(/```json\s*/gi, "").replace(/```\s*/g, "").trim();
-  const jsonStart = cleaned.search(/[\{\[]/);
+  const jsonStart = cleaned.search(/[{[]/);
   if (jsonStart === -1) throw new Error("No JSON found");
   const startChar = cleaned[jsonStart];
   const endChar = startChar === "[" ? "]" : "}";
-  let jsonEnd = cleaned.lastIndexOf(endChar);
+  const jsonEnd = cleaned.lastIndexOf(endChar);
   if (jsonEnd === -1 || jsonEnd <= jsonStart) {
     cleaned = cleaned.substring(jsonStart);
     const ob = (cleaned.match(/{/g) || []).length;

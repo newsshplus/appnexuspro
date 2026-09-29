@@ -33,7 +33,7 @@ const normalize = (v: string) =>
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/<[^>]+>/g, " ")
-    .replace(/[^a-z0-9,\.x\/\s-]/g, " ")
+    .replace(/[^a-z0-9,.x/\s-]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 
@@ -405,7 +405,7 @@ async function searchShopping(query: string) {
       name: r.source || r.seller || "Concorrente",
       price: typeof r.extracted_price === "number"
         ? r.extracted_price
-        : Number(String(r.price || "").replace(/[^\d,\.]/g, "").replace(/\./g, "").replace(",", ".")) || 0,
+        : Number(String(r.price || "").replace(/[^\d,.]/g, "").replace(/\./g, "").replace(",", ".")) || 0,
       url: r.link || r.product_link || r.merchant?.link || "",
       title: r.title || "",
       snippet: r.snippet || r.description || "",

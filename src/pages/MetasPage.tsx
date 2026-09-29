@@ -668,7 +668,7 @@ const MetasPage = () => {
   const rankingDateToStr = format(endOfMonth(new Date(selectedYear, selectedMonth - 1)), "yyyy-MM-dd");
 
   const rankingVendasFiltered = useMemo(() => {
-    let result = allSalesData.filter((d) => {
+    const result = allSalesData.filter((d) => {
       const date = d.data_pedido?.substring(0, 10);
       if (!date || date < rankingDateFromStr || date > rankingDateToStr) return false;
       if (d.categoria === "Interna") return false;

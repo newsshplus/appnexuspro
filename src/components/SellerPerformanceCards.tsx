@@ -37,7 +37,7 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
 
   const getBizDays = (start: Date, end: Date) => {
     let count = 0;
-    let cur = new Date(start);
+    const cur = new Date(start);
     while (cur <= end) {
       const d = cur.getDay();
       if (d !== 0 && d !== 6) count++;

@@ -29,7 +29,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verificar secrets de deploy
+        id: check
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          if [ -z "${DEPLOY_SSH_KEY:-}" ] || [ -z "${DEPLOY_KNOWN_HOSTS:-}" ] || [ -z "${DEPLOY_HOST:-}" ]; then
+            echo "::warning::Secrets ausentes (DEPLOY_SSH_KEY / DEPLOY_KNOWN_HOSTS / DEPLOY_HOST). Deploy automatico desativado; publique as Edge Functions por SSH manual."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Configurar SSH
+        if: steps.check.outputs.skip != 'true'
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
@@ -43,17 +58,15 @@ jobs:
           chmod 600 ~/.ssh/known_hosts
 
       - name: Conferir conectividade
+        if: steps.check.outputs.skip != 'true'
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
           set -euo pipefail
-          if [ -z "${DEPLOY_HOST:-}" ]; then
-            echo "::error::secret DEPLOY_HOST não configurado — deploy ignorado"
-            exit 1
-          fi
           ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_HOST" 'echo SSH OK'
 
       - name: Publicar funções
+        if: steps.check.outputs.skip != 'true'
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/supabase' }}

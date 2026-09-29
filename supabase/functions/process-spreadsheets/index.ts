@@ -97,9 +97,9 @@ serve(async (req) => {
       if (v instanceof Date && !isNaN(v.getTime())) return v.toISOString().slice(0, 10)
       const s = String(v).trim()
       if (/%/.test(s)) return null
-      const dmy = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/)
+      const dmy = s.match(/^(\d{1,2})[/-.](\d{1,2})[/-.](\d{2,4})/)
       if (dmy) {
-        let [, d, m, y] = dmy
+        const [, d, m, y] = dmy
         let yr = parseInt(y); if (yr < 100) yr += 2000
         const dd = parseInt(d), mm = parseInt(m)
         if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null

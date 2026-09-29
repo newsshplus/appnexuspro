@@ -130,7 +130,7 @@ serve(async (req) => {
     // 2) Análise de crédito qualitativa via IA — SEM inventar números financeiros
     //    A IA apenas devolve pontos positivos/atenção baseados no que foi informado.
     //    Score, faturamento, ativos etc. NÃO são gerados pela IA.
-    let credit_assessment: {
+    const credit_assessment: {
       score: number | null;
       positive_points: string[];
       attention_points: string[];

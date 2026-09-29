@@ -171,7 +171,7 @@ Analise se o NCM atual está correto. Se existir um NCM alternativo com menor IP
       { role: "user", content: `${userPrompt}\n\nResponda SOMENTE com o objeto JSON final, sem raciocínio, sem tags <think>, sem markdown.` },
     ];
 
-    let response = await executeLLMTask(sb, 'deep_reasoning', messages);
+    const response = await executeLLMTask(sb, 'deep_reasoning', messages);
 
 
 

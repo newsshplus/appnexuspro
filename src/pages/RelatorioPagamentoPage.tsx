@@ -178,7 +178,7 @@ const RelatorioPagamentoPage = () => {
   // Log every time user loads/changes the report period
   useEffect(() => {
     logAction("page_access", `Consultou Pagamento — ${MONTHS[selectedMonth]}/${selectedYear}`, "/pagamento");
-  }, [selectedMonth, selectedYear, logAction]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedMonth, selectedYear, logAction]);  
 
   const dateFrom = useMemo(() => format(new Date(selectedYear, selectedMonth, 1), "yyyy-MM-dd"), [selectedYear, selectedMonth]);
   const dateTo = useMemo(() => format(endOfMonth(new Date(selectedYear, selectedMonth, 1)), "yyyy-MM-dd"), [selectedYear, selectedMonth]);

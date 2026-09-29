@@ -215,7 +215,7 @@ serve(async (req) => {
 
     const results: Array<{ step: string; label: string; ok: boolean; data?: unknown; error?: string }> = [];
     let cycleCompleted = false;
-    let cursor = normalizeStep(await getSetting(supabase, "system_auto_sync_cursor"));
+    const cursor = normalizeStep(await getSetting(supabase, "system_auto_sync_cursor"));
 
     if (syncAll) {
       // Kick off the heavy sync as a background task so we don't hit the 150s idle timeout.

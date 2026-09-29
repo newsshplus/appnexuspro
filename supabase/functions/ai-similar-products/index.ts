@@ -25,7 +25,7 @@ async function loadSystemSettings(supabase: any) {
 
 function extractJson(raw: string): any {
   let cleaned = raw.replace(/```json\s*/gi, "").replace(/```\s*/g, "").trim();
-  const jsonStart = cleaned.search(/[\{\[]/);
+  const jsonStart = cleaned.search(/[{[]/);
   if (jsonStart === -1) throw new Error("No JSON found in response");
   cleaned = cleaned.substring(jsonStart);
   const jsonEnd = cleaned.lastIndexOf(cleaned[0] === "{" ? "}" : "]");
@@ -94,9 +94,9 @@ serve(async (req) => {
       "characteristics": ["Specs"]
     }`;
 
-    let apiUrl = "https://ai.gateway.lovable.dev/v1/chat/completions";
-    let apiKey = LOVABLE_API_KEY;
-    let model = DEFAULT_GATEWAY_MODEL; // Force default reliable model
+    const apiUrl = "https://ai.gateway.lovable.dev/v1/chat/completions";
+    const apiKey = LOVABLE_API_KEY;
+    const model = DEFAULT_GATEWAY_MODEL; // Force default reliable model
 
     const aiResp = await fetch(apiUrl, {
       method: "POST",

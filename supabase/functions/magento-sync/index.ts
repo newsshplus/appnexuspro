@@ -221,7 +221,10 @@ serve(async (req) => {
     // Process Quotes
     await runPool(quotes || [], 6, async (quote: any) => {
       {
-        let phone = '', customerId = quote.customer_id || null, customerEmail = quote.customer_email, customerName = `${quote.customer_firstname || ''} ${quote.customer_lastname || ''}`.trim();
+        const customerId = quote.customer_id || null;
+        let customerEmail = quote.customer_email;
+        let customerName = `${quote.customer_firstname || ''} ${quote.customer_lastname || ''}`.trim();
+        let phone = '';
         
         // Skip quotes with no customer email as per user request
         if (!customerEmail && !customerId) {
@@ -255,7 +258,7 @@ serve(async (req) => {
           return;
         }
         const isReturning = await checkIsReturning(customerEmail, customerId?.toString())
-        let assignedSellerId = (sellers && sellers.length > 0) ? sellers[Math.floor(Math.random() * sellers.length)].user_id : null;
+        const assignedSellerId = (sellers && sellers.length > 0) ? sellers[Math.floor(Math.random() * sellers.length)].user_id : null;
 
         const cartData = {
           magento_quote_id: quote.id.toString(),
@@ -293,13 +296,13 @@ serve(async (req) => {
         if (isComplete) return;
 
 
-        let phone = order.billing_address?.telephone || order.shipping_address?.telephone || '';
-        let customerName = `${order.customer_firstname || order.billing_address?.firstname || ''} ${order.customer_lastname || order.billing_address?.lastname || ''}`.trim();
-        let customerEmail = order.customer_email || order.billing_address?.email;
+        const phone = order.billing_address?.telephone || order.shipping_address?.telephone || '';
+        const customerName = `${order.customer_firstname || order.billing_address?.firstname || ''} ${order.customer_lastname || order.billing_address?.lastname || ''}`.trim();
+        const customerEmail = order.customer_email || order.billing_address?.email;
 
         if (!customerEmail && !phone) return;
         const isReturning = await checkIsReturning(customerEmail, order.customer_id?.toString())
-        let assignedSellerId = (sellers && sellers.length > 0) ? sellers[Math.floor(Math.random() * sellers.length)].user_id : null;
+        const assignedSellerId = (sellers && sellers.length > 0) ? sellers[Math.floor(Math.random() * sellers.length)].user_id : null;
 
         const orderData = {
           magento_quote_id: `ord-${order.increment_id || order.entity_id}`,

@@ -64,7 +64,7 @@ function calcCNPJScore(data: any, deepScanData?: any, includeReclameAqui?: boole
 
   // Score base neutro
   let score = 500;
-  let maxPossibleBoost = 500; // Pontos extras possíveis além da base
+  const maxPossibleBoost = 500; // Pontos extras possíveis além da base
   let currentBoost = 0;
   
   // 1. Situação Cadastral (Fator Crítico)

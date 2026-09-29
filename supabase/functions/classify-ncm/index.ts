@@ -50,7 +50,7 @@ const corsHeaders = {
 function extractJson(raw: string): unknown {
   let cleaned = raw.replace(/```json\s*/gi, "").replace(/```\s*/g, "").trim();
 
-  const start = cleaned.search(/[\{\[]/);
+  const start = cleaned.search(/[{[]/);
   const startChar = start !== -1 ? cleaned[start] : null;
   const endChar = startChar === "[" ? "]" : "}";
   const end = cleaned.lastIndexOf(endChar);

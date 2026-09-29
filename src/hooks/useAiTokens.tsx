@@ -66,7 +66,7 @@ export function useAiTokens() {
     if (!currentUser) return false;
 
     let isAdmin = false;
-    let settings: Record<string, string> = {};
+    const settings: Record<string, string> = {};
 
     // Fallback seguro usando Timeout na requisição para não travar a aplicação
     try {

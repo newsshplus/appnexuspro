@@ -456,7 +456,7 @@ export function rowsToCsv(rows: Array<Array<string | number | boolean | null>>):
 }
 
 export type AmbiguousDateFormat = "DMY" | "MDY";
-export const FLEX_DATE_RE = /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/;
+export const FLEX_DATE_RE = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/;
 
 export function detectAmbiguousDateFormat(rows: Array<{ data?: string }>): AmbiguousDateFormat {
   let dmyVotes = 0, mdyVotes = 0;

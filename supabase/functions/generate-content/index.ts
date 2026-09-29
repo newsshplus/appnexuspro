@@ -12,7 +12,7 @@ const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY")!;
 
 function extractJson(raw: string): unknown {
   let cleaned = raw.replace(/```json\s*/gi, "").replace(/```\s*/g, "").trim();
-  const jsonStart = cleaned.search(/[\{\[]/);
+  const jsonStart = cleaned.search(/[{[]/);
   if (jsonStart === -1) throw new Error("No JSON found in response");
   const startChar = cleaned[jsonStart];
   const endChar = startChar === "[" ? "]" : "}";

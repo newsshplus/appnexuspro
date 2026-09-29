@@ -269,7 +269,7 @@ serve(async (req) => {
     }
     console.log(`Inventory persisted: ${inventoryRows.length} SKUs em lotes de ${CHUNK}`);
 
-    let sourceItemsApplied = 0;
+    const sourceItemsApplied = 0;
     console.log("MSI source-items ignorado neste catálogo; usando consulta direta por SKU.");
 
     // 2d. Per-SKU fallback for unresolved products
