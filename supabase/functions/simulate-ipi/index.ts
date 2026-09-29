@@ -22,7 +22,7 @@ async function executeLLMTask(
     .eq('is_active', true)
     .order('is_free', { ascending: false });
 
-  const modelsToTry = registryModels || [];
+  const modelsToTry: { model_id: string; provider: string; [key: string]: any }[] = registryModels || [];
   
   // Se o modelo global for Groq, tenta ele primeiro
   const globalModel = s.ai_model || "";

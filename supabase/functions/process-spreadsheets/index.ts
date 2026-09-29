@@ -97,7 +97,7 @@ serve(async (req) => {
       if (v instanceof Date && !isNaN(v.getTime())) return v.toISOString().slice(0, 10)
       const s = String(v).trim()
       if (/%/.test(s)) return null
-      const dmy = s.match(/^(\d{1,2})[/-.](\d{1,2})[/-.](\d{2,4})/)
+      const dmy = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/)
       if (dmy) {
         const [, d, m, y] = dmy
         let yr = parseInt(y); if (yr < 100) yr += 2000
@@ -164,7 +164,8 @@ serve(async (req) => {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
+    const msg = error instanceof Error ? error.message : String(error);
+    return new Response(JSON.stringify({ error: msg }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })

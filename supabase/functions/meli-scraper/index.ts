@@ -65,7 +65,7 @@ serve(async (req) => {
           }
         }
       } catch (e) {
-        console.error(`API Fetch error: ${e.message}`);
+        console.error(`API Fetch error: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
 
