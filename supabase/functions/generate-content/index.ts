@@ -190,11 +190,21 @@ serve(async (req) => {
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 
+  // O catch do bloco abaixo reconstrói a resposta de viral_hooks, então precisa
+  // destes campos. Eles ficavam declarados dentro do try e, em qualquer erro,
+  // o fallback estourava ReferenceError em vez de devolver a mensagem real.
+  let mode: string | undefined;
+  let topic: string | undefined;
+  let language_instruction: string | undefined;
+  let model: string | undefined;
+  let custom_master_prompt: string | undefined;
+
   try {
     if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
 
     const body = await req.json();
-    const { topic, platform, format, tone, language_instruction, audience, objective, model, mode, formats, custom_master_prompt } = body;
+    ({ mode, topic, language_instruction, model, custom_master_prompt } = body);
+    const { platform, format, tone, audience, objective, formats } = body;
 
     if (mode === "social_consultant") {
       const { data: promptData, error: promptError } = await supabase.from("system_settings").select("value").eq("key", "prompt_social_consultant").maybeSingle();
