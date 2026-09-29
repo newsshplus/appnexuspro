@@ -342,6 +342,7 @@ const TransportadorasModule = () => {
         return false;
       });
 
+      const syncFailures: string[] = [];
       for (const r of toUpdate) {
         const sale = salesByKey.get(buildLookupKey(r.numero_nf, r.empresa));
         const sheet = getSheet(r.numero_nf, r.empresa);
@@ -362,7 +363,8 @@ const TransportadorasModule = () => {
           updateData.numero_pedido_magento = nextMagento;
         }
         if (Object.keys(updateData).length > 0) {
-          await supabase.from("freight_records").update(updateData).eq("id", r.id);
+          const { error } = await supabase.from("freight_records").update(updateData).eq("id", r.id);
+          if (error) syncFailures.push(`NF ${r.numero_nf}: ${error.message}`);
         }
       }
 
@@ -402,14 +404,29 @@ const TransportadorasModule = () => {
       if (newRecords.length > 0 || toUpdate.length > 0) {
         for (let i = 0; i < newRecords.length; i += 50) {
           const batch = newRecords.slice(i, i + 50);
-          await supabase.from("freight_records").insert(batch);
+          const { error } = await supabase.from("freight_records").insert(batch);
+          if (error) syncFailures.push(`lote ${i / 50 + 1}: ${error.message}`);
         }
         const msgs: string[] = [];
         if (newRecords.length > 0) msgs.push(`${newRecords.length} novos`);
         if (toUpdate.length > 0) msgs.push(`${toUpdate.length} atualizados`);
-        toast({ title: `Registros: ${msgs.join(", ")}` });
+        if (syncFailures.length > 0) {
+          toast({
+            title: `${msgs.join(", ")} — ${syncFailures.length} falha(s)`,
+            description: syncFailures.slice(0, 3).join(" | ") + (syncFailures.length > 3 ? " | ..." : ""),
+            variant: "destructive",
+          });
+        } else {
+          toast({ title: `Registros: ${msgs.join(", ")}` });
+        }
         const { dateFrom, dateTo } = getDateRange();
         await loadRecords(dateFrom, dateTo);
+      } else if (syncFailures.length > 0) {
+        toast({
+          title: `${syncFailures.length} registro(s) falharam ao salvar`,
+          description: syncFailures.slice(0, 3).join(" | "),
+          variant: "destructive",
+        });
       }
     } catch (err: any) {
       console.error("Auto-sync error:", err);
@@ -520,6 +537,7 @@ const TransportadorasModule = () => {
       }
 
       let updated = 0;
+      const failures: string[] = [];
       for (const r of records) {
         const row =
           sheetLookup.get(buildLookupKey(r.numero_nf, r.empresa)) ||
@@ -531,7 +549,8 @@ const TransportadorasModule = () => {
 
         // Frete value
         const sheetFrete = Math.round((row.valorFrete || 0) * 100) / 100;
-        if (sheetFrete !== r.valor_frete_cliente) {
+        const currentFrete = Math.round(Number(r.valor_frete_cliente || 0) * 100) / 100;
+        if (sheetFrete !== currentFrete) {
           updateFreight.valor_frete_cliente = sheetFrete;
           updateSales.valor_frete = sheetFrete;
         }
@@ -609,22 +628,37 @@ const TransportadorasModule = () => {
         // Matriz/Filial
         if (row.matrizFilial) updateSales.matriz_filial = row.matrizFilial;
 
-        if (Object.keys(updateFreight).length > 0) {
-          await supabase.from("freight_records").update(updateFreight as any).eq("id", r.id);
+        try {
+          if (Object.keys(updateFreight).length > 0) {
+            const { error } = await supabase.from("freight_records").update(updateFreight as any).eq("id", r.id);
+            if (error) throw new Error(`freight_records: ${error.message}`);
+          }
+          if (Object.keys(updateSales).length > 0) {
+            const { error } = await supabase.from("sales_orders").update(updateSales as any).eq("numero_pedido", r.numero_nf);
+            if (error) throw new Error(`sales_orders: ${error.message}`);
+          }
+          if (Object.keys(updateFreight).length > 0 || Object.keys(updateSales).length > 0) {
+            updated++;
+          }
+        } catch (rowErr: any) {
+          // Um registro problematico nao pode interromper os demais.
+          failures.push(`NF ${r.numero_nf}: ${rowErr?.message || String(rowErr)}`);
         }
-        if (Object.keys(updateSales).length > 0) {
-          await supabase.from("sales_orders").update(updateSales as any).eq("numero_pedido", r.numero_nf);
-        }
-        if (Object.keys(updateFreight).length > 0 || Object.keys(updateSales).length > 0) {
-          updated++;
-        }
+      }
+
+      if (failures.length > 0) {
+        toast({
+          title: `${failures.length} registro(s) falharam ao salvar`,
+          description: failures.slice(0, 3).join(" | ") + (failures.length > 3 ? " | ..." : ""),
+          variant: "destructive",
+        });
       }
 
       if (updated > 0) {
         toast({ title: `${updated} registros atualizados com dados da planilha` });
         const { dateFrom, dateTo } = getDateRange();
         await loadRecords(dateFrom, dateTo);
-      } else {
+      } else if (failures.length === 0) {
         toast({ title: "Nenhuma diferença encontrada entre planilha e registros atuais" });
       }
     } catch (err: any) {

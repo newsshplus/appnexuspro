@@ -438,8 +438,6 @@ const WarRoomPage = () => {
   const [commissionRates, setCommissionRates] = useState<Array<{ vendedor: string; canal: string; percentual: number; pct_start: number; pct_media: number; pct_top: number; pct_bonus: number }>>([]);
   const [freightProfit, setFreightProfit] = useState<{ receita: number; custo: number }>({ receita: 0, custo: 0 });
 
-  const [rankingYear, setRankingYear] = useState(now.getFullYear());
-  const [rankingMonth, setRankingMonth] = useState(7);
   const [rankingGoals, setRankingGoals] = useState<Array<{ vendedor: string; meta_valor: number; meta_semanal: number; bonus_semanal: number; canal: string }>>([]);
 
   // Magento BI States
@@ -460,6 +458,21 @@ const WarRoomPage = () => {
   });
   const [loadingBI, setLoadingBI] = useState(false);
 
+  // Ranking & Vendedores segue o mesmo filtro ja existente no War Room
+  // (Mensal = mes/ano selecionados, Personalizado = intervalo custom).
+  const rankingMonth = filterMode === "month" ? selectedMonth : customFrom.getMonth();
+  const rankingYear = filterMode === "month" ? selectedYear : customFrom.getFullYear();
+
+  const rankingPeriodLabel = filterMode === "month"
+    ? `${MONTHS[rankingMonth]} ${rankingYear}`
+    : `${format(customFrom, "dd/MM/yyyy")} a ${format(customTo, "dd/MM/yyyy")}`;
+  const rankingDateFromStr = filterMode === "month"
+    ? format(new Date(selectedYear, selectedMonth, 1), "yyyy-MM-dd")
+    : format(customFrom, "yyyy-MM-dd");
+  const rankingDateToStr = filterMode === "month"
+    ? format(endOfMonth(new Date(selectedYear, selectedMonth, 1)), "yyyy-MM-dd")
+    : format(customTo, "yyyy-MM-dd");
+
   useEffect(() => {
     const load = async () => {
       try {
@@ -476,10 +489,6 @@ const WarRoomPage = () => {
     };
     load();
   }, [rankingMonth, rankingYear]);
-
-  const rankingPeriodLabel = `${MONTHS[rankingMonth]} ${rankingYear}`;
-  const rankingDateFromStr = format(new Date(rankingYear, rankingMonth, 1), "yyyy-MM-dd");
-  const rankingDateToStr = format(endOfMonth(new Date(rankingYear, rankingMonth, 1)), "yyyy-MM-dd");
 
   const rankingVendasFiltered = useMemo(() => {
     let result = allData.filter((d) => {
@@ -1510,6 +1519,7 @@ const WarRoomPage = () => {
             <AnimatedCard className="rounded-xl border border-border bg-card p-5">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-sm font-bold">Ranking de Vendas</h3>
+                <span className="text-xs text-muted-foreground">Período: {rankingPeriodLabel}</span>
               </div>
               <Table>
                 <TableHeader>

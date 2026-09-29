@@ -221,6 +221,9 @@ function HistoricoTabContent() {
   );
 }
 
+// Sub-tabs validas do Catalogo & PDV, usadas pelo deep-link ?sub=
+const VALID_SUBS = ["catalogo", "pdv", "abandonados", "historico", "seo"] as const;
+
 const CatalogoPage = () => {
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [fiscalItems, setFiscalItems] = useState<FiscalItem[]>([]);

@@ -304,15 +304,15 @@ export default function AutoSystemSync() {
     const onSystemSyncCompleted = () => void refreshSalesCaches();
     window.addEventListener("nexus:system-sync-completed", onSystemSyncCompleted);
 
-    // When "Atualizar Tudo" finishes, also invalidate aux caches
-    const onForceRefreshAll = () => invalidateAuxCaches();
-    window.addEventListener("nexus:force-refresh-all", onForceRefreshAll);
+    // Nao escutar "nexus:force-refresh-all" aqui: esse evento e emitido pela
+    // propria invalidateAuxCaches(), e reagir a ele causava recursao infinita
+    // (Maximum call stack size exceeded). Quem precisa reagir sao os hooks
+    // useCachedData das paginas, que ja escutam o evento.
 
     return () => {
       window.clearTimeout(initialTimer);
       window.clearInterval(interval);
       window.removeEventListener("nexus:system-sync-completed", onSystemSyncCompleted);
-      window.removeEventListener("nexus:force-refresh-all", onForceRefreshAll);
     };
   }, [accessReady, filterReady, refreshSalesCaches, runAutoSync, invalidateAuxCaches, user]);
 

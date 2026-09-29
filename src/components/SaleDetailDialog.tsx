@@ -110,6 +110,10 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
   const [liveSearching, setLiveSearching] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
 
+  // Precisa ser declarado antes dos callbacks abaixo: eles sao executados no
+  // primeiro render e acessavam a variavel antes da inicializacao (TDZ).
+  const vendedoraNorm = (sale?.vendedora || "").trim();
+
   const runLiveSearch = useCallback(async (term: string) => {
     const clean = term.trim();
     setLiveSearch({ term: clean, seller: vendedoraNorm });
@@ -357,7 +361,6 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
 
   // Análise de vínculo com vendedora
   const couponCode = magentoNotes.totals?.coupon_code || magento?.coupon_code || null;
-  const vendedoraNorm = (sale.vendedora || "").trim();
   const isRealVendedora = !!vendedoraNorm && vendedoraNorm.toUpperCase() !== "HF" && vendedoraNorm !== "-";
   const observacoesLow = (sale.observacoes || "").toLowerCase();
   const magentoNoteLow = (magentoNotes.customer_note || "").toLowerCase();

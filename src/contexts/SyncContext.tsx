@@ -28,21 +28,24 @@ const SyncContext = createContext<SyncContextType>({
 export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [sync, setSync] = useState<SyncState>(defaultSync);
   const timerRef = useRef<ReturnType<typeof setTimeout>>();
+  const refreshKeyRef = useRef(0);
 
   const startSync = useCallback((label: string, total = 0) => {
     if (timerRef.current) clearTimeout(timerRef.current);
-    setSync(prev => {
-      const nextKey = prev.refreshKey + 1;
-      window.dispatchEvent(new CustomEvent('global-data-refresh', { detail: { refreshKey: nextKey } }));
-      return {
-        active: true,
-        progress: 5,
-        label,
-        itemsProcessed: 0,
-        itemsTotal: total,
-        refreshKey: nextKey
-      };
+    // O updater do setState precisa ser puro: disparar o evento dentro dele
+    // rodava o dispatch durante o render do React, o que fazia paginas
+    // chamarem setState durante o render de outro componente.
+    const nextKey = refreshKeyRef.current + 1;
+    refreshKeyRef.current = nextKey;
+    setSync({
+      active: true,
+      progress: 5,
+      label,
+      itemsProcessed: 0,
+      itemsTotal: total,
+      refreshKey: nextKey
     });
+    window.dispatchEvent(new CustomEvent('global-data-refresh', { detail: { refreshKey: nextKey } }));
   }, []);
 
   const updateProgress = useCallback((pct: number, processed = 0) => {
