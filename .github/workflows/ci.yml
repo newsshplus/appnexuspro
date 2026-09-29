@@ -69,7 +69,7 @@ jobs:
             if out="$(deno check "$dir/index.ts" 2>&1)"; then
               echo "OK"
             else
-              echo "$out" | head -n 25
+              echo "$out" | grep -v "Download https://" | head -n 25
               echo "::warning::$name não passou no deno check"
             fi
             echo "::endgroup::"
