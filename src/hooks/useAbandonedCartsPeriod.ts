@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 
 /**
@@ -117,10 +117,12 @@ export function useAbandonedCartsPeriod(opts: UseAbandonedCartsPeriodOptions = {
   const totalValue = data.reduce((a, c) => a + c.totalValue, 0);
   const avgValue = data.length > 0 ? totalValue / data.length : 0;
 
+  const raw = useMemo(() => data.map((d) => d.raw), [data]);
+
   return {
     data,
     /** Linhas cruas (compatível com componentes que já esperam a forma nativa da tabela). */
-    raw: data.map((d) => d.raw),
+    raw,
     count: data.length,
     totalValue,
     avgValue,

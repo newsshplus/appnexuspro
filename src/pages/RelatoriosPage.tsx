@@ -419,16 +419,19 @@ const RelatoriosPage = () => {
   const dateFromStr = format(dateFrom, "yyyy-MM-dd");
   const dateToStr = format(dateTo, "yyyy-MM-dd");
 
-  const periodFiltered = allData.filter(d => {
+  const periodFiltered = useMemo(() => allData.filter(d => {
     const date = d.data_pedido;
     if (!date) return false;
     const dateStr = date.substring(0, 10);
     if (dateStr < dateFromStr || dateStr > dateToStr) return false;
     if (d.categoria === "Interna") return false;
     return true;
-  });
+  }), [allData, dateFromStr, dateToStr]);
 
-  const activeVendedoras = [...new Set(periodFiltered.map(d => d.vendedora).filter(Boolean))].sort();
+  const activeVendedoras = useMemo(
+    () => [...new Set(periodFiltered.map(d => d.vendedora).filter(Boolean))].sort(),
+    [periodFiltered]
+  );
 
   useEffect(() => {
     if (filterVendedora !== "all" && !activeVendedoras.includes(filterVendedora)) setFilterVendedora("all");
