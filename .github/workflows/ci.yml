@@ -64,9 +64,18 @@ jobs:
             [ "$name" = "_shared" ] && continue
             [ -f "$dir/index.ts" ] || { echo "::error::$name sem index.ts"; continue; }
             echo "::group::$name"
-            # A saída do deno é capturada para aparecer no log: sem isso a
-            # função que falha só aparecia como um aviso genérico no resumo.
-            if out="$(deno check "$dir/index.ts" 2>&1)"; then
+            # As dependências vêm de esm.sh/deno.land por URL, então o deno check
+            # falha de forma intermitente por rede e sem mensagem de erro. Duas
+            # tentativas separam falha de rede de erro de tipo de verdade.
+            out=""
+            for attempt in 1 2; do
+              if out="$(deno check "$dir/index.ts" 2>&1)"; then
+                out=""
+                break
+              fi
+              [ "$attempt" = "1" ] && sleep 5
+            done
+            if [ -z "$out" ]; then
               echo "OK"
             else
               echo "$out" | grep -v "Download https://" | head -n 25
