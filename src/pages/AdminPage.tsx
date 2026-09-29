@@ -107,11 +107,11 @@ const AdminPage = () => {
   const [sheetsUrl, setSheetsUrl] = useState("");
   const [sheetsGid, setSheetsGid] = useState("0");
   const [savingSheetsUrl, setSavingSheetsUrl] = useState(false);
-  const [aiModel, setAiModel] = useState("groq/a plataforma/llamaoss-120b");
-  const [aiImageModel, setAiImageModel] = useState("google/a plataforma-2.0-flash-exp");
-  const [scoreAiModel, setScoreAiModel] = useState("groq/meta-a plataforma/a plataforma-4-maverick-17b-128e-instruct");
+  const [aiModel, setAiModel] = useState("groq/llama-3.1-8b-instant");
+  const [aiImageModel, setAiImageModel] = useState("google/gemini-2.0-flash-exp");
+  const [scoreAiModel, setScoreAiModel] = useState("groq/meta-llama/llama-4-maverick-17b-128e-instruct");
   const [contentAiModel, setContentAiModel] = useState("");
-  const [monitorAiModel, setMonitorAiModel] = useState("google/a plataforma-1.5-flash");
+  const [monitorAiModel, setMonitorAiModel] = useState("google/gemini-1.5-flash");
   const [iaSubTab, setIaSubTab] = useState<"texto" | "imagem" | "funcoes" | "apis">("texto");
   const [aiKeys, setAiKeys] = useState<Record<string, string>>({
     groq_api_key: "",
@@ -174,7 +174,7 @@ const AdminPage = () => {
   const loadGroqModels = useCallback(async (key: string) => {
     if (!key) return;
     try {
-      const res = await fetch("https://api.groq.com/a plataforma/v1/models", {
+      const res = await fetch("https://api.groq.com/openai/v1/models", {
         headers: { Authorization: `Bearer ${key}` }
       });
       if (res.ok) {
@@ -321,11 +321,11 @@ const AdminPage = () => {
           }
           if (s.key === "sheets_url") setSheetsUrl(s.value || "");
           if (s.key === "sheets_gid") setSheetsGid(s.value || "0");
-          if (s.key === "ai_model") setAiModel(s.value || "groq/a plataforma/llamaoss-120b");
-          if (s.key === "ai_image_model") setAiImageModel(s.value || "google/a plataforma-2.0-flash-exp");
-          if (s.key === "score_ai_model") setScoreAiModel(s.value || "groq/meta-a plataforma/a plataforma-4-maverick-17b-128e-instruct");
+          if (s.key === "ai_model") setAiModel(s.value || "groq/llama-3.1-8b-instant");
+          if (s.key === "ai_image_model") setAiImageModel(s.value || "google/gemini-2.0-flash-exp");
+          if (s.key === "score_ai_model") setScoreAiModel(s.value || "groq/meta-llama/llama-4-maverick-17b-128e-instruct");
           if (s.key === "content_ai_model") setContentAiModel(s.value || "");
-          if (s.key === "monitor_ai_model") setMonitorAiModel(s.value || "groq/a plataforma/llamaoss-120b");
+          if (s.key === "monitor_ai_model") setMonitorAiModel(s.value || "groq/llama-3.1-8b-instant");
           if (["groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key", "pexels_api_key", "unsplash_api_key", "pixabay_api_key", "stability_api_key", "scraper_api_key"].includes(s.key)) {
             keys[s.key] = s.value || "";
             if (s.key === "groq_api_key" && s.value) loadedGroqKey = s.value;
