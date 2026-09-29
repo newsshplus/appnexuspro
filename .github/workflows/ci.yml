@@ -58,17 +58,19 @@ jobs:
 
       - name: Checar tipos das funções com o entrypoint do Deno
         run: |
-          set -euo pipefail
-          failed=0
+          set -uo pipefail
           for dir in supabase/functions/*/; do
             name="$(basename "$dir")"
             [ "$name" = "_shared" ] && continue
-            [ -f "$dir/index.ts" ] || { echo "::error::$name sem index.ts"; failed=1; continue; }
+            [ -f "$dir/index.ts" ] || { echo "::error::$name sem index.ts"; continue; }
             echo "::group::$name"
-            if deno check "$dir/index.ts" 2>&1; then
+            # A saída do deno é capturada para aparecer no log: sem isso a
+            # função que falha só aparecia como um aviso genérico no resumo.
+            if out="$(deno check "$dir/index.ts" 2>&1)"; then
               echo "OK"
             else
-              echo "::warning::$name não passou no deno check (deps remotas)"
+              echo "$out" | head -n 25
+              echo "::warning::$name não passou no deno check"
             fi
             echo "::endgroup::"
           done
