@@ -8,7 +8,7 @@ import { DashboardHeader } from "@/components/DashboardHeader";
 import { supabase } from "@/integrations/supabase/client";
 import { useSalesFilter } from "@/hooks/useSalesFilter";
 import { useActivityLog } from "@/hooks/useActivityLog";
-import { FileText, Download, Eye, Loader2, Printer, RefreshCw, Calculator, History } from "lucide-react";
+import { FileText, Download, Eye, Loader2, Printer, RefreshCw, Calculator, History, Target, CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -409,6 +409,192 @@ const RelatorioPagamentoPage = () => {
     setPreviewPages([]);
   };
 
+  const handlePrintCEOApproval = () => {
+    const mes = MONTHS[selectedMonth];
+    const ano = selectedYear;
+    const totalComissao = reportData.reduce((s, r) => s + r.comissaoValor, 0);
+    const totalBonus = reportData.reduce((s, r) => s + r.bonusSemanas, 0);
+    const totalGeral = reportData.reduce((s, r) => s + r.totalReceber, 0);
+    const geradoEm = format(new Date(), "dd/MM/yyyy 'às' HH:mm");
+
+    const rows = reportData.map(r => `
+      <tr>
+        <td>${r.vendedor}</td>
+        <td style="text-align:right">${fmt(r.totalFaturado)}</td>
+        <td style="text-align:right;color:#dc2626">${fmt(r.totalDevolvido)}</td>
+        <td style="text-align:right;font-weight:600">${fmt(r.totalLiquido)}</td>
+        <td style="text-align:right">${fmt(r.totalMeta)}</td>
+        <td style="text-align:right;font-weight:700">${r.pctAtingido.toFixed(1)}%</td>
+        <td style="text-align:right">${fmt(r.comissaoValor)}</td>
+        <td style="text-align:right">${fmt(r.bonusSemanas)}</td>
+        <td style="text-align:right;font-weight:700;color:#1d4ed8">${fmt(r.totalReceber)}</td>
+      </tr>`).join("");
+
+    const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">
+    <title>Comissões ${mes}/${ano} — Aprovação CEO</title>
+    <style>
+      body{font-family:Arial,sans-serif;font-size:11px;color:#111;margin:20px}
+      h1{font-size:16px;margin:0}h2{font-size:12px;color:#555;margin:4px 0 0}
+      .header{border-bottom:2px solid #1d4ed8;padding-bottom:10px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:flex-end}
+      .badge{background:#1d4ed8;color:#fff;padding:4px 10px;border-radius:4px;font-size:12px;font-weight:700}
+      table{width:100%;border-collapse:collapse;margin-bottom:16px}
+      th{background:#f1f5f9;border:1px solid #cbd5e1;padding:6px 8px;text-align:left;font-size:10px;text-transform:uppercase}
+      td{border:1px solid #e2e8f0;padding:6px 8px;font-size:11px}
+      tr:nth-child(even) td{background:#f8fafc}
+      .total-row td{background:#1d4ed8!important;color:#fff;font-weight:700;border-color:#1e40af}
+      .summary{display:flex;gap:20px;margin-bottom:20px}
+      .summary-box{border:1px solid #e2e8f0;border-radius:6px;padding:10px 16px;min-width:140px}
+      .summary-box .label{font-size:9px;text-transform:uppercase;color:#6b7280}
+      .summary-box .value{font-size:15px;font-weight:700;color:#1d4ed8}
+      .approval{border:2px solid #111;border-radius:6px;padding:20px;margin-top:20px}
+      .approval h3{font-size:12px;text-transform:uppercase;margin:0 0 16px;letter-spacing:1px}
+      .sig-grid{display:grid;grid-template-columns:1fr 1fr;gap:30px}
+      .sig-line{border-bottom:1px solid #111;padding-bottom:4px;margin-bottom:4px}
+      .sig-label{font-size:9px;color:#555}
+      .footer{margin-top:24px;font-size:9px;color:#9ca3af;text-align:right}
+      @media print{body{margin:10mm}}
+    </style></head><body>
+    <div class="header">
+      <div><h1>Relatório de Comissões — ${mes} / ${ano}</h1><h2>Para aprovação e assinatura da diretoria</h2></div>
+      <div class="badge">CONFIDENCIAL</div>
+    </div>
+    <div class="summary">
+      <div class="summary-box"><div class="label">Vendedores</div><div class="value">${reportData.length}</div></div>
+      <div class="summary-box"><div class="label">Total Comissões</div><div class="value">${fmt(totalComissao)}</div></div>
+      <div class="summary-box"><div class="label">Total Bônus Semanais</div><div class="value">${fmt(totalBonus)}</div></div>
+      <div class="summary-box"><div class="label" style="color:#1d4ed8">TOTAL A PAGAR</div><div class="value" style="font-size:18px">${fmt(totalGeral)}</div></div>
+    </div>
+    <table>
+      <thead><tr>
+        <th>Vendedor</th><th style="text-align:right">Faturado</th><th style="text-align:right">Devolvido</th>
+        <th style="text-align:right">Líquido</th><th style="text-align:right">Meta</th>
+        <th style="text-align:right">% Meta</th><th style="text-align:right">Comissão</th>
+        <th style="text-align:right">Bônus Sem.</th><th style="text-align:right">TOTAL</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr class="total-row">
+        <td>TOTAL GERAL</td><td></td><td></td><td></td><td></td><td></td>
+        <td style="text-align:right">${fmt(totalComissao)}</td>
+        <td style="text-align:right">${fmt(totalBonus)}</td>
+        <td style="text-align:right">${fmt(totalGeral)}</td>
+      </tr></tfoot>
+    </table>
+    <div class="approval">
+      <h3>Aprovação — Diretoria / CEO</h3>
+      <p style="font-size:11px;margin:0 0 20px">Pelo presente, declaro que revisei e aprovo o pagamento das comissões e bônus acima listados,
+      referentes ao período de <strong>${mes} / ${ano}</strong>.</p>
+      <div class="sig-grid">
+        <div>
+          <div class="sig-line">&nbsp;</div>
+          <div class="sig-label">Assinatura — CEO / Diretor</div>
+        </div>
+        <div>
+          <div class="sig-line">&nbsp;</div>
+          <div class="sig-label">Data de Aprovação: _____ / _____ / _________</div>
+        </div>
+        <div style="margin-top:24px">
+          <div class="sig-line">&nbsp;</div>
+          <div class="sig-label">Assinatura — Financeiro / Responsável pelo Pagamento</div>
+        </div>
+        <div style="margin-top:24px">
+          <div class="sig-line">&nbsp;</div>
+          <div class="sig-label">Carimbo / CNPJ da Empresa</div>
+        </div>
+      </div>
+    </div>
+    <div class="footer">Gerado em: ${geradoEm} — Sistema NEXUS</div>
+    <script>window.onload=()=>{window.print()}</script>
+    </body></html>`;
+
+    const w = window.open("", "_blank");
+    if (w) { w.document.write(html); w.document.close(); }
+  };
+
+  const handlePrintMetasAprovadas = () => {
+    const mes = MONTHS[selectedMonth];
+    const ano = selectedYear;
+    const geradoEm = format(new Date(), "dd/MM/yyyy 'às' HH:mm");
+    const fmtTier = (val: number | undefined, comm: CommissionRate) =>
+      !val ? "—" : comm.tier_mode === "valor" ? fmt(val) : `${val}%`;
+    const fmtLevel = (comm: CommissionRate, key: "start"|"media"|"top"|"bonus") => {
+      const lvl = thrOf(comm, key);
+      return comm.thr_mode === "valor" ? fmt(lvl) : `${lvl}%`;
+    };
+
+    const vendedores = [...new Set(goals.map(g => g.vendedor))];
+    const rows = vendedores.flatMap(v => {
+      const vGoals = goals.filter(g => g.vendedor === v);
+      return vGoals.map(g => {
+        const comm = commissions.find(c => c.vendedor === v && (c.canal || "").toLowerCase() === (g.canal || "").toLowerCase());
+        return `<tr>
+          <td>${v}</td>
+          <td>${g.canal || "Geral"}</td>
+          <td style="text-align:right;font-weight:600">${fmt(g.meta_valor || 0)}</td>
+          <td style="text-align:right">${g.meta_semanal > 0 ? fmt(g.meta_semanal) : "—"}</td>
+          <td style="text-align:right">${g.bonus_semanal > 0 ? fmt(g.bonus_semanal) : "—"}</td>
+          <td style="text-align:center">${comm ? fmtTier(comm.pct_start, comm) : "—"}</td>
+          <td style="text-align:center">${comm ? fmtTier(comm.pct_media, comm) : "—"}</td>
+          <td style="text-align:center">${comm ? fmtTier(comm.pct_top, comm) : "—"}</td>
+          <td style="text-align:center">${comm ? fmtTier(comm.pct_bonus, comm) : "—"}</td>
+          <td style="text-align:center;font-size:9px;color:#6b7280">${comm ? `${fmtLevel(comm,"start")} / ${fmtLevel(comm,"media")} / ${fmtLevel(comm,"top")} / ${fmtLevel(comm,"bonus")}` : "—"}</td>
+        </tr>`;
+      });
+    }).join("");
+
+    const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">
+    <title>Metas Aprovadas ${mes}/${ano}</title>
+    <style>
+      body{font-family:Arial,sans-serif;font-size:11px;color:#111;margin:20px}
+      h1{font-size:16px;margin:0}h2{font-size:12px;color:#555;margin:4px 0 0}
+      .header{border-bottom:2px solid #16a34a;padding-bottom:10px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:flex-end}
+      .badge{background:#16a34a;color:#fff;padding:4px 10px;border-radius:4px;font-size:12px;font-weight:700}
+      table{width:100%;border-collapse:collapse;margin-bottom:16px}
+      th{background:#f0fdf4;border:1px solid #bbf7d0;padding:6px 8px;text-align:left;font-size:9px;text-transform:uppercase;color:#166534}
+      td{border:1px solid #e2e8f0;padding:6px 8px;font-size:11px}
+      tr:nth-child(even) td{background:#f8fafc}
+      .note{border:1px solid #bbf7d0;background:#f0fdf4;border-radius:6px;padding:12px 16px;margin-bottom:16px;font-size:11px;color:#166534}
+      .approval{border:2px solid #111;border-radius:6px;padding:20px;margin-top:20px}
+      .sig-grid{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:16px}
+      .sig-line{border-bottom:1px solid #111;padding-bottom:4px;margin-bottom:4px}
+      .sig-label{font-size:9px;color:#555}
+      .footer{margin-top:24px;font-size:9px;color:#9ca3af;text-align:right}
+      @media print{body{margin:10mm}}
+    </style></head><body>
+    <div class="header">
+      <div><h1>Metas e Comissões Aprovadas — ${mes} / ${ano}</h1>
+      <h2>Para repasse aos vendedores e ao financeiro — não contém valores de vendas realizadas</h2></div>
+      <div class="badge">APROVADO</div>
+    </div>
+    <div class="note">
+      ℹ️ Este documento apresenta as <strong>metas e faixas de comissão aprovadas</strong> para o período.
+      Os percentuais de comissão só são pagos quando o vendedor atingir o nível correspondente (Start / Média / Top / Bônus).
+    </div>
+    <table>
+      <thead><tr>
+        <th>Vendedor</th><th>Canal</th><th style="text-align:right">Meta Mensal</th>
+        <th style="text-align:right">Meta Semanal</th><th style="text-align:right">Bônus/Sem.</th>
+        <th style="text-align:center">Start</th><th style="text-align:center">Média</th>
+        <th style="text-align:center">Top</th><th style="text-align:center">Bônus</th>
+        <th style="text-align:center">Níveis (S/M/T/B)</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div class="approval">
+      <h3 style="font-size:12px;text-transform:uppercase;margin:0 0 8px;letter-spacing:1px">Aprovação das Metas — ${mes} / ${ano}</h3>
+      <p style="font-size:11px;margin:0 0 12px">As metas e faixas de comissão acima foram definidas e aprovadas pela diretoria para o período indicado.</p>
+      <div class="sig-grid">
+        <div><div class="sig-line">&nbsp;</div><div class="sig-label">Assinatura — CEO / Diretor</div></div>
+        <div><div class="sig-line">&nbsp;</div><div class="sig-label">Data: _____ / _____ / _________</div></div>
+      </div>
+    </div>
+    <div class="footer">Gerado em: ${geradoEm} — Sistema NEXUS</div>
+    <script>window.onload=()=>{window.print()}</script>
+    </body></html>`;
+
+    const w = window.open("", "_blank");
+    if (w) { w.document.write(html); w.document.close(); }
+  };
+
   return (
     <div className="p-3 sm:p-6 lg:p-8">
       <AnimatedPage>
@@ -421,6 +607,7 @@ const RelatorioPagamentoPage = () => {
           <Tabs defaultValue="atual" className="w-full">
             <TabsList className="mb-4 bg-secondary/50 border border-border">
               <TabsTrigger value="atual"><Calculator className="w-4 h-4 mr-2" /> Mês Atual</TabsTrigger>
+              <TabsTrigger value="metas"><Target className="w-4 h-4 mr-2" /> Metas Aprovadas</TabsTrigger>
               <TabsTrigger value="historico"><History className="w-4 h-4 mr-2" /> Histórico de Referência</TabsTrigger>
             </TabsList>
 
@@ -449,6 +636,9 @@ const RelatorioPagamentoPage = () => {
                   </div>
                   <Button onClick={() => { forceRefresh(); refreshGoalsHistory(); }} className="gap-2">
                     <RefreshCw className="w-4 h-4" /> Atualizar
+                  </Button>
+                  <Button onClick={handlePrintCEOApproval} variant="outline" className="gap-2 border-primary text-primary hover:bg-primary/10">
+                    <Printer className="w-4 h-4" /> Imprimir Aprovação CEO
                   </Button>
                 </div>
               </AnimatedCard>
@@ -502,6 +692,69 @@ const RelatorioPagamentoPage = () => {
                           <td className="p-3 text-right font-bold text-primary">{fmt(row.totalReceber)}</td>
                         </tr>
                       ))}
+                    </tbody>
+                  </table>
+                </div>
+              </AnimatedCard>
+            </TabsContent>
+
+            <TabsContent value="metas" className="mt-0 space-y-6">
+              <AnimatedCard>
+                <div className="flex flex-wrap gap-4 items-center justify-between mb-4">
+                  <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-2">
+                    <Target className="w-4 h-4 text-green-600" /> Metas e Faixas de Comissão — {MONTHS[selectedMonth]} / {selectedYear}
+                  </h3>
+                  <Button onClick={handlePrintMetasAprovadas} variant="outline" className="gap-2 border-green-600 text-green-600 hover:bg-green-50">
+                    <Printer className="w-4 h-4" /> Imprimir Metas Aprovadas
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground mb-4 p-3 rounded-md bg-green-500/10 border border-green-500/20">
+                  Documento sem valores de vendas realizadas — para repasse às equipes de vendas e financeiro.
+                  Comissões só são pagas quando o vendedor atingir o nível configurado.
+                </p>
+                <div className="overflow-x-auto rounded-md border">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="bg-muted/50 border-b">
+                        <th className="p-3 text-left">Vendedor</th>
+                        <th className="p-3 text-left">Canal</th>
+                        <th className="p-3 text-right">Meta Mensal</th>
+                        <th className="p-3 text-right">Meta Semanal</th>
+                        <th className="p-3 text-right">Bônus/Sem.</th>
+                        <th className="p-3 text-center text-yellow-600">Start</th>
+                        <th className="p-3 text-center text-blue-600">Média</th>
+                        <th className="p-3 text-center text-green-600">Top</th>
+                        <th className="p-3 text-center text-purple-600">Bônus</th>
+                        <th className="p-3 text-center text-muted-foreground text-xs">Níveis (S/M/T/B)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {goals.length === 0 ? (
+                        <tr><td colSpan={10} className="p-6 text-center text-muted-foreground">Nenhuma meta cadastrada para este período.</td></tr>
+                      ) : [...new Set(goals.map(g => g.vendedor))].flatMap(v => {
+                        const vGoals = goals.filter(g => g.vendedor === v);
+                        return vGoals.map((g, idx) => {
+                          const comm = commissions.find(c => c.vendedor === v && (c.canal || "").toLowerCase() === (g.canal || "").toLowerCase());
+                          const fmtTier = (val: number | undefined) => !val ? <span className="text-muted-foreground">—</span> : comm?.tier_mode === "valor" ? <span>{fmt(val)}</span> : <span>{val}%</span>;
+                          const fmtLvl = (key: "start"|"media"|"top"|"bonus") => { const l = thrOf(comm, key); return comm?.thr_mode === "valor" ? fmt(l) : `${l}%`; };
+                          return (
+                            <tr key={`${v}-${g.canal}-${idx}`} className="border-b hover:bg-muted/30">
+                              <td className="p-3 font-medium">{idx === 0 ? v : <span className="text-muted-foreground text-xs">↳</span>}</td>
+                              <td className="p-3 text-muted-foreground">{g.canal || "Geral"}</td>
+                              <td className="p-3 text-right font-semibold">{g.meta_valor > 0 ? fmt(g.meta_valor) : "—"}</td>
+                              <td className="p-3 text-right">{g.meta_semanal > 0 ? fmt(g.meta_semanal) : "—"}</td>
+                              <td className="p-3 text-right">{g.bonus_semanal > 0 ? fmt(g.bonus_semanal) : "—"}</td>
+                              <td className="p-3 text-center text-yellow-600 font-mono">{fmtTier(comm?.pct_start)}</td>
+                              <td className="p-3 text-center text-blue-600 font-mono">{fmtTier(comm?.pct_media)}</td>
+                              <td className="p-3 text-center text-green-600 font-mono">{fmtTier(comm?.pct_top)}</td>
+                              <td className="p-3 text-center text-purple-600 font-mono">{fmtTier(comm?.pct_bonus)}</td>
+                              <td className="p-3 text-center text-xs text-muted-foreground font-mono">
+                                {comm ? `${fmtLvl("start")} / ${fmtLvl("media")} / ${fmtLvl("top")} / ${fmtLvl("bonus")}` : "—"}
+                              </td>
+                            </tr>
+                          );
+                        });
+                      })}
                     </tbody>
                   </table>
                 </div>

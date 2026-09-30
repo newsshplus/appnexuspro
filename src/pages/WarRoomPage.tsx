@@ -869,6 +869,36 @@ const WarRoomPage = () => {
 
   const vendasFiltered = filtered.filter(d => d.status === "Faturada");
 
+  const cancelamentosBreakdown = useMemo(() => {
+    const canceladas = filtered.filter(d => d.status === "Cancelada");
+    const devInteg = filtered.filter(d => d.status === "Dev. Integ." || d.status === "Devolvida");
+    const devParc = filtered.filter(d => d.status === "Dev. Parc.");
+    const allNeg = [...canceladas, ...devInteg, ...devParc];
+
+    const totalCanc = canceladas.reduce((s, d) => s + getValor(d), 0);
+    const totalDevI = devInteg.reduce((s, d) => s + getValor(d), 0);
+    const totalDevP = devParc.reduce((s, d) => s + getValor(d), 0);
+    const totalAll = totalCanc + totalDevI + totalDevP;
+
+    const byVendedor: Record<string, { cancelada: number; devInteg: number; devParc: number; total: number; nfs: string[] }> = {};
+    allNeg.forEach(d => {
+      const v = d.vendedora || "N/A";
+      if (!byVendedor[v]) byVendedor[v] = { cancelada: 0, devInteg: 0, devParc: 0, total: 0, nfs: [] };
+      const val = getValor(d);
+      if (d.status === "Cancelada") byVendedor[v].cancelada += val;
+      else if (d.status === "Dev. Integ." || d.status === "Devolvida") byVendedor[v].devInteg += val;
+      else if (d.status === "Dev. Parc.") byVendedor[v].devParc += val;
+      byVendedor[v].total += val;
+      if (d.numero_pedido && !byVendedor[v].nfs.includes(d.numero_pedido)) byVendedor[v].nfs.push(d.numero_pedido);
+    });
+
+    const rows = Object.entries(byVendedor)
+      .map(([vendedor, data]) => ({ vendedor, ...data }))
+      .sort((a, b) => b.total - a.total);
+
+    return { totalCanc, totalDevI, totalDevP, totalAll, rows, count: allNeg.length };
+  }, [filtered]);
+
   const prevVendasFiltered = useMemo(() => {
     const prevDateFrom = dateFromStr.replace(/^\d{4}/, String(parseInt(dateFromStr.substring(0, 4)) - 1));
     const prevDateTo = dateToStr.replace(/^\d{4}/, String(parseInt(dateToStr.substring(0, 4)) - 1));
@@ -1513,6 +1543,78 @@ const WarRoomPage = () => {
             </div>
             
             <SalesGeographyPanel vendasFiltered={vendasFiltered} prevVendasFiltered={prevVendasFiltered} />
+
+            {/* Widget de Cancelamentos e Devoluções */}
+            <AnimatedCard className="rounded-xl border border-destructive/30 bg-card p-5">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-destructive" />
+                  <h3 className="text-sm font-bold">Cancelamentos & Devoluções no Período</h3>
+                  <span className="text-xs bg-destructive/10 text-destructive px-2 py-0.5 rounded-full font-mono font-bold">
+                    {cancelamentosBreakdown.count} ocorrência{cancelamentosBreakdown.count !== 1 ? "s" : ""}
+                  </span>
+                </div>
+                <span className="text-xs text-muted-foreground">{periodLabel}</span>
+              </div>
+
+              {/* Resumo por tipo */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+                <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-3">
+                  <div className="text-[10px] font-mono uppercase text-destructive/70 mb-1">NFs Canceladas</div>
+                  <div className="text-base font-mono font-bold text-destructive">{formatCurrency(cancelamentosBreakdown.totalCanc)}</div>
+                </div>
+                <div className="rounded-lg border border-orange-500/20 bg-orange-500/5 p-3">
+                  <div className="text-[10px] font-mono uppercase text-orange-600 mb-1">Dev. Integral</div>
+                  <div className="text-base font-mono font-bold text-orange-600">{formatCurrency(cancelamentosBreakdown.totalDevI)}</div>
+                </div>
+                <div className="rounded-lg border border-yellow-500/20 bg-yellow-500/5 p-3">
+                  <div className="text-[10px] font-mono uppercase text-yellow-600 mb-1">Dev. Parcial</div>
+                  <div className="text-base font-mono font-bold text-yellow-600">{formatCurrency(cancelamentosBreakdown.totalDevP)}</div>
+                </div>
+                <div className="rounded-lg border border-border bg-secondary/50 p-3">
+                  <div className="text-[10px] font-mono uppercase text-muted-foreground mb-1">TOTAL IMPACTO</div>
+                  <div className="text-base font-mono font-bold text-foreground">{formatCurrency(cancelamentosBreakdown.totalAll)}</div>
+                </div>
+              </div>
+
+              {/* Detalhamento por vendedor */}
+              {cancelamentosBreakdown.rows.length === 0 ? (
+                <div className="text-center text-sm text-muted-foreground py-4">Nenhum cancelamento ou devolução no período selecionado.</div>
+              ) : (
+                <div className="overflow-x-auto rounded-md border">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="bg-muted/50 border-b">
+                        <th className="p-2 text-left font-mono uppercase text-muted-foreground">Vendedor</th>
+                        <th className="p-2 text-right font-mono uppercase text-muted-foreground text-destructive">Cancelado</th>
+                        <th className="p-2 text-right font-mono uppercase text-muted-foreground text-orange-600">Dev. Integral</th>
+                        <th className="p-2 text-right font-mono uppercase text-muted-foreground text-yellow-600">Dev. Parcial</th>
+                        <th className="p-2 text-right font-mono uppercase text-muted-foreground">Total</th>
+                        <th className="p-2 text-right font-mono uppercase text-muted-foreground">NFs</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {cancelamentosBreakdown.rows.map((row) => (
+                        <tr key={row.vendedor} className="border-b hover:bg-muted/20 transition-colors">
+                          <td className="p-2 font-semibold">{row.vendedor}</td>
+                          <td className="p-2 text-right text-destructive font-mono">
+                            {row.cancelada > 0 ? formatCurrency(row.cancelada) : <span className="text-muted-foreground">—</span>}
+                          </td>
+                          <td className="p-2 text-right text-orange-600 font-mono">
+                            {row.devInteg > 0 ? formatCurrency(row.devInteg) : <span className="text-muted-foreground">—</span>}
+                          </td>
+                          <td className="p-2 text-right text-yellow-600 font-mono">
+                            {row.devParc > 0 ? formatCurrency(row.devParc) : <span className="text-muted-foreground">—</span>}
+                          </td>
+                          <td className="p-2 text-right font-bold font-mono">{formatCurrency(row.total)}</td>
+                          <td className="p-2 text-right text-muted-foreground font-mono">{row.nfs.length}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </AnimatedCard>
           </TabsContent>
 
           <TabsContent value="vendedores" className="space-y-6">
