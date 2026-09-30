@@ -139,6 +139,8 @@ function calcCNPJScore(data: any, deepScanData?: any, includeReclameAqui?: boole
 }
 
 const MAX_PDF_PAGES_FOR_ANALYSIS = 4;
+// Total de paginas/imagens enviadas a IA (a Edge Function divide em lotes de 3).
+const MAX_ANALYSIS_IMAGES = 6;
 const PDF_RENDER_SCALE = 1.2;
 const PDF_IMAGE_QUALITY = 0.78;
 
@@ -1368,7 +1370,17 @@ const ScorePage = () => {
 
     setAnalyzing(true);
     try {
-      const analysisImages = attachments.flatMap((attachment) => attachment.analysisImages);
+      // A Edge Function processa no maximo 6 imagens (2 lotes de 3, limite da
+      // API Groq). O texto extraido dos PDFs continua indo completo.
+      const allImages = attachments.flatMap((attachment) => attachment.analysisImages);
+      const analysisImages = allImages.slice(0, MAX_ANALYSIS_IMAGES);
+
+      if (allImages.length > MAX_ANALYSIS_IMAGES) {
+        toast.warning(
+          `A IA analisa ate ${MAX_ANALYSIS_IMAGES} paginas por vez. ` +
+          `Suas ${allImages.length} paginas foram enviadas as primeiras ${MAX_ANALYSIS_IMAGES}.`
+        );
+      }
       // Inclui o nome do arquivo no extrato para ajudar a IA a identificar a fonte (ex: "Arquivo: Serasa.pdf")
       const documentExtracts = attachments
         .map((attachment) => attachment.extractedText ? `Arquivo: ${attachment.file.name}\n${attachment.extractedText}` : null)
@@ -1390,7 +1402,7 @@ const ScorePage = () => {
 
       const uniqueUploadedUrls = Array.from(new Set(uploadedUrls));
 
-      const response = await invokeEdge<{ analysis: string; error?: string }>("analyze-credit-score", {
+      const response = await invokeEdge<{ analysis: string; error?: string; code?: string }>("analyze-credit-score", {
         body: {
           document_type: docType,
           document_number: docNumber.replace(/\D/g, ""),
@@ -1410,22 +1422,10 @@ const ScorePage = () => {
       });
 
 
-      let currentAnalysis = "Análise não disponível";
-      if (response?.error) {
-        // Se der erro de créditos ou similar na Groq, mostramos a mensagem amigável da imagem
-        const errorMsg = response.error || "";
-        
-        if (errorMsg.includes("credit") || errorMsg.includes("limit") || errorMsg.includes("insufficient")) {
-          if (isAdmin) {
-            currentAnalysis = "### ⚠️ Créditos Esgotados (Admin)\n\nComo administrador, você pode continuar gerando análises mesmo sem créditos, mas os usuários do sistema precisam de saldo. Por favor, adicione créditos no Painel Admin para que todos os usuários possam utilizar o serviço.";
-          } else {
-            currentAnalysis = "### ⚠️ Serviço de IA temporariamente indisponível\n\nO sistema de inteligência artificial está sem créditos no momento. Por favor, entre em contato com o administrador para recarregar os créditos de IA.\n\nEnquanto isso, os dados básicos do score e do solicitante permanecem disponíveis acima para análise manual.";
-          }
-        } else {
-          throw new Error(errorMsg);
-        }
-      } else {
-        currentAnalysis = response?.analysis || "Análise não disponível";
+      let currentAnalysis = response?.analysis || "Análise não disponível";
+
+      if (response?.code && response.code !== "unknown") {
+        console.warn(`[score] analise finalizou com codigo "${response.code}":`, response.error);
       }
       
       setAiAnalysis(currentAnalysis);

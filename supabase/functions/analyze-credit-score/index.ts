@@ -22,8 +22,12 @@ const MODEL_TOKEN_LIMITS: Record<string, number> = {
   "gemma2-9b-it": 8192,
 };
 
-// Limite de imagens por requisicao (docs Groq: qwen3.8-27b aceita no maximo 3)
+// A API da Groq aceita no maximo 3 imagens POR REQUISICAO (docs: qwen3.8-27b).
 const MAX_IMAGES_PER_REQUEST = 3;
+
+// Total de imagens aceitas na analise. Acima do limite por requisicao, as
+// imagens sao enviadas em lotes e as respostas consolidadas numa unica analise.
+const MAX_IMAGES_TOTAL = 6;
 
 const GROQ_PREFIX_NAME = "groq/";
 
@@ -42,6 +46,13 @@ function truncateToTokenLimit(text: string, maxTokens: number): string {
   const ratio = maxTokens / estimatedTokens;
   const newLength = Math.floor(text.length * ratio * 0.9); // 90% safety margin
   return text.slice(0, newLength) + "\n\n[...TRUNCADO POR LIMITE DE TOKENS...]";
+}
+
+/** Divide as imagens em lotes de no maximo `size` itens. */
+function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
 }
 
 // Modelos Groq com suporte a VISÃO (imagens/PDFs).
@@ -560,40 +571,110 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data, null, 2) : "Nenhuma informaç�
     // Build multimodal content array
     const userContent: any[] = [{ type: "text", text: finalPromptText }];
 
-    // Groq aceita no maximo 3 imagens por requisicao (qwen3.8-27b).
+    const receivedImageCount = Array.isArray(images) ? images.length : 0;
     const validImages = (images && Array.isArray(images) ? images : [])
       .filter((img: any) => typeof img === "string" && img.startsWith("data:"))
-      .slice(0, MAX_IMAGES_PER_REQUEST);
+      .slice(0, MAX_IMAGES_TOTAL);
 
-    if (validImages.length < (Array.isArray(images) ? images.length : 0)) {
+    if (validImages.length < receivedImageCount) {
       console.warn(
-        `[analyze-credit-score] ${images.length} imagens recebidas, enviando as primeiras ${MAX_IMAGES_PER_REQUEST}`
+        `[analyze-credit-score] ${receivedImageCount} imagens recebidas, processando as primeiras ${MAX_IMAGES_TOTAL}`
       );
     }
 
-    for (const img of validImages) {
-      userContent.push({
-        type: "image_url",
-        image_url: { url: img },
-      });
-    }
-
-    const messages = [
-      { role: "system", content: systemPrompt },
-      { role: "user", content: hasVisualAttachments && userContent.length > 1 ? userContent : finalPromptText },
-    ];
-
-
     const category = hasVisualAttachments ? 'vision_ocr' : 'deep_reasoning';
 
-    const response = await executeLLMTask(
-      supabase,
-      category,
-      messages,
-      clientModel,
-      s,
-      routeCap
-    );
+    let response: Response;
+
+    if (validImages.length === 0) {
+      const messages = [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: finalPromptText },
+      ];
+      response = await executeLLMTask(supabase, category, messages, clientModel, s, routeCap);
+    } else {
+      // A Groq aceita no maximo MAX_IMAGES_PER_REQUEST imagens por chamada.
+      // Com mais anexos, cada lote e transcrito e as notas sao consolidadas
+      // numa unica chamada final (sem imagens).
+      const batches = chunk(validImages, MAX_IMAGES_PER_REQUEST);
+      const batchNotes: string[] = [];
+
+      if (batches.length === 1) {
+        const content: any[] = [{ type: "text", text: finalPromptText }];
+        for (const img of validImages) {
+          content.push({ type: "image_url", image_url: { url: img } });
+        }
+        const messages = [
+          { role: "system", content: systemPrompt },
+          { role: "user", content },
+        ];
+        response = await executeLLMTask(supabase, category, messages, clientModel, s, routeCap);
+      } else {
+        console.log(
+          `[analyze-credit-score] ${validImages.length} imagens em ${batches.length} lotes de ${MAX_IMAGES_PER_REQUEST}`
+        );
+
+        for (let i = 0; i < batches.length; i++) {
+          const first = i === 0;
+          const last = i === batches.length - 1;
+          const batchPrompt = first
+            ? finalPromptText
+            : `Voce recebeu as paginas ${i * MAX_IMAGES_PER_REQUEST + 1}-${i * MAX_IMAGES_PER_REQUEST + batches[i].length} de um documento de credito. `
+              + `Faca a MESMA analise solicitada acima, mas foque EXCLUSIVAMENTE nestas paginas. `
+              + `Identifique o documento (tipo, orgao, competencia, CNPJ) e extraia os dados financeiros, `
+              + `faturamento, dividas, garantias e indices de endividamento presentes. `
+              + `Responda em Markdown, sem repetir recomendacoes strategicas.`;
+
+          const content: any[] = [{ type: "text", text: batchPrompt }];
+          for (const img of batches[i]) {
+            content.push({ type: "image_url", image_url: { url: img } });
+          }
+
+          const batchResponse = await executeLLMTask(
+            supabase,
+            category,
+            [
+              { role: "system", content: systemPrompt },
+              { role: "user", content },
+            ],
+            clientModel,
+            s,
+            routeCap
+          );
+
+          if (!batchResponse.ok) {
+            response = batchResponse;
+            break;
+          }
+
+          const batchData = await batchResponse.json();
+          const note = batchData.choices?.[0]?.message?.content || "";
+          batchNotes.push(`### Lote ${i + 1}/${batches.length} (imagens ${i * MAX_IMAGES_PER_REQUEST + 1}-${i * MAX_IMAGES_PER_REQUEST + batches[i].length})\n\n${note}`);
+
+          if (last) {
+            const consolidation = `${finalPromptText}\n\n---\n\n`
+              + `AS IMAGENS FORAM ENVIADAS EM ${batches.length} LOTES DEVIDO AO LIMITE DE ${MAX_IMAGES_PER_REQUEST} IMAGENS POR REQUISICAO DA API. `
+              + `Abaixo estao as notas de cada lote. Reduza tudo numa unica analise final coerente, `
+              + `somando os numeros (ATENCAO: nao some valores que representem o mesmo documento em lotes diferentes) `
+              + `e emitindo o veredito final.\n\n${batchNotes.join("\n\n")}`;
+
+            const consolidateMessages = [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: consolidation },
+            ];
+            response = await executeLLMTask(
+              supabase,
+              'deep_reasoning',
+              consolidateMessages,
+              clientModel,
+              s,
+              routeCap
+            );
+          }
+        }
+      }
+    }
+
 
 
     if (!response.ok) {
@@ -608,7 +689,20 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data, null, 2) : "Nenhuma informaç�
       }
 
       if (response.status === 401) {
-        return new Response(JSON.stringify({ analysis: "⚠️ **Serviço de IA não autorizado**\n\nA chave de API parece inválida ou expirada. Revise a configuração no painel admin." }), {
+        return new Response(JSON.stringify({
+          code: "unauthorized",
+          analysis: "⚠️ **Serviço de IA não autorizado**\n\nA chave de API parece inválida ou expirada. Revise a configuração no painel admin.",
+        }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      if (response.status === 429) {
+        return new Response(JSON.stringify({
+          code: "rate_limit",
+          analysis: "⚠️ **Limite de uso da IA atingido**\n\nO provider está aplicando rate limit no momento. Aguarde alguns instantes e tente novamente.",
+        }), {
+          status: 200,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
@@ -616,8 +710,21 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data, null, 2) : "Nenhuma informaç�
       if (response.status === 404) {
         console.error(`[analyze-credit-score] Nenhum modelo disponivel (404): ${errText.slice(0, 300)}`);
         return new Response(JSON.stringify({
+          code: "no_model",
           error: "Nenhum modelo de IA disponível. Verifique o modelo selecionado em Configurações > IA e a chave da Groq.",
-          analysis: "⚠️ **Nenhum modelo de IA disponível**\n\nO modelo configurado não existe ou não está acessível. Ajuste o modelo em **Configurações > IA** (ex.: `groq/meta-llama/llama-4-scout-17b-16e-instruct`) ou use **Configurações > Limpar** para redefinir as configurações de IA.",
+          analysis: "⚠️ **Nenhum modelo de IA disponível**\n\nO modelo configurado não existe ou não está acessível. Ajuste o modelo na aba **IA** do Admin (ex.: `groq/qwen/qwen3.8-27b`) e confirme que a chave da Groq está cadastrada.",
+        }), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      if (response.status === 400) {
+        console.error(`[analyze-credit-score] Rejeicao do provider (400): ${errText.slice(0, 300)}`);
+        return new Response(JSON.stringify({
+          code: "bad_request",
+          error: `O provider de IA rejeitou a requisição: ${errText.slice(0, 300)}`,
+          analysis: "⚠️ **O modelo de IA recusou a requisição**\n\nVerifique se o modelo selecionado aceita imagem (visão) e se as páginas anexadas estão legíveis.",
         }), {
           status: 200,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -637,11 +744,13 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data, null, 2) : "Nenhuma informaç�
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : "Unknown error";
     console.error("Credit score analysis error:", msg);
-    
-    // Retorna status 200 para evitar que o frontend quebre recebendo falha na Edge Function, exibindo erro gracioso no markdown.
-    return new Response(JSON.stringify({ 
+
+    // Retorna status 200 para evitar que o frontend quebre recebendo falha na
+    // Edge Function. O `code` permite ao front distinguir a causa real.
+    return new Response(JSON.stringify({
+      code: "unknown",
       analysis: `⚠️ **Falha na Análise de IA**\n\nNão foi possível processar a avaliação no momento.\n\n**Detalhe Técnico:** ${msg}`,
-      error: msg 
+      error: msg,
     }), {
       status: 200,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
