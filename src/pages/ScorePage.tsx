@@ -1156,6 +1156,12 @@ const ScorePage = () => {
           // Fallback automático para versões de produção se o modelo estiver usando o sufixo -preview descontinuado
           if (finalModel.startsWith("groq/llama-3.2-90b-vision")) finalModel = "groq/meta-llama/llama-4-maverick-17b-128e-instruct";
           if (finalModel.startsWith("groq/llama-3.2-11b-vision")) finalModel = "groq/meta-llama/llama-4-scout-17b-16e-instruct";
+
+          // Valores corrompidos no banco (tradução/autocomplete): "groq/a plataforma/a plataformaoss-120b"
+          if (/plataforma|undefined|null/i.test(finalModel)) {
+            console.warn("Modelo de score corrompido no banco, usando fallback:", finalModel);
+            finalModel = "groq/meta-llama/llama-4-scout-17b-16e-instruct";
+          }
           
           setFeatureModel(finalModel);
           console.log("Score model updated from settings:", finalModel);

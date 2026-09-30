@@ -60,6 +60,47 @@ const GROQ_VALID_MODELS = new Set([
 
 const DEFAULT_SCORE_MODEL = "openai/gpt-oss-120b";
 
+// Nomes de modelo corrompidos por traduccao/autocomplete (ex: "groq/a plataforma/a plataformaoss-120b")
+const CORRUPTED_MODEL_PATTERN = /plataforma|cchaveftokens|\\n|\\t|undefined|null/i;
+
+function extractProviderModel(rawModel?: string): { provider: 'groq' | 'lovable'; modelId: string } | null {
+  if (!rawModel || typeof rawModel !== "string") return null;
+  const trimmed = rawModel.trim();
+  if (!trimmed || CORRUPTED_MODEL_PATTERN.test(trimmed)) {
+    console.warn(`[analyze-credit-score] Modelo invalido ignorado: "${rawModel}"`);
+    return null;
+  }
+
+  const separatorIndex = trimmed.indexOf("/");
+  const provider = (separatorIndex === -1 ? "groq" : trimmed.slice(0, separatorIndex)).toLowerCase();
+  const modelId = separatorIndex === -1 ? trimmed : trimmed.slice(separatorIndex + 1);
+  if (!modelId) return null;
+
+  if (provider === "groq") {
+    return { provider: "groq", modelId: GROQ_MODEL_ALIASES[modelId] || modelId };
+  }
+  if (provider === "google" || provider === "gemini") {
+    return { provider: "lovable", modelId: `${provider}/${modelId}` };
+  }
+  return { provider: "lovable", modelId: trimmed };
+}
+
+const DEFAULT_SCORE_VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct";
+
+function resolveGroqModelId(rawModel?: string, defaultModel: string = DEFAULT_SCORE_MODEL): string {
+  const parsed = extractProviderModel(rawModel);
+  if (!parsed || parsed.provider !== "groq") return defaultModel;
+  if (GROQ_VALID_MODELS.has(parsed.modelId)) return parsed.modelId;
+  console.warn(`[analyze-credit-score] Modelo Groq fora da lista valida (${parsed.modelId}), usando ${defaultModel}`);
+  return defaultModel;
+}
+
+function resolveMaxTokens(modelId: string): number {
+  const limit = MODEL_TOKEN_LIMITS[modelId];
+  if (!limit) return 5000;
+  return Math.min(5000, Math.max(1024, Math.floor(limit * 0.2)));
+}
+
 async function executeLLMTask(
   sb: any,
   category: 'vision_ocr' | 'fast_analysis' | 'deep_reasoning',
@@ -68,9 +109,8 @@ async function executeLLMTask(
   systemSettings?: Record<string, string>
 ) {
   const groqKey = systemSettings?.groq_api_key;
-  
-  // Determine which model will be used first to get token limit
-  let modelToUse = DEFAULT_MODEL;
+  const clientParsed = extractProviderModel(clientModel);
+
   const { data: registryModels } = await sb
     .from('ai_model_registry')
     .select('*')
@@ -78,31 +118,41 @@ async function executeLLMTask(
     .eq('is_active', true)
     .order('is_free', { ascending: false });
 
-  const modelsToTry = registryModels || [];
-  
-  if (clientModel?.startsWith("groq/") && groqKey) {
-    const mId = clientModel.replace("groq/", "");
-    if (!modelsToTry.find((m: any) => m.model_id === mId)) {
-      modelsToTry.unshift({ model_id: mId, provider: 'groq' });
+  const modelsToTry: Array<{ model_id: string; provider: string }> = (registryModels || []).map((m: any) => ({
+    model_id: m.model_id,
+    provider: m.provider,
+  }));
+
+  // Modelo solicitado pelo cliente tem prioridade, mas so entra se for valido
+  if (clientParsed && clientParsed.provider === "groq" && groqKey && GROQ_VALID_MODELS.has(clientParsed.modelId)) {
+    if (!modelsToTry.some((m) => m.model_id === clientParsed.modelId)) {
+      modelsToTry.unshift({ model_id: clientParsed.modelId, provider: "groq" });
     }
   }
-  
-  if (modelsToTry.length > 0) {
-    modelToUse = modelsToTry[0].model_id;
-  } else if (!LOVABLE_API_KEY && groqKey) {
-    modelToUse = (clientModel?.startsWith("groq/") ? clientModel.replace("groq/", "") : DEFAULT_SCORE_MODEL);
+
+  // Analise de score com anexos exige modelo COM VISAO.
+  // Garante que o primeiro modelo Groq da lista suporte imagem.
+  if (category === 'vision_ocr' && groqKey) {
+    const firstGroqIndex = modelsToTry.findIndex((m) => m.provider === "groq");
+    const firstGroqSupportsVision =
+      firstGroqIndex === -1 || GROQ_VISION_MODELS.has(modelsToTry[firstGroqIndex].model_id);
+
+    if (!firstGroqSupportsVision) {
+      const visionModel = { model_id: DEFAULT_SCORE_VISION_MODEL, provider: "groq" };
+      modelsToTry.splice(firstGroqIndex, 0, visionModel);
+      console.log(`[analyze-credit-score] vision_ocr: priorizando modelo com visao ${visionModel.model_id}`);
+    }
   }
-  
-  const maxTokensForModel = MODEL_TOKEN_LIMITS[modelToUse] || 8000;
-  // Reserve tokens for system prompt + response, use 80% of limit for prompt
-  const maxPromptTokens = Math.floor(maxTokensForModel * 0.7);
 
   for (const modelConfig of modelsToTry) {
+    if (!LOVABLE_API_KEY && modelConfig.provider === "lovable") continue;
+    if (modelConfig.provider === "groq" && !groqKey) continue;
+
     try {
-      const apiUrl = modelConfig.provider === 'groq' 
+      const apiUrl = modelConfig.provider === 'groq'
         ? "https://api.groq.com/openai/v1/chat/completions"
         : LOVABLE_GATEWAY_URL;
-      
+
       const apiKey = modelConfig.provider === 'groq' ? groqKey : LOVABLE_API_KEY;
 
       const response = await fetch(apiUrl, {
@@ -114,40 +164,45 @@ async function executeLLMTask(
         body: JSON.stringify({
           model: modelConfig.model_id,
           messages,
-          max_tokens: Math.min(5000, Math.floor(MODEL_TOKEN_LIMITS[modelConfig.model_id] * 0.2 || 5000)),
+          max_tokens: resolveMaxTokens(modelConfig.model_id),
         }),
       });
 
       if (response.ok) return response;
 
-      if (response.status === 404 || response.status === 400) {
-        console.warn(`Model ${modelConfig.model_id} failed with ${response.status}, deactivating...`);
+      const errText = await response.text().catch(() => "");
+      console.warn(`[analyze-credit-score] Modelo ${modelConfig.model_id} falhou (${response.status}): ${errText.slice(0, 200)}`);
+
+      if (modelConfig.provider === 'groq' && (response.status === 404 || response.status === 400)) {
         await sb.from('ai_model_registry').update({ is_active: false }).eq('model_id', modelConfig.model_id);
       }
+
+      // Erros de cota/credito nao improved de modelo: aborta imediatamente
+      if (response.status === 402 || response.status === 429 || response.status === 401) {
+        return response;
+      }
     } catch (err) {
-      console.error(`Error calling model ${modelConfig.model_id}:`, err);
+      console.error(`[analyze-credit-score] Erro ao chamar modelo ${modelConfig.model_id}:`, err);
     }
   }
 
-  // Final Fallback: usa Groq se não houver chave Lovable configurada
+  // Fallback final: Groq quando nao ha chave Lovable, senao gateway
   if (!LOVABLE_API_KEY && groqKey) {
-    const fallbackModel = (clientModel?.startsWith("groq/") ? clientModel.replace("groq/", "") : DEFAULT_SCORE_MODEL);
-    const fallbackMaxTokens = Math.min(5000, Math.floor(MODEL_TOKEN_LIMITS[fallbackModel] * 0.2 || 5000));
+    const fallbackModel = resolveGroqModelId(
+      category === 'vision_ocr' ? undefined : clientModel,
+      category === 'vision_ocr' ? DEFAULT_SCORE_VISION_MODEL : DEFAULT_SCORE_MODEL
+    );
     return fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { "Authorization": `Bearer ${groqKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: fallbackModel,
-        messages,
-        max_tokens: fallbackMaxTokens,
-      }),
+      body: JSON.stringify({ model: fallbackModel, messages, max_tokens: resolveMaxTokens(fallbackModel) }),
     });
   }
 
   return fetch(LOVABLE_GATEWAY_URL, {
     method: "POST",
     headers: { "Authorization": `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: DEFAULT_MODEL, messages, max_tokens: 5000 }),
+    body: JSON.stringify({ model: DEFAULT_MODEL, messages, max_tokens: resolveMaxTokens(DEFAULT_MODEL) }),
   });
 }
 
@@ -458,7 +513,19 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data, null, 2) : "Nenhuma informaç�
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
-      throw new Error(`AI API error [${response.status}]: ${errText}`);
+
+      if (response.status === 404) {
+        console.error(`[analyze-credit-score] Nenhum modelo disponivel (404): ${errText.slice(0, 300)}`);
+        return new Response(JSON.stringify({
+          error: "Nenhum modelo de IA disponível. Verifique o modelo selecionado em Configurações > IA e a chave da Groq.",
+          analysis: "⚠️ **Nenhum modelo de IA disponível**\n\nO modelo configurado não existe ou não está acessível. Ajuste o modelo em **Configurações > IA** (ex.: `groq/meta-llama/llama-4-scout-17b-16e-instruct`) ou use **Configurações > Limpar** para redefinir as configurações de IA.",
+        }), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      throw new Error(`AI API error [${response.status}]: ${errText.slice(0, 500)}`);
     }
 
 
