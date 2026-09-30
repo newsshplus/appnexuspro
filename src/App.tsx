@@ -122,7 +122,7 @@ const AppRoutes = () => (
         <Route path="/metas"               element={<Navigate to="/vendas?tab=metas" replace />} />
         <Route path="/pagamento"           element={<Navigate to="/vendas?tab=pagamento" replace />} />
         <Route path="/abandoned-carts"     element={<Navigate to="/vendas?tab=carrinhos" replace />} />
-        <Route path="/clientes"            element={<Navigate to="/vendas?tab=clientes" replace />} />
+        <Route path="/clientes"            element={<Navigate to="/vendas?tab=relatorios" replace />} />
 
         {/* Legacy redirects → OperacoesHub */}
         <Route path="/inventory"           element={<Navigate to="/operacoes?tab=catalogo" replace />} />
@@ -131,7 +131,7 @@ const AppRoutes = () => (
         <Route path="/transportadoras"     element={<Navigate to="/operacoes?tab=transportadoras" replace />} />
         <Route path="/ecommerce-health"    element={<Navigate to="/operacoes?tab=ecommerce&sub=visao" replace />} />
         <Route path="/magento-bi"          element={<Navigate to="/operacoes?tab=ecommerce&sub=auditoria" replace />} />
-        <Route path="/intranet-busca"      element={<Navigate to="/operacoes?tab=intranet" replace />} />
+        <Route path="/intranet-busca"      element={<Navigate to="/operacoes?tab=catalogo" replace />} />
 
         {/* Legacy redirects → IAHub (deduplicados) */}
         <Route path="/estudio-criativo"    element={<Navigate to="/ia?tab=estudio" replace />} />
