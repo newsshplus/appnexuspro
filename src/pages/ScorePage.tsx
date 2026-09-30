@@ -23,7 +23,7 @@ import {
   Search, Trash2, TrendingUp, Building2, Upload,
   User, Brain, ImagePlus, X, Paperclip, Shield, BanknoteIcon, Loader2,
   Copy, Eye, MapPin, Phone, Mail, FileText, ChevronDown, CheckCircle2, AlertCircle,
-  MessageCircle, RefreshCw, Sparkles
+  MessageCircle, RefreshCw, Sparkles, AlertTriangle
 } from "lucide-react";
 import ScoreGauge from "@/components/ScoreGauge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -1073,6 +1073,9 @@ const ScorePage = () => {
   }, [result, deepScanData]);
   const [complaints, setComplaints] = useState<any[]>([]);
   const [loadingComplaints, setLoadingComplaints] = useState(false);
+  // Preenchido quando as fontes REAIS de Reclame Aqui falham, para a UI não
+  // deixar entender que a empresa não tem reclamações.
+  const [complaintsSourceError, setComplaintsSourceError] = useState<string | null>(null);
 
 
   // Risk analysis fields
@@ -1204,6 +1207,7 @@ const ScorePage = () => {
     setScore(0);
     setAiAnalysis("");
     setComplaints([]);
+    setComplaintsSourceError(null);
     setLoadingComplaints(true);
     setDeepScanData(null); // Limpa dados anteriores de scan profundo
 
@@ -1262,22 +1266,43 @@ const ScorePage = () => {
 
           setLoadingComplaints(true);
           setComplaints([]);
+          setComplaintsSourceError(null);
 
-          // Tenta fontes em cascata: groq (rápido) -> ai (fallback). Free e sempre funciona.
-          const trySources: Array<"groq" | "ai"> = ["groq", "ai"];
+          // Cascata de fontes REAIS, nesta ordem. `groq` e `ai` geram
+          // dados SIMULADOS (inventados pela IA) e nunca devem ser
+          // apresentados ao usuário como reclamações reais — isso contamina a
+          // análise de crédito.
+          const trySources: Array<"direct" | "scraperapi"> = ["direct", "scraperapi"];
           const currentYear = new Date().getFullYear();
           let scraped: any = null;
+          let lastError: string | null = null;
+
           for (const src of trySources) {
             try {
               const scrapeData = await invokeEdge<any>(
                 "scrape-reclame-aqui",
                 { body: { query: companyName, year: currentYear, source: src } }
               );
-              if (scrapeData?.success && Array.isArray(scrapeData.complaints) && scrapeData.complaints.length > 0) {
+
+              if (scrapeData?.simulated) {
+                console.warn(`[score] fonte "${src}" devolveu dados simulados; descartando.`);
+                continue;
+              }
+              if (!scrapeData?.success) {
+                lastError = scrapeData?.error || "falha ao consultar a fonte";
+                continue;
+              }
+              if (Array.isArray(scrapeData.complaints) && scrapeData.complaints.length > 0) {
                 scraped = scrapeData;
                 break;
               }
-            } catch (_) { /* tenta próxima fonte */ }
+            } catch (e: any) {
+              lastError = e?.message || "erro ao consultar a fonte";
+            }
+          }
+
+          if (!scraped) {
+            console.warn(`[score] nenhuma fonte real de Reclame Aqui respondeu: ${lastError}`);
           }
 
           if (scraped) {
@@ -1307,6 +1332,11 @@ const ScorePage = () => {
                 url: c.url,
               }));
             setComplaints(top5);
+          } else {
+            // Não fabricatei nada: as fontes reais não responderam. Sinaliza
+            // para a interface explicar que o dado está indisponível, em vez de
+            // a lista vazia parecer "empresa sem reclamações".
+            setComplaintsSourceError(lastError);
           }
         } catch (e) {
           console.error("Error fetching complaints:", e);
@@ -1852,6 +1882,24 @@ const ScorePage = () => {
                     <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground italic">
                       <Loader2 className="w-3 h-3 animate-spin" />
                       Buscando avaliações no Reclame Aqui...
+                    </div>
+                  )}
+
+                  {complaintsSourceError && (
+                    <div className="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-xs space-y-1">
+                      <p className="font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1">
+                        <AlertTriangle className="w-3 h-3" />
+                        Reclamações indisponíveis
+                      </p>
+                      <p className="text-muted-foreground">
+                        Não foi possível consultar o Reclame Aqui agora. Nenhum dado foi
+                        estimado: o histórico de reclamações fica fora desta análise.
+                      </p>
+                      {complaintsSourceError && (
+                        <p className="text-[10px] text-muted-foreground/80 font-mono break-all">
+                          {complaintsSourceError}
+                        </p>
+                      )}
                     </div>
                   )}
                 </CardContent>

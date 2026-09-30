@@ -756,10 +756,10 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
                     ) : (
                       abandonedCarts.map((cart: any) => (
                         <TableRow key={cart.id}>
-                          <TableCell>{cart.created_at ? format(new Date(cart.created_at), "dd/MM/yyyy HH:mm") : "—"}</TableCell>
-                          <TableCell>{cart.customer_name || "Visitante"}</TableCell>
-                          <TableCell>{cart.customer_email || "—"}</TableCell>
-                          <TableCell className="text-right text-destructive font-semibold">{brl(cart.cart_total)}</TableCell>
+                          <TableCell>{(cart.updatedAt || cart.createdAt) ? format(new Date((cart.updatedAt || cart.createdAt) as string), "dd/MM/yyyy HH:mm") : "—"}</TableCell>
+                          <TableCell>{cart.customerName || "Visitante"}</TableCell>
+                          <TableCell>{cart.customerEmail || "—"}</TableCell>
+                          <TableCell className="text-right text-destructive font-semibold">{brl(cart.totalValue)}</TableCell>
                         </TableRow>
                       ))
                     )}

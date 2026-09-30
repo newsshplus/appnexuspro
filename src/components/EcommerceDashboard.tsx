@@ -163,13 +163,15 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
       const lastDay = new Date(filterYear, filterMonth + 1, 0).getDate();
       const endDate = `${filterYear}-${monthStr}-${String(lastDay).padStart(2, '0')}`;
 
-      const { data: catData, error: catError } = await supabase.functions.invoke("magento-products", {
+      // O catálogo é sincronizado pela própria magento-products; o resultado
+      // aqui é descartado. Uma falha nela não deve impedir a sincronização de
+      // pedidos/carrinhos.
+      supabase.functions.invoke("magento-products", {
         body: { fetchAll: true, pageSize: 1000 }
-      });
-      if (catError) throw catError;
+      }).catch((e) => console.warn("[sync] magento-products falhou (não bloqueia):", e));
 
       const { data, error } = await supabase.functions.invoke("magento-sync", {
-        body: { 
+        body: {
           startDate,
           endDate,
           syncOrders: true,
@@ -178,6 +180,10 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
       });
 
       if (error) throw error;
+      // `magento-sync` sinaliza ausência de credencial com success:false.
+      if (data?.success === false) {
+        throw new Error(data?.error || data?.message || "Integração Magento não configurada.");
+      }
       totalSynced = data.ordersCount || 0;
 
       toast({ 

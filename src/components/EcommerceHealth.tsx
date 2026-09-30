@@ -136,10 +136,9 @@ const EcommerceHealth = ({ initialMonth, initialYear }: { initialMonth?: number;
 
       const fetchPage = async (page: number) => {
         const resp = await supabase.functions.invoke("magento-products", {
-          body: { 
-            page, 
-            pageSize: 1000, 
-            fetchAll: page === 1,
+          body: {
+            page,
+            pageSize: 1000,
             month: filterMonth + 1,
             year: filterYear
           },

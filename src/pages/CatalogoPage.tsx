@@ -120,14 +120,14 @@ function AbandonadosTabContent() {
                   <tr key={cart.id || cart.quote_id} className="border-b border-border/50 hover:bg-secondary/30">
                     <td className="py-2.5 px-3">
                       <div className="font-mono text-primary font-bold">#{cart.quote_id || cart.id}</div>
-                      <div className="text-[10px] text-muted-foreground">{cart.created_at ? new Date(cart.created_at).toLocaleString('pt-BR') : '—'}</div>
+                      <div className="text-[10px] text-muted-foreground">{(cart.updated_at || cart.created_at) ? new Date(cart.updated_at || cart.created_at).toLocaleString('pt-BR') : '—'}</div>
                     </td>
                     <td className="py-2.5 px-3">
                       <div className="font-semibold">{cart.customer_name || "Visitante"}</div>
                       <div className="text-[10px] text-muted-foreground">{cart.customer_email || "Sem e-mail"}</div>
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono font-bold text-destructive">
-                      R$ {Number(cart.cart_total || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                      R$ {Number(cart.total_value ?? cart.cart_total ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                     </td>
                     <td className="py-2.5 px-3 text-center">
                       <Button size="sm" variant="outline" className="h-7 text-[10px]" onClick={() => window.open(`https://wa.me/?text=Olá ${cart.customer_name || ''}`, '_blank')}>

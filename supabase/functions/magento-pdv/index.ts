@@ -10,6 +10,12 @@ const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const sb = createClient(supabaseUrl, serviceRoleKey);
 
+// Autenticação Magento. Ordem: token de integração (Bearer) e, na falta dele,
+// token de admin via usuário/senha.
+// O ramo OAuth 1 foi removido: `Bearer base64(key:secret)` não é uma credencial
+// válida para o Magento (exige `Authorization: OAuth oauth_consumer_key=...` com
+// assinatura HMAC), então ele sempre devolvia 401. Nenhuma tela cadastra
+// `magento_access_token_secret`, então o ramo também era inalcançável.
 async function getMagentoAuth(cfg: any) {
   const url = cfg.magento_url.trim().replace(/\/+$/, "") + "/rest";
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -17,11 +23,6 @@ async function getMagentoAuth(cfg: any) {
   if (cfg.magento_access_token) {
     headers["Authorization"] = `Bearer ${cfg.magento_access_token}`;
     return { url, headers, mode: "integration_token" };
-  }
-  if (cfg.magento_consumer_key && cfg.magento_consumer_secret && cfg.magento_access_token_secret) {
-    const credentials = `${cfg.magento_consumer_key}:${cfg.magento_consumer_secret}`;
-    headers["Authorization"] = `Bearer ${btoa(credentials)}`;
-    return { url, headers, mode: "oauth1" };
   }
   if (cfg.magento_username && cfg.magento_password) {
     const tokenResp = await fetch(`${url}/V1/integration/admin/token`, {
@@ -105,7 +106,57 @@ async function createCheckoutLink(body: any) {
   const totalsResp = await fetch(`${url}/V1/guest-carts/${maskedId}/totals`, { headers });
   const totals = totalsResp.ok ? await totalsResp.json() : { grand_total: 0 };
 
-  // 4. Adicionar comentário com identificação do vendedor no quote (Magento 2)
+  // 4. Vincular ao cliente: se o e-mail existir na base, converte o carrinho
+  // guest em carrinho do cliente. É o fluxo oficial do Magento 2 e o que faz o
+  // checkout abrir com nome, telefone e endereço já preenchidos.
+  let linkedCustomerId: number | null = customer.customer_id ?? null;
+
+  if (!linkedCustomerId && customer.email) {
+    try {
+      const searchParams = new URLSearchParams({
+        "searchCriteria[filterGroups][0][filters][0][field]": "email",
+        "searchCriteria[filterGroups][0][filters][0][value]": String(customer.email).trim().toLowerCase(),
+        "searchCriteria[filterGroups][0][filters][0][conditionType]": "eq",
+        "searchCriteria[pageSize]": "1",
+      });
+      const searchRes = await fetch(`${url}/V1/customers/search?${searchParams}`, { headers });
+      const found = searchRes.ok ? (await searchRes.json())?.items?.[0] : null;
+
+      if (found?.entity_id) {
+        linkedCustomerId = found.entity_id;
+
+        // 1) POST /V1/customers/{id}/carts  -> cria/ativa o carrinho do cliente
+        const linkRes = await fetch(`${url}/V1/customers/${linkedCustomerId}/carts`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ cartItem: {} }),
+        });
+
+        if (linkRes.ok) {
+          // 2) Move os itens do guest para o carrinho do cliente.
+          for (const item of items) {
+            const move = await fetch(`${url}/V1/carts/mine/items`, {
+              method: "POST",
+              headers,
+              body: JSON.stringify({ cartItem: { sku: item.sku, qty: item.quantity } }),
+            }).catch(() => null);
+            if (!move?.ok) {
+              console.warn(`[magento-pdv] falha ao mover ${item.sku} para o carrinho do cliente`);
+            }
+          }
+          console.log(`[magento-pdv] carrinho vinculado ao cliente ${linkedCustomerId}`);
+        } else {
+          const err = await linkRes.text().catch(() => "");
+          console.warn(`[magento-pdv] vínculo de carrinho recusado (${linkRes.status}): ${err.slice(0, 150)}`);
+          linkedCustomerId = null;
+        }
+      }
+    } catch (e) {
+      console.warn("[magento-pdv] não foi possível vincular cliente ao carrinho:", e);
+    }
+  }
+
+  // 5. Comentário com identificação do vendedor no quote (Magento 2)
   if (seller_id) {
     try {
       await fetch(`${url}/V1/guest-carts/${maskedId}/comments`, {
@@ -118,11 +169,14 @@ async function createCheckoutLink(body: any) {
     }
   }
 
-  // 5. Gerar link de checkout do Magento (guest cart)
+  // 6. Gerar link de checkout. Cliente vinculado usa o carrinho dele
+  // (`?customer_id=`), senão cai no guest cart criado no passo 1.
   const baseUrl = cfg.magento_url.trim().replace(/\/+$/, "");
-  const checkoutUrl = `${baseUrl}/checkout/?guestQuoteId=${maskedId}`;
+  const checkoutUrl = linkedCustomerId
+    ? `${baseUrl}/checkout/?customer_id=${linkedCustomerId}`
+    : `${baseUrl}/checkout/?guestQuoteId=${maskedId}`;
 
-  // 6. Salvar PDV order local (se tabela existir)
+  // 7. Salvar PDV order local (se tabela existir)
   try {
     await sb.from("pdv_orders").insert({
       organization_id: body.organization_id || null,
@@ -130,20 +184,24 @@ async function createCheckoutLink(body: any) {
       customer_name: customer.name,
       customer_email: customer.email,
       customer_phone: customer.phone,
+      customer_address: customer.address ?? null,
+      magento_customer_id: linkedCustomerId,
       quote_id: maskedId,
       items,
       total_value: totals.grand_total || 0,
       status: "awaiting_payment",
       payment_link: checkoutUrl,
     });
-  } catch (_) {
-    // Tabela pode não existir ainda, ignora
+  } catch (err) {
+    // Tabela pode não existir ainda (ou sem estas colunas); não trava o checkout.
+    console.warn("[magento-pdv] pdv_orders não gravado:", err instanceof Error ? err.message : err);
   }
 
   return {
     ok: true,
     quote_id: maskedId,
     checkout_url: checkoutUrl,
+    customer_linked: linkedCustomerId != null,
     total_value: totals.grand_total || 0,
     whatsapp_msg: `Olá ${customer.name}, segue o link para pagamento do seu pedido (R$ ${Number(totals.grand_total || 0).toFixed(2)}): ${checkoutUrl}`,
   };
@@ -316,62 +374,98 @@ async function riskScore(body: any) {
 // ──────────────────────────────────────────────────────────────
 async function searchCustomerByEmail(body: any) {
   const { email } = body;
-  if (!email) throw new Error("E-mail obrigatório");
+  if (!email || typeof email !== "string" || !email.trim()) throw new Error("E-mail obrigatório");
 
   const cfg = await getConfig();
   const { url, headers } = await getMagentoAuth(cfg);
 
-  // Buscar cliente por email na API do Magento
-  const searchUrl = `${url}/V1/customers/search?searchCriteria[filterGroups][0][filters][0][field]=email&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(email)}&searchCriteria[pageSize]=1`;
-  
-  const res = await fetch(searchUrl, { headers });
+  const cleanEmail = email.trim().toLowerCase();
+
+  // O search do Magento NAO devolve `addresses` por padrao. Sem pedir o campo
+  // explicitamente, telefone e endereco vem vazios mesmo com o cliente
+  // cadastrado. Por isso o GET /customers/search e seguido do detalhe por id.
+  const searchParams = new URLSearchParams({
+    "searchCriteria[filterGroups][0][filters][0][field]": "email",
+    "searchCriteria[filterGroups][0][filters][0][value]": cleanEmail,
+    "searchCriteria[filterGroups][0][filters][0][conditionType]": "eq",
+    "searchCriteria[pageSize]": "1",
+  });
+
+  const res = await fetch(`${url}/V1/customers/search?${searchParams}`, { headers });
   if (!res.ok) {
     const err = await res.text();
-    throw new Error(`Erro ao buscar cliente: ${err}`);
+    console.error("[magento-pdv] busca de cliente falhou:", res.status, err.slice(0, 300));
+    throw new Error(`Erro ao buscar cliente (${res.status}): ${err.slice(0, 200)}`);
   }
 
   const data = await res.json();
-  const customer = data.items?.[0] || null;
-  
+  let customer = data.items?.[0] || null;
+
   if (!customer) {
     return { ok: true, found: false, customer: null };
   }
 
-  // Buscar endereços do cliente
-  const addresses = customer.addresses || [];
+  // Busca o detalhe, que traz os enderecos (e telefone) de forma confiavel.
+  if (!customer.addresses?.length) {
+    const detailRes = await fetch(`${url}/V1/customers/${customer.entity_id}`, { headers });
+    if (detailRes.ok) {
+      const detail = await detailRes.json();
+      customer = { ...customer, ...detail };
+    } else {
+      console.warn(
+        `[magento-pdv] detalhe do cliente ${customer.entity_id} indisponivel (${detailRes.status})`
+      );
+    }
+  }
+
+  const addresses: any[] = Array.isArray(customer.addresses) ? customer.addresses : [];
   const defaultBilling = addresses.find((a: any) => a.default_billing) || addresses[0];
   const defaultShipping = addresses.find((a: any) => a.default_shipping) || addresses[0];
+
+  // `region` vem como objeto no REST do Magento ({region, region_code, region_id}).
+  const regionName = (r: any): string | null => {
+    if (!r) return null;
+    if (typeof r === "string") return r;
+    return r.region || r.region_code || null;
+  };
+
+  const mapAddress = (a: any) => (a ? {
+    firstname: a.firstname || "",
+    lastname: a.lastname || "",
+    street: Array.isArray(a.street) ? a.street.join(", ") : (a.street || ""),
+    city: a.city || "",
+    region: regionName(a.region),
+    region_code: typeof a.region === "object" ? (a.region?.region_code ?? null) : null,
+    postcode: a.postcode || "",
+    country_id: a.country_id || "",
+    telephone: a.telephone || "",
+  } : null);
+
+  const telephone =
+    customer.telephone
+    || defaultBilling?.telephone
+    || defaultShipping?.telephone
+    || addresses.find((a: any) => a.telephone)?.telephone
+    || "";
+
+  console.log(
+    `[magento-pdv] cliente ${customer.entity_id} encontrado: ${customer.email}, `
+    + `${addresses.length} endereco(s), telefone=${telephone || "vazio"}`
+  );
 
   return {
     ok: true,
     found: true,
     customer: {
       id: customer.entity_id,
-      email: customer.email,
-      firstname: customer.firstname,
-      lastname: customer.lastname,
-      telephone: defaultBilling?.telephone || defaultShipping?.telephone || "",
-      billing_address: defaultBilling ? {
-        firstname: defaultBilling.firstname,
-        lastname: defaultBilling.lastname,
-        street: defaultBilling.street,
-        city: defaultBilling.city,
-        region: defaultBilling.region,
-        postcode: defaultBilling.postcode,
-        country_id: defaultBilling.country_id,
-        telephone: defaultBilling.telephone,
-      } : null,
-      shipping_address: defaultShipping ? {
-        firstname: defaultShipping.firstname,
-        lastname: defaultShipping.lastname,
-        street: defaultShipping.street,
-        city: defaultShipping.city,
-        region: defaultShipping.region,
-        postcode: defaultShipping.postcode,
-        country_id: defaultShipping.country_id,
-        telephone: defaultShipping.telephone,
-      } : null,
-    }
+      email: customer.email || cleanEmail,
+      firstname: customer.firstname || "",
+      lastname: customer.lastname || "",
+      telephone,
+      billing_address: mapAddress(defaultBilling),
+      shipping_address: mapAddress(defaultShipping),
+      addresses: addresses.map(mapAddress).filter(Boolean),
+    },
   };
 }
 // ──────────────────────────────────────────────────────────────

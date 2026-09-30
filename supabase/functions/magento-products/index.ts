@@ -32,8 +32,10 @@ serve(async (req) => {
     const searchTerm = (url.searchParams.get("search_term") ?? (requestBody.search_term as string) ?? "").trim();
     
     const currentPage = Number.isFinite(parsedPage) && parsedPage > 0 ? Math.floor(parsedPage) : 1;
+    // O piso era 100, mas a busca do PDV pede 20 e acabava recebendo 100
+    // produtos no autocompletar.
     const pageSize = Number.isFinite(parsedPageSize) && parsedPageSize > 0
-      ? Math.min(1000, Math.max(100, Math.floor(parsedPageSize)))
+      ? Math.min(1000, Math.max(1, Math.floor(parsedPageSize)))
       : 1000;
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -137,13 +139,18 @@ serve(async (req) => {
         "fields": "items[id,sku,name,price,status,type_id,visibility,created_at,updated_at,custom_attributes,extension_attributes],search_criteria,total_count",
       });
       if (searchTerm) {
-        // Filter by name OR sku (two filters in same group = OR)
-        p.set("searchCriteria[filterGroups][1][filters][0][field]", "name");
-        p.set("searchCriteria[filterGroups][1][filters][0][value]", `%${searchTerm}%`);
-        p.set("searchCriteria[filterGroups][1][filters][0][conditionType]", "like");
+        // Filtro 0: SKU exato OU nome OU SKU parcial (mesmo grupo = OR).
+        // O SKU exato vem primeiro para o autocompletar do PDV achar o item
+        // certo quando o vendedor digita o código completo.
+        p.set("searchCriteria[filterGroups][1][filters][0][field]", "sku");
+        p.set("searchCriteria[filterGroups][1][filters][0][value]", searchTerm);
+        p.set("searchCriteria[filterGroups][1][filters][0][conditionType]", "eq");
         p.set("searchCriteria[filterGroups][1][filters][1][field]", "sku");
         p.set("searchCriteria[filterGroups][1][filters][1][value]", `%${searchTerm}%`);
         p.set("searchCriteria[filterGroups][1][filters][1][conditionType]", "like");
+        p.set("searchCriteria[filterGroups][1][filters][2][field]", "name");
+        p.set("searchCriteria[filterGroups][1][filters][2][value]", `%${searchTerm}%`);
+        p.set("searchCriteria[filterGroups][1][filters][2][conditionType]", "like");
       }
       return p;
     };
@@ -256,18 +263,28 @@ serve(async (req) => {
       });
     }
 
+    // A busca do PDV é interativa (dispara a cada tecla). Rodar o fallback
+    // por SKU e gravar o estoque nela adiciona dezenas de chamadas, deixa a
+    // resposta lenta e ainda estoura o tempo da edge function. Só sincroniza
+    // catálogo completo.
+    const skipStockFallback = Boolean(searchTerm) && !fetchAll;
+
     // Persistência em lotes (evita milhares de requests => WORKER_RESOURCE_LIMIT)
-    const CHUNK = 500;
-    for (let i = 0; i < inventoryRows.length; i += CHUNK) {
-      const chunk = inventoryRows.slice(i, i + CHUNK);
-      const { error: invError } = await supabase
-        .from("magento_inventory")
-        .upsert(chunk, { onConflict: "sku" });
-      if (invError) {
-        console.error(`Erro ao salvar estoque (lote ${i / CHUNK + 1}):`, invError.message);
+    if (skipStockFallback) {
+      console.log(`magento_inventory não gravado (busca pontual por "${searchTerm}").`);
+    } else {
+      const CHUNK = 500;
+      for (let i = 0; i < inventoryRows.length; i += CHUNK) {
+        const chunk = inventoryRows.slice(i, i + CHUNK);
+        const { error: invError } = await supabase
+          .from("magento_inventory")
+          .upsert(chunk, { onConflict: "sku" });
+        if (invError) {
+          console.error(`Erro ao salvar estoque (lote ${i / CHUNK + 1}):`, invError.message);
+        }
       }
+      console.log(`Inventory persisted: ${inventoryRows.length} SKUs em lotes de ${CHUNK}`);
     }
-    console.log(`Inventory persisted: ${inventoryRows.length} SKUs em lotes de ${CHUNK}`);
 
     const sourceItemsApplied = 0;
     console.log("MSI source-items ignorado neste catálogo; usando consulta direta por SKU.");
@@ -278,6 +295,8 @@ serve(async (req) => {
     const maxFallbackMs = 100000;
     let fallbackUpdated = 0;
     let fallbackSkipped = 0;
+
+    // 2d. Per-SKU fallback for unresolved products
 
     const fetchStockBySku = async (sku: string, timeoutMs: number) => {
       const encodedSku = encodeURIComponent(sku);
@@ -335,7 +354,16 @@ serve(async (req) => {
 
       const worker = async () => {
         while (true) {
-          if (Date.now() - stockFallbackStartedAt > maxFallbackMs) {
+    if (skipStockFallback) {
+      fallbackSkipped = fallbackCandidates.length;
+      console.log(
+        `Fallback de estoque pulado (busca pontual por "${searchTerm}"): `
+        + `${fallbackCandidates.length} produto(s) com estoque não resolvido`
+      );
+    }
+
+    if (Date.now() - stockFallbackStartedAt > maxFallbackMs) {
+
             return;
           }
 
@@ -379,7 +407,7 @@ serve(async (req) => {
     // This prevents "CPU Time exceeded" for large catalogs
     const maxFallbackCandidates = fetchAll ? 100 : 500;
     
-    if (fallbackCandidates.length > 0 && fallbackCandidates.length <= maxFallbackCandidates) {
+    if (!skipStockFallback && fallbackCandidates.length > 0 && fallbackCandidates.length <= maxFallbackCandidates) {
       const firstPass = await runFallbackPass(fallbackCandidates, 24, 4500, "pass_1");
       fallbackUpdated += firstPass.updated;
 
@@ -388,7 +416,7 @@ serve(async (req) => {
       const secondPass = await runFallbackPass(secondPassCandidates, 8, 9000, "pass_2");
       fallbackUpdated += secondPass.updated;
       fallbackSkipped = secondPass.unresolvedSkus.length;
-    } else if (fallbackCandidates.length > maxFallbackCandidates) {
+    } else if (!skipStockFallback && fallbackCandidates.length > maxFallbackCandidates) {
       console.log(`Skipping stock fallback: too many candidates (${fallbackCandidates.length} > ${maxFallbackCandidates})`);
       fallbackSkipped = fallbackCandidates.length;
     }
@@ -468,7 +496,17 @@ serve(async (req) => {
     console.log("Summary:", JSON.stringify(summary));
 
     return new Response(
-      JSON.stringify({ summary, products: analyzed, page: currentPage, page_size: pageSize, total_count: totalCount, total_pages: totalPages }),
+      JSON.stringify({
+        // Host da loja (sem /rest): o frontend precisa para montar a URL da
+        // imagem do produto, que vive em /media/catalog/product/.
+        store_base_url: magentoUrl.replace(/\/rest\/?$/, "").replace(/\/$/, ""),
+        summary,
+        products: analyzed,
+        page: currentPage,
+        page_size: pageSize,
+        total_count: totalCount,
+        total_pages: totalPages,
+      }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (err: any) {

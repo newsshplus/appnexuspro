@@ -34,6 +34,64 @@ interface FiscalItem {
   valor_promo_prazo: number | null;
 }
 
+/** Converte para número aceitando string pt-BR e null. */
+function toNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string") {
+    const normalized = value.replace(/\./g, "").replace(",", ".").replace(/[^\d.-]/g, "");
+    const n = parseFloat(normalized);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+/**
+ * A Edge Function `magento-products` usa o contrato do Magento
+ * (`sku`, `name`, `price`, `effective_price`, `url`) e o PDV usa o contrato
+ * interno do app (`product_id`, `title`, `sale_price`, `image_link`).
+ * Esta funcao traduz um no outro — sem ela os cards renderizam todos os
+ * campos como vazio.
+ */
+const adaptMagentoProduct = (raw: any, storeBaseUrl: string): Product => {
+  const sku = String(raw?.sku ?? raw?.product_id ?? "").trim();
+  const title = String(raw?.name ?? raw?.title ?? "").trim() || "Sem nome";
+  const price = toNumber(raw?.price);
+  const effective = toNumber(raw?.effective_price);
+  const special = toNumber(raw?.special_price);
+  const isPromo = raw?.special_active === true || (special != null && special > 0);
+  const salePrice = toNumber(
+    isPromo && special != null ? special : effective != null ? effective : price
+  );
+
+  // O `url` devolvido pela edge já traz o host da loja
+  // (`https://loja/rest/...`), então ele serve de base para a imagem.
+  const link = raw?.url ? String(raw.url) : null;
+  const base = storeBaseUrl || (link ? link.replace(/\/rest\/?$/, "") : "");
+
+  return {
+    id: String(raw?.id ?? sku),
+    product_id: sku,
+    title,
+    brand: null,
+    price,
+    sale_price: salePrice,
+    availability: raw?.is_in_stock === true ? "in_stock" : "out_of_stock",
+    link,
+    image_link: buildProductImageUrl(sku, base),
+    product_type: null,
+    gtin: null,
+  };
+};
+
+/** URL da imagem do catálogo a partir do SKU (padrão do Magento). */
+function buildProductImageUrl(sku: string, storeBaseUrl: string): string | null {
+  if (!sku) return null;
+  const base = (storeBaseUrl || "").replace(/\/rest\/?$/, "").replace(/\/$/, "");
+  if (!base) return null;
+  return `${base}/media/catalog/product/cache/300x300/${encodeURIComponent(sku)}.jpg`;
+}
+
 interface CartItem {
   product: Product;
   fiscal?: FiscalItem;
@@ -107,33 +165,75 @@ export function PDVTab({
   // Customer search state
   const [loadingCustomerSearch, setLoadingCustomerSearch] = useState(false);
   const [customerFound, setCustomerFound] = useState(false);
+  const [customerAddress, setCustomerAddress] = useState<string | null>(null);
+  const [customerId, setCustomerId] = useState<number | null>(null);
 
   useEffect(() => {
     setDiscountAuthorized(false);
   }, [cart]);
 
   // Buscar cliente no Magento 2 por e-mail
-  const searchCustomerByEmail = async (email: string) => {
-    if (!email.trim()) return;
+  const searchCustomerByEmail = async (rawEmail: string) => {
+    const email = rawEmail.trim();
+    if (!email) {
+      toast({ title: "Informe o e-mail", description: "Digite um e-mail para consultar o cliente.", variant: "destructive" });
+      return;
+    }
+    // Validação rápida evita chamada à edge para entrada obviamente inválida.
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      toast({ title: "E-mail inválido", description: "Confira o endereço digitado.", variant: "destructive" });
+      return;
+    }
+
     setLoadingCustomerSearch(true);
     try {
       const { data, error } = await supabase.functions.invoke("magento-pdv", {
         body: { action: "search_customer_by_email", email },
       });
-      if (error || data?.error) throw new Error(data?.error || error?.message);
-      
-      if (data.found && data.customer) {
+      if (error) throw new Error(error.message);
+      if (data?.error) throw new Error(data.error);
+
+      if (data?.found && data?.customer) {
         const c = data.customer;
-        setCustomerName(`${c.firstname} ${c.lastname}`.trim());
-        if (!customerEmail && c.email) setCustomerEmail(c.email);
-        if (!customerPhone && c.telephone) setCustomerPhone(c.telephone);
+        const fullName = `${c.firstname || ""} ${c.lastname || ""}`.trim();
+        if (fullName) setCustomerName(fullName);
+
+        setCustomerEmail(c.email || email);
+        if (c.telephone) setCustomerPhone(c.telephone);
+        setCustomerId(typeof c.id === "number" ? c.id : null);
+
+        // Endereço do Magento alimenta o checkout; guardamos para exibir.
+        const addr = c.billing_address || c.shipping_address;
+        setCustomerAddress(
+          addr
+            ? [
+                addr.street,
+                `${addr.city || ""}${addr.region ? `/${addr.region}` : ""}`,
+                addr.postcode,
+              ].filter(Boolean).join(", ")
+            : null
+        );
+
         setCustomerFound(true);
-        toast({ title: "Cliente encontrado", description: "Dados preenchidos automaticamente do Magento 2." });
+        toast({
+          title: "Cliente encontrado",
+          description: `Dados preenchidos do Magento 2${addr ? ", com endereço" : ""}.`,
+        });
       } else {
         setCustomerFound(false);
-        toast({ title: "Cliente não encontrado", description: "E-mail não cadastrado no Magento 2. O cliente pode se cadastrar via link rápido.", variant: "destructive" });
+        setCustomerAddress(null);
+        setCustomerId(null);
+        toast({
+          title: "Cliente não encontrado",
+          description: "E-mail não cadastrado no Magento 2. O cliente pode se cadastrar via link rápido.",
+          variant: "destructive",
+        });
       }
     } catch (e: any) {
+      setCustomerFound(false);
+      setCustomerAddress(null);
+      setCustomerId(null);
+      console.error("[PDV] busca de cliente por e-mail falhou:", e);
       toast({ title: "Erro na busca", description: e.message, variant: "destructive" });
     } finally {
       setLoadingCustomerSearch(false);
@@ -199,14 +299,35 @@ export function PDVTab({
   };
 
   const searchProducts = async (term: string) => {
-    if (!term.trim()) { setProductSearchResults([]); return; }
+    const trimmed = term.trim();
+    if (!trimmed) { setProductSearchResults([]); return; }
     setLoadingSearch(true);
     try {
       const { data, error } = await supabase.functions.invoke("magento-products", {
-        body: { search_term: term, pageSize: 20, fetchAll: false },
+        body: { search_term: trimmed, pageSize: 20, fetchAll: false },
       });
-      if (error || data?.error) throw new Error(data?.error || error?.message);
-      setProductSearchResults(data.products || []);
+      if (error) throw new Error(error.message);
+      if (data?.error) throw new Error(data.error);
+
+      // A edge devolve o contrato do Magento; traduz para o do PDV.
+      const rawProducts: any[] = Array.isArray(data?.products)
+        ? data.products
+        : Array.isArray(data?.items) ? data.items : [];
+
+      const storeBase = typeof data?.store_base_url === "string" ? data.store_base_url : "";
+
+      const adapted = rawProducts
+        .map((p: any) => adaptMagentoProduct(p, storeBase))
+        .filter((p: Product) => p.product_id !== "");
+
+      setProductSearchResults(adapted);
+
+      if (adapted.length === 0) {
+        toast({
+          title: "Nenhum produto encontrado",
+          description: `Nada corresponde a "${trimmed}". Tente outro termo ou parte do SKU.`,
+        });
+      }
     } catch (e: any) {
       toast({ title: "Erro na busca", description: e.message, variant: "destructive" });
     } finally {
@@ -282,7 +403,13 @@ export function PDVTab({
             discount_percent: i.discountPct || 0,
             shipping_value: i.shippingValue || 0,
           })),
-          customer: { name: customerName, email: customerEmail, phone: customerPhone },
+          customer: {
+            name: customerName,
+            email: customerEmail,
+            phone: customerPhone,
+            customer_id: customerId,
+            address: customerAddress,
+          },
           seller_id: (await supabase.auth.getUser()).data.user?.id,
           shipping: {
             method: shippingMethod,
@@ -353,9 +480,13 @@ export function PDVTab({
                     </div>
                     <div className="mt-3 pt-2 border-t flex items-center justify-between gap-2">
                       <div>
-                        <p className="text-sm font-black text-destructive">{p.sale_price ? `R$ ${Number(p.sale_price).toFixed(2)}` : '—'}</p>
+                        <p className="text-sm font-black text-destructive">
+                          {p.sale_price != null ? `R$ ${Number(p.sale_price).toFixed(2)}` : '—'}
+                        </p>
                       </div>
-                      <Button size="sm" onClick={() => addToCart(p)} className="h-8 gap-1 shrink-0"><Plus size={14} /> Adicionar</Button>
+                      <Button size="sm" onClick={() => addToCart(p)} className="h-8 gap-1 shrink-0" disabled={!p.product_id}>
+                        <Plus size={14} /> Adicionar
+                      </Button>
                     </div>
                   </Card>
                 ))}
@@ -492,9 +623,16 @@ export function PDVTab({
                   </Button>
                 </div>
                 {customerFound && (
-                  <p className="text-[10px] text-emerald-600 flex items-center gap-1">
-                    <UserCheck className="w-3 h-3" /> Cliente encontrado no Magento 2 — dados preenchidos automaticamente
-                  </p>
+                  <div className="text-[10px] text-emerald-600 space-y-0.5">
+                    <p className="flex items-center gap-1">
+                      <UserCheck className="w-3 h-3" /> Cliente encontrado no Magento 2 — dados preenchidos automaticamente
+                    </p>
+                    {customerAddress && (
+                      <p className="text-muted-foreground flex items-start gap-1">
+                        <Truck className="w-3 h-3 mt-0.5 shrink-0" /> {customerAddress}
+                      </p>
+                    )}
+                  </div>
                 )}
                 <Input placeholder="WhatsApp" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} className="h-8 text-xs" />
               </div>

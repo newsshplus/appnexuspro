@@ -33,31 +33,26 @@ export function useMagentoCoupons(month: number, year: number) {
     setLoading(true);
     setError(null);
     try {
-      // Invoca a Edge Function magento-coupons-report recém-criada
       const { data: resData, error: invokeError } = await supabase.functions.invoke("magento-coupons-report", {
         body: { month, year }
       });
 
       if (invokeError) throw invokeError;
       if (resData?.error) throw new Error(resData.error);
+      if (resData?.ok === false) throw new Error(resData.error || "Relatório indisponível");
 
-      const items: CouponOrderData[] = Array.isArray(resData) ? resData : [];
+      // A edge devolve `{ ok, coupons, summary }`. Antes o hook aceitava só
+      // array e descartava qualquer outra forma, zerando a tabela sem erro.
+      const raw = resData?.coupons ?? resData;
+      const items: CouponOrderData[] = Array.isArray(raw) ? raw : [];
+
       setData(items);
-
-      const newSummary = items.reduce((acc, curr) => {
-        acc.uses += curr.uses;
-        acc.subtotal += curr.subtotal;
-        acc.discount += curr.discount_amount;
-        acc.total += curr.grand_total;
-        return acc;
-      }, {
-        uses: 0,
-        subtotal: 0,
-        discount: 0,
-        total: 0
+      setSummary({
+        uses: items.reduce((a, c) => a + c.uses, 0),
+        subtotal: items.reduce((a, c) => a + c.subtotal, 0),
+        discount: items.reduce((a, c) => a + c.discount_amount, 0),
+        total: items.reduce((a, c) => a + c.grand_total, 0),
       });
-      setSummary(newSummary);
-
     } catch (err: any) {
       console.error("Error fetching magento coupons via API:", err);
       setError(err);

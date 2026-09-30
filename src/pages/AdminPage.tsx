@@ -403,7 +403,17 @@ const AdminPage = () => {
       if (error) throw error;
       const result = data;
       if (result.error) throw new Error(result.error);
-      toast({ title: "Usuário criado", description: `${newEmail} adicionado com sucesso.` });
+
+      const ignored = Array.isArray(result.ignored_category_ids) ? result.ignored_category_ids.length : 0;
+      if (ignored > 0) {
+        toast({
+          title: "Usuário criado com aviso",
+          description: `${newEmail} criado, mas ${ignored} categoria(s) não foram salvas: o vínculo de vendedor aceita apenas uma categoria.`,
+          variant: "destructive",
+        });
+      } else {
+        toast({ title: "Usuário criado", description: `${newEmail} adicionado com sucesso.` });
+      }
       setNewEmail(""); setNewPassword(""); setNewName("");
       setNewRole("user"); setNewSellerName(""); setNewCategoryIds([]);
       setNewAnalysesPerDay(2);

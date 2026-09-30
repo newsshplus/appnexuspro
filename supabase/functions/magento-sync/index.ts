@@ -25,18 +25,31 @@ serve(async (req) => {
     const config: any = {}
     settings?.forEach(s => config[s.key] = s.value)
 
-    if (configError || !config.magento_url || !config.magento_username || !config.magento_password) {
+    const hasAdminCreds = Boolean(config.magento_username && config.magento_password);
+    const hasIntegrationToken = Boolean(config.magento_access_token);
+
+    // Exigir usuário E senha ignorava quem cadastrou apenas o token de
+    // integração (suportado logo abaixo). A função retornava `success: true`
+    // com `skipped: true` e o painel mostrava "Sincronização concluída — 0 pedidos".
+    if (configError || !config.magento_url || (!hasAdminCreds && !hasIntegrationToken)) {
       console.warn("Magento sync skipped: Missing credentials in system_settings");
+      const message = !config.magento_url
+        ? 'URL do Magento não configurada no Admin > E-commerce.'
+        : 'Integração Magento sem credencial: informe usuário e senha de admin ou um token de integração.';
       return new Response(
-        JSON.stringify({ 
-          success: true, 
-          skipped: true, 
-          message: 'Integração Magento não configurada no Admin > E-commerce.',
+        JSON.stringify({
+          // `ok: false` para o painel não anunciar sucesso.
+          success: false,
+          ok: false,
+          skipped: true,
+          error: message,
+          message,
           config_present: {
             url: !!config.magento_url,
             user: !!config.magento_username,
-            pass: !!config.magento_password
-          }
+            pass: !!config.magento_password,
+            integration_token: hasIntegrationToken,
+          },
         }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )

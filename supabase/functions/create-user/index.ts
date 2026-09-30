@@ -32,7 +32,25 @@ serve(async (req) => {
     
     if (!roles || roles.length === 0) throw new Error("Only admins can create users");
 
-    const { email, password, full_name, role, menu_permissions, seller_name, category_id } = await req.json();
+    // O corpo é lido uma única vez: `req.json()` consome o stream, então uma
+    // segunda chamada lançaria "Body has already been consumed".
+    const payload = await req.json();
+    const { email, password, full_name, role, menu_permissions, seller_name } = payload;
+
+    // O Admin envia `category_ids` (array), mas `seller_assignments.category_id`
+    // é um único uuid. Ler apenas `category_id` descartava todas as categorias
+    // do vendedor silenciosamente — ele ficava sem restrição de categoria.
+    // Aceitamos as duas formas e registramos o que não coube no schema.
+    const rawIds = payload.category_ids ?? payload.category_id;
+    let categoryId: string | null = null;
+    let ignoredCategories: string[] = [];
+
+    if (Array.isArray(rawIds) && rawIds.length > 0) {
+      categoryId = String(rawIds[0]);
+      ignoredCategories = rawIds.slice(1).map(String);
+    } else if (typeof rawIds === "string" && rawIds.trim() !== "") {
+      categoryId = rawIds;
+    }
 
     // Create user
     const { data: newUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
@@ -67,16 +85,32 @@ serve(async (req) => {
 
     // Create seller assignment if provided
     if (seller_name) {
-      await supabaseAdmin.from("seller_assignments").insert({
+      const { error: assignError } = await supabaseAdmin.from("seller_assignments").insert({
         user_id: userId,
         seller_name,
-        category_id: category_id || null,
+        category_id: categoryId,
       });
+      if (assignError) throw assignError;
+
+      // O usuário já foi criado no auth; uma falha aqui deixaria ele sem papel
+      // nem permissões. Sinalizar o admin permite corrigir sem refazer tudo.
+      if (ignoredCategories.length > 0) {
+        console.warn(
+          `[create-user] ${ignoredCategories.length} categoria(s) ignorada(s) para ${email}: ` +
+          "seller_assignments.category_id aceita apenas uma. Amplie o schema se precisar de múltiplas."
+        );
+      }
     }
 
-    return new Response(JSON.stringify({ user: newUser.user, user_id: userId }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return new Response(
+      JSON.stringify({
+        user: newUser.user,
+        user_id: userId,
+        category_id: categoryId,
+        ignored_category_ids: ignoredCategories,
+      }),
+      { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     return new Response(JSON.stringify({ error: msg }), {
