@@ -8,7 +8,7 @@ const corsHeaders = {
 
 const DEFAULT_MODEL = "google/gemini-3-flash-preview";
 const LOVABLE_GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
-const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY")!;
+const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY") || "";
 
 // Token limits per model (approximate)
 const MODEL_TOKEN_LIMITS: Record<string, number> = {

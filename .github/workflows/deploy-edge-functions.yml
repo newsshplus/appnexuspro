@@ -1,8 +1,10 @@
 name: Deploy Edge Functions
 
 # Publica as funções do Supabase self-hosted. Só roda quando há mudança em
-# supabase/functions/** ou no script de deploy, e somente com o secret
-# DEPLOY_SSH_KEY configurado.
+# supabase/functions/** ou no script de deploy, e somente com os secrets
+# DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS e DEPLOY_HOST configurados no repositório.
+# Se algum secret estiver vazio, o job avisa e pula a publicação automática;
+# publique manualmente com o script scripts/deploy-edge-functions.sh.
 on:
   push:
     branches: [main]
