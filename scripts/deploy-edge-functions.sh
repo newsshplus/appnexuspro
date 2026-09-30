@@ -76,7 +76,17 @@ sync_one() {
 
 restart_runtime() {
   echo "==> Reiniciando o edge-runtime"
-  ssh "$DEPLOY_HOST" "cd '$DEPLOY_PATH' && docker compose restart edge-runtime"
+  # Instalações self-hosted podem estar em Docker Compose OU em Docker Swarm.
+  # `docker compose restart` não existe no Swarm, então detecta o modo.
+  ssh "$DEPLOY_HOST" "cd '$DEPLOY_PATH' && {
+    if docker info --format '{{.Swarm.LocalNodeState}}' 2>/dev/null | grep -q active; then
+      echo 'modo: Docker Swarm'
+      docker service update --force --detach=false edge-runtime
+    else
+      echo 'modo: Docker Compose'
+      docker compose restart edge-runtime
+    fi
+  }"
 }
 
 verify() {
