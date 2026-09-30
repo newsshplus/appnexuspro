@@ -34,7 +34,7 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const { sellers, periodLabel, freightProfit } = await req.json();
+    const { sellers, periodLabel, freightProfit, cancelamentos } = await req.json();
 
     if (!sellers || sellers.length === 0) {
       return new Response(JSON.stringify({ error: "Nenhum dado de vendedores fornecido." }), {
@@ -177,6 +177,12 @@ ${freightProfit ? `Lucro Transportes no período:
 - Receita Frete (cobrado do cliente): R$ ${Number(freightProfit.receita || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
 - Custo Frete (pago à transportadora): R$ ${Number(freightProfit.custo || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
 - Lucro Líquido Frete: R$ ${Number(freightProfit.lucro || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+` : ""}${cancelamentos && cancelamentos.totalAll > 0 ? `Cancelamentos & Devoluções no período (${cancelamentos.count} ocorrências):
+- Canceladas: R$ ${Number(cancelamentos.totalCanc || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+- Devoluções Integrais: R$ ${Number(cancelamentos.totalDevI || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+- Devoluções Parciais: R$ ${Number(cancelamentos.totalDevP || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+- TOTAL NEGATIVO: R$ ${Number(cancelamentos.totalAll || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+${cancelamentos.byVendedor && cancelamentos.byVendedor.length > 0 ? `Por vendedor: ${JSON.stringify(cancelamentos.byVendedor)}` : ""}
 ` : ""}
 Dados de desempenho de cada vendedor/canal (incluindo comparação com período anterior):
 

@@ -1120,7 +1120,19 @@ const WarRoomPage = () => {
         });
 
       const resp = await streamEdge("analyze-ceo-team", {
-        body: { sellers, periodLabel: rankingPeriodLabel, freightProfit: { receita: freightProfit.receita, custo: freightProfit.custo, lucro: freightProfit.receita - freightProfit.custo } },
+        body: {
+          sellers,
+          periodLabel: rankingPeriodLabel,
+          freightProfit: { receita: freightProfit.receita, custo: freightProfit.custo, lucro: freightProfit.receita - freightProfit.custo },
+          cancelamentos: {
+            totalCanc: cancelamentosBreakdown.totalCanc,
+            totalDevI: cancelamentosBreakdown.totalDevI,
+            totalDevP: cancelamentosBreakdown.totalDevP,
+            totalAll: cancelamentosBreakdown.totalAll,
+            count: cancelamentosBreakdown.count,
+            byVendedor: cancelamentosBreakdown.rows.slice(0, 10),
+          },
+        },
       });
 
       const reader = resp.body?.getReader();
@@ -1155,7 +1167,7 @@ const WarRoomPage = () => {
     } finally {
       setCeoLoading(false);
     }
-  }, [filteredRankingGoals, rankingVendasFiltered, allData, rankingYear, rankingMonth, rankingPeriodLabel, freightProfit]);
+  }, [filteredRankingGoals, rankingVendasFiltered, allData, rankingYear, rankingMonth, rankingPeriodLabel, freightProfit, cancelamentosBreakdown]);
 
   const byFormaPagto = Object.entries(
     vendasFiltered.reduce((acc, d) => { const k = d.forma_pagto || "N/A"; acc[k] = (acc[k] || 0) + getValor(d); return acc; }, {} as Record<string, number>)
