@@ -291,11 +291,11 @@ const RelatorioPagamentoPage = () => {
         else if (hitLevel(c, "media", pctAtingido, totalLiquido)) { rate = c.pct_media; tierHit = true; }
         else if (hitLevel(c, "start", pctAtingido, totalLiquido)) { rate = c.pct_start; tierHit = true; }
 
-        // Quando a faixa é configurada "por R$" (tier_mode === "valor"), o campo
-        // pct_* guarda o valor fixo em reais da faixa batida, não um percentual.
-        comissaoValor += (tierHit && c.tier_mode === "valor")
-          ? rate
-          : canalLiq * (rate / 100);
+        // Só aplica comissão se alguma faixa foi atingida (tierHit).
+        // Quando tier_mode === "valor", pct_* guarda valor fixo em R$.
+        if (tierHit) {
+          comissaoValor += c.tier_mode === "valor" ? rate : canalLiq * (rate / 100);
+        }
       });
 
       return {
@@ -370,7 +370,9 @@ const RelatorioPagamentoPage = () => {
           else if (hitLevel(c, "media", pctAtingido, totalLiquido)) { rate = c.pct_media; tierHit = true; }
           else if (hitLevel(c, "start", pctAtingido, totalLiquido)) { rate = c.pct_start; tierHit = true; }
 
-          comissaoValor += (tierHit && c.tier_mode === "valor") ? rate : canalLiq * (rate / 100);
+          if (tierHit) {
+            comissaoValor += c.tier_mode === "valor" ? rate : canalLiq * (rate / 100);
+          }
         });
 
         const bonusSemanas = computeEarnedWeekBonus(vendedorGoals, faturadas, ano, mes - 1);
