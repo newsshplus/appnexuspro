@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { resolveAiRoute } from "../_shared/ai-route.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -103,8 +104,12 @@ async function executeLLMTask(
     .order('is_free', { ascending: false });
 
   const modelsToTry: { model_id: string; provider: string; [key: string]: any }[] = registryModels || [];
-  
-  const preferredModel = clientModel || s.content_ai_model || s.ai_model || "";
+
+  // Grade do Admin (aba IA): caso de uso "Geração de Copy & Títulos".
+  const route = await resolveAiRoute(sb, "copy", s.content_ai_model || s.ai_model || DEFAULT_GATEWAY_MODEL);
+  const routeMaxTokens = route.maxTokens;
+
+  const preferredModel = clientModel || (route.provider === "groq" ? `groq/${route.model}` : "");
   if (preferredModel.startsWith("groq/") && s.groq_api_key) {
     const mId = preferredModel.replace("groq/", "");
     if (!modelsToTry.find(m => m.model_id === mId)) {
@@ -121,7 +126,7 @@ async function executeLLMTask(
       const response = await fetch(apiUrl, {
         method: "POST",
         headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: modelConfig.model_id, messages, max_tokens: 5000 }),
+        body: JSON.stringify({ model: modelConfig.model_id, messages, max_tokens: routeMaxTokens }),
       });
 
       if (response.ok) return response;
@@ -136,7 +141,7 @@ async function executeLLMTask(
   return fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
     method: "POST",
     headers: { "Authorization": `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: DEFAULT_GATEWAY_MODEL, messages, max_tokens: 5000 }),
+    body: JSON.stringify({ model: DEFAULT_GATEWAY_MODEL, messages, max_tokens: routeMaxTokens }),
   });
 }
 

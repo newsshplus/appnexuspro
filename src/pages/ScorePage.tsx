@@ -8,6 +8,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
 import { invokeEdge } from "@/lib/edge-functions";
+import {
+  GROQ_PREFIX,
+  DEFAULT_SCORE_VISION_MODEL,
+  isCorruptedModel,
+  modelSupportsVision,
+  resolveGroqModelId,
+  stripProvider,
+} from "@/lib/ai-models";
 import { useAuth } from "@/hooks/useAuth";
 import { useAiTokens } from "@/hooks/useAiTokens";
 import { toast } from "sonner";
@@ -1151,16 +1159,25 @@ const ScorePage = () => {
           if (!Array.isArray(data)) return;
           const selectedScoreModel = data.find((item: any) => item.key === "score_ai_model")?.value;
           const fallbackModel = data.find((item: any) => item.key === "ai_model")?.value;
-          let finalModel = selectedScoreModel || fallbackModel || "google/gemini-2.0-flash-exp";
-          
-          // Fallback automático para versões de produção se o modelo estiver usando o sufixo -preview descontinuado
-          if (finalModel.startsWith("groq/llama-3.2-90b-vision")) finalModel = "groq/meta-llama/llama-4-maverick-17b-128e-instruct";
-          if (finalModel.startsWith("groq/llama-3.2-11b-vision")) finalModel = "groq/meta-llama/llama-4-scout-17b-16e-instruct";
+          let finalModel = selectedScoreModel || fallbackModel || `${GROQ_PREFIX}${DEFAULT_SCORE_VISION_MODEL}`;
 
-          // Valores corrompidos no banco (tradução/autocomplete): "groq/a plataforma/a plataformaoss-120b"
-          if (/plataforma|undefined|null/i.test(finalModel)) {
-            console.warn("Modelo de score corrompido no banco, usando fallback:", finalModel);
-            finalModel = "groq/meta-llama/llama-4-scout-17b-16e-instruct";
+          // Valor corrompido no banco (tradução/autocomplete): "groq/a plataforma/a plataformaoss-120b"
+          if (isCorruptedModel(finalModel)) {
+            console.warn("Modelo de score corrompido no banco, usando padrão com visão:", finalModel);
+            finalModel = `${GROQ_PREFIX}${DEFAULT_SCORE_VISION_MODEL}`;
+          }
+
+          // Modelo descontinuado (ex: llama-4-scout, removido da Groq em 17/07/2026) -> substituto atual
+          const resolved = resolveGroqModelId(finalModel);
+          if (resolved && resolved !== stripProvider(finalModel)) {
+            console.warn(`Modelo de score descontinuado (${finalModel}), usando ${resolved}`);
+            finalModel = `${GROQ_PREFIX}${resolved}`;
+          }
+
+          // Score envia anexos: modelo sem visão não conseguiria ler imagens/PDF.
+          if (!modelSupportsVision(finalModel)) {
+            console.warn(`Modelo de score sem suporte a visão (${finalModel}), usando ${DEFAULT_SCORE_VISION_MODEL}`);
+            finalModel = `${GROQ_PREFIX}${DEFAULT_SCORE_VISION_MODEL}`;
           }
           
           setFeatureModel(finalModel);

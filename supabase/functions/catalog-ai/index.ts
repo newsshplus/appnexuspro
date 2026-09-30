@@ -3,6 +3,7 @@
 // Actions: list | generate | preview | bulk-update
 // ============================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { resolveAiRoute } from "../_shared/ai-route.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -69,21 +70,14 @@ function makeFetcher(cfg: any, headers: Record<string, string>) {
 }
 
 async function getAiConfig(supabase: any) {
-  const { data: settings } = await supabase
-    .from("system_settings")
-    .select("key, value")
-    .in("key", ["ai_model", "groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key"]);
-  const s: Record<string, string> = {};
-  settings?.forEach((r: any) => { s[r.key] = r.value; });
-  const model = s.ai_model || "groq/compound-mini";
-  if (model.startsWith("groq/") && s.groq_api_key) {
-    return { model: model.replace("groq/", ""), apiUrl: "https://api.groq.com/openai/v1/chat/completions", apiKey: s.groq_api_key };
-  }
-  if (model.startsWith("grok/") && s.grok_api_key) {
-    return { model: model.replace("grok/", ""), apiUrl: "https://api.x.ai/v1/chat/completions", apiKey: s.grok_api_key };
-  }
-  const { data: lovKey } = await supabase.from("system_settings").select("value").eq("key", "lovable_api_key").maybeSingle();
-  return { model, apiUrl: "https://ai.gateway.lovable.dev/v1/chat/completions", apiKey: lovKey?.value || Deno.env.get("LOVABLE_API_KEY") || "" };
+  // Grade do Admin (aba IA): caso de uso "Documentos / Análise Extensa".
+  const route = await resolveAiRoute(supabase, "docs", "groq/compound-mini");
+  return {
+    model: route.model,
+    apiUrl: route.apiUrl,
+    apiKey: route.apiKey,
+    maxTokens: route.maxTokens,
+  };
 }
 
 async function generateAI(api: any, product: any): Promise<{ seo_score: number; seo_diagnosis: string; name: string; description: string; short_description: string; meta_title: string; meta_description: string; }> {
@@ -119,6 +113,7 @@ Responda APENAS em JSON válido com as seguintes chaves exatas:
         { role: "user", content: prompt },
       ],
       response_format: { type: "json_object" },
+      max_tokens: api.maxTokens,
     }),
   });
 

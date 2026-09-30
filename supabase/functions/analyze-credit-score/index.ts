@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { resolveAiRoute } from "../_shared/ai-route.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -13,12 +14,21 @@ const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY")!;
 const MODEL_TOKEN_LIMITS: Record<string, number> = {
   "google/gemini-3-flash-preview": 1000000,
   "google/gemini-1.5-flash": 1000000,
-  "openai/gpt-oss-120b": 128000,
+  "qwen/qwen3.8-27b": 131072,
+  "qwen/qwen3.6-27b": 131072,
+  "openai/gpt-oss-120b": 131072,
+  "openai/gpt-oss-20b": 131072,
   "llama-3.1-8b-instant": 131072,
   "gemma2-9b-it": 8192,
-  "meta-llama/llama-4-scout-17b-16e-instruct": 131072,
-  "meta-llama/llama-4-maverick-17b-128e-instruct": 131072,
 };
+
+// Limite de imagens por requisicao (docs Groq: qwen3.8-27b aceita no maximo 3)
+const MAX_IMAGES_PER_REQUEST = 3;
+
+const GROQ_PREFIX_NAME = "groq/";
+
+/** Teto padrao de tokens de resposta na analise de score (a grade pode sobrescrever). */
+const DEFAULT_SCORE_MAX_TOKENS = 8192;
 
 function estimateTokens(text: string): number {
   // Rough estimation: 1 token ≈ 4 characters for Portuguese
@@ -34,28 +44,39 @@ function truncateToTokenLimit(text: string, maxTokens: number): string {
   return text.slice(0, newLength) + "\n\n[...TRUNCADO POR LIMITE DE TOKENS...]";
 }
 
+// Modelos Groq com suporte a VISÃO (imagens/PDFs).
 const GROQ_VISION_MODELS = new Set([
-  "meta-llama/llama-4-scout-17b-16e-instruct",
-  "meta-llama/llama-4-maverick-17b-128e-instruct",
+  "qwen/qwen3.8-27b",
+  "qwen/qwen3.6-27b",
 ]);
 
-// Modelos de visão descontinuados na Groq -> substitutos atuais
+// Modelos descontinuadOS na Groq -> substitutos atuais.
+// Referencia: https://console.groq.com/docs/deprecations
 const GROQ_MODEL_ALIASES: Record<string, string> = {
-  "llama-3.2-90b-vision": "meta-llama/llama-4-maverick-17b-128e-instruct",
-  "llama-3.2-90b-vision-preview": "meta-llama/llama-4-maverick-17b-128e-instruct",
-  "llama-3.2-11b-vision": "meta-llama/llama-4-scout-17b-16e-instruct",
-  "llama-3.2-11b-vision-preview": "meta-llama/llama-4-scout-17b-16e-instruct",
-  "llama-3.3-70b-specdec": "openai/gpt-oss-120b",
-  "llama-3.1-70b-versatile": "openai/gpt-oss-120b",
+  // Llama 4 Scout: descontinuado em 17/07/2026
+  "meta-llama/llama-4-scout-17b-16e-instruct": "qwen/qwen3.8-27b",
+  "meta-llama/llama-4-maverick-17b-128e-instruct": "qwen/qwen3.8-27b",
+  // Llama 3.2 vision: descontinuado em 14/04/2025
+  "llama-3.2-90b-vision": "qwen/qwen3.8-27b",
+  "llama-3.2-90b-vision-preview": "qwen/qwen3.8-27b",
+  "llama-3.2-11b-vision": "qwen/qwen3.8-27b",
+  "llama-3.2-11b-vision-preview": "qwen/qwen3.8-27b",
+  // Llama 3.3 / Mixtral: descontinuado em 14/04/2025
+  "llama-3.3-70b-specdec": "qwen/qwen3.8-27b",
+  "llama-3.3-70b-versatile": "openai/gpt-oss-120b",
   "mixtral-8x7b-32768": "openai/gpt-oss-120b",
+  // Qwen 3 32B: descontinuado em 17/07/2026
+  "qwen/qwen3-32b": "qwen/qwen3.8-27b",
 };
 
+// Fallback usado quando a API de modelos da Groq nao pode ser consultada.
 const GROQ_VALID_MODELS = new Set([
+  "qwen/qwen3.8-27b",
+  "qwen/qwen3.6-27b",
   "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
   "llama-3.1-8b-instant",
   "gemma2-9b-it",
-  "meta-llama/llama-4-scout-17b-16e-instruct",
-  "meta-llama/llama-4-maverick-17b-128e-instruct",
 ]);
 
 const DEFAULT_SCORE_MODEL = "openai/gpt-oss-120b";
@@ -85,20 +106,67 @@ function extractProviderModel(rawModel?: string): { provider: 'groq' | 'lovable'
   return { provider: "lovable", modelId: trimmed };
 }
 
-const DEFAULT_SCORE_VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct";
+const DEFAULT_SCORE_VISION_MODEL = "qwen/qwen3.8-27b";
 
-function resolveGroqModelId(rawModel?: string, defaultModel: string = DEFAULT_SCORE_MODEL): string {
+// Fonte da verdade: modelos realmente disponiveis na conta, via API da Groq.
+// Evita a classe de bug "modelo descontinuado" sem depender de lista hardcoded.
+let groqAvailableModelsCache: Set<string> | null = null;
+let groqAvailableModelsFetchedAt = 0;
+const GROQ_MODELS_TTL_MS = 10 * 60 * 1000;
+
+async function getAvailableGroqModels(groqKey: string): Promise<Set<string> | null> {
+  if (!groqKey) return null;
+  const now = Date.now();
+  if (groqAvailableModelsCache && now - groqAvailableModelsFetchedAt < GROQ_MODELS_TTL_MS) {
+    return groqAvailableModelsCache;
+  }
+
+  try {
+    const response = await fetch("https://api.groq.com/openai/v1/models", {
+      headers: { Authorization: `Bearer ${groqKey}`, "Content-Type": "application/json" },
+    });
+    if (!response.ok) {
+      console.warn(`[analyze-credit-score] Nao foi possivel listar modelos da Groq (${response.status})`);
+      return null;
+    }
+
+    const payload = await response.json();
+    const ids = new Set<string>(
+      (payload?.data || []).map((m: any) => String(m?.id || "").trim()).filter(Boolean)
+    );
+
+    if (ids.size > 0) {
+      groqAvailableModelsCache = ids;
+      groqAvailableModelsFetchedAt = now;
+      console.log(`[analyze-credit-score] ${ids.size} modelos disponiveis na Groq`);
+    }
+    return ids;
+  } catch (err) {
+    console.error("[analyze-credit-score] Erro ao listar modelos da Groq:", err);
+    return null;
+  }
+}
+
+function isModelUsable(modelId: string, available: Set<string> | null): boolean {
+  if (available) return available.has(modelId);
+  return GROQ_VALID_MODELS.has(modelId);
+}
+
+function resolveGroqModelId(rawModel?: string, defaultModel: string = DEFAULT_SCORE_MODEL, available: Set<string> | null = null): string {
   const parsed = extractProviderModel(rawModel);
   if (!parsed || parsed.provider !== "groq") return defaultModel;
-  if (GROQ_VALID_MODELS.has(parsed.modelId)) return parsed.modelId;
-  console.warn(`[analyze-credit-score] Modelo Groq fora da lista valida (${parsed.modelId}), usando ${defaultModel}`);
+  if (isModelUsable(parsed.modelId, available)) return parsed.modelId;
+
+  const reason = available ? "nao esta disponivel nesta conta" : "fora da lista valida";
+  console.warn(`[analyze-credit-score] Modelo Groq ${parsed.modelId} ${reason}, usando ${defaultModel}`);
   return defaultModel;
 }
 
-function resolveMaxTokens(modelId: string): number {
+function resolveMaxTokens(modelId: string, cap?: number): number {
   const limit = MODEL_TOKEN_LIMITS[modelId];
-  if (!limit) return 5000;
-  return Math.min(5000, Math.max(1024, Math.floor(limit * 0.2)));
+  const ceiling = cap && cap > 0 ? cap : 5000;
+  if (!limit) return Math.min(ceiling, 5000);
+  return Math.min(ceiling, Math.max(1024, Math.floor(limit * 0.2)));
 }
 
 async function executeLLMTask(
@@ -106,10 +174,12 @@ async function executeLLMTask(
   category: 'vision_ocr' | 'fast_analysis' | 'deep_reasoning',
   messages: any[],
   clientModel?: string,
-  systemSettings?: Record<string, string>
+  systemSettings?: Record<string, string>,
+  maxTokensCap?: number
 ) {
   const groqKey = systemSettings?.groq_api_key;
   const clientParsed = extractProviderModel(clientModel);
+  const availableGroqModels = await getAvailableGroqModels(groqKey);
 
   const { data: registryModels } = await sb
     .from('ai_model_registry')
@@ -118,13 +188,15 @@ async function executeLLMTask(
     .eq('is_active', true)
     .order('is_free', { ascending: false });
 
-  const modelsToTry: Array<{ model_id: string; provider: string }> = (registryModels || []).map((m: any) => ({
-    model_id: m.model_id,
-    provider: m.provider,
-  }));
+  const modelsToTry: Array<{ model_id: string; provider: string }> = (registryModels || [])
+    .map((m: any) => ({ model_id: m.model_id, provider: m.provider }))
+    .filter((m) => {
+      if (m.provider !== "groq") return true;
+      return isModelUsable(GROQ_MODEL_ALIASES[m.model_id] || m.model_id, availableGroqModels);
+    });
 
-  // Modelo solicitado pelo cliente tem prioridade, mas so entra se for valido
-  if (clientParsed && clientParsed.provider === "groq" && groqKey && GROQ_VALID_MODELS.has(clientParsed.modelId)) {
+  // Modelo solicitado pelo cliente tem prioridade, mas so entra se estiver disponivel
+  if (clientParsed && clientParsed.provider === "groq" && groqKey && isModelUsable(clientParsed.modelId, availableGroqModels)) {
     if (!modelsToTry.some((m) => m.model_id === clientParsed.modelId)) {
       modelsToTry.unshift({ model_id: clientParsed.modelId, provider: "groq" });
     }
@@ -133,14 +205,25 @@ async function executeLLMTask(
   // Analise de score com anexos exige modelo COM VISAO.
   // Garante que o primeiro modelo Groq da lista suporte imagem.
   if (category === 'vision_ocr' && groqKey) {
+    let visionModel = DEFAULT_SCORE_VISION_MODEL;
+    if (availableGroqModels && !availableGroqModels.has(visionModel)) {
+      const discovered = [...availableGroqModels].filter((id) => GROQ_VISION_MODELS.has(id));
+      if (discovered.length > 0) {
+        visionModel = discovered[0];
+        console.log(`[analyze-credit-score] vision_ocr: usando modelo com visao descoberto: ${visionModel}`);
+      }
+    }
+
     const firstGroqIndex = modelsToTry.findIndex((m) => m.provider === "groq");
     const firstGroqSupportsVision =
       firstGroqIndex === -1 || GROQ_VISION_MODELS.has(modelsToTry[firstGroqIndex].model_id);
 
     if (!firstGroqSupportsVision) {
-      const visionModel = { model_id: DEFAULT_SCORE_VISION_MODEL, provider: "groq" };
-      modelsToTry.splice(firstGroqIndex, 0, visionModel);
-      console.log(`[analyze-credit-score] vision_ocr: priorizando modelo com visao ${visionModel.model_id}`);
+      modelsToTry.splice(firstGroqIndex === -1 ? 0 : firstGroqIndex, 0, {
+        model_id: visionModel,
+        provider: "groq",
+      });
+      console.log(`[analyze-credit-score] vision_ocr: priorizando modelo com visao ${visionModel}`);
     }
   }
 
@@ -190,7 +273,8 @@ async function executeLLMTask(
   if (!LOVABLE_API_KEY && groqKey) {
     const fallbackModel = resolveGroqModelId(
       category === 'vision_ocr' ? undefined : clientModel,
-      category === 'vision_ocr' ? DEFAULT_SCORE_VISION_MODEL : DEFAULT_SCORE_MODEL
+      category === 'vision_ocr' ? DEFAULT_SCORE_VISION_MODEL : DEFAULT_SCORE_MODEL,
+      availableGroqModels
     );
     return fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
@@ -248,6 +332,14 @@ Deno.serve(async (req: Request) => {
     if (!LOVABLE_API_KEY && !s.groq_api_key) {
       throw new Error("Nenhuma IA configurada: cadastre a chave da Groq em Configurações.");
     }
+
+    // Grade do Admin (aba IA): caso de uso "Análise de Imagens / OCR".
+    // Fornece provider, modelo e teto de tokens definidos pelo administrador.
+    const route = await resolveAiRoute(supabase, "images", `${GROQ_PREFIX_NAME}${DEFAULT_SCORE_VISION_MODEL}`);
+    const routeCap = route.maxTokens || DEFAULT_SCORE_MAX_TOKENS;
+    console.log(
+      `[analyze-credit-score] rota images -> provider=${route.provider} model=${route.model} max_tokens=${routeCap}`
+    );
 
     const { data: promptData, error: promptError } = await supabase.from("system_settings").select("value").eq("key", "prompt_credit_analysis").maybeSingle();
     if (promptError) console.warn("Failed to fetch custom credit analysis prompt:", promptError.message);
@@ -454,30 +546,36 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data, null, 2) : "Nenhuma informaç�
  ### Conclusão Geral
  (Resumo conciso com veredito: ✅ APROVADO, ⚠️ APROVADO COM RESSALVAS ou ❌ REPROVADO)`;
 
-    // Determine model for token limit
+    // Resolve o modelo real antes de dimensionar o prompt, aplicando aliases/descontinuados
     let modelForTokens = DEFAULT_MODEL;
-    if (clientModel?.startsWith("groq/") && s.groq_api_key) {
-      modelForTokens = clientModel.replace("groq/", "");
+    const parsedForTokens = extractProviderModel(clientModel);
+    if (parsedForTokens?.provider === "groq" && s.groq_api_key) {
+      modelForTokens = parsedForTokens.modelId;
     }
-    const maxPromptTokens = Math.floor((MODEL_TOKEN_LIMITS[modelForTokens] || 8000) * 0.7);
+    const maxPromptTokens = Math.floor(
+      Math.min(MODEL_TOKEN_LIMITS[modelForTokens] || 8000, routeCap * 4) * 0.7
+    );
     const finalPromptText = truncateToTokenLimit(promptText, maxPromptTokens);
 
     // Build multimodal content array
     const userContent: any[] = [{ type: "text", text: finalPromptText }];
 
-    // Add images for multimodal analysis (limiting to max 5 images to avoid API errors)
-    if (images && Array.isArray(images) && images.length > 0) {
-      const MAX_IMAGES = 5;
-      const validImages = images
-        .filter((img) => typeof img === "string" && img.startsWith("data:"))
-        .slice(0, MAX_IMAGES);
-      
-      for (const img of validImages) {
-        userContent.push({
-          type: "image_url",
-          image_url: { url: img },
-        });
-      }
+    // Groq aceita no maximo 3 imagens por requisicao (qwen3.8-27b).
+    const validImages = (images && Array.isArray(images) ? images : [])
+      .filter((img: any) => typeof img === "string" && img.startsWith("data:"))
+      .slice(0, MAX_IMAGES_PER_REQUEST);
+
+    if (validImages.length < (Array.isArray(images) ? images.length : 0)) {
+      console.warn(
+        `[analyze-credit-score] ${images.length} imagens recebidas, enviando as primeiras ${MAX_IMAGES_PER_REQUEST}`
+      );
+    }
+
+    for (const img of validImages) {
+      userContent.push({
+        type: "image_url",
+        image_url: { url: img },
+      });
     }
 
     const messages = [
@@ -493,7 +591,8 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data, null, 2) : "Nenhuma informaç�
       category,
       messages,
       clientModel,
-      s
+      s,
+      routeCap
     );
 
 

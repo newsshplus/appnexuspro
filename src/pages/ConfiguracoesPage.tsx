@@ -18,12 +18,14 @@ import {
   Sparkles,
   ShoppingCart,
   Users,
-  RefreshCw
+  RefreshCw,
+  Server
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Input } from "@/components/ui/input";
+import AiProvidersManager from "@/components/AiProvidersManager";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
@@ -506,37 +508,11 @@ const ConfiguracoesPage = () => {
                       <Sparkles className="w-4 h-4 text-primary" /> Configurações de IA Hub
                     </h3>
                     <div className="space-y-5">
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div>
-                          <label className="text-xs font-mono text-muted-foreground mb-1.5 block">Modelo de IA Global</label>
-                          <select 
-                            value={settings.aiModel} 
-                            onChange={(e) => setSettings({ ...settings, aiModel: e.target.value })}
-                            className="w-full px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                          >
-                            <option value="groq/openai/gpt-oss-120b">GPT-OSS 120B (Groq - Recomendado)</option>
-                            <option value="google/gemini-2.0-flash">Gemini 2.0 Flash</option>
-                            <option value="google/gemini-pro">Gemini 1.5 Pro</option>
-                            <option value="grok/grok-2-latest">Grok 2 (xAI)</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="text-xs font-mono text-muted-foreground mb-1.5 block">Modelo de IA (Criação)</label>
-                          <select 
-                            value={settings.contentAiModel} 
-                            onChange={(e) => setSettings({ ...settings, contentAiModel: e.target.value })}
-                            className="w-full px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                          >
-                            <option value="google/gemini-2.0-flash">Gemini 2.0 Flash</option>
-                            <option value="google/gemini-3-flash-preview">Gemini 3 Flash</option>
-                            <option value="groq/openai/gpt-oss-120b">GPT-OSS 120B (Groq)</option>
-                            <option value="grok/grok-2-latest">Grok 2 (xAI)</option>
-                          </select>
-                        </div>
-                        <div>
+                      <div className="grid grid-cols-1 gap-4">
+                        <div className="max-w-md">
                           <label className="text-xs font-mono text-muted-foreground mb-1.5 block">Idioma Padrão</label>
                           <input 
-                            type="text" 
+                            type="text"
                             value={settings.creativeDefaultLanguage}
                             onChange={(e) => setSettings({ ...settings, creativeDefaultLanguage: e.target.value })}
                             placeholder="Ex: Português do Brasil"
@@ -545,6 +521,16 @@ const ConfiguracoesPage = () => {
                         </div>
                       </div>
                     </div>
+                  </AnimatedCard>
+
+                  <AnimatedCard delay={0.12} hover={false} className="rounded-lg border border-border bg-card p-6">
+                    <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2 flex items-center gap-2">
+                      <Server className="w-4 h-4 text-primary" /> Provedores, Chaves e Roteamento de IA
+                    </h3>
+                    <p className="text-[10px] text-muted-foreground mb-6">
+                      Painel único de configuração de IA. É aqui que as chaves, os modelos e a grade de roteamento por caso de uso são definidos.
+                    </p>
+                    <AiProvidersManager />
                   </AnimatedCard>
 
                   <AnimatedCard delay={0.15} hover={false} className="rounded-lg border border-border bg-card p-6">

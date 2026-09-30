@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { resolveAiRoute } from "../_shared/ai-route.ts";
 
 const DEFAULT_MODEL = "openai/gpt-oss-120b";
 const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY") || "";
@@ -23,13 +24,15 @@ async function executeLLMTask(
     .order('is_free', { ascending: false });
 
   const modelsToTry: { model_id: string; provider: string; [key: string]: any }[] = registryModels || [];
-  
-  // Se o modelo global for Groq, tenta ele primeiro
-  const globalModel = s.ai_model || "";
-  if (globalModel.startsWith("groq/") && s.groq_api_key) {
-    const mId = globalModel.replace("groq/", "");
-    if (!modelsToTry.find(m => m.model_id === mId)) {
-      modelsToTry.unshift({ model_id: mId, provider: 'groq' });
+
+  // Grade do Admin (aba IA): caso de uso "Documentos / Análise Extensa".
+  const route = await resolveAiRoute(sb, "docs", s.ai_model || DEFAULT_MODEL);
+  const routeMaxTokens = route.maxTokens;
+
+  // Se a rota definir um modelo Groq, tenta ele primeiro
+  if (route.provider === "groq" && s.groq_api_key && route.model) {
+    if (!modelsToTry.find(m => m.model_id === route.model)) {
+      modelsToTry.unshift({ model_id: route.model, provider: 'groq' });
     }
   }
 
@@ -42,7 +45,7 @@ async function executeLLMTask(
       const response = await fetch(apiUrl, {
         method: "POST",
         headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: modelConfig.model_id, messages, max_tokens: 5000 }),
+        body: JSON.stringify({ model: modelConfig.model_id, messages, max_tokens: routeMaxTokens }),
       });
 
       if (response.ok) return response;
@@ -57,7 +60,7 @@ async function executeLLMTask(
   return fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
     method: "POST",
     headers: { "Authorization": `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: DEFAULT_MODEL, messages, max_tokens: 5000 }),
+    body: JSON.stringify({ model: DEFAULT_MODEL, messages, max_tokens: routeMaxTokens }),
   });
 }
 

@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { resolveAiRoute } from "../_shared/ai-route.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -94,14 +95,14 @@ serve(async (req) => {
       "characteristics": ["Specs"]
     }`;
 
-    const apiUrl = "https://ai.gateway.lovable.dev/v1/chat/completions";
-    const apiKey = LOVABLE_API_KEY;
-    const model = DEFAULT_GATEWAY_MODEL; // Force default reliable model
+    // Grade do Admin (aba IA): caso de uso "Geração de Copy & Títulos".
+    const route = await resolveAiRoute(supabase, "copy", DEFAULT_GATEWAY_MODEL);
+    const model = route.model;
 
-    const aiResp = await fetch(apiUrl, {
+    const aiResp = await fetch(route.apiUrl, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${route.apiKey}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -111,6 +112,7 @@ serve(async (req) => {
           { role: "user", content: prompt }
         ],
         temperature: 0.3,
+        max_tokens: route.maxTokens,
       }),
     });
 

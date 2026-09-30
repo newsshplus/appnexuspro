@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -7,8 +7,17 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/hooks/use-toast";
-import { Loader2, Server, Zap, CheckCircle2, XCircle, Brain, Info, Save, Eye, EyeOff } from "lucide-react";
+import { Loader2, Server, Zap, CheckCircle2, XCircle, Brain, Info, Save, Eye, EyeOff, FileSearch, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import {
+  GROQ_PREFIX,
+  DEFAULT_SCORE_VISION_MODEL,
+  GROQ_FALLBACK_MODELS,
+  isCorruptedModel,
+  modelSupportsVision,
+} from "@/lib/ai-models";
+
+type ScoreModelOption = { value: string; label: string; supportsVision: boolean };
 
 type RouteConfig = {
   provider: string;
@@ -26,10 +35,10 @@ export default function AiProvidersManager() {
   const [openRouterKey, setOpenRouterKey] = useState("");
 
   const [routes, setRoutes] = useState<Record<string, RouteConfig>>({
-    images: { provider: "lovable", model: "", max_tokens: "1024" },
-    copy: { provider: "lovable", model: "", max_tokens: "2048" },
-    docs: { provider: "lovable", model: "", max_tokens: "4096" },
-    complex: { provider: "lovable", model: "", max_tokens: "8192" },
+    images: { provider: "groq", model: "qwen/qwen3.8-27b", max_tokens: "8192" },
+    copy: { provider: "groq", model: "llama-3.1-8b-instant", max_tokens: "2048" },
+    docs: { provider: "groq", model: "openai/gpt-oss-120b", max_tokens: "16384" },
+    complex: { provider: "groq", model: "openai/gpt-oss-120b", max_tokens: "16384" },
   });
 
   const [status, setStatus] = useState<Record<string, "idle" | "testing" | "success" | "error">>({
@@ -38,9 +47,81 @@ export default function AiProvidersManager() {
     openrouter: "idle",
   });
 
+  // --- Avaliacao de Score de Credito (le imagem + PDF) ---
+  const [scoreModel, setScoreModel] = useState(`${GROQ_PREFIX}${DEFAULT_SCORE_VISION_MODEL}`);
+  const [scoreModelOptions, setScoreModelOptions] = useState<ScoreModelOption[]>([]);
+  const [scoreModelsLoading, setScoreModelsLoading] = useState(false);
+
   useEffect(() => {
     loadData();
   }, []);
+
+  /**
+   * Carrega os modelos REAIS disponiveis na conta Groq.
+   * A API e a fonte da verdade: evita selecionar modelo descontinuado
+   * (ex: llama-4-scout, removido da Groq em 17/07/2026).
+   */
+  const loadScoreModelOptions = useCallback(async (key?: string) => {
+    const apiKey = (key ?? groqKeys.find((k) => k && !k.includes("***"))) || "";
+    if (!apiKey) {
+      // Sem chave: mostra apenas o catalogo de fallback, marcado como nao verificado
+      setScoreModelOptions(
+        GROQ_FALLBACK_MODELS.map((id) => ({
+          value: `${GROQ_PREFIX}${id}`,
+          label: `${id} ${modelSupportsVision(id) ? "· lê imagem/PDF" : "· somente texto"}`,
+          supportsVision: modelSupportsVision(id),
+        }))
+      );
+      return;
+    }
+
+    setScoreModelsLoading(true);
+    try {
+      const res = await fetch("https://api.groq.com/openai/v1/models", {
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+      if (!res.ok) throw new Error(`Groq respondeu ${res.status}`);
+
+      const payload = await res.json();
+      const available = new Set<string>((payload?.data || []).map((m: any) => m?.id).filter(Boolean));
+
+      const options: ScoreModelOption[] = (payload?.data || [])
+        .map((m: any) => m?.id as string)
+        .filter(Boolean)
+        .map((id) => ({
+          value: `${GROQ_PREFIX}${id}`,
+          label: `${id} ${modelSupportsVision(id) ? "· lê imagem/PDF" : "· somente texto"}`,
+          supportsVision: modelSupportsVision(id),
+        }));
+
+      // Garante que o padrao de visao apareca, mesmo se a conta nao listar.
+      if (!available.has(DEFAULT_SCORE_VISION_MODEL) && !options.some((o) => o.supportsVision)) {
+        options.unshift({
+          value: `${GROQ_PREFIX}${DEFAULT_SCORE_VISION_MODEL}`,
+          label: `${DEFAULT_SCORE_VISION_MODEL} · lê imagem/PDF (padrão — não listado na conta)`,
+          supportsVision: true,
+        });
+      }
+
+      setScoreModelOptions(options);
+      setStatus((prev) => ({ ...prev, groq: "success" }));
+    } catch (err: any) {
+      toast({
+        title: "Não foi possível listar modelos da Groq",
+        description: `${err?.message || String(err)}. Usando catálogo de fallback.`,
+        variant: "destructive",
+      });
+      setScoreModelOptions(
+        GROQ_FALLBACK_MODELS.map((id) => ({
+          value: `${GROQ_PREFIX}${id}`,
+          label: `${id} ${modelSupportsVision(id) ? "· lê imagem/PDF" : "· somente texto"}`,
+          supportsVision: modelSupportsVision(id),
+        }))
+      );
+    } finally {
+      setScoreModelsLoading(false);
+    }
+  }, [groqKeys]);
 
   const loadData = async () => {
     setLoading(true);
@@ -59,6 +140,7 @@ export default function AiProvidersManager() {
           if (item.key === "ninerouter_url") newNineRouter.url = item.value || "";
           if (item.key === "ninerouter_key") newNineRouter.key = item.value || "";
           if (item.key === "openrouter_key") newOpenRouter = item.value || "";
+          if (item.key === "score_ai_model") setScoreModel(item.value || `${GROQ_PREFIX}${DEFAULT_SCORE_VISION_MODEL}`);
 
           const routeMatch = item.key.match(/^route_(images|copy|docs|complex)_(provider|model|maxtokens)$/);
           if (routeMatch) {
@@ -72,6 +154,12 @@ export default function AiProvidersManager() {
         setNineRouter(newNineRouter);
         setOpenRouterKey(newOpenRouter);
         setRoutes(newRoutes);
+
+        // Carrega os modelos REAIS da conta para popular o seletor de score.
+        const usableGroqKey = newGroqKeys.find((k) => k && !k.includes("***"));
+        if (usableGroqKey) {
+          loadScoreModelOptions(usableGroqKey);
+        }
       }
     } catch (error: any) {
       toast({ title: "Erro ao carregar configurações", description: error.message, variant: "destructive" });
@@ -91,6 +179,7 @@ export default function AiProvidersManager() {
         { key: "ninerouter_url", value: nineRouter.url },
         { key: "ninerouter_key", value: nineRouter.key },
         { key: "openrouter_key", value: openRouterKey },
+        { key: "score_ai_model", value: scoreModel },
       ].filter(item => !item.value || !item.value.includes('***'));
 
       Object.entries(routes).forEach(([task, config]) => {
@@ -355,6 +444,80 @@ export default function AiProvidersManager() {
             </Card>
           </TabsContent>
         </Tabs>
+      </div>
+
+      <div className="mb-6">
+        <Card className="border-primary/30 shadow-sm">
+          <CardHeader className="pb-3 bg-primary/5">
+            <div>
+              <CardTitle className="text-base font-bold flex items-center gap-2">
+                <FileSearch className="w-4 h-4 text-primary" /> Modelo de IA para Avaliação de Score
+              </CardTitle>
+              <CardDescription className="text-xs mt-1">
+                A avaliação de score envia <strong>imagens e PDFs</strong> (extratos, bureaus, CNPJ).
+                O modelo precisa ter suporte a <strong>visão</strong> — modelos só de texto não conseguem ler os anexos.
+              </CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-6 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3 items-end">
+              <div className="space-y-1">
+                <Label className="text-[10px] uppercase text-muted-foreground">
+                  Modelo (lista real da sua conta Groq)
+                </Label>
+                <Select value={scoreModel} onValueChange={setScoreModel}>
+                  <SelectTrigger className="h-10 font-mono text-xs">
+                    <SelectValue placeholder="Selecione o modelo" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {scoreModelOptions.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value} className="font-mono text-xs">
+                        <span className="flex items-center gap-2">
+                          {opt.label}
+                          {opt.supportsVision && <Badge className="bg-emerald-500/15 text-emerald-600 border-emerald-500/30 text-[9px]">VISÃO</Badge>}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button
+                variant="outline"
+                onClick={() => loadScoreModelOptions()}
+                disabled={scoreModelsLoading}
+                className="gap-2"
+              >
+                <RefreshCw className={`w-4 h-4 ${scoreModelsLoading ? "animate-spin" : ""}`} />
+                Atualizar modelos
+              </Button>
+            </div>
+
+            {!modelSupportsVision(scoreModel) && (
+              <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
+                <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <p className="text-xs text-amber-700 dark:text-amber-400">
+                  Este modelo é <strong>somente texto</strong>. Anexos em imagem/PDF serão ignorados na
+                  avaliação de score. Prefira um modelo marcado como <strong>VISÃO</strong>.
+                </p>
+              </div>
+            )}
+
+            {isCorruptedModel(scoreModel) && (
+              <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3">
+                <XCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
+                <p className="text-xs text-destructive">
+                  Valor corrompido detectado. Selecione um modelo válido da lista.
+                </p>
+              </div>
+            )}
+
+            <p className="text-[10px] text-muted-foreground">
+              Modelos marcados como <strong>indisponível</strong> não podem ser usados pela sua conta
+              (chave, plano ou descontinuação do provedor). A Edge Function também valida o modelo em
+              tempo de execução e cai para um substituto automaticamente.
+            </p>
+          </CardContent>
+        </Card>
       </div>
 
       <div>

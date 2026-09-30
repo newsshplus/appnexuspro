@@ -1,25 +1,27 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { resolveAiRoute } from "../_shared/ai-route.ts";
 
 const DEFAULT_MODEL = "google/gemini-2.5-flash";
 
-interface AiConfig { model: string; apiUrl: string; apiKey: string }
+interface AiConfig { model: string; apiUrl: string; apiKey: string; maxTokens: number }
 
 async function getAiConfig(): Promise<AiConfig> {
-  const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY") || "";
   try {
     const url = Deno.env.get("SUPABASE_URL")!;
     const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const sb = createClient(url, key);
-    const { data } = await sb.from("system_settings").select("key, value").in("key", ["ai_model", "groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key"]);
-    const s: Record<string, string> = {};
-    (data || []).forEach((r: any) => { s[r.key] = r.value; });
-    const model = s.ai_model || DEFAULT_MODEL;
-    if (model.startsWith("groq/") && s.groq_api_key) return { model: model.replace("groq/", ""), apiUrl: "https://api.groq.com/openai/v1/chat/completions", apiKey: s.groq_api_key };
-    if (model.startsWith("grok/") && s.grok_api_key) return { model: model.replace("grok/", ""), apiUrl: "https://api.x.ai/v1/chat/completions", apiKey: s.grok_api_key };
-    return { model, apiUrl: "https://ai.gateway.lovable.dev/v1/chat/completions", apiKey: LOVABLE_API_KEY };
-  } catch {
-    return { model: DEFAULT_MODEL, apiUrl: "https://ai.gateway.lovable.dev/v1/chat/completions", apiKey: LOVABLE_API_KEY };
+    // Grade do Admin (aba IA): caso de uso "Respostas Complexas / Raciocínio".
+    const route = await resolveAiRoute(sb, "complex", DEFAULT_MODEL);
+    return { model: route.model, apiUrl: route.apiUrl, apiKey: route.apiKey, maxTokens: route.maxTokens };
+  } catch (err) {
+    console.error("[getAiConfig] falha ao resolver rota de IA:", err);
+    return {
+      model: DEFAULT_MODEL,
+      apiUrl: "https://ai.gateway.lovable.dev/v1/chat/completions",
+      apiKey: Deno.env.get("LOVABLE_API_KEY") || "",
+      maxTokens: 4096,
+    };
   }
 }
 

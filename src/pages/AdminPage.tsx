@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/use-toast";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { GROQ_PREFIX, DEFAULT_SCORE_VISION_MODEL, DEFAULT_TEXT_MODEL, modelSupportsVision } from "@/lib/ai-models";
 import { UserPlus, Shield, Users, Loader2, FolderTree, Link2, DollarSign, FileSpreadsheet, Save, Pencil, X, Check, KeyRound, Bell, BellRing, Activity, Truck, Plus, Trash2, Brain, Zap, HardDrive, Globe, RefreshCw, ShoppingBag, Euro, ExternalLink, Image, Layers, MessageSquare } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -107,9 +108,9 @@ const AdminPage = () => {
   const [sheetsUrl, setSheetsUrl] = useState("");
   const [sheetsGid, setSheetsGid] = useState("0");
   const [savingSheetsUrl, setSavingSheetsUrl] = useState(false);
-  const [aiModel, setAiModel] = useState("groq/llama-3.1-8b-instant");
+  const [aiModel, setAiModel] = useState(`${GROQ_PREFIX}${DEFAULT_TEXT_MODEL}`);
   const [aiImageModel, setAiImageModel] = useState("google/gemini-2.0-flash-exp");
-  const [scoreAiModel, setScoreAiModel] = useState("groq/meta-llama/llama-4-maverick-17b-128e-instruct");
+  const [scoreAiModel, setScoreAiModel] = useState(`${GROQ_PREFIX}${DEFAULT_SCORE_VISION_MODEL}`);
   const [contentAiModel, setContentAiModel] = useState("");
   const [monitorAiModel, setMonitorAiModel] = useState("google/gemini-1.5-flash");
   const [iaSubTab, setIaSubTab] = useState<"texto" | "imagem" | "funcoes" | "apis">("texto");
@@ -180,18 +181,21 @@ const AdminPage = () => {
       if (res.ok) {
         const data = await res.json();
         if (data && data.data) {
-          const models: AiModelDef[] = data.data.map((m: any) => ({
-            value: `groq/${m.id}`,
-            label: `${m.id} (Groq API) ⚡`,
-            provider: "Groq",
-            providerId: "groq",
-            free: true,
-            cost: "Gratuito (API)",
-            desc: "Modelo dinâmico retornado pela API Groq",
-            useCases: "Geral",
-            supportsVision: m.id.toLowerCase().includes("vision"),
-            recommendedForScore: m.id.toLowerCase().includes("vision")
-          }));
+          const models: AiModelDef[] = data.data.map((m: any) => {
+            const supportsVision = modelSupportsVision(m.id);
+            return {
+              value: `${GROQ_PREFIX}${m.id}`,
+              label: `${m.id} (Groq API) ⚡`,
+              provider: "Groq",
+              providerId: "groq",
+              free: true,
+              cost: "Gratuito (API)",
+              desc: supportsVision ? "Multimodal: lê imagens e PDF" : "Somente texto",
+              useCases: "Geral",
+              supportsVision,
+              recommendedForScore: supportsVision,
+            };
+          });
           setDynamicModels(models);
         }
       }
@@ -321,11 +325,11 @@ const AdminPage = () => {
           }
           if (s.key === "sheets_url") setSheetsUrl(s.value || "");
           if (s.key === "sheets_gid") setSheetsGid(s.value || "0");
-          if (s.key === "ai_model") setAiModel(s.value || "groq/llama-3.1-8b-instant");
+          if (s.key === "ai_model") setAiModel(s.value || `${GROQ_PREFIX}${DEFAULT_TEXT_MODEL}`);
           if (s.key === "ai_image_model") setAiImageModel(s.value || "google/gemini-2.0-flash-exp");
-          if (s.key === "score_ai_model") setScoreAiModel(s.value || "groq/meta-llama/llama-4-maverick-17b-128e-instruct");
+          if (s.key === "score_ai_model") setScoreAiModel(s.value || `${GROQ_PREFIX}${DEFAULT_SCORE_VISION_MODEL}`);
           if (s.key === "content_ai_model") setContentAiModel(s.value || "");
-          if (s.key === "monitor_ai_model") setMonitorAiModel(s.value || "groq/llama-3.1-8b-instant");
+          if (s.key === "monitor_ai_model") setMonitorAiModel(s.value || "google/gemini-1.5-flash");
           if (["groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key", "pexels_api_key", "unsplash_api_key", "pixabay_api_key", "stability_api_key", "scraper_api_key"].includes(s.key)) {
             keys[s.key] = s.value || "";
             if (s.key === "groq_api_key" && s.value) loadedGroqKey = s.value;
@@ -566,6 +570,19 @@ const AdminPage = () => {
           </TabsContent>
           <TabsContent value="ia">
             <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                <div>
+                  <h3 className="text-sm font-mono font-bold text-foreground flex items-center gap-2">
+                    <Zap className="w-4 h-4 text-primary" /> Provedores de IA
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Este é o mesmo painel exibido em Configurações → IA Hub. Alterações feitas aqui valem para todo o sistema.
+                  </p>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => { window.location.href = "/configuracoes"; }}>
+                  Abrir IA Hub
+                </Button>
+              </div>
               <AiProvidersManager />
             </AnimatedCard>
           </TabsContent>
