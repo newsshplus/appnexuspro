@@ -78,7 +78,10 @@ const adaptMagentoProduct = (raw: any, storeBaseUrl: string): Product => {
     sale_price: salePrice,
     availability: raw?.is_in_stock === true ? "in_stock" : "out_of_stock",
     link,
-    image_link: raw?.image_url || buildProductImageUrl(sku, base),
+    image_link: raw?.image_url
+      || raw?.small_image
+      || raw?.thumbnail
+      || (sku ? `${storeBaseUrl}/media/catalog/product/cache/300x300/${encodeURIComponent(sku)}.jpg` : null),
     product_type: null,
     gtin: null,
   };
@@ -614,14 +617,17 @@ export function PDVTab({
   className="h-8 text-xs flex-1"
   onKeyDown={(e) => e.key === 'Enter' && !loadingCustomerSearch && searchCustomerByEmail(e.currentTarget.value)}
 />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => searchCustomerByEmail(customerEmail)}
-                    disabled={loadingCustomerSearch || !customerEmail.trim()}
-                    className="h-8 shrink-0"
-                    title="Buscar cliente no Magento 2"
-                  >
+<Button
+  size="sm"
+  variant="outline"
+  onClick={(e) => {
+    e.preventDefault();
+    searchCustomerByEmail(customerEmail);
+  }}
+  disabled={loadingCustomerSearch || !customerEmail.trim()}
+  className="h-8 shrink-0"
+  title="Buscar cliente no Magento 2"
+>
                     {loadingCustomerSearch ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserCheck className="w-4 h-4" />}
                   </Button>
                 </div>
