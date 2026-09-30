@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import MagentoSeoAuditor from "@/components/MagentoSeoAuditor";
 import { PDVTab } from "@/pages/components/PDVTab";
+import { HistoricoTab } from "@/pages/components/HistoricoTab";
 
 interface Product {
   id: string;
@@ -71,6 +72,7 @@ const PAGE_OPTIONS = [50, 100, 200, 500];
 function AbandonadosTabContent() {
   const [loading, setLoading] = useState(false);
   const [abandonedCarts, setAbandonedCarts] = useState<any[]>([]);
+  const [searchCart, setSearchCart] = useState("");
 
   const fetchAbandoned = async () => {
     setLoading(true);
@@ -97,7 +99,7 @@ function AbandonadosTabContent() {
       </div>
       <Card className="p-4 space-y-4">
         <div className="flex justify-between items-center">
-          <Input placeholder="Buscar carrinho..." className="w-64 h-8 text-xs" />
+          <Input placeholder="Buscar carrinho..." value={searchCart} onChange={(e) => setSearchCart(e.target.value)} className="w-64 h-8 text-xs" />
           <Badge variant="outline">{abandonedCarts.length} encontrados (48h)</Badge>
         </div>
         {loading ? (
@@ -116,7 +118,13 @@ function AbandonadosTabContent() {
                 </tr>
               </thead>
               <tbody>
-                {abandonedCarts.map((cart: any) => (
+                {abandonedCarts.filter((cart: any) => {
+                  if (!searchCart) return true;
+                  const q = searchCart.toLowerCase();
+                  return (cart.customer_name || "").toLowerCase().includes(q)
+                    || (cart.customer_email || "").toLowerCase().includes(q)
+                    || String(cart.quote_id || cart.id || "").includes(q);
+                }).map((cart: any) => (
                   <tr key={cart.id || cart.quote_id} className="border-b border-border/50 hover:bg-secondary/30">
                     <td className="py-2.5 px-3">
                       <div className="font-mono text-primary font-bold">#{cart.quote_id || cart.id}</div>
@@ -130,7 +138,11 @@ function AbandonadosTabContent() {
                       R$ {Number(cart.total_value ?? cart.cart_total ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                     </td>
                     <td className="py-2.5 px-3 text-center">
-                      <Button size="sm" variant="outline" className="h-7 text-[10px]" onClick={() => window.open(`https://wa.me/?text=Olá ${cart.customer_name || ''}`, '_blank')}>
+                      <Button size="sm" variant="outline" className="h-7 text-[10px]" onClick={() => {
+                        const phone = (cart.customer_phone || "").replace(/\D/g, "");
+                        const msg = encodeURIComponent(`Olá ${cart.customer_name || ''}, vimos que você deixou itens no carrinho. Podemos ajudar?`);
+                        window.open(phone ? `https://wa.me/${phone}?text=${msg}` : `https://wa.me/?text=${msg}`, '_blank');
+                      }}>
                         Chamar no WhatsApp
                       </Button>
                     </td>
@@ -145,28 +157,6 @@ function AbandonadosTabContent() {
   );
 }
 
-function HistoricoTabContent() {
-  const [historyEmail, setHistoryEmail] = useState("");
-
-  return (
-    <div className="p-3 sm:p-6 lg:p-8">
-      <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
-        <div>
-          <h1 className="text-2xl font-black flex items-center gap-2">Histórico do Cliente & Upsell</h1>
-        </div>
-      </div>
-      <div className="space-y-4">
-        <div className="flex gap-2">
-          <Input placeholder="E-mail do cliente" value={historyEmail} onChange={(e) => setHistoryEmail(e.target.value)} className="flex-1 h-8 text-sm" />
-          <Button disabled={true}>Buscar</Button>
-        </div>
-        <Card className="p-4 space-y-3">
-          <p className="text-sm text-muted-foreground py-6 text-center">Informe o e-mail do cliente para ver histórico.</p>
-        </Card>
-      </div>
-    </div>
-  );
-}
 
 // Sub-tabs validas do Catalogo & PDV, usadas pelo deep-link ?sub=
 const VALID_SUBS = ["catalogo", "pdv", "abandonados", "historico", "seo"] as const;
@@ -510,7 +500,7 @@ const CatalogoPage = () => {
             <AbandonadosTabContent />
           </TabsContent>
           <TabsContent value="historico" className="mt-4">
-            <HistoricoTabContent />
+            <HistoricoTab supabase={supabase} toast={(opts: any) => toast(opts?.title || "", { description: opts?.description })} />
           </TabsContent>
           <TabsContent value="seo" className="mt-4">
             <MagentoSeoAuditor />
