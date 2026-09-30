@@ -121,7 +121,10 @@ function calcCNPJScore(data: any, deepScanData?: any, includeReclameAqui?: boole
 
   // 7. Porte da Empresa
   const porte = getStringValue(data.porte).toUpperCase();
-  if (porte === "DEMAIS") currentBoost += 40;
+  if (porte.includes("DEMAIS")) currentBoost += 40;
+  else if (porte.includes("PEQUENO") || porte.includes("EPP")) currentBoost += 20;
+  else if (porte.includes("MICRO") && !porte.includes("INDIVIDUAL")) currentBoost += 0;
+  else if (porte.includes("INDIVIDUAL") || porte.includes("MEI")) currentBoost -= 20;
 
   // 8. Inscrições Estaduais
   const inscricoes = data.inscricoes_estaduais || data.estabelecimento?.inscricoes_estaduais;
@@ -132,6 +135,20 @@ function calcCNPJScore(data: any, deepScanData?: any, includeReclameAqui?: boole
 
   // 9. Contato e E-mail
   if (data.email) currentBoost += 20;
+
+  // 10. CNAE — setores de alto risco reduzem o score
+  const cnae = String(data.cnae_fiscal || data.cnae_fiscal_principal || data.estabelecimento?.atividade_principal?.id || "");
+  const HIGH_RISK_CNAES = ["6492", "6493", "8299", "8230", "9200", "9201", "9209", "6499", "6470", "6612"];
+  if (HIGH_RISK_CNAES.some(prefix => cnae.startsWith(prefix))) currentBoost -= 80;
+
+  // 11. QSA com sócios PJ (empresa mais estruturada) → bônus adicional
+  if (data.qsa && Array.isArray(data.qsa)) {
+    const hasPJPartner = data.qsa.some((s: any) => {
+      const qual = getStringValue(s.qualificacao_socio || s.qualificacao).toUpperCase();
+      return qual.includes("ADMINISTRADOR") || qual.includes("SÓCIO-ADMINISTRADOR");
+    });
+    if (hasPJPartner) currentBoost += 20;
+  }
 
   // Final Calculation
   score += currentBoost;
