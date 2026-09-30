@@ -1422,7 +1422,7 @@ const ScorePage = () => {
       });
 
 
-      let currentAnalysis = response?.analysis || "Análise não disponível";
+      const currentAnalysis = response?.analysis || "Análise não disponível";
 
       if (response?.code && response.code !== "unknown") {
         console.warn(`[score] analise finalizou com codigo "${response.code}":`, response.error);

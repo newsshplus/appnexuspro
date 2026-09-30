@@ -29,6 +29,24 @@ const MAX_IMAGES_PER_REQUEST = 3;
 // imagens sao enviadas em lotes e as respostas consolidadas numa unica analise.
 const MAX_IMAGES_TOTAL = 6;
 
+// Teto de tokens de ENTRADA por minuto (ITPM) no tier `on_demand` da Groq.
+// Estourar isso retorna HTTP 413 com `code: rate_limit_exceeded`, e nao e um
+// problema de payload: e Orcamento de tokens. Precisa ser considerado no
+// dimensionamento do prompt, e nao so depois do erro.
+const GROQ_ITPM_LIMIT = Number(Deno.env.get("SCORE_VISION_ITPM_LIMIT") || 7000);
+
+// Custo aproximado de uma imagem em tokens de entrada, ja considerando o
+// redimensionamento que o provider faz antes de tokenizar.
+const IMAGE_INPUT_TOKENS = 1100;
+
+// Folga de seguranca sobre o ITPM: cobre variacoes do tokenizer e a sobra das
+// chamadas de consolidacao.
+const ITPM_HEADROOM = 0.75;
+
+// Intervalo entre lotes. Sem isso as chamadas caem todas na mesma janela de
+// 1 minuto do ITPM e a ultima sempre estoura o teto.
+const BATCH_SPACING_MS = 22_000;
+
 const GROQ_PREFIX_NAME = "groq/";
 
 /** Teto padrao de tokens de resposta na analise de score (a grade pode sobrescrever). */
@@ -53,6 +71,46 @@ function chunk<T>(items: T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
   return out;
+}
+
+// Marcador do bloco de instrucoes no prompt. Tudo que vem DEPOIS deste
+// marcador e o formato de saida e precisa sobreviver a truncamento: cortar o
+// prompt pelo inicio apagaria as instrucoes e a IA deixaria de devolver o
+// relatorio estruturado.
+const PROMPT_INSTRUCTIONS_MARKER = "## INSTRUÇÕES DE ANÁLISE";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Trunca o BLOCO DE DADOS do prompt preservando as instrucoes de saida.
+ * O volume fica no dossie profundo, no Reclame Aqui e no texto dos PDFs, que
+ * sao as partes grandes; o formato de saida nunca pode ser cortado.
+ */
+function truncatePromptPreservingInstructions(prompt: string, maxTokens: number): string {
+  if (estimateTokens(prompt) <= maxTokens) return prompt;
+
+  const splitIndex = prompt.indexOf(PROMPT_INSTRUCTIONS_MARKER);
+  if (splitIndex === -1) {
+    return truncateToTokenLimit(prompt, maxTokens);
+  }
+
+  const dataBlock = prompt.slice(0, splitIndex);
+  const instructions = prompt.slice(splitIndex);
+  const instructionTokens = estimateTokens(instructions);
+  // O bloco de dados fica com o que sobrar do orcamento, com folga para o
+  // marcador de truncamento e para a consolidacao.
+  const dataBudget = Math.max(300, maxTokens - instructionTokens - 40);
+
+  return `${truncateToTokenLimit(dataBlock, dataBudget)}\n\n${instructions}`;
+}
+
+/**
+ * Orcamento de tokens de entrada de UMA requisicao, ja descontando as imagens
+ * que acompanharem a chamada. Sem isso o provider responde 413 por ITPM.
+ */
+function inputTokenBudget(imageCount: number): number {
+  const total = Math.floor(GROQ_ITPM_LIMIT * ITPM_HEADROOM);
+  return Math.max(600, total - imageCount * IMAGE_INPUT_TOKENS);
 }
 
 // Modelos Groq com suporte a VISÃO (imagens/PDFs).
@@ -91,6 +149,21 @@ const GROQ_VALID_MODELS = new Set([
 ]);
 
 const DEFAULT_SCORE_MODEL = "openai/gpt-oss-120b";
+
+/**
+ * Prompt de extracao usado nos lotes de imagem. Precisa ser CURTO: cada lote
+ * e uma chamada separada e todas caem na mesma janela de ITPM. O prompt
+ * analitico completo (~1,5k tokens) aqui estoura o limite sozinho.
+ */
+const OCR_BATCH_SYSTEM_PROMPT =
+  "Voce e um OCR de documentos financeiros brasileiros (Serasa, SPC, Boa Vista, "
+  + "balancos, extratos, CT-e, notas fiscais). Transcreva com fidelidade os dados "
+  + "visiveis nas imagens. Para cada documento informe: tipo, orgao emissor, "
+  + "periodo/competencia, CNPJ e os principais numeros (faturamento, receita, "
+  + "lucro, dividas, endors, garantia, limites, indices, score bureaus). "
+  + "Cite datas e valores exatamente como aparecem. Nao invente dados ausentes e "
+  + "nao emita recomendacao, veredito nem analise estrategica: responda so com os "
+  + "dados extraidos, em Markdown enxuto.";
 
 // Nomes de modelo corrompidos por traduccao/autocomplete (ex: "groq/a plataforma/a plataformaoss-120b")
 const CORRUPTED_MODEL_PATTERN = /plataforma|cchaveftokens|\\n|\\t|undefined|null/i;
@@ -271,8 +344,10 @@ async function executeLLMTask(
         await sb.from('ai_model_registry').update({ is_active: false }).eq('model_id', modelConfig.model_id);
       }
 
-      // Erros de cota/credito nao improved de modelo: aborta imediatamente
-      if (response.status === 402 || response.status === 429 || response.status === 401) {
+      // Erros de cota/credito nao improved de modelo: aborta imediatamente.
+      // 413 por ITPM tambem: repetir o mesmo payload nos outros modelos apenas
+      // consome o restante do orcamento de tokens por minuto.
+      if (response.status === 402 || response.status === 429 || response.status === 401 || response.status === 413) {
         return response;
       }
     } catch (err) {
@@ -518,10 +593,10 @@ ${document_type === "cnpj" ? `
 ${normalizedDocumentExtracts ? `## TEXTO EXTRAÍDO DOS PDFs\n${normalizedDocumentExtracts}\n` : ""}
 
 ## DADOS COMPLEMENTARES (DOSSIÊ PROFUNDO)
-${deep_scan_data ? JSON.stringify(deep_scan_data, null, 2) : "Nenhuma informação adicional encontrada na varredura profunda."}
+${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicional encontrada na varredura profunda."}
  
  ## RECLAMAÇÕES RECENTES (RECLAME AQUI)
- ${reclame_aqui_data ? JSON.stringify(reclame_aqui_data, null, 2) : "Nenhuma reclamação recente encontrada."}
+ ${reclame_aqui_data ? JSON.stringify(reclame_aqui_data) : "Nenhuma reclamação recente encontrada."}
  
  ## INSTRUÇÕES DE ANÁLISE (OBRIGATÓRIAS - NÃO SEJA GENÉRICO)
  
@@ -557,20 +632,6 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data, null, 2) : "Nenhuma informaç�
  ### Conclusão Geral
  (Resumo conciso com veredito: ✅ APROVADO, ⚠️ APROVADO COM RESSALVAS ou ❌ REPROVADO)`;
 
-    // Resolve o modelo real antes de dimensionar o prompt, aplicando aliases/descontinuados
-    let modelForTokens = DEFAULT_MODEL;
-    const parsedForTokens = extractProviderModel(clientModel);
-    if (parsedForTokens?.provider === "groq" && s.groq_api_key) {
-      modelForTokens = parsedForTokens.modelId;
-    }
-    const maxPromptTokens = Math.floor(
-      Math.min(MODEL_TOKEN_LIMITS[modelForTokens] || 8000, routeCap * 4) * 0.7
-    );
-    const finalPromptText = truncateToTokenLimit(promptText, maxPromptTokens);
-
-    // Build multimodal content array
-    const userContent: any[] = [{ type: "text", text: finalPromptText }];
-
     const receivedImageCount = Array.isArray(images) ? images.length : 0;
     const validImages = (images && Array.isArray(images) ? images : [])
       .filter((img: any) => typeof img === "string" && img.startsWith("data:"))
@@ -582,6 +643,16 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data, null, 2) : "Nenhuma informaç�
       );
     }
 
+    // Tokens do prompt de sistema entram no orcamento de entrada de TODAS as
+    // chamadas. Sem descontar isso, o prompt final estoura o ITPM sozinho.
+    const systemTokens = estimateTokens(systemPrompt);
+    const textBudgetNoImages = Math.max(800, inputTokenBudget(0) - systemTokens);
+    const promptForAnalysis = (reserveTokens = 0) =>
+      truncatePromptPreservingInstructions(
+        promptText,
+        Math.max(600, textBudgetNoImages - reserveTokens)
+      );
+
     const category = hasVisualAttachments ? 'vision_ocr' : 'deep_reasoning';
 
     let response: Response;
@@ -589,89 +660,97 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data, null, 2) : "Nenhuma informaç�
     if (validImages.length === 0) {
       const messages = [
         { role: "system", content: systemPrompt },
-        { role: "user", content: finalPromptText },
+        { role: "user", content: promptForAnalysis() },
       ];
       response = await executeLLMTask(supabase, category, messages, clientModel, s, routeCap);
     } else {
-      // A Groq aceita no maximo MAX_IMAGES_PER_REQUEST imagens por chamada.
-      // Com mais anexos, cada lote e transcrito e as notas sao consolidadas
-      // numa unica chamada final (sem imagens).
+      // A Groq aceita no maximo MAX_IMAGES_PER_REQUEST imagens por chamada, e o
+      // tier on_demand limita tokens de entrada por minuto. Por isso os lotes
+      // usam um prompt de OCR CURTO (nao a analise completa) e a analise final
+      // roda sem imagens, a partir das notas extraidas.
       const batches = chunk(validImages, MAX_IMAGES_PER_REQUEST);
       const batchNotes: string[] = [];
 
-      if (batches.length === 1) {
-        const content: any[] = [{ type: "text", text: finalPromptText }];
-        for (const img of validImages) {
+      console.log(
+        `[analyze-credit-score] ${validImages.length} imagens em ${batches.length} `
+        + `lote(s) de ${MAX_IMAGES_PER_REQUEST}; orcamento por chamada `
+        + `${inputTokenBudget(MAX_IMAGES_PER_REQUEST)} tokens de entrada`
+      );
+
+      for (let i = 0; i < batches.length; i++) {
+        if (i > 0) {
+          // Espaça as chamadas: sem isso todas caem na mesma janela do ITPM
+          // e a ultima recebe 413.
+          console.log(
+            `[analyze-credit-score] aguardando ${BATCH_SPACING_MS}ms antes do lote ${i + 1} (ITPM)`
+          );
+          await sleep(BATCH_SPACING_MS);
+        }
+
+        const from = i * MAX_IMAGES_PER_REQUEST + 1;
+        const to = from + batches[i].length - 1;
+        const batchPrompt = `Paginas ${from}-${to} de ${validImages.length} do dossiê do solicitante. `
+          + `Extraia os dados financeiros visiveis seguindo as instrucoes do sistema.`;
+
+        const content: any[] = [{ type: "text", text: batchPrompt }];
+        for (const img of batches[i]) {
           content.push({ type: "image_url", image_url: { url: img } });
         }
-        const messages = [
-          { role: "system", content: systemPrompt },
-          { role: "user", content },
-        ];
-        response = await executeLLMTask(supabase, category, messages, clientModel, s, routeCap);
-      } else {
-        console.log(
-          `[analyze-credit-score] ${validImages.length} imagens em ${batches.length} lotes de ${MAX_IMAGES_PER_REQUEST}`
+
+        const batchResponse = await executeLLMTask(
+          supabase,
+          category,
+          [
+            { role: "system", content: OCR_BATCH_SYSTEM_PROMPT },
+            { role: "user", content },
+          ],
+          clientModel,
+          s,
+          routeCap
         );
 
-        for (let i = 0; i < batches.length; i++) {
-          const first = i === 0;
-          const last = i === batches.length - 1;
-          const batchPrompt = first
-            ? finalPromptText
-            : `Voce recebeu as paginas ${i * MAX_IMAGES_PER_REQUEST + 1}-${i * MAX_IMAGES_PER_REQUEST + batches[i].length} de um documento de credito. `
-              + `Faca a MESMA analise solicitada acima, mas foque EXCLUSIVAMENTE nestas paginas. `
-              + `Identifique o documento (tipo, orgao, competencia, CNPJ) e extraia os dados financeiros, `
-              + `faturamento, dividas, garantias e indices de endividamento presentes. `
-              + `Responda em Markdown, sem repetir recomendacoes strategicas.`;
-
-          const content: any[] = [{ type: "text", text: batchPrompt }];
-          for (const img of batches[i]) {
-            content.push({ type: "image_url", image_url: { url: img } });
-          }
-
-          const batchResponse = await executeLLMTask(
-            supabase,
-            category,
-            [
-              { role: "system", content: systemPrompt },
-              { role: "user", content },
-            ],
-            clientModel,
-            s,
-            routeCap
-          );
-
-          if (!batchResponse.ok) {
-            response = batchResponse;
-            break;
-          }
-
-          const batchData = await batchResponse.json();
-          const note = batchData.choices?.[0]?.message?.content || "";
-          batchNotes.push(`### Lote ${i + 1}/${batches.length} (imagens ${i * MAX_IMAGES_PER_REQUEST + 1}-${i * MAX_IMAGES_PER_REQUEST + batches[i].length})\n\n${note}`);
-
-          if (last) {
-            const consolidation = `${finalPromptText}\n\n---\n\n`
-              + `AS IMAGENS FORAM ENVIADAS EM ${batches.length} LOTES DEVIDO AO LIMITE DE ${MAX_IMAGES_PER_REQUEST} IMAGENS POR REQUISICAO DA API. `
-              + `Abaixo estao as notas de cada lote. Reduza tudo numa unica analise final coerente, `
-              + `somando os numeros (ATENCAO: nao some valores que representem o mesmo documento em lotes diferentes) `
-              + `e emitindo o veredito final.\n\n${batchNotes.join("\n\n")}`;
-
-            const consolidateMessages = [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: consolidation },
-            ];
-            response = await executeLLMTask(
-              supabase,
-              'deep_reasoning',
-              consolidateMessages,
-              clientModel,
-              s,
-              routeCap
-            );
-          }
+        if (!batchResponse.ok) {
+          response = batchResponse;
+          break;
         }
+
+        const batchData = await batchResponse.json();
+        const note = batchData.choices?.[0]?.message?.content || "";
+        // Cada nota e limitada para as notas caberem no orcamento da consolidacao.
+        batchNotes.push(
+          `### Paginas ${from}-${to}\n\n${truncateToTokenLimit(note, 900)}`
+        );
+      }
+
+      if (!response) {
+        await sleep(BATCH_SPACING_MS);
+
+        const notesText = batchNotes.join("\n\n");
+        const consolidation =
+          `${promptForAnalysis(estimateTokens(notesText))}\n\n---\n\n`
+          + `AS IMAGENS FORAM ENVIADAS EM ${batches.length} LOTE(S) DEVIDO AO LIMITE DE `
+          + `${MAX_IMAGES_PER_REQUEST} IMAGENS POR REQUISICAO DA API. `
+          + `Abaixo estao os dados EXTRAIDOS de cada lote de paginas. `
+          + `Reduza tudo numa unica analise final coerente, cruzando com o dossie e as `
+          + `reclamacoes. Atencao: nao some valores que representem o mesmo documento `
+          + `em lotes diferentes.\n\n${notesText}`;
+
+        console.log(
+          `[analyze-credit-score] consolidando ${batchNotes.length} lote(s), `
+          + `~${estimateTokens(consolidation) + systemTokens} tokens de entrada`
+        );
+
+        response = await executeLLMTask(
+          supabase,
+          'deep_reasoning',
+          [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: consolidation },
+          ],
+          clientModel,
+          s,
+          routeCap
+        );
       }
     }
 
@@ -697,10 +776,11 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data, null, 2) : "Nenhuma informaç�
         });
       }
 
-      if (response.status === 429) {
+      if (response.status === 429 || (response.status === 413 && /rate_limit_exceeded|tokens/i.test(errText))) {
         return new Response(JSON.stringify({
           code: "rate_limit",
-          analysis: "⚠️ **Limite de uso da IA atingido**\n\nO provider está aplicando rate limit no momento. Aguarde alguns instantes e tente novamente.",
+          error: errText.slice(0, 300),
+          analysis: "⚠️ **Limite de uso da IA atingido**\n\nO provider restringe o volume de tokens por minuto na sua conta e a análise passou do teto. Aguarde cerca de 1 minuto e clique em **Analisar com IA** novamente.\n\nPara analyses com muitos anexos, reduza o número de páginas ou divida o envio.",
         }), {
           status: 200,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
