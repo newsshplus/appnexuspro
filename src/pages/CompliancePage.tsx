@@ -67,7 +67,7 @@ const CompliancePage = () => {
       return i.sku.toLowerCase().includes(q) || i.descricao.toLowerCase().includes(q);
     }
     return true;
-  }).slice(0, 100);
+  }).slice(0, 500);
 
   const statusConfig = {
     compliant: { icon: <CheckCircle className="w-4 h-4 text-chart-up" />, label: "CONFORME", style: "bg-chart-up/10 text-chart-up border-chart-up/20" },
