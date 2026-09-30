@@ -1135,11 +1135,13 @@ const ScorePage = () => {
     if (loadingPortfolio) return;
     setLoadingPortfolio(true);
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from("credit_analyses" as any)
         .select("*")
         .order("created_at", { ascending: false })
         .limit(500);
+      if (!isAdmin) query = query.eq("user_id", user!.id);
+      const { data, error } = await query;
       
       if (error) throw error;
       setPortfolio(data || []);

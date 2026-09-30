@@ -6,6 +6,7 @@ import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useSalesFilter } from "@/hooks/useSalesFilter";
 import { Target, Plus, Trash2, Save, Loader2, Search, Copy, Pencil, Check, X, Upload, RefreshCw } from "lucide-react";
 import { MetasAiPlan } from "@/components/MetasAiPlan";
 import CollectiveGoals from "@/components/CollectiveGoals";
@@ -60,6 +61,7 @@ interface SalesOrderMin {
 
 const MetasPage = () => {
   const { isAdmin } = useAuth();
+  const { filterSales, canSeeAll, allowedSellers } = useSalesFilter();
   const { startSync, updateProgress, endSync } = useSync();
   const [goals, setGoals] = useState<SellerGoal[]>([]);
   const [commissions, setCommissions] = useState<CommissionRate[]>([]);
@@ -153,22 +155,24 @@ const MetasPage = () => {
     fetchMetasData,
     {
       onSuccess: (data) => {
-        setAllSalesData(data.allSalesData);
+        const allowed = new Set(allowedSellers.map(s => s.trim().toLowerCase()));
+        setAllSalesData(filterSales(data.allSalesData));
         setCanais(data.canais);
-        setGoals(data.goals);
-        setCommissions(data.commissions);
+        setGoals(canSeeAll ? data.goals : data.goals.filter(g => allowed.has((g.vendedor || "").trim().toLowerCase())));
+        setCommissions(canSeeAll ? data.commissions : data.commissions.filter(c => allowed.has((c.vendedor || "").trim().toLowerCase())));
       }
     }
   );
 
   useEffect(() => {
     if (cachedMetas) {
-      setAllSalesData(cachedMetas.allSalesData);
+      const allowed = new Set(allowedSellers.map(s => s.trim().toLowerCase()));
+      setAllSalesData(filterSales(cachedMetas.allSalesData));
       setCanais(cachedMetas.canais);
-      setGoals(cachedMetas.goals);
-      setCommissions(cachedMetas.commissions);
+      setGoals(canSeeAll ? cachedMetas.goals : cachedMetas.goals.filter(g => allowed.has((g.vendedor || "").trim().toLowerCase())));
+      setCommissions(canSeeAll ? cachedMetas.commissions : cachedMetas.commissions.filter(c => allowed.has((c.vendedor || "").trim().toLowerCase())));
     }
-  }, [cachedMetas]);
+  }, [cachedMetas, canSeeAll, allowedSellers, filterSales]);
 
   // Quais meses já têm metas cadastradas (referência rápida para o operador)
   useEffect(() => {
@@ -230,14 +234,17 @@ const MetasPage = () => {
       const dbCanais = (catsRes.data || []).map(c => c.name);
       const nextCanais = [...new Set([...salesCanais, ...dbCanais])].sort();
 
-      setAllSalesData(allRows);
+      const allowed = new Set(allowedSellers.map(s => s.trim().toLowerCase()));
+      const allGoals = (goalsRes.data as SellerGoal[]) || [];
+      const allComm = (commRes.data as CommissionRate[]) || [];
+      setAllSalesData(filterSales(allRows));
       setCanais(nextCanais);
-      setGoals((goalsRes.data as SellerGoal[]) || []);
-      setCommissions((commRes.data as CommissionRate[]) || []);
+      setGoals(canSeeAll ? allGoals : allGoals.filter(g => allowed.has((g.vendedor || "").trim().toLowerCase())));
+      setCommissions(canSeeAll ? allComm : allComm.filter(c => allowed.has((c.vendedor || "").trim().toLowerCase())));
     } finally {
       endSync();
     }
-  }, [selectedMonth, selectedYear, startSync, updateProgress, endSync]);
+  }, [selectedMonth, selectedYear, startSync, updateProgress, endSync, canSeeAll, allowedSellers, filterSales]);
 
   const isLoadingRef = useRef(false);
 
