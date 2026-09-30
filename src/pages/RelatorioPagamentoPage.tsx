@@ -69,6 +69,69 @@ interface CommissionRate {
 
 const DEFAULT_THR = { start: 60, media: 80, top: 100, bonus: 101 };
 
+// ── Helpers de cálculo (usados em reportData e historyData) ──────────────────
+
+function getWeeksInMonth(year: number, month: number /* 0-indexed */) {
+  const monthStart = startOfMonth(new Date(year, month, 1));
+  const monthEnd = endOfMonth(monthStart);
+  const weeks: Array<{ start: string; end: string }> = [];
+  let current = monthStart;
+  while (current <= monthEnd) {
+    const wkStart = startOfWeek(current, { weekStartsOn: 1 });
+    const wkEnd = addDays(wkStart, 5); // Seg–Sáb
+    const cs = wkStart < monthStart ? monthStart : wkStart;
+    const ce = wkEnd > monthEnd ? monthEnd : wkEnd;
+    if (cs <= ce) {
+      const ss = format(cs, "yyyy-MM-dd");
+      const es = format(ce, "yyyy-MM-dd");
+      if (!weeks.some(w => w.start === ss)) weeks.push({ start: ss, end: es });
+    }
+    current = addDays(cs, 7);
+  }
+  return weeks;
+}
+
+function dedupByKey<T extends { numero_pedido?: any; status?: any; valor_sem_frete?: any; valor_total?: any; cliente?: any; data_pedido?: any }>(arr: T[]): T[] {
+  const seen = new Map<string, T>();
+  for (const d of arr) {
+    const nf = String(d.numero_pedido ?? "").trim();
+    const val = d.valor_sem_frete || d.valor_total || 0;
+    const key = nf && !nf.startsWith("SHEET-")
+      ? `${d.status}|${nf}`
+      : `${d.status}|${d.cliente ?? ""}|${val}|${d.data_pedido?.substring(0, 10) ?? ""}`;
+    if (!seen.has(key)) seen.set(key, d);
+  }
+  return Array.from(seen.values());
+}
+
+/** Calcula o bônus semanal efetivamente ganho (semanas batidas × bonus_semanal por canal). */
+function computeEarnedWeekBonus(
+  vendedorGoals: SellerGoal[],
+  faturadas: SalesOrder[],
+  year: number,
+  month: number // 0-indexed
+): number {
+  let total = 0;
+  vendedorGoals.forEach(goal => {
+    if (!goal.meta_semanal || !goal.bonus_semanal) return;
+    const weeks = getWeeksInMonth(year, month);
+    const nc = (goal.canal || "").trim().toLowerCase();
+    const canalSales = nc
+      ? faturadas.filter(s =>
+          (s.categoria || "").trim().toLowerCase() === nc ||
+          (s.canal || "").trim().toLowerCase() === nc
+        )
+      : faturadas;
+    for (const week of weeks) {
+      const weekReal = canalSales
+        .filter(s => { const d = s.data_pedido?.substring(0, 10); return !!d && d >= week.start && d <= week.end; })
+        .reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
+      if (weekReal >= goal.meta_semanal) total += goal.bonus_semanal;
+    }
+  });
+  return total;
+}
+
 const thrOf = (comm: CommissionRate | undefined | null, key: "start" | "media" | "top" | "bonus") => {
   const raw = comm ? (comm as any)[`thr_${key}`] : undefined;
   const num = raw == null ? NaN : Number(raw);
@@ -202,20 +265,6 @@ const RelatorioPagamentoPage = () => {
 
       // Sales by status
       const faturadas = vendedorSales.filter(d => d.status === "Faturada");
-      
-      const dedupByKey = <T extends { numero_pedido?: any; status?: any; valor_sem_frete?: any; valor_total?: any }>(arr: T[]) => {
-        const seen = new Map<string, T>();
-        for (const d of arr) {
-          const nf = String(d.numero_pedido ?? "").trim();
-          const val = d.valor_sem_frete || d.valor_total || 0;
-          const key = nf && !nf.startsWith("SHEET-")
-            ? `${d.status}|${nf}`
-            : `${d.status}|${(d as any).cliente ?? ""}|${val}|${(d as any).data_pedido?.substring(0,10) ?? ""}`;
-          if (!seen.has(key)) seen.set(key, d);
-        }
-        return Array.from(seen.values());
-      };
-      
       const devolvidas = dedupByKey(vendedorSales.filter(d => ["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status)));
 
       const totalFaturado = faturadas.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
@@ -225,7 +274,7 @@ const RelatorioPagamentoPage = () => {
       const totalMeta = vendedorGoals.reduce((a, b) => a + (b.meta_valor || 0), 0);
       const pctAtingido = totalMeta > 0 ? (totalLiquido / totalMeta) * 100 : 0;
 
-      const bonusSemanas = vendedorGoals.reduce((a, b) => a + (b.bonus_semanal || 0), 0);
+      const bonusSemanas = computeEarnedWeekBonus(vendedorGoals, faturadas, selectedYear, selectedMonth);
 
       // Simple commission logic for report
       let comissaoValor = 0;
@@ -299,7 +348,7 @@ const RelatorioPagamentoPage = () => {
         const vendedorComms = commissions.filter(c => c.vendedor === vendedor);
 
         const faturadas = vendedorSales.filter(d => d.status === "Faturada");
-        const devolvidas = vendedorSales.filter(d => ["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status));
+        const devolvidas = dedupByKey(vendedorSales.filter(d => ["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status)));
 
         const totalFaturado = faturadas.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
         const totalDevolvido = devolvidas.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
@@ -324,7 +373,7 @@ const RelatorioPagamentoPage = () => {
           comissaoValor += (tierHit && c.tier_mode === "valor") ? rate : canalLiq * (rate / 100);
         });
 
-        const bonusSemanas = vendedorGoals.reduce((a, b) => a + (b.bonus_semanal || 0), 0);
+        const bonusSemanas = computeEarnedWeekBonus(vendedorGoals, faturadas, ano, mes - 1);
 
         faturadoTotal += totalFaturado;
         liquidoTotal += totalLiquido;

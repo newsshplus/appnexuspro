@@ -70,7 +70,7 @@ const MetasPage = () => {
 
   const now = new Date();
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
-  const [selectedMonth, setSelectedMonth] = useState(8);
+  const [selectedMonth, setSelectedMonth] = useState(now.getMonth() + 1);
 
   const [vendedorSearch, setVendedorSearch] = useState("");
 
@@ -562,6 +562,12 @@ const MetasPage = () => {
             percentual: c.percentual,
             pct_start: c.pct_start, pct_media: c.pct_media,
             pct_top: c.pct_top, pct_bonus: c.pct_bonus,
+            tier_mode: c.tier_mode || "pct",
+            thr_mode: c.thr_mode || "pct",
+            thr_start: c.thr_start ?? DEFAULT_THR.start,
+            thr_media: c.thr_media ?? DEFAULT_THR.media,
+            thr_top: c.thr_top ?? DEFAULT_THR.top,
+            thr_bonus: c.thr_bonus ?? DEFAULT_THR.bonus,
           }, { onConflict: "vendedor,canal" });
           commCount++;
         }

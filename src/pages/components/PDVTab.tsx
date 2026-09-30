@@ -67,7 +67,20 @@ const adaptMagentoProduct = (raw: any, storeBaseUrl: string): Product => {
   // O `url` devolvido pela edge já traz o host da loja
   // (`https://loja/rest/...`), então ele serve de base para a imagem.
   const link = raw?.url ? String(raw.url) : null;
-  const base = storeBaseUrl || (link ? link.replace(/\/rest\/?$/, "") : "");
+
+  // Constrói base robusta: usa storeBaseUrl da edge, ou deriva do link do produto,
+  // ou usa o host padrão do Magento configurado no env.
+  const magentoBaseFromEnv = import.meta.env.VITE_MAGENTO_URL || "";
+  const base = storeBaseUrl
+    || (link ? link.replace(/\/rest\/?$/, "") : "")
+    || magentoBaseFromEnv
+    || "";
+
+  // Imagem: prioriza atributos reais do Magento; se não houver, usa fallback SKU.
+  const imageUrl = raw?.image_url
+    || raw?.small_image
+    || raw?.thumbnail
+    || (sku && base ? `${base}/media/catalog/product/cache/300x300/${encodeURIComponent(sku)}.jpg` : null);
 
   return {
     id: String(raw?.id ?? sku),
@@ -78,10 +91,7 @@ const adaptMagentoProduct = (raw: any, storeBaseUrl: string): Product => {
     sale_price: salePrice,
     availability: raw?.is_in_stock === true ? "in_stock" : "out_of_stock",
     link,
-    image_link: raw?.image_url
-      || raw?.small_image
-      || raw?.thumbnail
-      || (sku ? `${storeBaseUrl}/media/catalog/product/cache/300x300/${encodeURIComponent(sku)}.jpg` : null),
+    image_link: imageUrl,
     product_type: null,
     gtin: null,
   };
@@ -218,14 +228,18 @@ export function PDVTab({
         );
 
         setCustomerFound(true);
+        // Aplica 2% de desconto automático em todos os items do carrinho quando cliente está cadastrado
+        setCart(prev => prev.map(item => ({ ...item, discountPct: item.discountPct > 2 ? item.discountPct : 2 })));
         toast({
           title: "Cliente encontrado",
-          description: `Dados preenchidos do Magento 2${addr ? ", com endereço" : ""}.`,
+          description: `Dados preenchidos do Magento 2${addr ? ", com endereço" : ""}. Desconto de 2% aplicado.`,
         });
       } else {
         setCustomerFound(false);
         setCustomerAddress(null);
         setCustomerId(null);
+        // Remove o desconto automático de 2% se estava aplicado
+        setCart(prev => prev.map(item => ({ ...item, discountPct: item.discountPct === 2 ? 0 : item.discountPct })));
         toast({
           title: "Cliente não encontrado",
           description: "E-mail não cadastrado no Magento 2. O cliente pode se cadastrar via link rápido.",
@@ -569,7 +583,7 @@ export function PDVTab({
                                 min={0}
                                 max={100}
                                 step={0.5}
-                                value={customerFound ? "2" : item.discountPct || ""}
+                                value={customerFound ? item.discountPct || 2 : item.discountPct || ""}
                                 onChange={customerFound ? undefined : (e) => updateItemDiscount(item.product.product_id, parseFloat(e.target.value) || 0)}
                                 className="h-6 text-[10px] px-1 w-full"
                                 placeholder="0"
@@ -608,26 +622,25 @@ export function PDVTab({
               <div className="space-y-2">
                 <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Cliente</p>
                 <Input placeholder="Nome" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="h-8 text-xs" />
-                <div className="flex gap-2">
-<Input
-  placeholder="E-mail"
-  value={customerEmail}
-  onChange={(e) => { setCustomerEmail(e.target.value); setCustomerFound(false); }}
-  onBlur={e => { if (!loadingCustomerSearch && customerEmail.trim()) searchCustomerByEmail(customerEmail); }}
-  className="h-8 text-xs flex-1"
-  onKeyDown={(e) => e.key === 'Enter' && !loadingCustomerSearch && searchCustomerByEmail(e.currentTarget.value)}
-/>
-<Button
-  size="sm"
-  variant="outline"
-  onClick={(e) => {
-    e.preventDefault();
-    searchCustomerByEmail(customerEmail);
-  }}
-  disabled={loadingCustomerSearch || !customerEmail.trim()}
-  className="h-8 shrink-0"
-  title="Buscar cliente no Magento 2"
->
+<div className="flex gap-2">
+                  <Input
+                    placeholder="E-mail"
+                    value={customerEmail}
+                    onChange={(e) => { setCustomerEmail(e.target.value); setCustomerFound(false); }}
+                    className="h-8 text-xs flex-1"
+                    onKeyDown={(e) => e.key === 'Enter' && !loadingCustomerSearch && searchCustomerByEmail(e.currentTarget.value)}
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      if (!loadingCustomerSearch) searchCustomerByEmail(customerEmail);
+                    }}
+                    disabled={loadingCustomerSearch || !customerEmail.trim()}
+                    className="h-8 shrink-0"
+                    title="Buscar cliente no Magento 2"
+                  >
                     {loadingCustomerSearch ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserCheck className="w-4 h-4" />}
                   </Button>
                 </div>

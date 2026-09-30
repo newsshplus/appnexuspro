@@ -102,26 +102,35 @@ export default function SellerGoalWeeklyCards({
     return Array.from(goalsBySellerChannel.values()).map(goal => {
       const normalizedCanal = (goal.canal || "").trim().toLowerCase();
 
-      const vendedorSales = allData.filter(d => {
+      const allVendedorSales = allData.filter(d => {
         const date = d.data_pedido?.substring(0, 10);
         if (!date || date < monthStart || date > monthEnd) return false;
         if (d.categoria === "Interna") return false;
-        if (d.status !== "Faturada") return false;
         return d.vendedora === goal.vendedor;
       });
 
-      const canalSales = normalizedCanal
-        ? vendedorSales.filter(d => {
-            const cat = (d.categoria || "").trim().toLowerCase();
-            const can = (d.canal || "").trim().toLowerCase();
-            return cat === normalizedCanal || can === normalizedCanal;
-          })
-        : vendedorSales;
-
-      const realizado = canalSales.reduce(
-        (sum, d) => sum + (d.valor_sem_frete ?? d.valor_total ?? 0),
-        0
+      const faturadas = allVendedorSales.filter(d => d.status === "Faturada");
+      const devolvidas = allVendedorSales.filter(d =>
+        ["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status)
       );
+
+      const filterCanal = (arr: typeof allVendedorSales) =>
+        normalizedCanal
+          ? arr.filter(d => {
+              const cat = (d.categoria || "").trim().toLowerCase();
+              const can = (d.canal || "").trim().toLowerCase();
+              return cat === normalizedCanal || can === normalizedCanal;
+            })
+          : arr;
+
+      // Para as metas semanais ainda usamos só faturadas (sem deduzir devolução semanal)
+      const canalSales = filterCanal(faturadas);
+
+      const canalDevolvidas = filterCanal(devolvidas);
+
+      const realizadoBruto = canalSales.reduce((sum, d) => sum + (d.valor_sem_frete ?? d.valor_total ?? 0), 0);
+      const totalDevolvido = canalDevolvidas.reduce((sum, d) => sum + (d.valor_sem_frete ?? d.valor_total ?? 0), 0);
+      const realizado = realizadoBruto - totalDevolvido;
       const meta = goal.meta_valor || 0;
       const pct = meta > 0 ? Math.round((realizado / meta) * 100) : 0;
 
