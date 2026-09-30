@@ -78,7 +78,7 @@ const adaptMagentoProduct = (raw: any, storeBaseUrl: string): Product => {
     sale_price: salePrice,
     availability: raw?.is_in_stock === true ? "in_stock" : "out_of_stock",
     link,
-    image_link: buildProductImageUrl(sku, base),
+    image_link: raw?.image_url || buildProductImageUrl(sku, base),
     product_type: null,
     gtin: null,
   };
@@ -559,19 +559,21 @@ export function PDVTab({
                             <span className="text-[9px] text-muted-foreground uppercase">Preço un.</span>
                             <span className="text-[11px] font-mono font-bold">R$ {salePrice.toFixed(2)}</span>
                           </div>
-                          <div className="flex flex-col gap-0.5">
-                            <span className="text-[9px] text-muted-foreground uppercase flex items-center gap-0.5"><Tag size={8} /> Desc.%</span>
-                            <Input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step={0.5}
-                              value={item.discountPct || ""}
-                              onChange={(e) => updateItemDiscount(item.product.product_id, parseFloat(e.target.value) || 0)}
-                              className="h-6 text-[10px] px-1 w-full"
-                              placeholder="0"
-                            />
-                          </div>
+<div className="flex flex-col gap-0.5">
+                              <span className="text-[9px] text-muted-foreground uppercase flex items-center gap-0.5"><Tag size={8} /> Desc.%</span>
+                              <Input
+                                type="number"
+                                min={0}
+                                max={100}
+                                step={0.5}
+                                value={customerFound ? "2" : item.discountPct || ""}
+                                onChange={customerFound ? undefined : (e) => updateItemDiscount(item.product.product_id, parseFloat(e.target.value) || 0)}
+                                className="h-6 text-[10px] px-1 w-full"
+                                placeholder="0"
+                                disabled={customerFound}
+                              />
+                              {customerFound && <span className="text-[8px] text-emerald-600">2% bloqueado</span>}
+                            </div>
                           <div className="flex flex-col gap-0.5">
                             <span className="text-[9px] text-muted-foreground uppercase flex items-center gap-0.5"><Truck size={8} /> Frete</span>
                             <Input
@@ -604,13 +606,14 @@ export function PDVTab({
                 <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Cliente</p>
                 <Input placeholder="Nome" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="h-8 text-xs" />
                 <div className="flex gap-2">
-                  <Input
-                    placeholder="E-mail"
-                    value={customerEmail}
-                    onChange={(e) => { setCustomerEmail(e.target.value); setCustomerFound(false); }}
-                    className="h-8 text-xs flex-1"
-                    onKeyDown={(e) => e.key === 'Enter' && !loadingCustomerSearch && searchCustomerByEmail(e.currentTarget.value)}
-                  />
+<Input
+  placeholder="E-mail"
+  value={customerEmail}
+  onChange={(e) => { setCustomerEmail(e.target.value); setCustomerFound(false); }}
+  onBlur={e => { if (!loadingCustomerSearch && customerEmail.trim()) searchCustomerByEmail(customerEmail); }}
+  className="h-8 text-xs flex-1"
+  onKeyDown={(e) => e.key === 'Enter' && !loadingCustomerSearch && searchCustomerByEmail(e.currentTarget.value)}
+/>
                   <Button
                     size="sm"
                     variant="outline"

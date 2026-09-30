@@ -451,6 +451,10 @@ serve(async (req) => {
       const isInStock = stockStatusMap[p.sku] ?? false;
       const isDisabled = p.status === 2 || p.status === "2";
       const urlKey = getAttr("url_key") || "";
+      const imageAttr = getAttr("image") || getAttr("small_image") || getAttr("thumbnail") || "";
+      const imagePath = String(imageAttr || "").replace(/^\/+/, "");
+      const magentoBase = magentoUrl.replace("/rest", "");
+      const image_url = imagePath ? `${magentoBase}/media/catalog/product${imagePath.startsWith("/") ? "" : "/"}${imagePath}` : null;
 
       return {
         sku: p.sku || "SEM SKU",
@@ -470,8 +474,9 @@ serve(async (req) => {
         visibility: p.visibility || 0,
         created_at: (p.created_at || "").slice(0, 10),
         updated_at: (p.updated_at || "").slice(0, 10),
-        url: urlKey ? `${magentoUrl.replace("/rest", "")}/${urlKey}.html` : null,
+        url: urlKey ? `${magentoBase.replace("/rest", "")}/${urlKey}.html` : null,
         status: p.status,
+        image_url,
         zero_price: effectivePrice <= 0.01,
         no_stock: stockQty <= 0.001,
         problematic: (stockQty > 0 && isDisabled) || (effectivePrice <= 0.09 && isInStock && !isDisabled),
