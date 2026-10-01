@@ -173,13 +173,24 @@ const CatalogoPage = () => {
   const [brands, setBrands] = useState<string[]>([]);
   const [viewMode, setViewMode] = useState<"all" | "matched" | "unmatched">("all");
   const [stats, setStats] = useState({ total: 0, inStock: 0, withSale: 0, uniqueBrands: 0, matched: 0, unmatched: 0, tipiTotal: 0, fiscalTotal: 0 });
-  const [activeTab, setActiveTab] = useState<"catalogo" | "pdv" | "abandonados" | "historico" | "seo">("catalogo");
+  const [activeTab, setActiveTab] = useState<"catalogo" | "pdv" | "abandonados" | "historico" | "seo">(
+    () => (sessionStorage.getItem("catalogo_tab") as any) || "catalogo"
+  );
+  useEffect(() => { sessionStorage.setItem("catalogo_tab", activeTab); }, [activeTab]);
 
   // PDV state
-  const [cart, setCart] = useState<CartItem[]>([]);
-  const [customerName, setCustomerName] = useState("");
-  const [customerEmail, setCustomerEmail] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
+  // Estado do PDV persistido na sessão: recarregar/remontar a tela não apaga o carrinho nem o cliente.
+  const readPdv = <T,>(k: string, d: T): T => { try { const v = sessionStorage.getItem(`pdv_${k}`); return v ? JSON.parse(v) : d; } catch { return d; } };
+  const [cart, setCart] = useState<CartItem[]>(() => readPdv("cart", []));
+  const [customerName, setCustomerName] = useState(() => readPdv("name", ""));
+  const [customerEmail, setCustomerEmail] = useState(() => readPdv("email", ""));
+  const [customerPhone, setCustomerPhone] = useState(() => readPdv("phone", ""));
+  useEffect(() => {
+    sessionStorage.setItem("pdv_cart", JSON.stringify(cart));
+    sessionStorage.setItem("pdv_name", JSON.stringify(customerName));
+    sessionStorage.setItem("pdv_email", JSON.stringify(customerEmail));
+    sessionStorage.setItem("pdv_phone", JSON.stringify(customerPhone));
+  }, [cart, customerName, customerEmail, customerPhone]);
   const [marginThreshold, setMarginThreshold] = useState(15);
   const [costBySku, setCostBySku] = useState<Record<string, number>>({});
   const [loadingCost, setLoadingCost] = useState<Record<string, boolean>>({});

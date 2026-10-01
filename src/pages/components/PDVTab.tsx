@@ -53,7 +53,7 @@ function toNumber(value: unknown): number | null {
  * Esta funcao traduz um no outro — sem ela os cards renderizam todos os
  * campos como vazio.
  */
-const adaptMagentoProduct = (raw: any, storeBaseUrl: string): Product => {
+const adaptMagentoProduct = (raw: any, storeBaseUrl: string, feedImage?: string | null): Product => {
   const sku = String(raw?.sku ?? raw?.product_id ?? "").trim();
   const title = String(raw?.name ?? raw?.title ?? "").trim() || "Sem nome";
   const price = toNumber(raw?.price);
@@ -77,7 +77,8 @@ const adaptMagentoProduct = (raw: any, storeBaseUrl: string): Product => {
     || "";
 
   // Imagem: prioriza atributos reais do Magento; se não houver, usa fallback SKU.
-  const imageUrl = raw?.image_url
+  const imageUrl = feedImage
+    || raw?.image_url
     || raw?.small_image
     || raw?.thumbnail
     || (sku && base ? `${base}/media/catalog/product/cache/300x300/${encodeURIComponent(sku)}.jpg` : null);
@@ -177,6 +178,28 @@ export function PDVTab({
   const [shippingMethod, setShippingMethod] = useState<string>("correios");
   // Customer search state
   const [loadingCustomerSearch, setLoadingCustomerSearch] = useState(false);
+  // Forma de pagamento: à vista = preço Magento (ou especial) -10%; a prazo = preço cheio.
+  const [paymentMode, setPaymentMode] = useState<"vista" | "prazo">(
+    () => (sessionStorage.getItem("pdv_payment_mode") as "vista" | "prazo") || "vista"
+  );
+  const [sellerCoupon, setSellerCoupon] = useState<string>(() => localStorage.getItem("pdv_seller_coupon") || "");
+  const [orderNotes, setOrderNotes] = useState<string>("");
+  useEffect(() => { sessionStorage.setItem("pdv_payment_mode", paymentMode); }, [paymentMode]);
+  useEffect(() => { localStorage.setItem("pdv_seller_coupon", sellerCoupon); }, [sellerCoupon]);
+
+  const feedImageBySku = (() => {
+    const m = new Map<string, string>();
+    for (const p of products) if (p.image_link) m.set(p.product_id.trim().toLowerCase(), p.image_link);
+    return m;
+  })();
+  const handleImgError = (e: React.SyntheticEvent<HTMLImageElement>, sku: string) => {
+    const img = e.currentTarget;
+    const feed = feedImageBySku.get(sku.trim().toLowerCase());
+    if (feed && img.src !== feed) { img.src = feed; return; }
+    img.style.display = "none";
+  };
+  const fullPrice = (p: Product) => parseLocalizedNumber(p.sale_price) ?? parseLocalizedNumber(p.price) ?? 0;
+  const vistaPrice = (p: Product) => applyVistaDiscount(fullPrice(p));
   const [customerFound, setCustomerFound] = useState(false);
   const [customerAddress, setCustomerAddress] = useState<string | null>(null);
   const [customerId, setCustomerId] = useState<number | null>(null);
@@ -264,15 +287,12 @@ export function PDVTab({
   };
 
   const getItemSalePrice = (item: CartItem): number => {
-    if (item.fiscal) {
-      return parseLocalizedNumber(item.fiscal.valor_promo_vista) ??
-        parseLocalizedNumber(item.product.sale_price) ??
-        (item.fiscal ? applyVistaDiscount(
-          parseLocalizedNumber(item.fiscal.valor_promo_prazo) ??
-          parseLocalizedNumber(item.fiscal.valor_prazo) ?? 0
-        ) : 0);
+    // Base: preço do Magento (já considera preço especial ativo).
+    let base = fullPrice(item.product);
+    if (!base && item.fiscal) {
+      base = parseLocalizedNumber(item.fiscal.valor_promo_prazo) ?? parseLocalizedNumber(item.fiscal.valor_prazo) ?? 0;
     }
-    return parseLocalizedNumber(item.product.sale_price) ?? 0;
+    return paymentMode === "vista" ? applyVistaDiscount(base) : base;
   };
 
   const marginBlocked = cart.some((item) => {
@@ -334,7 +354,7 @@ export function PDVTab({
       const storeBase = typeof data?.store_base_url === "string" ? data.store_base_url : "";
 
       const adapted = rawProducts
-        .map((p: any) => adaptMagentoProduct(p, storeBase))
+        .map((p: any) => adaptMagentoProduct(p, storeBase, feedImageBySku.get(String(p?.sku ?? "").trim().toLowerCase())))
         .filter((p: Product) => p.product_id !== "");
 
       setProductSearchResults(adapted);
@@ -400,6 +420,21 @@ export function PDVTab({
     setCart((prev) => prev.filter((item) => item.product.product_id !== sku));
   };
 
+  const buildProposalText = (link?: string | null) => {
+    const lines = cart.map((i) => {
+      const unit = getItemSalePrice(i) * (1 - (i.discountPct || 0) / 100);
+      return `• ${i.quantity}x ${i.product.title} (SKU ${i.product.product_id}) — R$ ${(unit * i.quantity).toFixed(2)}${i.product.link ? `\n  ${i.product.link}` : ""}`;
+    });
+    return [
+      `Olá ${customerName}, segue sua proposta (${paymentMode === "vista" ? "à vista, 10% off" : "a prazo"}):`,
+      ...lines,
+      totalShipping > 0 ? `Frete: R$ ${totalShipping.toFixed(2)}` : "",
+      `Total: R$ ${totalCartValue.toFixed(2)}`,
+      sellerCoupon ? `Cupom do consultor: ${sellerCoupon.toUpperCase()} (informe no campo de cupom/comentários do pedido)` : "",
+      link ? `Finalize aqui: ${link}` : "",
+    ].filter(Boolean).join("\n");
+  };
+
   const handleSendOrder = async () => {
     if (cart.length === 0) { toast({ title: "Carrinho vazio", variant: "destructive" }); return; }
     if (marginBlocked && !discountAuthorized) { 
@@ -409,6 +444,8 @@ export function PDVTab({
     if (!customerName || (!customerEmail && !customerPhone)) { toast({ title: "Dados do cliente incompletos", variant: "destructive" }); return; }
 
     setCheckoutLoading(true);
+    const user = (await supabase.auth.getUser()).data.user;
+    const sellerLabel = (user?.user_metadata as any)?.full_name || user?.email || "";
     try {
       const { data, error } = await supabase.functions.invoke("magento-pdv", {
         body: {
@@ -417,6 +454,7 @@ export function PDVTab({
             sku: i.product.product_id,
             quantity: i.quantity,
             name: i.product.title,
+            unit_price: getItemSalePrice(i),
             discount_percent: i.discountPct || 0,
             shipping_value: i.shippingValue || 0,
           })),
@@ -427,11 +465,12 @@ export function PDVTab({
             customer_id: customerId,
             address: customerAddress,
           },
-          seller_id: (await supabase.auth.getUser()).data.user?.id,
-          shipping: {
-            method: shippingMethod,
-            total: totalShipping,
-          },
+          seller_id: user?.id,
+          seller_name: sellerLabel,
+          seller_coupon: sellerCoupon.trim() || null,
+          payment_mode: paymentMode,
+          notes: orderNotes.trim() || null,
+          shipping: { method: shippingMethod, total: totalShipping },
           totals: {
             subtotal: subtotalCart,
             discount: totalDiscountValue,
@@ -441,10 +480,16 @@ export function PDVTab({
         },
       });
       if (error || data?.error) throw new Error(data?.error || error?.message);
-      setCheckoutResult(data);
-      toast({ title: "Pedido criado!", description: "Link gerado e vendedor vinculado." });
+      setCheckoutResult({ ...data, proposal_text: buildProposalText(data?.checkout_url) } as any);
+      toast({
+        title: "Proposta gerada!",
+        description: data?.coupon_applied ? `Link criado e cupom ${sellerCoupon.toUpperCase()} aplicado.` : "Link gerado e vendedor vinculado.",
+      });
+      if (data?.warnings?.length) console.warn("[PDV] avisos:", data.warnings);
     } catch (e: any) {
-      toast({ title: "Erro no Checkout", description: e.message, variant: "destructive" });
+      // Sem link do Magento: ainda gera a proposta para WhatsApp com links dos produtos e cupom.
+      setCheckoutResult({ checkout_url: "", total_value: totalCartValue, proposal_text: buildProposalText(null) } as any);
+      toast({ title: "Link do Magento indisponível", description: `Proposta gerada sem link de checkout. ${e.message}`, variant: "destructive" });
     } finally {
       setCheckoutLoading(false);
     }
@@ -487,19 +532,18 @@ export function PDVTab({
                 {productSearchResults.map((p) => (
                   <Card key={p.product_id} className="p-3 flex flex-col justify-between hover:border-primary/50 transition-colors">
                     <div>
-                      {p.image_link ? (
-                        <img src={p.image_link} alt={p.title} className="w-full h-32 object-cover rounded-md mb-2 bg-muted" />
-                      ) : (
-                        <div className="w-full h-32 bg-muted rounded-md mb-2 flex items-center justify-center text-muted-foreground text-xs">Sem Imagem</div>
-                      )}
+                      <div className="w-full h-32 bg-muted rounded-md mb-2 flex items-center justify-center text-muted-foreground text-xs overflow-hidden">
+                        {p.image_link ? (
+                          <img src={p.image_link} alt={p.title} loading="lazy" onError={(e) => handleImgError(e, p.product_id)} className="w-full h-full object-contain" />
+                        ) : "Sem Imagem"}
+                      </div>
                       <h3 className="font-bold text-sm line-clamp-2">{p.title}</h3>
                       <p className="text-[11px] text-muted-foreground font-mono mt-0.5">SKU: {p.product_id}</p>
                     </div>
                     <div className="mt-3 pt-2 border-t flex items-center justify-between gap-2">
                       <div>
-                        <p className="text-sm font-black text-destructive">
-                          {p.sale_price != null ? `R$ ${Number(p.sale_price).toFixed(2)}` : '—'}
-                        </p>
+                        <p className="text-sm font-black text-destructive">R$ {vistaPrice(p).toFixed(2)} <span className="text-[9px] font-normal text-muted-foreground">à vista</span></p>
+                        <p className="text-[10px] text-muted-foreground">R$ {fullPrice(p).toFixed(2)} a prazo</p>
                       </div>
                       <Button size="sm" onClick={() => addToCart(p)} className="h-8 gap-1 shrink-0" disabled={!p.product_id}>
                         <Plus size={14} /> Adicionar
@@ -513,21 +557,21 @@ export function PDVTab({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 max-h-[500px] overflow-y-auto pr-1">
             {products.slice(0, 20).map((p) => {
-              const salePrice = parseLocalizedNumber(p.sale_price) ?? 0;
               return (
                 <Card key={p.product_id} className="p-3 flex flex-col justify-between hover:border-primary/50 transition-colors">
                   <div>
-                    {p.image_link ? (
-                      <img src={p.image_link} alt={p.title} className="w-full h-32 object-cover rounded-md mb-2 bg-muted" />
-                    ) : (
-                      <div className="w-full h-32 bg-muted rounded-md mb-2 flex items-center justify-center text-muted-foreground text-xs">Sem Imagem</div>
-                    )}
+                    <div className="w-full h-32 bg-muted rounded-md mb-2 flex items-center justify-center text-muted-foreground text-xs overflow-hidden">
+                      {p.image_link ? (
+                        <img src={p.image_link} alt={p.title} loading="lazy" onError={(e) => handleImgError(e, p.product_id)} className="w-full h-full object-contain" />
+                      ) : "Sem Imagem"}
+                    </div>
                     <h3 className="font-bold text-sm line-clamp-2">{p.title}</h3>
                     <p className="text-[11px] text-muted-foreground font-mono mt-0.5">SKU: {p.product_id}</p>
                   </div>
                   <div className="mt-3 pt-2 border-t flex items-center justify-between gap-2">
                     <div>
-                      <p className="text-sm font-black text-destructive">R$ {salePrice.toFixed(2)}</p>
+                      <p className="text-sm font-black text-destructive">R$ {vistaPrice(p).toFixed(2)} <span className="text-[9px] font-normal text-muted-foreground">à vista</span></p>
+                      <p className="text-[10px] text-muted-foreground">R$ {fullPrice(p).toFixed(2)} a prazo</p>
                     </div>
                     <Button size="sm" onClick={() => addToCart(p)} className="h-8 gap-1 shrink-0"><Plus size={14} /> Adicionar</Button>
                   </div>
@@ -628,9 +672,10 @@ export function PDVTab({
                     value={customerEmail}
                     onChange={(e) => { setCustomerEmail(e.target.value); setCustomerFound(false); }}
                     className="h-8 text-xs flex-1"
-                    onKeyDown={(e) => e.key === 'Enter' && !loadingCustomerSearch && searchCustomerByEmail(e.currentTarget.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (!loadingCustomerSearch) searchCustomerByEmail(e.currentTarget.value); } }}
                   />
                   <Button
+                    type="button"
                     size="sm"
                     variant="outline"
                     onClick={(e) => {
@@ -724,6 +769,17 @@ export function PDVTab({
                 <p className="text-[10px] text-muted-foreground">Checkout travado se qualquer item ficar abaixo da margem. Requer senha de administrador para liberar.</p>
               </div>
 
+              <div className="rounded-xl border bg-muted/30 p-3 space-y-2">
+                <p className="text-[11px] font-black uppercase tracking-widest flex items-center gap-1"><DollarSign size={12} /> Pagamento & Cupom do consultor</p>
+                <div className="grid grid-cols-2 gap-1">
+                  <Button type="button" size="sm" variant={paymentMode === "vista" ? "default" : "outline"} className="h-7 text-[10px]" onClick={() => setPaymentMode("vista")}>À vista (-10%)</Button>
+                  <Button type="button" size="sm" variant={paymentMode === "prazo" ? "default" : "outline"} className="h-7 text-[10px]" onClick={() => setPaymentMode("prazo")}>A prazo</Button>
+                </div>
+                <Input placeholder="Cupom do vendedor (ex: JOAO10)" value={sellerCoupon} onChange={(e) => setSellerCoupon(e.target.value.toUpperCase())} className="h-7 text-[10px] font-mono" />
+                <Input placeholder="Observações para o pedido (opcional)" value={orderNotes} onChange={(e) => setOrderNotes(e.target.value)} className="h-7 text-[10px]" />
+                <p className="text-[9px] text-muted-foreground">O cupom é aplicado no carrinho do Magento e registrado nos comentários do pedido para validar a venda do consultor.</p>
+              </div>
+
               <div className="flex justify-between items-center pt-2 border-t">
                 <span className="text-sm font-bold">Total:</span>
                 <span className="text-lg font-black text-primary">R$ {totalCartValue.toFixed(2)}</span>
@@ -732,11 +788,13 @@ export function PDVTab({
               {checkoutResult ? (
                 <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl space-y-2 text-center">
                   <CheckCircle className="mx-auto text-emerald-600" size={24} />
-                  <p className="text-xs font-bold text-emerald-700">Link Gerado!</p>
-                  <a href={checkoutResult.checkout_url} target="_blank" rel="noreferrer" className="text-xs text-primary underline block break-all font-mono">{checkoutResult.checkout_url}</a>
+                  <p className="text-xs font-bold text-emerald-700">{checkoutResult.checkout_url ? "Link Gerado!" : "Proposta pronta (sem link do Magento)"}</p>
+                  {checkoutResult.checkout_url && <a href={checkoutResult.checkout_url} target="_blank" rel="noreferrer" className="text-xs text-primary underline block break-all font-mono">{checkoutResult.checkout_url}</a>}
+                  {sellerCoupon && <p className="text-[10px] font-mono">Cupom: <b>{sellerCoupon}</b>{(checkoutResult as any).coupon_applied ? " ✓ aplicado" : ""}</p>}
                   <div className="grid grid-cols-1 gap-1">
-                    <Button size="sm" className="h-8 text-xs gap-1" onClick={() => window.open(`https://api.whatsapp.com/send?phone=${customerPhone.replace(/\D/g, '')}&text=${encodeURIComponent(`Olá ${customerName}, segue o link para pagamento do seu pedido (R$ ${totalCartValue.toFixed(2)}): ${checkoutResult.checkout_url}`)}`)}><MessageCircle size={12} /> Enviar Proposta no WhatsApp (1-click)</Button>
-                    <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => navigator.clipboard.writeText(checkoutResult.checkout_url || '')}>Copiar link</Button>
+                    <Button size="sm" className="h-8 text-xs gap-1" onClick={() => window.open(`https://api.whatsapp.com/send?phone=${customerPhone.replace(/\D/g, '')}&text=${encodeURIComponent((checkoutResult as any).proposal_text || buildProposalText(checkoutResult.checkout_url))}`)}><MessageCircle size={12} /> Enviar Proposta no WhatsApp (1-click)</Button>
+                    <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => navigator.clipboard.writeText((checkoutResult as any).proposal_text || checkoutResult.checkout_url || '')}>Copiar proposta</Button>
+                    <Button size="sm" variant="ghost" className="h-7 text-[10px]" onClick={() => setCheckoutResult(null)}>Nova proposta</Button>
                   </div>
                 </div>
               ) : (
