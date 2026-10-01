@@ -276,20 +276,28 @@ const RelatorioPagamentoPage = () => {
 
       const bonusSemanas = computeEarnedWeekBonus(vendedorGoals, faturadas, selectedYear, selectedMonth);
 
-      // Simple commission logic for report
+      // Comissão calculada POR CANAL: cada canal tem sua própria meta e faixa.
+      // O percentual de atingimento usado no hitLevel é o do canal específico,
+      // não a soma de todos os canais, para evitar que canais com meta baixa
+      // "puxem" a faixa de comissão de canais com meta alta.
       let comissaoValor = 0;
       vendedorComms.forEach(c => {
         const canalSales = faturadas.filter(s => s.canal === c.canal || s.categoria === c.canal);
         const canalDev = devolvidas.filter(s => s.canal === c.canal || s.categoria === c.canal);
-        const canalLiq = canalSales.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0) - 
-                        canalDev.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
-        
+        const canalLiq = canalSales.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0) -
+                         canalDev.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
+
+        // Percentual de atingimento específico deste canal
+        const canalGoal = vendedorGoals.find(g => g.canal === c.canal);
+        const canalMeta = canalGoal?.meta_valor || 0;
+        const canalPct = canalMeta > 0 ? (canalLiq / canalMeta) * 100 : pctAtingido;
+
         let rate = c.percentual || 0;
         let tierHit = false;
-        if (hitLevel(c, "bonus", pctAtingido, totalLiquido)) { rate = c.pct_bonus; tierHit = true; }
-        else if (hitLevel(c, "top", pctAtingido, totalLiquido)) { rate = c.pct_top; tierHit = true; }
-        else if (hitLevel(c, "media", pctAtingido, totalLiquido)) { rate = c.pct_media; tierHit = true; }
-        else if (hitLevel(c, "start", pctAtingido, totalLiquido)) { rate = c.pct_start; tierHit = true; }
+        if (hitLevel(c, "bonus", canalPct, canalLiq)) { rate = c.pct_bonus; tierHit = true; }
+        else if (hitLevel(c, "top", canalPct, canalLiq)) { rate = c.pct_top; tierHit = true; }
+        else if (hitLevel(c, "media", canalPct, canalLiq)) { rate = c.pct_media; tierHit = true; }
+        else if (hitLevel(c, "start", canalPct, canalLiq)) { rate = c.pct_start; tierHit = true; }
 
         // Só aplica comissão se alguma faixa foi atingida (tierHit).
         // Quando tier_mode === "valor", pct_* guarda valor fixo em R$.
@@ -363,12 +371,16 @@ const RelatorioPagamentoPage = () => {
           const canalLiq = canalSales.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0) -
                           canalDev.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
 
+          const canalGoal = vendedorGoals.find(g => g.canal === c.canal);
+          const canalMeta = canalGoal?.meta_valor || 0;
+          const canalPct = canalMeta > 0 ? (canalLiq / canalMeta) * 100 : pctAtingido;
+
           let rate = c.percentual || 0;
           let tierHit = false;
-          if (hitLevel(c, "bonus", pctAtingido, totalLiquido)) { rate = c.pct_bonus; tierHit = true; }
-          else if (hitLevel(c, "top", pctAtingido, totalLiquido)) { rate = c.pct_top; tierHit = true; }
-          else if (hitLevel(c, "media", pctAtingido, totalLiquido)) { rate = c.pct_media; tierHit = true; }
-          else if (hitLevel(c, "start", pctAtingido, totalLiquido)) { rate = c.pct_start; tierHit = true; }
+          if (hitLevel(c, "bonus", canalPct, canalLiq)) { rate = c.pct_bonus; tierHit = true; }
+          else if (hitLevel(c, "top", canalPct, canalLiq)) { rate = c.pct_top; tierHit = true; }
+          else if (hitLevel(c, "media", canalPct, canalLiq)) { rate = c.pct_media; tierHit = true; }
+          else if (hitLevel(c, "start", canalPct, canalLiq)) { rate = c.pct_start; tierHit = true; }
 
           if (tierHit) {
             comissaoValor += c.tier_mode === "valor" ? rate : canalLiq * (rate / 100);
