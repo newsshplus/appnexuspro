@@ -387,6 +387,7 @@ const MetasPage = () => {
   }, [goals, commissions, goalRealized, weeklyRealized]);
 
   const addEntry = async () => {
+    if (!isAdmin) return;
     if (!newVendedor) return;
     setSaving(true);
     try {
@@ -454,6 +455,7 @@ const MetasPage = () => {
   };
 
   const saveBulkEdit = async () => {
+    if (!isAdmin) return;
     setSaving(true);
     try {
       for (const { goal: g, comm } of unifiedData) {
@@ -538,11 +540,13 @@ const MetasPage = () => {
   };
 
   const deleteEntry = async (g: SellerGoal) => {
+    if (!isAdmin) return;
     if (g.id) await supabase.from("seller_goals").delete().eq("id", g.id);
     loadData(true);
   };
 
   const handleClone = async () => {
+    if (!isAdmin) return;
     if (cloneTargetMonths.length === 0) return;
     setCloning(true);
     try {
@@ -594,6 +598,7 @@ const MetasPage = () => {
   };
 
   const handleImportGoals = async (e: any) => {
+    if (!isAdmin) return;
     const file = e.target.files?.[0];
     if (!file) return;
     setSaving(true);
