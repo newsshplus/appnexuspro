@@ -44,6 +44,7 @@ type ScrapeResult = {
   source: string;
   company_name: string;
   year: number | null;
+  ra_score: number | null;
   stats: {
     total: number;
     respondidas: number;
@@ -123,8 +124,8 @@ const ReclameAquiPage = () => {
       : s === "scraperapi"
         ? "ScraperAPI (dados reais)"
         : s === "groq"
-          ? "Simulação Groq (fictícia)"
-          : "Simulação IA Lovable (fictícia)";
+          ? "Groq + RA Real (análise com IA)"
+          : "Simulação IA lvb (fictícia)";
 
   const filtered = useMemo(() => {
     if (!result) return [];
@@ -178,8 +179,8 @@ const ReclameAquiPage = () => {
                   <SelectContent>
                     <SelectItem value="direct">Scraping Direto (dados reais — padrão)</SelectItem>
                     <SelectItem value="scraperapi">ScraperAPI (dados reais, free tier)</SelectItem>
-                    <SelectItem value="ai">Simulação IA Lovable (dados fictícios para teste)</SelectItem>
-                    <SelectItem value="groq">Simulação Groq (dados fictícios para teste)</SelectItem>
+                    <SelectItem value="groq">Groq + RA Real (IA analisa dados reais)</SelectItem>
+                    <SelectItem value="ai">Simulação IA lvb (dados fictícios para teste)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -192,13 +193,13 @@ const ReclameAquiPage = () => {
             </div>
             <p className="text-xs text-muted-foreground">
               {source === "direct" &&
-                "✅ Tenta baixar dados reais do Reclame Aqui. Se o site bloquear (Cloudflare), a busca falha com aviso — não recorre a dados fictícios."}
+                "✅ Usa a API interna do Reclame Aqui + scraping HTML. Se o site bloquear (Cloudflare), a busca falha com aviso. Recomendado para dados reais imediatos."}
               {source === "scraperapi" &&
-                "🔑 Dados reais via ScraperAPI. Requer SCRAPER_API_KEY (cadastre-se grátis em scraperapi.com — 1000 req/mês)."}
-              {source === "ai" &&
-                "⚠️ SIMULAÇÃO — reclamações fictícias geradas por IA. Use apenas para testes de UI, nunca para decisão real."}
+                "🔑 Dados reais via ScraperAPI contornando Cloudflare. Requer SCRAPER_API_KEY (cadastre-se grátis em scraperapi.com — 1000 req/mês)."}
               {source === "groq" &&
-                "⚠️ SIMULAÇÃO — reclamações fictícias geradas por Groq (Llama). Use apenas para testes, nunca para decisão real."}
+                "🤖 Busca dados reais da API do Reclame Aqui e usa Groq (Llama) para extrair e analisar. Melhor opção quando o scraping direto é bloqueado."}
+              {source === "ai" &&
+                "⚠️ SIMULAÇÃO — reclamações fictícias geradas por IA lvb. Use apenas para testes de UI, nunca para decisão real."}
             </p>
 
           </CardContent>
@@ -225,7 +226,15 @@ const ReclameAquiPage = () => {
         {!loading && result && (
           <div className="max-w-6xl mx-auto space-y-6">
             {/* Stats */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className={`grid gap-3 ${result.ra_score != null ? "grid-cols-2 md:grid-cols-5" : "grid-cols-2 md:grid-cols-4"}`}>
+              {result.ra_score != null && (
+                <StatCard
+                  icon={<Star className="w-4 h-4 text-primary" />}
+                  label="Score RA"
+                  value={`${result.ra_score}/10`}
+                  highlight
+                />
+              )}
               <StatCard icon={<TrendingUp className="w-4 h-4" />} label="Total" value={String(result.stats.total)} />
               <StatCard
                 icon={<CheckCircle2 className="w-4 h-4 text-green-500" />}
@@ -357,14 +366,14 @@ const ReclameAquiPage = () => {
   );
 };
 
-const StatCard = ({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) => (
-  <Card>
+const StatCard = ({ icon, label, value, highlight }: { icon: React.ReactNode; label: string; value: string; highlight?: boolean }) => (
+  <Card className={highlight ? "border-primary/40 bg-primary/5" : ""}>
     <CardContent className="pt-5 pb-4">
-      <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1">
+      <div className={`flex items-center gap-2 text-xs mb-1 ${highlight ? "text-primary font-semibold" : "text-muted-foreground"}`}>
         {icon}
         {label}
       </div>
-      <p className="text-2xl font-bold">{value}</p>
+      <p className={`text-2xl font-bold ${highlight ? "text-primary" : ""}`}>{value}</p>
     </CardContent>
   </Card>
 );
