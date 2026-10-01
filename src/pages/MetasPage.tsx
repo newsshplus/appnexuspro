@@ -155,7 +155,7 @@ const MetasPage = () => {
     fetchMetasData,
     {
       onSuccess: (data) => {
-        const allowed = new Set(allowedSellers.map(s => s.trim().toLowerCase()));
+        const allowed = new Set((allowedSellers ?? []).map(s => s.trim().toLowerCase()));
         setAllSalesData(filterSales(data.allSalesData));
         setCanais(data.canais);
         setGoals(canSeeAll ? data.goals : data.goals.filter(g => allowed.has((g.vendedor || "").trim().toLowerCase())));
@@ -166,7 +166,7 @@ const MetasPage = () => {
 
   useEffect(() => {
     if (cachedMetas) {
-      const allowed = new Set(allowedSellers.map(s => s.trim().toLowerCase()));
+      const allowed = new Set((allowedSellers ?? []).map(s => s.trim().toLowerCase()));
       setAllSalesData(filterSales(cachedMetas.allSalesData));
       setCanais(cachedMetas.canais);
       setGoals(canSeeAll ? cachedMetas.goals : cachedMetas.goals.filter(g => allowed.has((g.vendedor || "").trim().toLowerCase())));
@@ -234,7 +234,7 @@ const MetasPage = () => {
       const dbCanais = (catsRes.data || []).map(c => c.name);
       const nextCanais = [...new Set([...salesCanais, ...dbCanais])].sort();
 
-      const allowed = new Set(allowedSellers.map(s => s.trim().toLowerCase()));
+      const allowed = new Set((allowedSellers ?? []).map(s => s.trim().toLowerCase()));
       const allGoals = (goalsRes.data as SellerGoal[]) || [];
       const allComm = (commRes.data as CommissionRate[]) || [];
       setAllSalesData(filterSales(allRows));
