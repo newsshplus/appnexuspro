@@ -199,7 +199,15 @@ Analise se o NCM atual está correto. Se existir um NCM alternativo com menor IP
       }
       const t = await response.text();
       console.error("AI gateway error:", response.status, t);
-      throw new Error(`AI gateway error: ${response.status}`);
+      return new Response(JSON.stringify({
+        error: `Serviço de IA indisponível (HTTP ${response.status}). Verifique as configurações de API no painel Admin.`,
+        ncm_atual: null,
+        ncm_atual_correto: false,
+        ncm_atual_observacao: "Falha na chamada ao serviço de IA.",
+        justificativa: t.substring(0, 500),
+        risco: "ALTO",
+        risco_detalhe: "Não foi possível realizar a análise.",
+      }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
     const data = await response.json();
@@ -232,8 +240,14 @@ Analise se o NCM atual está correto. Se existir um NCM alternativo com menor IP
   } catch (e) {
     console.error("simulate-ipi error:", e);
     const msg = e instanceof Error ? e.message : "Unknown error";
-    return new Response(JSON.stringify({ error: msg }), {
-      status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return new Response(JSON.stringify({
+      error: msg,
+      ncm_atual: null,
+      ncm_atual_correto: false,
+      ncm_atual_observacao: "Ocorreu um erro interno. Tente novamente.",
+      justificativa: "",
+      risco: "ALTO",
+      risco_detalhe: "Erro interno no processamento.",
+    }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   }
 });
