@@ -107,6 +107,7 @@ export default function CollectiveGoals({
   };
 
   const save = async () => {
+    if (!isAdmin) return;
     if (!nome.trim()) {
       toast({ title: "Informe o nome do setor/equipe", variant: "destructive" });
       return;
@@ -135,7 +136,7 @@ export default function CollectiveGoals({
   };
 
   const remove = async (g: CollectiveGoal) => {
-    if (!g.id) return;
+    if (!isAdmin || !g.id) return;
     const { error } = await (supabase as any).from("collective_goals").delete().eq("id", g.id);
     if (error) {
       toast({ title: "Erro ao excluir", description: error.message, variant: "destructive" });

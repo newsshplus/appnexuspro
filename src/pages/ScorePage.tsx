@@ -1612,7 +1612,7 @@ const ScorePage = () => {
   };
 
   const deleteHistoryItem = async (id: string) => {
-    await supabase.from("credit_scores" as any).delete().eq("id", id);
+    await supabase.from("credit_scores" as any).delete().eq("id", id).eq("user_id", user!.id);
     loadHistory();
     toast.success("Registro removido");
   };
