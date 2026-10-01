@@ -83,98 +83,53 @@ async function createCheckoutLink(body: any) {
   }
   const maskedId = await cartResp.json(); // string (masked cart id)
 
-  // 2. Adicionar itens ao carrinho guest
+  const warnings: string[] = [];
+
+  // 2. Adicionar itens ao carrinho guest (falha de um item não derruba a proposta)
+  let addedCount = 0;
   for (const item of items) {
     const addResp = await fetch(`${url}/V1/guest-carts/${maskedId}/items`, {
       method: "POST",
       headers,
-      body: JSON.stringify({
-        cart_item: {
-          sku: item.sku,
-          qty: item.quantity,
-          quote_id: maskedId,
-        },
-      }),
+      body: JSON.stringify({ cartItem: { sku: item.sku, qty: item.quantity, quote_id: maskedId } }),
     });
-    if (!addResp.ok) {
-      const err = await addResp.text();
-      throw new Error(`Falha ao adicionar ${item.sku}: ${err}`);
-    }
+    if (addResp.ok) addedCount++;
+    else warnings.push(`Item ${item.sku}: ${(await addResp.text()).slice(0, 150)}`);
+  }
+  if (addedCount === 0) throw new Error(`Nenhum item pôde ser adicionado ao carrinho. ${warnings[0] || ""}`);
+
+  // 3. Cupom do consultor/vendedor
+  const sellerCoupon = body.seller_coupon ? String(body.seller_coupon).trim() : "";
+  let couponApplied = false;
+  if (sellerCoupon) {
+    const cRes = await fetch(`${url}/V1/guest-carts/${maskedId}/coupons/${encodeURIComponent(sellerCoupon)}`, { method: "PUT", headers });
+    couponApplied = cRes.ok;
+    if (!cRes.ok) warnings.push(`Cupom ${sellerCoupon}: ${(await cRes.text()).slice(0, 150)}`);
   }
 
-  // 3. Coletar totais
+  // 4. Totais
   const totalsResp = await fetch(`${url}/V1/guest-carts/${maskedId}/totals`, { headers });
-  const totals = totalsResp.ok ? await totalsResp.json() : { grand_total: 0 };
+  const totals = totalsResp.ok ? await totalsResp.json() : { grand_total: body?.totals?.grand_total || 0 };
 
-  // 4. Vincular ao cliente: se o e-mail existir na base, converte o carrinho
-  // guest em carrinho do cliente. É o fluxo oficial do Magento 2 e o que faz o
-  // checkout abrir com nome, telefone e endereço já preenchidos.
+  // 5. Cliente existente (apenas registro; o link usa o carrinho guest)
   let linkedCustomerId: number | null = customer.customer_id ?? null;
 
-  if (!linkedCustomerId && customer.email) {
+  // 6. Comentário com identificação do vendedor + cupom (módulos de order comment)
+  const comment = [
+    `Cod. Consultor: ${sellerCoupon || body.seller_name || seller_id || "-"}`,
+    body.seller_name ? `Vendedor NEXUS: ${body.seller_name}` : "",
+    body.payment_mode ? `Pagamento: ${body.payment_mode === "vista" ? "à vista (-10%)" : "a prazo"}` : "",
+    body.notes ? `Obs: ${body.notes}` : "",
+  ].filter(Boolean).join(" | ");
+  for (const path of [`/V1/guest-carts/${maskedId}/comments`, `/V1/guest-carts/${maskedId}/set-order-comment`]) {
     try {
-      const searchParams = new URLSearchParams({
-        "searchCriteria[filterGroups][0][filters][0][field]": "email",
-        "searchCriteria[filterGroups][0][filters][0][value]": String(customer.email).trim().toLowerCase(),
-        "searchCriteria[filterGroups][0][filters][0][conditionType]": "eq",
-        "searchCriteria[pageSize]": "1",
-      });
-      const searchRes = await fetch(`${url}/V1/customers/search?${searchParams}`, { headers });
-      const found = searchRes.ok ? (await searchRes.json())?.items?.[0] : null;
-
-      if (found?.entity_id) {
-        linkedCustomerId = found.entity_id;
-
-        // 1) POST /V1/customers/{id}/carts  -> cria/ativa o carrinho do cliente
-        const linkRes = await fetch(`${url}/V1/customers/${linkedCustomerId}/carts`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ cartItem: {} }),
-        });
-
-        if (linkRes.ok) {
-          // 2) Move os itens do guest para o carrinho do cliente.
-          for (const item of items) {
-            const move = await fetch(`${url}/V1/carts/mine/items`, {
-              method: "POST",
-              headers,
-              body: JSON.stringify({ cartItem: { sku: item.sku, qty: item.quantity } }),
-            }).catch(() => null);
-            if (!move?.ok) {
-              console.warn(`[magento-pdv] falha ao mover ${item.sku} para o carrinho do cliente`);
-            }
-          }
-          console.log(`[magento-pdv] carrinho vinculado ao cliente ${linkedCustomerId}`);
-        } else {
-          const err = await linkRes.text().catch(() => "");
-          console.warn(`[magento-pdv] vínculo de carrinho recusado (${linkRes.status}): ${err.slice(0, 150)}`);
-          linkedCustomerId = null;
-        }
-      }
-    } catch (e) {
-      console.warn("[magento-pdv] não foi possível vincular cliente ao carrinho:", e);
-    }
+      const r = await fetch(`${url}${path}`, { method: path.endsWith("comments") ? "POST" : "PUT", headers, body: JSON.stringify({ comment, orderComment: { comment } }) });
+      if (r.ok) break;
+    } catch (_) { /* opcional */ }
   }
 
-  // 5. Comentário com identificação do vendedor no quote (Magento 2)
-  if (seller_id) {
-    try {
-      await fetch(`${url}/V1/guest-carts/${maskedId}/comments`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ comment: `Vendedor NEXUS: ${seller_id}` }),
-      });
-    } catch (_) {
-      // Comentário é opcional, ignora erro
-    }
-  }
-
-  // 6. Gerar link de checkout. Cliente vinculado usa o carrinho dele
-  // (`?customer_id=`), senão cai no guest cart criado no passo 1.
-  const baseUrl = cfg.magento_url.trim().replace(/\/+$/, "");
-  const checkoutUrl = linkedCustomerId
-    ? `${baseUrl}/checkout/?customer_id=${linkedCustomerId}`
-    : `${baseUrl}/checkout/?guestQuoteId=${maskedId}`;
+  const baseUrl = cfg.magento_url.trim().replace(/\/+$/, "").replace(/\/rest$/, "");
+  const checkoutUrl = `${baseUrl}/checkout/cart/?guestQuoteId=${maskedId}${sellerCoupon ? `&coupon=${encodeURIComponent(sellerCoupon)}` : ""}`;
 
   // 7. Salvar PDV order local (se tabela existir)
   try {
@@ -202,8 +157,10 @@ async function createCheckoutLink(body: any) {
     quote_id: maskedId,
     checkout_url: checkoutUrl,
     customer_linked: linkedCustomerId != null,
+    coupon_applied: couponApplied,
+    order_comment: comment,
+    warnings,
     total_value: totals.grand_total || 0,
-    whatsapp_msg: `Olá ${customer.name}, segue o link para pagamento do seu pedido (R$ ${Number(totals.grand_total || 0).toFixed(2)}): ${checkoutUrl}`,
   };
 }
 
