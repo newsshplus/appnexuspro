@@ -259,6 +259,10 @@ const CatalogoPage = () => {
     });
     return map;
   }, [tipiItems]);
+  const getTipi = (ncm: string) => {
+    const clean = String(ncm || "").replace(/\D/g, "");
+    return tipiMap.get(clean) || tipiMap.get(clean.slice(0, 6)) || tipiMap.get(clean.slice(0, 4)) || null;
+  };
 
   const filtered = useMemo(() => allProducts.filter(p => {
     if (searchTerm) {
