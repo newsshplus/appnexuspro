@@ -189,6 +189,12 @@ const SimuladorIpi = () => {
 
   const precoRegular = condicao === "vista" ? precoRegularVista : precoRegularPrazo;
   const precoAtual = condicao === "vista" ? precoVistaFinal : precoPrazoFinal;
+  // Preço e IPI efetivos: respeitam valores editados manualmente e o desconto informado.
+  const _mp = manualPreco ? parseFloat(manualPreco.replace(",", ".")) : NaN;
+  const _md = manualDesconto ? parseFloat(manualDesconto.replace(",", ".")) : 0;
+  const _mi = manualIpi ? parseFloat(manualIpi.replace(",", ".")) : NaN;
+  const precoEfetivo = (Number.isFinite(_mp) && _mp > 0 ? _mp : precoAtual) * (_md > 0 && _md < 100 ? 1 - _md / 100 : 1);
+  const ipiEfetivo = Number.isFinite(_mi) ? _mi : (selected?.ipi_percent ?? 0);
 
   const fmtDate = (d: string | null) => {
     if (!d) return "—";
@@ -384,11 +390,11 @@ const SimuladorIpi = () => {
                   </div>
                   <div className={`p-4 rounded-lg text-center ${isPromocional ? "bg-chart-up/5 border border-chart-up/20" : "bg-secondary border border-border"}`}>
                     <p className="text-[10px] font-mono text-muted-foreground mb-1">{isPromocional ? "🔥 Preço Promo" : `Preço ${condicao === "vista" ? "À Vista" : "À Prazo"}`}</p>
-                    <p className={`text-lg font-mono font-bold ${isPromocional ? "text-chart-up" : "text-foreground"}`}>{fmt(precoAtual)}</p>
+                    <p className={`text-lg font-mono font-bold ${isPromocional ? "text-chart-up" : "text-foreground"}`}>{fmt(precoEfetivo)}</p>
                   </div>
                   <div className="p-4 rounded-lg bg-secondary border border-border text-center">
                     <p className="text-[10px] font-mono text-muted-foreground mb-1">IPI Industrial</p>
-                    <p className="text-lg font-mono font-bold text-foreground">{selected.ipi_percent}%</p>
+                    <p className="text-lg font-mono font-bold text-foreground">{ipiEfetivo}%</p>
                   </div>
                 </div>
               </motion.div>
@@ -643,7 +649,7 @@ const SimuladorIpi = () => {
                 </div>
                 <div className="p-3 rounded-lg bg-secondary border border-border">
                   <p className="text-[10px] font-mono text-muted-foreground mb-0.5">IPI</p>
-                  <p className="text-sm font-mono font-bold text-foreground">{selected?.ipi_percent}%</p>
+                  <p className="text-sm font-mono font-bold text-foreground">{ipiEfetivo}%</p>
                 </div>
               </div>
 
@@ -653,15 +659,15 @@ const SimuladorIpi = () => {
                   <p className="text-[10px] font-mono text-primary font-bold uppercase">Engenharia Reversa</p>
                   <div className="flex justify-between text-xs font-mono">
                     <span className="text-muted-foreground">Valor Base (sem IPI)</span>
-                    <span className="text-foreground font-bold">{fmt(precoAtual / (1 + selected.ipi_percent / 100))}</span>
+                    <span className="text-foreground font-bold">{fmt(precoEfetivo / (1 + ipiEfetivo / 100))}</span>
                   </div>
                   <div className="flex justify-between text-xs font-mono">
-                    <span className="text-muted-foreground">IPI ({selected.ipi_percent}%)</span>
-                    <span className="text-foreground font-bold">{fmt(precoAtual - precoAtual / (1 + selected.ipi_percent / 100))}</span>
+                    <span className="text-muted-foreground">IPI ({ipiEfetivo}%)</span>
+                    <span className="text-foreground font-bold">{fmt(precoEfetivo - precoEfetivo / (1 + ipiEfetivo / 100))}</span>
                   </div>
                   <div className="flex justify-between text-xs font-mono border-t border-primary/20 pt-1">
                     <span className="text-muted-foreground">Valor Final</span>
-                    <span className="text-primary font-bold">{fmt(precoAtual)}</span>
+                    <span className="text-primary font-bold">{fmt(precoEfetivo)}</span>
                   </div>
                 </div>
               )}
