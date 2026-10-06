@@ -100,7 +100,7 @@ export default function AutoSystemSync() {
         if (error) throw error;
         if (!data || data.length === 0) break;
 
-        allRows.push(...(data as SalesOrderCacheRow[]));
+        allRows.push(...(data as unknown as SalesOrderCacheRow[]));
         from += 1000;
         batchCount++;
         updateProgress(Math.min(85, batchCount * 20), allRows.length);
