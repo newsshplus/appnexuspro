@@ -453,7 +453,8 @@ export function PDVTab({
       toast({ title: "Trava de margem", description: `Itens abaixo da margem mínima de ${marginThreshold}%. Solicite autorização.`, variant: "destructive" }); 
       return; 
     }
-    if (!customerName || (!customerEmail && !customerPhone)) { toast({ title: "Dados do cliente incompletos", variant: "destructive" }); return; }
+    if (!customerEmail && !customerPhone) { toast({ title: "Dados do cliente incompletos", description: "Informe e-mail ou WhatsApp do cliente.", variant: "destructive" }); return; }
+    if (!customerName) setCustomerName(customerEmail ? customerEmail.split("@")[0] : "Cliente");
 
     setCheckoutLoading(true);
     const user = (await supabase.auth.getUser()).data.user;
@@ -471,7 +472,7 @@ export function PDVTab({
             shipping_value: i.shippingValue || 0,
           })),
           customer: {
-            name: customerName,
+            name: customerName || (customerEmail ? customerEmail.split("@")[0] : "Cliente"),
             email: customerEmail,
             phone: customerPhone,
             customer_id: customerId,
