@@ -126,11 +126,12 @@ Deno.serve(async (req: Request) => {
     // ACTION 3: AUDIT RANDOM OR BY SKU
     if (action === "random-audit" || action === "sku-audit") {
       let items: any[] = [];
+      const failures: string[] = [];
 
       if (action === "random-audit") {
         // Random page between 1 and 20, pageSize 25
         const page = Math.floor(Math.random() * 20) + 1;
-        const res = await fetch(`${magentoUrl}/rest/V1/products?searchCriteria[pageSize]=25&searchCriteria[currentPage]=${page}`, { headers: mHeaders });
+        const res = await mFetch(`${magentoUrl}/rest/V1/products?searchCriteria[pageSize]=25&searchCriteria[currentPage]=${page}`);
         if (res.ok) {
           const data = await res.json();
           items = data.items || [];
@@ -141,9 +142,11 @@ Deno.serve(async (req: Request) => {
         if (skus.length === 0) throw new Error("Nenhum SKU válido fornecido");
 
         const results = await Promise.all(skus.map(async (sku: string) => {
-          const res = await fetch(`${magentoUrl}/rest/V1/products/${encodeURIComponent(sku)}`, { headers: mHeaders });
+          const res = await mFetch(`${magentoUrl}/rest/V1/products/${encodeURIComponent(sku)}`);
           if (!res.ok) {
-            console.error(`[seo] SKU ${sku} -> HTTP ${res.status}`);
+            const t = await res.text();
+            console.error(`[seo] SKU ${sku} -> HTTP ${res.status}: ${t.slice(0, 150)}`);
+            failures.push(`${sku}: ${res.status === 404 ? "não encontrado no Magento" : res.status === 401 || res.status === 403 ? "sem permissão (token)" : "HTTP " + res.status}`);
             return null;
           }
           return await res.json();
@@ -152,7 +155,7 @@ Deno.serve(async (req: Request) => {
       }
 
       if (items.length === 0) {
-        return new Response(JSON.stringify({ products: [] }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ products: [], failures }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
 
       const processProduct = async (p: any) => {
