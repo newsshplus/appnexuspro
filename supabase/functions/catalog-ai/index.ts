@@ -164,35 +164,132 @@ Deno.serve(async (req: Request) => {
     const magentoFetch = makeFetcher(cfg, headers);
     const ai = await getAiConfig(supabase);
 
+    const json = (o: unknown) => new Response(JSON.stringify(o), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    const storeBase = cfg.magento_url.trim().replace(/\/+$/, "").replace(/\/rest$/, "");
+
+    // ─── CATEGORIES ───
+    if (action === "categories") {
+      const resp = await magentoFetch(`${url}/V1/categories/list?searchCriteria[pageSize]=1000`);
+      if (!resp.ok) return json({ success: false, error: `Magento categories ${resp.status}`, categories: [] });
+      const data = await resp.json();
+      const categories = (data.items || [])
+        .filter((c: any) => c.level >= 2 && c.is_active !== false)
+        .map((c: any) => ({ id: c.id, name: c.name, level: c.level, parent_id: c.parent_id }))
+        .sort((a: any, b: any) => a.name.localeCompare(b.name));
+      return json({ success: true, categories });
+    }
+
     // ─── LIST ───
     if (action === "list") {
-      const listUrl = `${url}/V1/products?searchCriteria[pageSize]=${pageSize}&searchCriteria[currentPage]=${currentPage}`;
-      const resp = await magentoFetch(listUrl);
+      const sort = String(body.sort ?? qs.get("sort") ?? "default");
+      const categoryId = body.categoryId ?? qs.get("categoryId");
+      const status = String(body.status ?? "all");
+      const term = String(body.search ?? "").trim();
+
+      // Ordenações baseadas em dados internos (estoque/vendas): resolve SKUs primeiro.
+      let skuOrder: string[] | null = null;
+      const metrics: Record<string, { stock?: number; sold?: number }> = {};
+      if (sort === "stock_desc" || sort === "stock_asc") {
+        const { data: inv } = await supabase.from("magento_inventory").select("sku, qty")
+          .order("qty", { ascending: sort === "stock_asc" }).range((currentPage - 1) * pageSize, currentPage * pageSize - 1);
+        skuOrder = (inv || []).map((r: any) => { metrics[r.sku] = { stock: Number(r.qty) }; return r.sku; });
+      } else if (sort === "sales_desc") {
+        const agg: Record<string, number> = {};
+        for (let from = 0; from < 50000; from += 1000) {
+          const { data: rows } = await supabase.from("sales_orders").select("sku, quantidade").range(from, from + 999);
+          if (!rows?.length) break;
+          for (const r of rows as any[]) if (r.sku) agg[r.sku] = (agg[r.sku] || 0) + Number(r.quantidade || 1);
+          if (rows.length < 1000) break;
+        }
+        const ranked = Object.entries(agg).sort((a, b) => b[1] - a[1]);
+        skuOrder = ranked.slice((currentPage - 1) * pageSize, currentPage * pageSize).map(([s, q]) => { metrics[s] = { sold: q }; return s; });
+        (metrics as any).__total = ranked.length;
+      }
+
+      const p = new URLSearchParams();
+      let g = 0;
+      if (skuOrder) {
+        if (!skuOrder.length) return json({ success: true, items: [], total: 0 });
+        p.set(`searchCriteria[filterGroups][${g}][filters][0][field]`, "sku");
+        p.set(`searchCriteria[filterGroups][${g}][filters][0][value]`, skuOrder.join(","));
+        p.set(`searchCriteria[filterGroups][${g}][filters][0][conditionType]`, "in");
+        g++;
+        p.set("searchCriteria[pageSize]", String(pageSize));
+        p.set("searchCriteria[currentPage]", "1");
+      } else {
+        p.set("searchCriteria[pageSize]", String(pageSize));
+        p.set("searchCriteria[currentPage]", String(currentPage));
+      }
+      if (categoryId) {
+        p.set(`searchCriteria[filterGroups][${g}][filters][0][field]`, "category_id");
+        p.set(`searchCriteria[filterGroups][${g}][filters][0][value]`, String(categoryId));
+        p.set(`searchCriteria[filterGroups][${g}][filters][0][conditionType]`, "eq");
+        g++;
+      }
+      if (status === "enabled" || status === "disabled") {
+        p.set(`searchCriteria[filterGroups][${g}][filters][0][field]`, "status");
+        p.set(`searchCriteria[filterGroups][${g}][filters][0][value]`, status === "enabled" ? "1" : "2");
+        g++;
+      }
+      if (term) {
+        p.set(`searchCriteria[filterGroups][${g}][filters][0][field]`, "sku");
+        p.set(`searchCriteria[filterGroups][${g}][filters][0][value]`, `%${term}%`);
+        p.set(`searchCriteria[filterGroups][${g}][filters][0][conditionType]`, "like");
+        p.set(`searchCriteria[filterGroups][${g}][filters][1][field]`, "name");
+        p.set(`searchCriteria[filterGroups][${g}][filters][1][value]`, `%${term}%`);
+        p.set(`searchCriteria[filterGroups][${g}][filters][1][conditionType]`, "like");
+        g++;
+      }
+      const sortMap: Record<string, [string, string]> = {
+        price_desc: ["price", "DESC"], price_asc: ["price", "ASC"], newest: ["created_at", "DESC"],
+        updated: ["updated_at", "DESC"], name: ["name", "ASC"],
+      };
+      if (sortMap[sort]) {
+        p.set("searchCriteria[sortOrders][0][field]", sortMap[sort][0]);
+        p.set("searchCriteria[sortOrders][0][direction]", sortMap[sort][1]);
+      }
+
+      const resp = await magentoFetch(`${url}/V1/products?${p}`);
       if (!resp.ok) throw new Error(`Magento products ${resp.status}: ${await resp.text()}`);
       const data = await resp.json();
 
-      const items = (data.items || []).map((p: any) => {
-        const ca: Record<string, string> = {};
-        (p.custom_attributes || []).forEach((a: any) => { ca[a.attribute_code] = a.value; });
+      let items = (data.items || []).map((pr: any) => {
+        const ca: Record<string, any> = {};
+        (pr.custom_attributes || []).forEach((a: any) => { ca[a.attribute_code] = a.value; });
+        const file = pr.media_gallery_entries?.[0]?.file || (ca.image && ca.image !== "no_selection" ? ca.image : null) || ca.small_image || ca.thumbnail;
+        const img = file && file !== "no_selection" ? `${storeBase}/media/catalog/product${String(file).startsWith("/") ? "" : "/"}${file}` : null;
+        const stockQty = pr.extension_attributes?.stock_item?.qty;
         return {
-          sku: p.sku,
-          name: p.name,
-          price: p.price,
-          status: p.status === 1 ? "Enabled" : "Disabled",
-          image: p.media_gallery_entries?.[0]?.file || null,
+          sku: pr.sku,
+          name: pr.name,
+          price: pr.price,
+          special_price: ca.special_price ? Number(ca.special_price) : null,
+          status: pr.status === 1 ? "Enabled" : "Disabled",
+          image: img,
+          url: ca.url_key ? `${storeBase}/${ca.url_key}.html` : null,
           url_key: ca.url_key || "",
           meta_title: ca.meta_title || "",
           meta_description: ca.meta_description || "",
           description: ca.description || "",
           short_description: ca.short_description || "",
+          category_ids: ca.category_ids || pr.extension_attributes?.category_links?.map((c: any) => c.category_id) || [],
+          stock: metrics[pr.sku]?.stock ?? (stockQty != null ? Number(stockQty) : null),
+          sold: metrics[pr.sku]?.sold ?? null,
         };
       });
+      if (skuOrder) {
+        const pos = new Map(skuOrder.map((s, i) => [s, i]));
+        items.sort((a: any, b: any) => (pos.get(a.sku) ?? 0) - (pos.get(b.sku) ?? 0));
+      }
+      if (sort === "no_seo") items = items.filter((i: any) => !i.meta_title || !i.meta_description);
 
-      return new Response(JSON.stringify({
-        success: true,
-        items,
-        total: data.total_count || items.length,
-      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      let total = data.total_count || items.length;
+      if (sort === "sales_desc") total = (metrics as any).__total || items.length;
+      if (sort === "stock_desc" || sort === "stock_asc") {
+        const { count } = await supabase.from("magento_inventory").select("sku", { count: "exact", head: true });
+        total = count || items.length;
+      }
+      return json({ success: true, items, total });
     }
 
     // ─── PREVIEW (gerar IA para 1 produto) ───

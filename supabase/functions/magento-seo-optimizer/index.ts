@@ -28,18 +28,38 @@ Deno.serve(async (req: Request) => {
 
     const { data: settings } = await supabase.from("system_settings").select("key,value");
     const groqKey = settings?.find((s: any) => s.key === "groq_api_key")?.value;
-    let magentoUrl = settings?.find((s: any) => s.key === "magento_url")?.value || "";
+    let magentoUrl = (settings?.find((s: any) => s.key === "magento_url")?.value || "").trim();
     const magentoToken = settings?.find((s: any) => s.key === "magento_access_token")?.value;
+    const adminUser = settings?.find((s: any) => s.key === "magento_username")?.value;
+    const adminPass = settings?.find((s: any) => s.key === "magento_password")?.value;
 
-    if (magentoUrl.endsWith("/")) magentoUrl = magentoUrl.slice(0, -1);
+    // Normaliza: remove barras finais e um "/rest" já incluído (o código adiciona /rest/V1).
+    magentoUrl = magentoUrl.replace(/\/+$/, "").replace(/\/rest$/, "");
 
-    if (!magentoUrl || !magentoToken) {
-      throw new Error("Credenciais do Magento não estão configuradas (magento_url ou magento_access_token).");
+    if (!magentoUrl || (!magentoToken && !(adminUser && adminPass))) {
+      throw new Error("Credenciais do Magento não estão configuradas (URL e token ou usuário/senha admin).");
     }
 
-    const mHeaders = { 
-      "Authorization": `Bearer ${magentoToken}`, 
-      "Content-Type": "application/json" 
+    const mHeaders: Record<string, string> = { "Content-Type": "application/json" };
+    if (magentoToken) mHeaders["Authorization"] = `Bearer ${magentoToken}`;
+    let adminTried = false;
+    const switchToAdmin = async () => {
+      if (adminTried || !adminUser || !adminPass) return false;
+      adminTried = true;
+      const r = await fetch(`${magentoUrl}/rest/V1/integration/admin/token`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: adminUser, password: adminPass }),
+      });
+      if (!r.ok) return false;
+      mHeaders["Authorization"] = `Bearer ${await r.json()}`;
+      return true;
+    };
+    if (!magentoToken) await switchToAdmin();
+    // fetch com fallback automático para token de admin em 401/403
+    const mFetch = async (u: string, init: RequestInit = {}) => {
+      let r = await fetch(u, { ...init, headers: mHeaders });
+      if ((r.status === 401 || r.status === 403) && await switchToAdmin()) r = await fetch(u, { ...init, headers: mHeaders });
+      return r;
     };
 
     // ACTION 1: LIST STORE VIEWS
