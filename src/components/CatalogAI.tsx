@@ -64,6 +64,16 @@ export function CatalogAI() {
   const [pageSize] = useState(20);
   const [totalProducts, setTotalProducts] = useState(0);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [sort, setSort] = useState("default");
+  const [categoryId, setCategoryId] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [categories, setCategories] = useState<{ id: number; name: string; level: number }[]>([]);
+  useEffect(() => { const t = setTimeout(() => setDebouncedSearch(search), 500); return () => clearTimeout(t); }, [search]);
+  useEffect(() => { setCurrentPage(1); }, [debouncedSearch, sort, categoryId, statusFilter]);
+  useEffect(() => {
+    catalogFetch({ action: "categories" }).then((d: any) => setCategories(d?.categories || [])).catch(() => {});
+  }, []);
   const [showPreview, setShowPreview] = useState(false);
   const [previewData, setPreviewData] = useState<{ product: ProductRow; generated: GeneratedContent } | null>(null);
 
@@ -77,7 +87,7 @@ export function CatalogAI() {
   const loadProducts = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await catalogFetch({ action: "list", pageSize, currentPage });
+      const data = await catalogFetch({ action: "list", pageSize, currentPage, sort, categoryId: categoryId || undefined, status: statusFilter, search: debouncedSearch });
       if (data.success) {
         setProducts((data.items || []).map((p: MagentoProduct) => ({ ...p, aiStatus: "idle" as RowStatus })));
         setTotalProducts(data.total || 0);
@@ -89,15 +99,13 @@ export function CatalogAI() {
     } finally {
       setLoading(false);
     }
-  }, [currentPage, pageSize, addLog]);
+  }, [currentPage, pageSize, addLog, sort, categoryId, statusFilter, debouncedSearch]);
 
   useEffect(() => { loadProducts(); }, [loadProducts]);
 
   const visibleProducts = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter((p) => p.sku.toLowerCase().includes(q) || (p.name || "").toLowerCase().includes(q));
-  }, [products, search]);
+    return products;
+  }, [products]);
 
   const toggleSelect = (sku: string) => {
     setSelected((prev) => {
@@ -201,6 +209,29 @@ export function CatalogAI() {
       </CardHeader>
 
       <CardContent className="flex-1 flex flex-col overflow-hidden">
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          <select value={sort} onChange={(e) => setSort(e.target.value)} className="h-9 px-2 text-sm bg-background border border-input rounded-md">
+            <option value="default">Ordem padrão</option>
+            <option value="stock_desc">Maior estoque</option>
+            <option value="stock_asc">Menor estoque</option>
+            <option value="sales_desc">Mais vendidos</option>
+            <option value="price_desc">Maior preço</option>
+            <option value="price_asc">Menor preço</option>
+            <option value="newest">Mais recentes</option>
+            <option value="updated">Atualizados recentemente</option>
+            <option value="name">Nome (A-Z)</option>
+            <option value="no_seo">Sem SEO (meta vazia)</option>
+          </select>
+          <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="h-9 px-2 text-sm bg-background border border-input rounded-md max-w-[260px]">
+            <option value="">Todas as categorias</option>
+            {categories.map((c) => <option key={c.id} value={c.id}>{"— ".repeat(Math.max(0, c.level - 2))}{c.name}</option>)}
+          </select>
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="h-9 px-2 text-sm bg-background border border-input rounded-md">
+            <option value="all">Todos os status</option>
+            <option value="enabled">Ativos</option>
+            <option value="disabled">Inativos</option>
+          </select>
+        </div>
         <div className="flex flex-wrap items-center gap-2 mb-4 p-3 bg-muted/30 rounded-lg border border-border">
           <div className="flex items-center gap-2">
             <Checkbox checked={selected.size === visibleProducts.length && visibleProducts.length > 0} onCheckedChange={toggleAll} />
@@ -229,14 +260,15 @@ export function CatalogAI() {
           </div>
         )}
 
-        <div className="relative overflow-x-auto flex-1 min-h-0">
+        <div className="relative overflow-auto min-h-[420px] max-h-[70vh] border rounded-lg">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead className="w-10"><Checkbox checked={selected.size === visibleProducts.length && visibleProducts.length > 0} onCheckedChange={toggleAll} /></TableHead>
-                <TableHead className="w-12">Imagem</TableHead>
+                <TableHead className="w-20">Imagem</TableHead>
                 <TableHead>Produto / SKU</TableHead>
-                <TableHead className="w-24">Preço</TableHead>
+                <TableHead className="w-28 text-right">Preço</TableHead>
+                <TableHead className="w-24 text-right">Estoque</TableHead>
                 <TableHead className="w-24">Status</TableHead>
                 <TableHead className="w-28">IA Status</TableHead>
                 <TableHead className="w-40">Meta Title / SEO</TableHead>
@@ -246,7 +278,7 @@ export function CatalogAI() {
             <TableBody>
               {visibleProducts.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="text-center py-12 text-muted-foreground">
+                  <TableCell colSpan={9} className="text-center py-12 text-muted-foreground">
                     {loading ? "Carregando produtos..." : "Nenhum produto encontrado"}
                   </TableCell>
                 </TableRow>
@@ -256,15 +288,16 @@ export function CatalogAI() {
                     <TableCell><Checkbox checked={selected.has(p.sku)} onCheckedChange={() => toggleSelect(p.sku)} /></TableCell>
                     <TableCell>
                       {p.image
-                        ? <img src={p.image} alt={p.name} loading="lazy" className="w-12 h-12 object-cover rounded" />
-                        : <div className="w-12 h-12 bg-muted rounded flex items-center justify-center text-xs text-muted-foreground">Sem img</div>}
+                        ? <img src={p.image} alt={p.name} loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="w-16 h-16 object-contain rounded bg-muted" />
+                        : <div className="w-16 h-16 bg-muted rounded flex items-center justify-center text-xs text-muted-foreground">Sem img</div>}
                     </TableCell>
                     <TableCell className="max-w-xs">
-                      <p className="font-medium truncate">{p.name}</p>
-                      <p className="text-xs text-muted-foreground font-mono">{p.sku}</p>
+                      <p className="font-medium line-clamp-2 whitespace-normal">{p.name}</p>
+                      <p className="text-xs text-muted-foreground font-mono">{p.sku}{(p as any).sold ? ` · ${(p as any).sold} vendidos` : ""}</p>
                     </TableCell>
                     <TableCell className="font-mono text-right">{p.price ? `R$ ${Number(p.price).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}` : "-"}</TableCell>
-                    <TableCell><Badge variant={p.status === "Enabled" ? "default" : "secondary"}>{p.status}</Badge></TableCell>
+                    <TableCell className="font-mono text-right">{(p as any).stock != null ? Number((p as any).stock).toLocaleString("pt-BR") : "—"}</TableCell>
+                    <TableCell><Badge variant={p.status === "Enabled" ? "default" : "secondary"}>{p.status === "Enabled" ? "Ativo" : "Inativo"}</Badge></TableCell>
                     <TableCell>
                       {p.aiStatus === "generating" && <Loader2 className="w-4 h-4 animate-spin mx-auto text-primary" />}
                       {p.aiStatus === "preview" && <span className="text-xs text-amber-600">Preview</span>}
@@ -274,7 +307,7 @@ export function CatalogAI() {
                     </TableCell>
                     <TableCell className="max-w-xs">
                       <div className="space-y-1">
-                        <p className="text-xs font-mono text-muted-foreground truncate">{p.meta_title || "—"}</p>
+                        <p className="text-xs font-mono text-muted-foreground line-clamp-2 whitespace-normal">{p.meta_title || <span className="text-amber-600">Sem meta title</span>}</p>
                         {p.aiStatus === "error" && <p className="text-xs text-destructive">{p.error}</p>}
                       </div>
                     </TableCell>

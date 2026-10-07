@@ -28,18 +28,38 @@ Deno.serve(async (req: Request) => {
 
     const { data: settings } = await supabase.from("system_settings").select("key,value");
     const groqKey = settings?.find((s: any) => s.key === "groq_api_key")?.value;
-    let magentoUrl = settings?.find((s: any) => s.key === "magento_url")?.value || "";
+    let magentoUrl = (settings?.find((s: any) => s.key === "magento_url")?.value || "").trim();
     const magentoToken = settings?.find((s: any) => s.key === "magento_access_token")?.value;
+    const adminUser = settings?.find((s: any) => s.key === "magento_username")?.value;
+    const adminPass = settings?.find((s: any) => s.key === "magento_password")?.value;
 
-    if (magentoUrl.endsWith("/")) magentoUrl = magentoUrl.slice(0, -1);
+    // Normaliza: remove barras finais e um "/rest" já incluído (o código adiciona /rest/V1).
+    magentoUrl = magentoUrl.replace(/\/+$/, "").replace(/\/rest$/, "");
 
-    if (!magentoUrl || !magentoToken) {
-      throw new Error("Credenciais do Magento não estão configuradas (magento_url ou magento_access_token).");
+    if (!magentoUrl || (!magentoToken && !(adminUser && adminPass))) {
+      throw new Error("Credenciais do Magento não estão configuradas (URL e token ou usuário/senha admin).");
     }
 
-    const mHeaders = { 
-      "Authorization": `Bearer ${magentoToken}`, 
-      "Content-Type": "application/json" 
+    const mHeaders: Record<string, string> = { "Content-Type": "application/json" };
+    if (magentoToken) mHeaders["Authorization"] = `Bearer ${magentoToken}`;
+    let adminTried = false;
+    const switchToAdmin = async () => {
+      if (adminTried || !adminUser || !adminPass) return false;
+      adminTried = true;
+      const r = await fetch(`${magentoUrl}/rest/V1/integration/admin/token`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: adminUser, password: adminPass }),
+      });
+      if (!r.ok) return false;
+      mHeaders["Authorization"] = `Bearer ${await r.json()}`;
+      return true;
+    };
+    if (!magentoToken) await switchToAdmin();
+    // fetch com fallback automático para token de admin em 401/403
+    const mFetch = async (u: string, init: RequestInit = {}) => {
+      let r = await fetch(u, { ...init, headers: mHeaders });
+      if ((r.status === 401 || r.status === 403) && await switchToAdmin()) r = await fetch(u, { ...init, headers: mHeaders });
+      return r;
     };
 
     // ACTION 1: LIST STORE VIEWS
@@ -48,7 +68,7 @@ Deno.serve(async (req: Request) => {
       const fallback = [{ id: 0, code: configuredCode || "all", name: configuredCode ? `Store View: ${configuredCode}` : "Todas as lojas (all)", is_active: true, store_group_id: 0, website_id: 0 }];
 
       try {
-        const res = await fetch(`${magentoUrl}/rest/V1/store/storeViews`, { headers: mHeaders });
+        const res = await mFetch(`${magentoUrl}/rest/V1/store/storeViews`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         const views = Array.isArray(data) && data.length > 0 ? data : fallback;
@@ -88,7 +108,7 @@ Deno.serve(async (req: Request) => {
         }
       };
 
-      const res = await fetch(`${magentoUrl}/rest/${storeViewCode}/V1/products/${encodeURIComponent(productId)}`, {
+      const res = await mFetch(`${magentoUrl}/rest/${storeViewCode}/V1/products/${encodeURIComponent(productId)}`, {
         method: "PUT",
         headers: mHeaders,
         body: JSON.stringify(payload)
@@ -106,11 +126,12 @@ Deno.serve(async (req: Request) => {
     // ACTION 3: AUDIT RANDOM OR BY SKU
     if (action === "random-audit" || action === "sku-audit") {
       let items: any[] = [];
+      const failures: string[] = [];
 
       if (action === "random-audit") {
         // Random page between 1 and 20, pageSize 25
         const page = Math.floor(Math.random() * 20) + 1;
-        const res = await fetch(`${magentoUrl}/rest/V1/products?searchCriteria[pageSize]=25&searchCriteria[currentPage]=${page}`, { headers: mHeaders });
+        const res = await mFetch(`${magentoUrl}/rest/V1/products?searchCriteria[pageSize]=25&searchCriteria[currentPage]=${page}`);
         if (res.ok) {
           const data = await res.json();
           items = data.items || [];
@@ -121,9 +142,11 @@ Deno.serve(async (req: Request) => {
         if (skus.length === 0) throw new Error("Nenhum SKU válido fornecido");
 
         const results = await Promise.all(skus.map(async (sku: string) => {
-          const res = await fetch(`${magentoUrl}/rest/V1/products/${encodeURIComponent(sku)}`, { headers: mHeaders });
+          const res = await mFetch(`${magentoUrl}/rest/V1/products/${encodeURIComponent(sku)}`);
           if (!res.ok) {
-            console.error(`[seo] SKU ${sku} -> HTTP ${res.status}`);
+            const t = await res.text();
+            console.error(`[seo] SKU ${sku} -> HTTP ${res.status}: ${t.slice(0, 150)}`);
+            failures.push(`${sku}: ${res.status === 404 ? "não encontrado no Magento" : res.status === 401 || res.status === 403 ? "sem permissão (token)" : "HTTP " + res.status}`);
             return null;
           }
           return await res.json();
@@ -132,7 +155,7 @@ Deno.serve(async (req: Request) => {
       }
 
       if (items.length === 0) {
-        return new Response(JSON.stringify({ products: [] }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ products: [], failures }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
 
       const processProduct = async (p: any) => {

@@ -78,7 +78,8 @@ export default function MagentoSeoAuditor() {
 
       if (data?.error) throw new Error(data.error);
       if (!data?.products || data.products.length === 0) {
-        toast({ title: "Nenhum produto", description: "Não foram retornados produtos da auditoria." });
+        const f = Array.isArray(data?.failures) && data.failures.length ? ` Detalhes: ${data.failures.join("; ")}` : " Verifique se os SKUs existem no Magento.";
+        toast({ title: "Nenhum produto", description: `Não foram retornados produtos da auditoria.${f}`, variant: "destructive" });
         return;
       }
 
