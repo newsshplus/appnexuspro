@@ -203,6 +203,15 @@ export function PDVTab({
   const [customerFound, setCustomerFound] = useState(false);
   const [customerAddress, setCustomerAddress] = useState<string | null>(null);
   const [customerId, setCustomerId] = useState<number | null>(null);
+  const [customerOrders, setCustomerOrders] = useState<any[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const loadCustomerHistory = async (email: string, id?: number | null) => {
+    setLoadingHistory(true);
+    try {
+      const { data } = await supabase.functions.invoke("magento-pdv", { body: { action: "customer_history", customer_email: email, customer_id: id ?? undefined } });
+      setCustomerOrders(Array.isArray(data?.orders) ? data.orders : []);
+    } catch { setCustomerOrders([]); } finally { setLoadingHistory(false); }
+  };
 
   useEffect(() => {
     setDiscountAuthorized(false);
@@ -245,12 +254,15 @@ export function PDVTab({
             ? [
                 addr.street,
                 `${addr.city || ""}${addr.region ? `/${addr.region}` : ""}`,
-                addr.postcode,
+                addr.postcode ? `CEP ${addr.postcode}` : "",
+                addr.country_id,
+                addr.telephone ? `Tel ${addr.telephone}` : "",
               ].filter(Boolean).join(", ")
             : null
         );
 
         setCustomerFound(true);
+        loadCustomerHistory(c.email || email, typeof c.id === "number" ? c.id : null);
         // Aplica 2% de desconto automático em todos os items do carrinho quando cliente está cadastrado
         setCart(prev => prev.map(item => ({ ...item, discountPct: item.discountPct > 2 ? item.discountPct : 2 })));
         toast({
@@ -694,11 +706,19 @@ export function PDVTab({
                     <p className="flex items-center gap-1">
                       <UserCheck className="w-3 h-3" /> Cliente encontrado no Magento 2 — dados preenchidos automaticamente
                     </p>
-                    {customerAddress && (
-                      <p className="text-muted-foreground flex items-start gap-1">
-                        <Truck className="w-3 h-3 mt-0.5 shrink-0" /> {customerAddress}
-                      </p>
-                    )}
+                    <p className="text-foreground flex items-start gap-1 rounded border bg-muted/40 p-1.5">
+                      <Truck className="w-3 h-3 mt-0.5 shrink-0" /> {customerAddress || "Cliente sem endereço cadastrado no Magento"}
+                    </p>
+                    <div className="rounded border bg-muted/40 p-1.5 text-foreground">
+                      <p className="font-bold mb-1">Histórico de pedidos {loadingHistory ? "(carregando...)" : `(${customerOrders.length})`}</p>
+                      {!loadingHistory && customerOrders.length === 0 && <p className="text-muted-foreground">Nenhum pedido encontrado.</p>}
+                      {customerOrders.slice(0, 8).map((o) => (
+                        <div key={o.id} className="flex justify-between font-mono">
+                          <span>#{o.increment_id || o.id} · {o.created_at ? new Date(o.created_at).toLocaleDateString("pt-BR") : "—"}</span>
+                          <span>{o.status} · R$ {Number(o.total || 0).toFixed(2)}</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
                 <Input placeholder="WhatsApp" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} className="h-8 text-xs" />
