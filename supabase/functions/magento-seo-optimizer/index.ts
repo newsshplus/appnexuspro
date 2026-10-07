@@ -68,7 +68,7 @@ Deno.serve(async (req: Request) => {
       const fallback = [{ id: 0, code: configuredCode || "all", name: configuredCode ? `Store View: ${configuredCode}` : "Todas as lojas (all)", is_active: true, store_group_id: 0, website_id: 0 }];
 
       try {
-        const res = await fetch(`${magentoUrl}/rest/V1/store/storeViews`, { headers: mHeaders });
+        const res = await mFetch(`${magentoUrl}/rest/V1/store/storeViews`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         const views = Array.isArray(data) && data.length > 0 ? data : fallback;
