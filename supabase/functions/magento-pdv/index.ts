@@ -466,7 +466,7 @@ async function customerHistory(body: any) {
   return {
     ok: true,
     customer: { id: customer.entity_id, email: customer.email, firstname: customer.firstname, lastname: customer.lastname },
-    orders: orders.map((o: any) => ({ id: o.entity_id, status: o.status, total: o.base_grand_total, created_at: o.created_at })),
+    orders: orders.map((o: any) => ({ id: o.entity_id, increment_id: o.increment_id, status: o.status, total: o.base_grand_total, created_at: o.created_at })),
     top_products: topProducts,
   };
 }
