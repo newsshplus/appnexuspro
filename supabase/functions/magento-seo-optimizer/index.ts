@@ -108,7 +108,7 @@ Deno.serve(async (req: Request) => {
         }
       };
 
-      const res = await fetch(`${magentoUrl}/rest/${storeViewCode}/V1/products/${encodeURIComponent(productId)}`, {
+      const res = await mFetch(`${magentoUrl}/rest/${storeViewCode}/V1/products/${encodeURIComponent(productId)}`, {
         method: "PUT",
         headers: mHeaders,
         body: JSON.stringify(payload)
