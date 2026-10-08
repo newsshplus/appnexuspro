@@ -167,8 +167,14 @@ export function PDVTab({
   applyVistaDiscount,
   toast,
 }: PDVTabProps) {
-  const [searchTerm, setSearchTerm] = useState("");
-  const [productSearchResults, setProductSearchResults] = useState<Product[]>([]);
+  // Estado persistido na sessão: se a tela remontar (ex.: sincronização em segundo plano), nada é perdido.
+  const usePersist = <T,>(key: string, initial: T) => {
+    const [v, setV] = useState<T>(() => { try { const r = sessionStorage.getItem(`pdvtab_${key}`); return r ? JSON.parse(r) : initial; } catch { return initial; } });
+    useEffect(() => { try { sessionStorage.setItem(`pdvtab_${key}`, JSON.stringify(v)); } catch { /* cota */ } }, [key, v]);
+    return [v, setV] as const;
+  };
+  const [searchTerm, setSearchTerm] = usePersist("search", "");
+  const [productSearchResults, setProductSearchResults] = usePersist<Product[]>("results", []);
   const [loadingSearch, setLoadingSearch] = useState(false);
   const [riskResult, setRiskResult] = useState<any>(null);
   const [loadingRisk, setLoadingRisk] = useState(false);
@@ -200,10 +206,10 @@ export function PDVTab({
   };
   const fullPrice = (p: Product) => parseLocalizedNumber(p.sale_price) ?? parseLocalizedNumber(p.price) ?? 0;
   const vistaPrice = (p: Product) => applyVistaDiscount(fullPrice(p));
-  const [customerFound, setCustomerFound] = useState(false);
-  const [customerAddress, setCustomerAddress] = useState<string | null>(null);
-  const [customerId, setCustomerId] = useState<number | null>(null);
-  const [customerOrders, setCustomerOrders] = useState<any[]>([]);
+  const [customerFound, setCustomerFound] = usePersist("cfound", false);
+  const [customerAddress, setCustomerAddress] = usePersist<string | null>("caddr", null);
+  const [customerId, setCustomerId] = usePersist<number | null>("cid", null);
+  const [customerOrders, setCustomerOrders] = usePersist<any[]>("corders", []);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const loadCustomerHistory = async (email: string, id?: number | null) => {
     setLoadingHistory(true);
@@ -683,7 +689,7 @@ export function PDVTab({
                   <Input
                     placeholder="E-mail"
                     value={customerEmail}
-                    onChange={(e) => { setCustomerEmail(e.target.value); setCustomerFound(false); }}
+                    onChange={(e) => { setCustomerEmail(e.target.value); if (customerFound) { setCustomerFound(false); setCustomerAddress(null); setCustomerOrders([]); } }}
                     className="h-8 text-xs flex-1"
                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (!loadingCustomerSearch) searchCustomerByEmail(e.currentTarget.value); } }}
                   />
