@@ -241,7 +241,14 @@ export function PDVTab({
       const { data, error } = await supabase.functions.invoke("magento-pdv", {
         body: { action: "search_customer_by_email", email },
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        let detail = error.message;
+        try { const b = await (error as any).context?.json?.(); if (b?.error) detail = b.error; } catch { /* corpo indisponível */ }
+        if (String(detail).includes("Ação desconhecida")) {
+          throw new Error("O servidor da loja está com uma versão antiga do sistema. É preciso publicar a atualização no servidor para a busca de cliente funcionar.");
+        }
+        throw new Error(detail);
+      }
       if (data?.error) {
         if (String(data.error).includes("Ação desconhecida")) {
           throw new Error("O servidor da loja está com uma versão antiga do sistema. É preciso publicar a atualização no servidor para a busca de cliente funcionar.");
