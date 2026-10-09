@@ -242,7 +242,12 @@ export function PDVTab({
         body: { action: "search_customer_by_email", email },
       });
       if (error) throw new Error(error.message);
-      if (data?.error) throw new Error(data.error);
+      if (data?.error) {
+        if (String(data.error).includes("Ação desconhecida")) {
+          throw new Error("O servidor da loja está com uma versão antiga do sistema. É preciso publicar a atualização no servidor para a busca de cliente funcionar.");
+        }
+        throw new Error(data.error);
+      }
 
       if (data?.found && data?.customer) {
         const c = data.customer;

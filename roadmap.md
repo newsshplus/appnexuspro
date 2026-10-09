@@ -1,3 +1,3 @@
 # Roadmap
-- [ ] PDV: busca de cliente preencher nome/endereço/histórico
-- [ ] Score: limitar imagens enviadas à IA (máx 3)
+- [ ] PDV busca de cliente — bloqueado: publicar funções no servidor próprio (sbnexuspro)
+- [ ] Score limite de 3 imagens — já corrigido no código; bloqueado: publicar no servidor
