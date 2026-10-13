@@ -585,9 +585,15 @@ export default function AiProvidersManager() {
                     <Input
                       value={routes[task.id].model}
                       onChange={(e) => updateRoute(task.id, "model", e.target.value)}
-                      placeholder="Ex: llama-3.1-70b-versatile"
+                      placeholder={routes[task.id].provider === "9router" ? "Nome exato do modelo no 9Router" : "Ex: llama-3.1-70b-versatile"}
                       className="h-8 text-xs font-mono"
+                      list={`models-${task.id}`}
                     />
+                    <datalist id={`models-${task.id}`}>
+                      {(providerModels[routes[task.id].provider] || []).map((m) => (
+                        <option key={m} value={m} />
+                      ))}
+                    </datalist>
                   </td>
                   <td className="px-4 py-3">
                     <Input
