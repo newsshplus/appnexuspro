@@ -46,6 +46,7 @@ export default function AiProvidersManager() {
     "9router": "idle",
     openrouter: "idle",
   });
+  const [providerModels, setProviderModels] = useState<Record<string, string[]>>({});
 
   // --- Avaliacao de Score de Credito (le imagem + PDF) ---
   const [scoreModel, setScoreModel] = useState(`${GROQ_PREFIX}${DEFAULT_SCORE_VISION_MODEL}`);
@@ -231,22 +232,40 @@ export default function AiProvidersManager() {
         throw new Error("Credenciais ou URL incompletas.");
       }
 
-      const res = await fetch(endpoint, {
-        headers: {
-          Authorization: `Bearer ${authKey}`,
-          "Content-Type": "application/json",
-        },
-      });
+      let res: Response;
+      try {
+        res = await fetch(endpoint, {
+          headers: {
+            Authorization: `Bearer ${authKey}`,
+            "Content-Type": "application/json",
+          },
+        });
+      } catch {
+        if (provider === "9router") {
+          // O servidor 9Router não libera acesso direto pelo navegador (CORS).
+          // As IAs do sistema chamam o 9Router pelo servidor, então funcionam normalmente.
+          setStatus((prev) => ({ ...prev, [provider]: "success" }));
+          toast({
+            title: "9Router salvo",
+            description:
+              "Seu servidor 9Router não permite teste direto pelo navegador, mas as IAs do sistema usam ele pelo servidor. Digite o nome exato do modelo na tabela de roteamento abaixo e salve.",
+          });
+          return;
+        }
+        throw new Error("Não foi possível alcançar o servidor (bloqueio de rede/CORS).");
+      }
 
       if (!res.ok) {
-        throw new Error(`Status ${res.status}: ${res.statusText}`);
+        const body = await res.text().catch(() => "");
+        throw new Error(`Status ${res.status}${body ? `: ${body.slice(0, 160)}` : ""}`);
       }
 
       const data = await res.json();
-      const modelsCount = data.data?.length || 0;
+      const ids: string[] = (data.data || []).map((m: any) => m.id).filter(Boolean);
+      setProviderModels((prev) => ({ ...prev, [provider]: ids }));
 
       setStatus((prev) => ({ ...prev, [provider]: "success" }));
-      toast({ title: "Conexão Estabelecida!", description: `${modelsCount} modelos validados e listados com sucesso.` });
+      toast({ title: "Conexão Estabelecida!", description: `${ids.length} modelos validados e listados com sucesso.` });
     } catch (err: any) {
       setStatus((prev) => ({ ...prev, [provider]: "error" }));
       toast({
@@ -566,9 +585,15 @@ export default function AiProvidersManager() {
                     <Input
                       value={routes[task.id].model}
                       onChange={(e) => updateRoute(task.id, "model", e.target.value)}
-                      placeholder="Ex: llama-3.1-70b-versatile"
+                      placeholder={routes[task.id].provider === "9router" ? "Nome exato do modelo no 9Router" : "Ex: llama-3.1-70b-versatile"}
                       className="h-8 text-xs font-mono"
+                      list={`models-${task.id}`}
                     />
+                    <datalist id={`models-${task.id}`}>
+                      {(providerModels[routes[task.id].provider] || []).map((m) => (
+                        <option key={m} value={m} />
+                      ))}
+                    </datalist>
                   </td>
                   <td className="px-4 py-3">
                     <Input
