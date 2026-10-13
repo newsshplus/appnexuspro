@@ -628,7 +628,7 @@ export default function AiProvidersManager() {
                       list={`models-${task.id}`}
                     />
                     <datalist id={`models-${task.id}`}>
-                      {(providerModels[routes[task.id].provider] || []).map((m) => (
+                      {(routes[task.id].provider === "9router" ? Array.from(new Set([...nineModels, ...(providerModels["9router"] || [])])) : providerModels[routes[task.id].provider] || []).map((m) => (
                         <option key={m} value={m} />
                       ))}
                     </datalist>
