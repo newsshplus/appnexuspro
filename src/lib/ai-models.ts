@@ -106,8 +106,20 @@ export function modelSupportsVision(modelId?: string | null): boolean {
   if (!id) return false;
   if (GROQ_VISION_MODELS.has(id)) return true;
   if (GROQ_MODEL_ALIASES[id] && GROQ_VISION_MODELS.has(GROQ_MODEL_ALIASES[id])) return true;
+  // Modelos servidos pelo 9Router sao tratados como multimodais: o roteador
+  // aceita imagem/PDF e encaminha para um modelo com visao.
+  if (modelId.toLowerCase().startsWith("9router/")) return true;
   const lower = id.toLowerCase();
-  return lower.includes("vision") || lower.includes("multimodal") || lower.includes("gpt-4o") || lower.includes("gemini");
+  return (
+    lower.includes("vision") ||
+    lower.includes("multimodal") ||
+    lower.includes("gpt-4o") ||
+    lower.includes("gemini") ||
+    lower.includes("claude") ||
+    lower.includes("qwen") ||
+    lower.includes("llava") ||
+    lower.includes("pixtral")
+  );
 }
 
 /** Descricao curta para exibir no seletor do Admin. */
