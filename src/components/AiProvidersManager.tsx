@@ -47,6 +47,14 @@ export default function AiProvidersManager() {
     openrouter: "idle",
   });
   const [providerModels, setProviderModels] = useState<Record<string, string[]>>({});
+  const [nineModels, setNineModels] = useState<string[]>([]);
+  const [newNineModel, setNewNineModel] = useState("");
+  const addNineModel = () => {
+    const m = newNineModel.trim().replace(/^9router\//i, "");
+    if (!m) return;
+    if (!nineModels.includes(m)) setNineModels([...nineModels, m]);
+    setNewNineModel("");
+  };
 
   // --- Avaliacao de Score de Credito (le imagem + PDF) ---
   const [scoreModel, setScoreModel] = useState(`${GROQ_PREFIX}${DEFAULT_SCORE_VISION_MODEL}`);
@@ -140,6 +148,7 @@ export default function AiProvidersManager() {
           if (item.key === "groq_api_key_3") newGroqKeys[2] = item.value || "";
           if (item.key === "ninerouter_url") newNineRouter.url = item.value || "";
           if (item.key === "ninerouter_key") newNineRouter.key = item.value || "";
+          if (item.key === "ninerouter_models") setNineModels((item.value || "").split(",").map((s: string) => s.trim()).filter(Boolean));
           if (item.key === "openrouter_key") newOpenRouter = item.value || "";
           if (item.key === "score_ai_model") setScoreModel(item.value || `${GROQ_PREFIX}${DEFAULT_SCORE_VISION_MODEL}`);
 
@@ -179,6 +188,7 @@ export default function AiProvidersManager() {
         { key: "groq_api_key_3", value: groqKeys[2] },
         { key: "ninerouter_url", value: nineRouter.url },
         { key: "ninerouter_key", value: nineRouter.key },
+        { key: "ninerouter_models", value: nineModels.join(",") },
         { key: "openrouter_key", value: openRouterKey },
         { key: "score_ai_model", value: scoreModel },
       ].filter(item => !item.value || !item.value.includes('***'));
@@ -420,6 +430,31 @@ export default function AiProvidersManager() {
                     />
                   </div>
                 </div>
+                <div className="space-y-2">
+                  <Label className="text-[10px] uppercase text-muted-foreground">Modelos cadastrados no 9Router</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      value={newNineModel}
+                      onChange={(e) => setNewNineModel(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addNineModel(); } }}
+                      placeholder="Nome exato do modelo (ex: cc/claude-sonnet-4)"
+                      className="font-mono text-xs"
+                    />
+                    <Button type="button" variant="secondary" onClick={addNineModel}>Adicionar</Button>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {nineModels.length === 0 && <span className="text-xs text-muted-foreground">Nenhum modelo adicionado.</span>}
+                    {nineModels.map((m) => (
+                      <Badge key={m} variant="outline" className="font-mono text-xs gap-1">
+                        {m}
+                        <button type="button" onClick={() => setNineModels(nineModels.filter((x) => x !== m))} aria-label={`Remover ${m}`}>
+                          <XCircle className="w-3 h-3" />
+                        </button>
+                      </Badge>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-muted-foreground">Depois de adicionar, clique em Salvar Configurações. Os modelos aparecem no seletor do Score e na tabela de roteamento.</p>
+                </div>
                 <div className="flex items-center justify-between pt-4 border-t border-border/50">
                   {renderBadge("9router")}
                   <Button variant="secondary" onClick={() => testConnection("9router")}>
@@ -489,7 +524,10 @@ export default function AiProvidersManager() {
                     <SelectValue placeholder="Selecione o modelo" />
                   </SelectTrigger>
                   <SelectContent>
-                    {scoreModelOptions.map((opt) => (
+                    {[
+                      ...nineModels.map((m) => ({ value: `9router/${m}`, label: `9Router · ${m}`, supportsVision: true })),
+                      ...scoreModelOptions,
+                    ].map((opt) => (
                       <SelectItem key={opt.value} value={opt.value} className="font-mono text-xs">
                         <span className="flex items-center gap-2">
                           {opt.label}
