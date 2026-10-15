@@ -321,9 +321,11 @@ async function executeLLMTask(
   if (nineRouterKey && nineRouterUrl) {
     const nineRouterBase = nineRouterUrl.replace(/\/+$/, "");
     // Prioridade: modelo do clientModel ("9router/PDFImagens") > rota > padrão
+    // ai-route.ts retorna provider="9router" (nao "ninerouter"), tratamos os dois.
     const clientNineModel = clientParsed?.provider === "ninerouter" ? clientParsed.modelId : null;
+    const routeIsNine = preferredRoute?.provider === "ninerouter" || preferredRoute?.provider === "9router";
     const nineRouterModel = clientNineModel
-      || (preferredRoute?.provider === "ninerouter" && preferredRoute.model ? preferredRoute.model : null)
+      || (routeIsNine && preferredRoute?.model ? preferredRoute.model : null)
       || "gemini/gemini-2.5-flash";
     if (!modelsToTry.some((m) => m._apiUrl?.includes(nineRouterBase))) {
       const nineRouterEntry = {
@@ -745,8 +747,9 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
         // depois a rota "images" configurada pelo admin, depois o padrao.
         const clientParsedForImg = extractProviderModel(clientModel);
         const clientNineModelForImg = clientParsedForImg?.provider === "ninerouter" ? clientParsedForImg.modelId : null;
+        const routeImgIsNine = route?.provider === "ninerouter" || route?.provider === "9router";
         const nineRouterModel = clientNineModelForImg
-          || (route?.provider === "ninerouter" && route.model ? route.model : null)
+          || (routeImgIsNine && route?.model ? route.model : null)
           || "gemini/gemini-2.5-flash";
 
         console.log(
