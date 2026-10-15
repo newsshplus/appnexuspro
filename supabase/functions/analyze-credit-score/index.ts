@@ -301,21 +301,27 @@ async function executeLLMTask(
     }
   }
 
-  // 9router como opcao de fallback quando configurado no sistema.
-  // Insere no final da lista — o Groq e tentado primeiro para preservar OTPM.
+  // 9router: para visao, insere NO INICIO (sem limite de imagens por request);
+  // para texto, insere no final como fallback do Groq.
   if (nineRouterKey && nineRouterUrl) {
     const nineRouterBase = nineRouterUrl.replace(/\/+$/, "");
     const nineRouterModel = preferredRoute?.provider === "ninerouter" && preferredRoute.model
       ? preferredRoute.model
-      : (category === 'vision_ocr' ? "meta-llama/llama-4-maverick-17b-128e-instruct" : "openai/gpt-oss-120b");
+      : (category === 'vision_ocr' ? "gemini/gemini-2.5-flash" : "gemini/gemini-2.5-flash");
     if (!modelsToTry.some((m) => m._apiUrl?.includes(nineRouterBase))) {
-      modelsToTry.push({
+      const nineRouterEntry = {
         model_id: nineRouterModel,
         provider: "ninerouter",
         _apiUrl: `${nineRouterBase}/chat/completions`,
         _apiKey: nineRouterKey,
-      });
-      console.log(`[analyze-credit-score] 9router adicionado como fallback: ${nineRouterModel}`);
+      };
+      if (category === 'vision_ocr') {
+        modelsToTry.unshift(nineRouterEntry);
+        console.log(`[analyze-credit-score] 9router adicionado como PRIMEIRO para visao: ${nineRouterModel}`);
+      } else {
+        modelsToTry.push(nineRouterEntry);
+        console.log(`[analyze-credit-score] 9router adicionado como fallback: ${nineRouterModel}`);
+      }
     }
   }
 
@@ -704,44 +710,25 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
       ];
       response = await executeLLMTask(supabase, category, messages, clientModel, s, routeCap, route);
     } else {
-      // A Groq aceita no maximo MAX_IMAGES_PER_REQUEST imagens por chamada, e o
-      // tier on_demand limita tokens de entrada por minuto. Por isso os lotes
-      // usam um prompt de OCR CURTO (nao a analise completa) e a analise final
-      // roda sem imagens, a partir das notas extraidas.
-      const batches = chunk(validImages, MAX_IMAGES_PER_REQUEST);
-      const batchNotes: string[] = [];
+      const nineRouterConfigured = !!(s.ninerouter_key && s.ninerouter_url);
 
-      console.log(
-        `[analyze-credit-score] ${validImages.length} imagens em ${batches.length} `
-        + `lote(s) de ${MAX_IMAGES_PER_REQUEST}; orcamento por chamada `
-        + `${inputTokenBudget(MAX_IMAGES_PER_REQUEST)} tokens de entrada`
-      );
+      if (nineRouterConfigured) {
+        // 9router com Gemini/Claude suporta muitas imagens por chamada:
+        // envia TODAS de uma vez sem batching, com a analise completa.
+        console.log(
+          `[analyze-credit-score] 9router disponivel: enviando ${validImages.length} imagens em chamada unica`
+        );
 
-      for (let i = 0; i < batches.length; i++) {
-        if (i > 0) {
-          // Espaça as chamadas: sem isso todas caem na mesma janela do ITPM
-          // e a ultima recebe 413.
-          console.log(
-            `[analyze-credit-score] aguardando ${BATCH_SPACING_MS}ms antes do lote ${i + 1} (ITPM)`
-          );
-          await sleep(BATCH_SPACING_MS);
-        }
+        const content: any[] = [
+          { type: "text", text: `${validImages.length} paginas do dossie financeiro. Extraia todos os dados e realize a analise completa conforme instrucoes.` },
+          ...validImages.map((img: string) => ({ type: "image_url", image_url: { url: img } })),
+        ];
 
-        const from = i * MAX_IMAGES_PER_REQUEST + 1;
-        const to = from + batches[i].length - 1;
-        const batchPrompt = `Paginas ${from}-${to} de ${validImages.length} do dossiê do solicitante. `
-          + `Extraia os dados financeiros visiveis seguindo as instrucoes do sistema.`;
-
-        const content: any[] = [{ type: "text", text: batchPrompt }];
-        for (const img of batches[i]) {
-          content.push({ type: "image_url", image_url: { url: img } });
-        }
-
-        const batchResponse = await executeLLMTask(
+        response = await executeLLMTask(
           supabase,
           category,
           [
-            { role: "system", content: OCR_BATCH_SYSTEM_PROMPT },
+            { role: "system", content: systemPrompt },
             { role: "user", content },
           ],
           clientModel,
@@ -749,50 +736,92 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
           routeCap,
           route
         );
-
-        if (!batchResponse.ok) {
-          response = batchResponse;
-          break;
-        }
-
-        const batchData = await batchResponse.json();
-        const note = batchData.choices?.[0]?.message?.content || "";
-        // Cada nota e limitada para as notas caberem no orcamento da consolidacao.
-        batchNotes.push(
-          `### Paginas ${from}-${to}\n\n${truncateToTokenLimit(note, 900)}`
-        );
-      }
-
-      if (!response) {
-        await sleep(BATCH_SPACING_MS);
-
-        const notesText = batchNotes.join("\n\n");
-        const consolidation =
-          `${promptForAnalysis(estimateTokens(notesText))}\n\n---\n\n`
-          + `AS IMAGENS FORAM ENVIADAS EM ${batches.length} LOTE(S) DEVIDO AO LIMITE DE `
-          + `${MAX_IMAGES_PER_REQUEST} IMAGENS POR REQUISICAO DA API. `
-          + `Abaixo estao os dados EXTRAIDOS de cada lote de paginas. `
-          + `Reduza tudo numa unica analise final coerente, cruzando com o dossie e as `
-          + `reclamacoes. Atencao: nao some valores que representem o mesmo documento `
-          + `em lotes diferentes.\n\n${notesText}`;
+      } else {
+        // Sem 9router: usa Groq com batching (limite de 2 imagens por chamada
+        // e OTPM caps para evitar rate limits).
+        const batches = chunk(validImages, MAX_IMAGES_PER_REQUEST);
+        const batchNotes: string[] = [];
 
         console.log(
-          `[analyze-credit-score] consolidando ${batchNotes.length} lote(s), `
-          + `~${estimateTokens(consolidation) + systemTokens} tokens de entrada`
+          `[analyze-credit-score] Groq: ${validImages.length} imagens em ${batches.length} `
+          + `lote(s) de ${MAX_IMAGES_PER_REQUEST}; orcamento por chamada `
+          + `${inputTokenBudget(MAX_IMAGES_PER_REQUEST)} tokens de entrada`
         );
 
-        response = await executeLLMTask(
-          supabase,
-          'deep_reasoning',
-          [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: consolidation },
-          ],
-          clientModel,
-          s,
-          routeCap,
-          route
-        );
+        for (let i = 0; i < batches.length; i++) {
+          if (i > 0) {
+            console.log(
+              `[analyze-credit-score] aguardando ${BATCH_SPACING_MS}ms antes do lote ${i + 1} (ITPM)`
+            );
+            await sleep(BATCH_SPACING_MS);
+          }
+
+          const from = i * MAX_IMAGES_PER_REQUEST + 1;
+          const to = from + batches[i].length - 1;
+          const batchPrompt = `Paginas ${from}-${to} de ${validImages.length} do dossie do solicitante. `
+            + `Extraia os dados financeiros visiveis seguindo as instrucoes do sistema.`;
+
+          const content: any[] = [{ type: "text", text: batchPrompt }];
+          for (const img of batches[i]) {
+            content.push({ type: "image_url", image_url: { url: img } });
+          }
+
+          const batchResponse = await executeLLMTask(
+            supabase,
+            category,
+            [
+              { role: "system", content: OCR_BATCH_SYSTEM_PROMPT },
+              { role: "user", content },
+            ],
+            clientModel,
+            s,
+            routeCap,
+            route
+          );
+
+          if (!batchResponse.ok) {
+            response = batchResponse;
+            break;
+          }
+
+          const batchData = await batchResponse.json();
+          const note = batchData.choices?.[0]?.message?.content || "";
+          batchNotes.push(
+            `### Paginas ${from}-${to}\n\n${truncateToTokenLimit(note, 900)}`
+          );
+        }
+
+        if (!response) {
+          await sleep(BATCH_SPACING_MS);
+
+          const notesText = batchNotes.join("\n\n");
+          const consolidation =
+            `${promptForAnalysis(estimateTokens(notesText))}\n\n---\n\n`
+            + `AS IMAGENS FORAM ENVIADAS EM ${batches.length} LOTE(S) DEVIDO AO LIMITE DE `
+            + `${MAX_IMAGES_PER_REQUEST} IMAGENS POR REQUISICAO DA API. `
+            + `Abaixo estao os dados EXTRAIDOS de cada lote de paginas. `
+            + `Reduza tudo numa unica analise final coerente, cruzando com o dossie e as `
+            + `reclamacoes. Atencao: nao some valores que representem o mesmo documento `
+            + `em lotes diferentes.\n\n${notesText}`;
+
+          console.log(
+            `[analyze-credit-score] consolidando ${batchNotes.length} lote(s), `
+            + `~${estimateTokens(consolidation) + systemTokens} tokens de entrada`
+          );
+
+          response = await executeLLMTask(
+            supabase,
+            'deep_reasoning',
+            [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: consolidation },
+            ],
+            clientModel,
+            s,
+            routeCap,
+            route
+          );
+        }
       }
     }
 
