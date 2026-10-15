@@ -240,10 +240,13 @@ function isModelUsable(modelId: string, available: Set<string> | null): boolean 
 function resolveGroqModelId(rawModel?: string, defaultModel: string = DEFAULT_SCORE_MODEL, available: Set<string> | null = null): string {
   const parsed = extractProviderModel(rawModel);
   if (!parsed || parsed.provider !== "groq") return defaultModel;
-  if (isModelUsable(parsed.modelId, available)) return parsed.modelId;
+  // Aplica alias ANTES de verificar disponibilidade: modelos descontinuados
+  // podem ainda aparecer na listagem da Groq mas retornam 404 ao serem usados.
+  const resolvedId = GROQ_MODEL_ALIASES[parsed.modelId] || parsed.modelId;
+  if (isModelUsable(resolvedId, available)) return resolvedId;
 
   const reason = available ? "nao esta disponivel nesta conta" : "fora da lista valida";
-  console.warn(`[analyze-credit-score] Modelo Groq ${parsed.modelId} ${reason}, usando ${defaultModel}`);
+  console.warn(`[analyze-credit-score] Modelo Groq ${resolvedId} ${reason}, usando ${defaultModel}`);
   return defaultModel;
 }
 
@@ -298,10 +301,14 @@ async function executeLLMTask(
       return isModelUsable(m.model_id, availableGroqModels);
     });
 
-  // Modelo solicitado pelo cliente tem prioridade, mas so entra se estiver disponivel
-  if (clientParsed && clientParsed.provider === "groq" && groqKey && isModelUsable(clientParsed.modelId, availableGroqModels)) {
-    if (!modelsToTry.some((m) => m.model_id === clientParsed.modelId)) {
-      modelsToTry.unshift({ model_id: clientParsed.modelId, provider: "groq" });
+  // Modelo solicitado pelo cliente tem prioridade, aplicando alias para nao
+  // usar modelos descontinuados que ainda aparecem na listagem da Groq.
+  if (clientParsed && clientParsed.provider === "groq" && groqKey) {
+    const resolvedClientId = GROQ_MODEL_ALIASES[clientParsed.modelId] || clientParsed.modelId;
+    if (isModelUsable(resolvedClientId, availableGroqModels)) {
+      if (!modelsToTry.some((m) => m.model_id === resolvedClientId)) {
+        modelsToTry.unshift({ model_id: resolvedClientId, provider: "groq" });
+      }
     }
   }
 
