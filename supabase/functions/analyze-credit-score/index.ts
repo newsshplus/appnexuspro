@@ -710,42 +710,73 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
       ];
       response = await executeLLMTask(supabase, category, messages, clientModel, s, routeCap, route);
     } else {
-      const nineRouterConfigured = !!(s.ninerouter_key && s.ninerouter_url);
+      // ---------------------------------------------------------------
+      // Caminho 1: 9router disponivel → chamada UNICA com todas as imagens.
+      // Modelos Gemini/Claude no 9router suportam muitas imagens sem batching.
+      // Se o 9router falhar, cai no Caminho 2 (batching Groq) abaixo.
+      // ---------------------------------------------------------------
+      const nineRouterKey = s.ninerouter_key;
+      const nineRouterUrl = s.ninerouter_url;
+      let nineRouterSucceeded = false;
 
-      if (nineRouterConfigured) {
-        // 9router com Gemini/Claude suporta muitas imagens por chamada:
-        // envia TODAS de uma vez sem batching, com a analise completa.
+      if (nineRouterKey && nineRouterUrl) {
+        const nineRouterBase = nineRouterUrl.replace(/\/+$/, "");
+        const nineRouterApiUrl = `${nineRouterBase}/chat/completions`;
+        const nineRouterModel = route?.provider === "ninerouter" && route.model
+          ? route.model
+          : "gemini/gemini-2.5-flash";
+
         console.log(
-          `[analyze-credit-score] 9router disponivel: enviando ${validImages.length} imagens em chamada unica`
+          `[analyze-credit-score] 9router: enviando ${validImages.length} imagens em chamada unica via ${nineRouterModel}`
         );
 
-        const content: any[] = [
-          { type: "text", text: `${validImages.length} paginas do dossie financeiro. Extraia todos os dados e realize a analise completa conforme instrucoes.` },
+        const imgContent: any[] = [
+          { type: "text", text: `${validImages.length} paginas do dossie financeiro. Extraia todos os dados e realize a analise completa conforme instrucoes do sistema.` },
           ...validImages.map((img: string) => ({ type: "image_url", image_url: { url: img } })),
         ];
 
-        response = await executeLLMTask(
-          supabase,
-          category,
-          [
-            { role: "system", content: systemPrompt },
-            { role: "user", content },
-          ],
-          clientModel,
-          s,
-          routeCap,
-          route
-        );
-      } else {
-        // Sem 9router: usa Groq com batching (limite de 2 imagens por chamada
-        // e OTPM caps para evitar rate limits).
+        try {
+          const nineResp = await fetch(nineRouterApiUrl, {
+            method: "POST",
+            headers: {
+              "Authorization": `Bearer ${nineRouterKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model: nineRouterModel,
+              messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: imgContent },
+              ],
+              max_tokens: routeCap || DEFAULT_SCORE_MAX_TOKENS,
+            }),
+          });
+
+          if (nineResp.ok) {
+            response = nineResp;
+            nineRouterSucceeded = true;
+            console.log(`[analyze-credit-score] 9router: sucesso`);
+          } else {
+            const errText = await nineResp.text().catch(() => "");
+            console.warn(`[analyze-credit-score] 9router falhou (${nineResp.status}): ${errText.slice(0, 300)} — usando batching Groq`);
+          }
+        } catch (err) {
+          console.error(`[analyze-credit-score] 9router erro de rede:`, err, "— usando batching Groq");
+        }
+      }
+
+      // ---------------------------------------------------------------
+      // Caminho 2: sem 9router (ou 9router falhou) → batching Groq.
+      // Groq aceita max MAX_IMAGES_PER_REQUEST imagens e tem limite de ITPM;
+      // usa OCR_BATCH_SYSTEM_PROMPT (curto) nos lotes e consolida no final.
+      // ---------------------------------------------------------------
+      if (!nineRouterSucceeded) {
         const batches = chunk(validImages, MAX_IMAGES_PER_REQUEST);
         const batchNotes: string[] = [];
 
         console.log(
-          `[analyze-credit-score] Groq: ${validImages.length} imagens em ${batches.length} `
-          + `lote(s) de ${MAX_IMAGES_PER_REQUEST}; orcamento por chamada `
-          + `${inputTokenBudget(MAX_IMAGES_PER_REQUEST)} tokens de entrada`
+          `[analyze-credit-score] Groq batching: ${validImages.length} imagens em ${batches.length} `
+          + `lote(s) de ${MAX_IMAGES_PER_REQUEST}`
         );
 
         for (let i = 0; i < batches.length; i++) {
