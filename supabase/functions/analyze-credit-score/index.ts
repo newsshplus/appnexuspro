@@ -758,33 +758,57 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
           ...validImages.map((img: string) => ({ type: "image_url", image_url: { url: img } })),
         ];
 
-        try {
-          const nineResp = await fetch(nineRouterApiUrl, {
-            method: "POST",
-            headers: {
-              "Authorization": `Bearer ${nineRouterKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model: nineRouterModel,
-              messages: [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: imgContent },
-              ],
-              max_tokens: routeCap || DEFAULT_SCORE_MAX_TOKENS,
-            }),
-          });
+        // Tenta uma lista de modelos no 9router ate um funcionar.
+        // Se o combo configurado (ex: PDFImagens) estiver usando um modelo
+        // descontinuado internamente, o 9router repassa o 404 da Groq.
+        // Nesse caso tentamos gemini/gemini-2.5-flash diretamente.
+        const nineRouterModelsToTry = nineRouterModel !== "gemini/gemini-2.5-flash"
+          ? [nineRouterModel, "gemini/gemini-2.5-flash"]
+          : ["gemini/gemini-2.5-flash"];
 
-          if (nineResp.ok) {
-            response = nineResp;
-            nineRouterSucceeded = true;
-            console.log(`[analyze-credit-score] 9router: sucesso`);
-          } else {
+        for (const tryModel of nineRouterModelsToTry) {
+          try {
+            console.log(
+              `[analyze-credit-score] 9router: tentando ${tryModel} com ${validImages.length} imagens`
+            );
+            const nineResp = await fetch(nineRouterApiUrl, {
+              method: "POST",
+              headers: {
+                "Authorization": `Bearer ${nineRouterKey}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                model: tryModel,
+                messages: [
+                  { role: "system", content: systemPrompt },
+                  { role: "user", content: imgContent },
+                ],
+                max_tokens: routeCap || DEFAULT_SCORE_MAX_TOKENS,
+              }),
+            });
+
+            if (nineResp.ok) {
+              response = nineResp;
+              nineRouterSucceeded = true;
+              console.log(`[analyze-credit-score] 9router: sucesso com ${tryModel}`);
+              break;
+            }
+
             const errText = await nineResp.text().catch(() => "");
-            console.warn(`[analyze-credit-score] 9router falhou (${nineResp.status}): ${errText.slice(0, 300)} — usando batching Groq`);
+            console.warn(
+              `[analyze-credit-score] 9router/${tryModel} falhou (${nineResp.status}): ${errText.slice(0, 200)}`
+            );
+            // Se o erro nao e de modelo (ex: 429 rate limit), nao tenta outro modelo
+            const isModelError = /model_not_found|does not exist|model.*not.*found/i.test(errText);
+            if (!isModelError) break;
+          } catch (err) {
+            console.error(`[analyze-credit-score] 9router/${tryModel} erro de rede:`, err);
+            break;
           }
-        } catch (err) {
-          console.error(`[analyze-credit-score] 9router erro de rede:`, err, "— usando batching Groq");
+        }
+
+        if (!nineRouterSucceeded) {
+          console.warn(`[analyze-credit-score] 9router indisponivel — usando batching Groq`);
         }
       }
 
