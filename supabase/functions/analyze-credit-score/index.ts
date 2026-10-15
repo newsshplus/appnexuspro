@@ -287,11 +287,15 @@ async function executeLLMTask(
     .eq('is_active', true)
     .order('is_free', { ascending: false });
 
-  const modelsToTry: Array<{ model_id: string; provider: string; _apiUrl?: string; _apiKey?: string }> = (registryModels || [])
-    .map((m: any) => ({ model_id: m.model_id, provider: m.provider }))
+  const modelsToTry: Array<{ model_id: string; provider: string; _apiUrl?: string; _apiKey?: string; _originalId?: string }> = (registryModels || [])
+    .map((m: any) => {
+      const originalId = m.model_id;
+      const resolvedId = m.provider === 'groq' ? (GROQ_MODEL_ALIASES[originalId] || originalId) : originalId;
+      return { model_id: resolvedId, provider: m.provider, _originalId: originalId };
+    })
     .filter((m) => {
       if (m.provider !== "groq") return true;
-      return isModelUsable(GROQ_MODEL_ALIASES[m.model_id] || m.model_id, availableGroqModels);
+      return isModelUsable(m.model_id, availableGroqModels);
     });
 
   // Modelo solicitado pelo cliente tem prioridade, mas so entra se estiver disponivel
@@ -383,7 +387,9 @@ async function executeLLMTask(
       console.warn(`[analyze-credit-score] Modelo ${modelConfig.model_id} (${modelConfig.provider}) falhou (${response.status}): ${errText.slice(0, 200)}`);
 
       if (modelConfig.provider === 'groq' && (response.status === 404 || response.status === 400)) {
-        await sb.from('ai_model_registry').update({ is_active: false }).eq('model_id', modelConfig.model_id);
+        const idToDisable = (modelConfig as any)._originalId || modelConfig.model_id;
+        await sb.from('ai_model_registry').update({ is_active: false }).eq('model_id', idToDisable);
+        console.warn(`[analyze-credit-score] Desativando modelo no registry: ${idToDisable}`);
       }
 
       // 429/413 na Groq: tenta 9router antes de abortar
