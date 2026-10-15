@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { resolveAiRoute } from "../_shared/ai-route.ts";
+import { resolveAiRoute, type AiRouteConfig } from "../_shared/ai-route.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -22,8 +22,9 @@ const MODEL_TOKEN_LIMITS: Record<string, number> = {
   "gemma2-9b-it": 8192,
 };
 
-// A API da Groq aceita no maximo 3 imagens POR REQUISICAO (docs: qwen3.8-27b).
-const MAX_IMAGES_PER_REQUEST = 3;
+// A API da Groq aceita no maximo 3 imagens POR REQUISICAO (docs: qwen3.8-27b),
+// mas usamos 2 para ter margem de seguranca e evitar erros de OTPM.
+const MAX_IMAGES_PER_REQUEST = 2;
 
 // Total de imagens aceitas na analise. Acima do limite por requisicao, as
 // imagens sao enviadas em lotes e as respostas consolidadas numa unica analise.
@@ -246,9 +247,20 @@ function resolveGroqModelId(rawModel?: string, defaultModel: string = DEFAULT_SC
   return defaultModel;
 }
 
+// Limite de Output Tokens Por Minuto (OTPM) no tier on_demand da Groq.
+// A Groq conta os max_tokens SOLICITADOS, nao os gerados. Se pedirmos 5000
+// e o limite e 1000, a chamada falha com 429 mesmo antes de gerar qualquer token.
+const GROQ_OTPM_CAPS: Record<string, number> = {
+  "qwen/qwen3.8-27b": 900,  // OTPM on_demand = 1000; usamos 900 como margem
+  "qwen/qwen3.6-27b": 900,
+};
+
 function resolveMaxTokens(modelId: string, cap?: number): number {
+  const otpmCap = GROQ_OTPM_CAPS[modelId];
   const limit = MODEL_TOKEN_LIMITS[modelId];
   const ceiling = cap && cap > 0 ? cap : 5000;
+  // OTPM cap tem prioridade absoluta para modelos qwen na Groq
+  if (otpmCap) return Math.min(ceiling, otpmCap);
   if (!limit) return Math.min(ceiling, 5000);
   return Math.min(ceiling, Math.max(1024, Math.floor(limit * 0.2)));
 }
@@ -259,9 +271,12 @@ async function executeLLMTask(
   messages: any[],
   clientModel?: string,
   systemSettings?: Record<string, string>,
-  maxTokensCap?: number
+  maxTokensCap?: number,
+  preferredRoute?: AiRouteConfig
 ) {
   const groqKey = systemSettings?.groq_api_key;
+  const nineRouterKey = systemSettings?.ninerouter_key;
+  const nineRouterUrl = systemSettings?.ninerouter_url;
   const clientParsed = extractProviderModel(clientModel);
   const availableGroqModels = await getAvailableGroqModels(groqKey);
 
@@ -272,7 +287,7 @@ async function executeLLMTask(
     .eq('is_active', true)
     .order('is_free', { ascending: false });
 
-  const modelsToTry: Array<{ model_id: string; provider: string }> = (registryModels || [])
+  const modelsToTry: Array<{ model_id: string; provider: string; _apiUrl?: string; _apiKey?: string }> = (registryModels || [])
     .map((m: any) => ({ model_id: m.model_id, provider: m.provider }))
     .filter((m) => {
       if (m.provider !== "groq") return true;
@@ -283,6 +298,24 @@ async function executeLLMTask(
   if (clientParsed && clientParsed.provider === "groq" && groqKey && isModelUsable(clientParsed.modelId, availableGroqModels)) {
     if (!modelsToTry.some((m) => m.model_id === clientParsed.modelId)) {
       modelsToTry.unshift({ model_id: clientParsed.modelId, provider: "groq" });
+    }
+  }
+
+  // 9router como opcao de fallback quando configurado no sistema.
+  // Insere no final da lista — o Groq e tentado primeiro para preservar OTPM.
+  if (nineRouterKey && nineRouterUrl) {
+    const nineRouterBase = nineRouterUrl.replace(/\/+$/, "");
+    const nineRouterModel = preferredRoute?.provider === "ninerouter" && preferredRoute.model
+      ? preferredRoute.model
+      : (category === 'vision_ocr' ? "meta-llama/llama-4-maverick-17b-128e-instruct" : "openai/gpt-oss-120b");
+    if (!modelsToTry.some((m) => m._apiUrl?.includes(nineRouterBase))) {
+      modelsToTry.push({
+        model_id: nineRouterModel,
+        provider: "ninerouter",
+        _apiUrl: `${nineRouterBase}/chat/completions`,
+        _apiKey: nineRouterKey,
+      });
+      console.log(`[analyze-credit-score] 9router adicionado como fallback: ${nineRouterModel}`);
     }
   }
 
@@ -314,13 +347,16 @@ async function executeLLMTask(
   for (const modelConfig of modelsToTry) {
     if (!LOVABLE_API_KEY && modelConfig.provider === "lovable") continue;
     if (modelConfig.provider === "groq" && !groqKey) continue;
+    if (modelConfig.provider === "ninerouter" && !nineRouterKey) continue;
 
     try {
-      const apiUrl = modelConfig.provider === 'groq'
-        ? "https://api.groq.com/openai/v1/chat/completions"
-        : LOVABLE_GATEWAY_URL;
+      const apiUrl = modelConfig._apiUrl
+        || (modelConfig.provider === 'groq'
+          ? "https://api.groq.com/openai/v1/chat/completions"
+          : LOVABLE_GATEWAY_URL);
 
-      const apiKey = modelConfig.provider === 'groq' ? groqKey : LOVABLE_API_KEY;
+      const apiKey = modelConfig._apiKey
+        || (modelConfig.provider === 'groq' ? groqKey : LOVABLE_API_KEY);
 
       const response = await fetch(apiUrl, {
         method: "POST",
@@ -338,16 +374,20 @@ async function executeLLMTask(
       if (response.ok) return response;
 
       const errText = await response.text().catch(() => "");
-      console.warn(`[analyze-credit-score] Modelo ${modelConfig.model_id} falhou (${response.status}): ${errText.slice(0, 200)}`);
+      console.warn(`[analyze-credit-score] Modelo ${modelConfig.model_id} (${modelConfig.provider}) falhou (${response.status}): ${errText.slice(0, 200)}`);
 
       if (modelConfig.provider === 'groq' && (response.status === 404 || response.status === 400)) {
         await sb.from('ai_model_registry').update({ is_active: false }).eq('model_id', modelConfig.model_id);
       }
 
-      // Erros de cota/credito nao improved de modelo: aborta imediatamente.
-      // 413 por ITPM tambem: repetir o mesmo payload nos outros modelos apenas
-      // consome o restante do orcamento de tokens por minuto.
-      if (response.status === 402 || response.status === 429 || response.status === 401 || response.status === 413) {
+      // 429/413 na Groq: tenta 9router antes de abortar
+      if (modelConfig.provider === 'groq' && (response.status === 429 || response.status === 413)) {
+        console.warn(`[analyze-credit-score] Rate limit Groq (${response.status}), continuando para proximo provider...`);
+        continue;
+      }
+
+      // Erros de cota/credito nao melhoram de modelo: aborta imediatamente.
+      if (response.status === 402 || response.status === 401) {
         return response;
       }
     } catch (err) {
@@ -411,7 +451,7 @@ Deno.serve(async (req: Request) => {
     const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseKey);
 
-    const { data: settingsData } = await supabase.from("system_settings").select("key, value").in("key", ["ai_model", "score_ai_model", "groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key"]);
+    const { data: settingsData } = await supabase.from("system_settings").select("key, value").in("key", ["ai_model", "score_ai_model", "groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key", "ninerouter_key", "ninerouter_url"]);
     const s: Record<string, string> = {};
     (settingsData || []).forEach((r: any) => { s[r.key] = r.value; });
 
@@ -662,7 +702,7 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
         { role: "system", content: systemPrompt },
         { role: "user", content: promptForAnalysis() },
       ];
-      response = await executeLLMTask(supabase, category, messages, clientModel, s, routeCap);
+      response = await executeLLMTask(supabase, category, messages, clientModel, s, routeCap, route);
     } else {
       // A Groq aceita no maximo MAX_IMAGES_PER_REQUEST imagens por chamada, e o
       // tier on_demand limita tokens de entrada por minuto. Por isso os lotes
@@ -706,7 +746,8 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
           ],
           clientModel,
           s,
-          routeCap
+          routeCap,
+          route
         );
 
         if (!batchResponse.ok) {
@@ -749,7 +790,8 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
           ],
           clientModel,
           s,
-          routeCap
+          routeCap,
+          route
         );
       }
     }
