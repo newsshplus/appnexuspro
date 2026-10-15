@@ -307,7 +307,7 @@ async function executeLLMTask(
     const nineRouterBase = nineRouterUrl.replace(/\/+$/, "");
     const nineRouterModel = preferredRoute?.provider === "ninerouter" && preferredRoute.model
       ? preferredRoute.model
-      : "claude-3-5-sonnet-20241022";
+      : "gemini/gemini-2.5-flash";
     if (!modelsToTry.some((m) => m._apiUrl?.includes(nineRouterBase))) {
       const nineRouterEntry = {
         model_id: nineRouterModel,
@@ -722,12 +722,11 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
       if (nineRouterKey && nineRouterUrl) {
         const nineRouterBase = nineRouterUrl.replace(/\/+$/, "");
         const nineRouterApiUrl = `${nineRouterBase}/chat/completions`;
-        // Usa o combo configurado pelo admin, ou o combo padrao do 9router.
-        // O Vision Adapter do 9router detecta imagens e redireciona automaticamente
-        // para modelos com suporte a visao (kr/claude-haiku-4.5, etc.).
+        // Modelo de visao configurado no 9router Vision Adapter para PDFs e imagens.
+        // gemini/gemini-2.5-flash aceita ate 16 imagens por chamada sem batching.
         const nineRouterModel = route?.provider === "ninerouter" && route.model
           ? route.model
-          : "claude-3-5-sonnet-20241022";
+          : "gemini/gemini-2.5-flash";
 
         console.log(
           `[analyze-credit-score] 9router: enviando ${validImages.length} imagens em chamada unica via ${nineRouterModel}`
