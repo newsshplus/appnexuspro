@@ -169,7 +169,7 @@ const OCR_BATCH_SYSTEM_PROMPT =
 // Nomes de modelo corrompidos por traduccao/autocomplete (ex: "groq/a plataforma/a plataformaoss-120b")
 const CORRUPTED_MODEL_PATTERN = /plataforma|cchaveftokens|\\n|\\t|undefined|null/i;
 
-function extractProviderModel(rawModel?: string): { provider: 'groq' | 'lovable'; modelId: string } | null {
+function extractProviderModel(rawModel?: string): { provider: 'groq' | 'lovable' | 'ninerouter'; modelId: string } | null {
   if (!rawModel || typeof rawModel !== "string") return null;
   const trimmed = rawModel.trim();
   if (!trimmed || CORRUPTED_MODEL_PATTERN.test(trimmed)) {
@@ -184,6 +184,10 @@ function extractProviderModel(rawModel?: string): { provider: 'groq' | 'lovable'
 
   if (provider === "groq") {
     return { provider: "groq", modelId: GROQ_MODEL_ALIASES[modelId] || modelId };
+  }
+  // "9router/PDFImagens" ou "ninerouter/modelo" → provider ninerouter
+  if (provider === "9router" || provider === "ninerouter") {
+    return { provider: "ninerouter", modelId };
   }
   if (provider === "google" || provider === "gemini") {
     return { provider: "lovable", modelId: `${provider}/${modelId}` };
@@ -316,9 +320,11 @@ async function executeLLMTask(
   // para texto, insere no final como fallback do Groq.
   if (nineRouterKey && nineRouterUrl) {
     const nineRouterBase = nineRouterUrl.replace(/\/+$/, "");
-    const nineRouterModel = preferredRoute?.provider === "ninerouter" && preferredRoute.model
-      ? preferredRoute.model
-      : "gemini/gemini-2.5-flash";
+    // Prioridade: modelo do clientModel ("9router/PDFImagens") > rota > padrão
+    const clientNineModel = clientParsed?.provider === "ninerouter" ? clientParsed.modelId : null;
+    const nineRouterModel = clientNineModel
+      || (preferredRoute?.provider === "ninerouter" && preferredRoute.model ? preferredRoute.model : null)
+      || "gemini/gemini-2.5-flash";
     if (!modelsToTry.some((m) => m._apiUrl?.includes(nineRouterBase))) {
       const nineRouterEntry = {
         model_id: nineRouterModel,
@@ -735,11 +741,13 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
       if (nineRouterKey && nineRouterUrl) {
         const nineRouterBase = nineRouterUrl.replace(/\/+$/, "");
         const nineRouterApiUrl = `${nineRouterBase}/chat/completions`;
-        // Modelo de visao configurado no 9router Vision Adapter para PDFs e imagens.
-        // gemini/gemini-2.5-flash aceita ate 16 imagens por chamada sem batching.
-        const nineRouterModel = route?.provider === "ninerouter" && route.model
-          ? route.model
-          : "gemini/gemini-2.5-flash";
+        // Modelo de visao: prioriza "9router/XXX" do clientModel (score_ai_model),
+        // depois a rota "images" configurada pelo admin, depois o padrao.
+        const clientParsedForImg = extractProviderModel(clientModel);
+        const clientNineModelForImg = clientParsedForImg?.provider === "ninerouter" ? clientParsedForImg.modelId : null;
+        const nineRouterModel = clientNineModelForImg
+          || (route?.provider === "ninerouter" && route.model ? route.model : null)
+          || "gemini/gemini-2.5-flash";
 
         console.log(
           `[analyze-credit-score] 9router: enviando ${validImages.length} imagens em chamada unica via ${nineRouterModel}`
