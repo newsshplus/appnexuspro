@@ -106,17 +106,19 @@ const PROMPT_INSTRUCTIONS_MARKER = "## INSTRUÇÕES DE ANÁLISE";
 // renderiza, entao viram frases corridas aqui.
 function humanizeAnalysis(text: string): string {
   const out: string[] = [];
-  for (const raw of String(text || '').split('\n')) {
+  const emoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu;
+  for (const raw of String(text || '').replace(emoji, '').split('\n')) {
     const line = raw.trim();
-    const isTableLike = line.startsWith('|') || (line.includes('|') && line.split('|').length >= 3);
-    if (!isTableLike) {
-      if (/^[-_*=]{3,}$/.test(line)) continue;
+    if (/^[-_*=|:\s]{3,}$/.test(line)) continue;
+    if (!line.includes('|')) {
       out.push(raw);
       continue;
     }
-    const cells = line.split('|').map((c) => c.trim()).filter(Boolean);
-    if (cells.length === 0 || cells.every((c) => /^:?-{2,}:?$/.test(c))) continue;
-    out.push(cells.join(' — '));
+    const cells = line
+      .split('|')
+      .map((c) => c.trim())
+      .filter((c) => c && !/^:?-{2,}:?$/.test(c));
+    if (cells.length > 0) out.push(cells.join(' — '));
   }
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
@@ -155,6 +157,15 @@ const DEFAULT_CREDIT_PAYMENT_RULES = `Modalidades de pagamento nas vendas (defin
 5. As condições de pagamento por cartão permanecem inalteradas, seguindo as mesmas regras previamente estabelecidas.
 6. Não há desconto na entrada referente ao valor à vista, pois todo o faturamento é realizado a prazo.
 7. As condições à vista permanecem inalteradas, seguindo as mesmas políticas anteriormente estabelecidas.`;
+
+// Anexado sempre ao final do prompt: vale mesmo que o prompt salvo no Admin diga outra coisa.
+const MANDATORY_CREDIT_RULES = `## REGRAS OBRIGATÓRIAS (valem mesmo que as instruções acima digam outra coisa)
+1. Formato: texto corrido para o financeiro. É PROIBIDO usar tabelas, barras verticais, linhas de traços, emojis, semáforos de cor, listas de campos do tipo "Campo: valor" e títulos em caixa alta. Para listar, escreva em frases.
+2. Comece pela decisão em negrito (APROVADO, EM ATENÇÃO ou REPROVADO) e explique o motivo já no primeiro parágrafo, como se estivesse falando com a equipe.
+3. Score: o score do Serasa (ou SPC/Boa Vista) encontrado nos anexos é a referência principal. O score estimado pelo sistema é a segunda opinião: compare os dois, diga se divergem e qual pesou na decisão. Se não houver bureau nos anexos, diga isso com clareza, trate o score do sistema como estimativa de menor confiança e peça o relatório.
+4. Entrada e prazo: sempre analise o percentual e o valor da entrada, o valor que fica a prazo, o número de parcelas e o prazo total pedidos. Diga se a entrada é suficiente para o risco e se o prazo cabe na política comercial.
+5. Se a operação pedida não for permitida pela política (por exemplo valor abaixo do piso para faturamento a prazo, prazo acima do máximo da faixa, entrada ausente ou pessoa física), a decisão NÃO pode ser APROVADO. Diga qual regra foi violada e apresente a contraproposta que a política permite (valor, entrada e prazo), ou REPROVADO se não houver saída.
+6. A política comercial acima É a política da empresa e deve ser aplicada sempre. Nunca escreva que a política não foi fornecida.`;
 
 function buildPaymentPolicyBlock(rules: string): string {
   return `## POLÍTICA COMERCIAL DE PAGAMENTO (regras internas da empresa; prevalecem sobre qualquer sugestão genérica)
@@ -656,7 +667,9 @@ Deno.serve(async (req: Request) => {
     const paymentRules = promptMap.prompt_credit_payment_rules?.trim() || DEFAULT_CREDIT_PAYMENT_RULES;
     const systemPrompt = `${analystPrompt}
 
-${buildPaymentPolicyBlock(paymentRules)}`;
+${buildPaymentPolicyBlock(paymentRules)}
+
+${MANDATORY_CREDIT_RULES}`;
 
     const normalizedDocumentExtracts = Array.isArray(document_extracts)
       ? document_extracts
@@ -665,10 +678,17 @@ ${buildPaymentPolicyBlock(paymentRules)}`;
           .slice(0, 20000)
       : "";
 
+    const amountNum = Number(requested_amount) || 0;
+    const entryPct = Number(entry_percentage) || 0;
+    const entryValue = (amountNum * entryPct) / 100;
+    const financedValue = amountNum - entryValue;
+    const installmentCount = Number(installments) || 1;
+    const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
     const promptText = `## Dados do Solicitante
 - Tipo: ${document_type?.toUpperCase()}
 - Documento: ${document_number}
-- Score ESTIMADO pelo sistema: ${score}/1000 (⚠️ ESTE SCORE É APENAS UMA ESTIMATIVA. Se houver documentos do Serasa/SPC/Boa Vista nos anexos, IGNORE esta estimativa e USE O VALOR DOS DOCUMENTOS como o score oficial para sua análise.)
+- Score ESTIMADO pelo sistema: ${score}/1000. Este é o score secundário. Se houver relatório do Serasa/SPC/Boa Vista nos anexos, o score DO DOCUMENTO é o principal: use-o como referência, compare com esta estimativa e explique qualquer divergência.
 ${document_type === "cnpj" ? `
 - Razão Social: ${result_data?.razao_social || "N/A"}
 - Nome Fantasia: ${result_data?.nome_fantasia || "N/A"}
@@ -681,7 +701,8 @@ ${document_type === "cnpj" ? `
 
 ## Operação Solicitada
 - Valor: R$ ${(requested_amount || 0).toLocaleString("pt-BR")}
-- Entrada: ${entry_percentage || 0}%
+- Entrada: ${entryPct}% (${brl(entryValue)})
+- Valor que fica a prazo: ${brl(financedValue)} em ${installmentCount} parcela(s) de aproximadamente ${brl(financedValue / installmentCount)}
 - Pagamento: ${payment_method || "N/A"}
 - Parcelas: ${installments || 1}x
 - Documentos anexados: ${attachment_count || 0}
@@ -701,6 +722,7 @@ Escreva o seu parecer para a equipe do financeiro, em texto corrido e conversado
 - Baseie-se nos dados reais acima e nos anexos; cite números, datas e fontes. Não invente informação ausente: diga o que faltou e como isso pesa na decisão.
 - Reclamações sobre vendas a crédito para terceiros ou problemas de cobrança pesam de forma especial.
 - Aplique a política comercial de pagamento ao valor solicitado (R$ ${(requested_amount || 0).toLocaleString("pt-BR")}, documento ${document_type?.toUpperCase() || "N/A"}) e explique ao financeiro se a operação pedida (entrada, parcelas, forma de pagamento) está dentro dela e o que fazer.
+- Compare o score do Serasa dos anexos (principal) com o score do sistema (secundário) e comente a entrada e o prazo pedidos frente à política.
 - Seja específico para esta empresa, como quem fala com o time, sem texto genérico.`;
 
     const receivedImageCount = Array.isArray(images) ? images.length : 0;
