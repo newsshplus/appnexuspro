@@ -60,7 +60,7 @@ function getScoreInfo(score: number) {
   return { label: "EXCELENTE", color: "text-accent", bg: "bg-accent/10", border: "border-accent/20" };
 }
 
-function calcCNPJScore(data: any, deepScanData?: any, includeReclameAqui?: boolean): number {
+function scoreCNPJ(data: any, deepScanData?: any, includeReclameAqui?: boolean): { score: number; factors: string[] } {
   // Helper to safely get a string from various formats (object with descricao, or string)
   const getStringValue = (val: any): string => {
     if (!val) return "";
@@ -72,87 +72,94 @@ function calcCNPJScore(data: any, deepScanData?: any, includeReclameAqui?: boole
 
   // Score base neutro
   let score = 500;
-  const maxPossibleBoost = 500; // Pontos extras possíveis além da base
   let currentBoost = 0;
-  
+  const factors: string[] = ["Base neutra do sistema: 500 pontos"];
+  const add = (points: number, label: string) => {
+    currentBoost += points;
+    factors.push(`${label}: ${points > 0 ? "+" : ""}${points} pontos`);
+  };
+
   // 1. Situação Cadastral (Fator Crítico)
   const situacao = getStringValue(data.descricao_situacao_cadastral || data.situacao).toUpperCase();
-  if (situacao === "ATIVA") currentBoost += 150;
-  else if (situacao === "BAIXADA") currentBoost -= 400;
-  else if (situacao !== "") currentBoost -= 200;
+  if (situacao === "ATIVA") add(150, "Situação cadastral ATIVA");
+  else if (situacao === "BAIXADA") add(-400, "Situação cadastral BAIXADA");
+  else if (situacao !== "") add(-200, `Situação cadastral ${situacao}`);
 
   // 2. Tempo de Atividade (Fator de Estabilidade)
   const dataAbertura = data.data_inicio_atividade || data.data_abertura;
   if (dataAbertura) {
     const years = (Date.now() - new Date(dataAbertura).getTime()) / (365.25 * 24 * 60 * 60 * 1000);
-    if (years >= 20) currentBoost += 200;
-    else if (years >= 10) currentBoost += 150;
-    else if (years >= 5) currentBoost += 100;
-    else if (years >= 2) currentBoost += 50;
-    else currentBoost -= 100; 
+    const label = `Tempo de atividade (${years.toFixed(1)} anos, aberta em ${dataAbertura})`;
+    if (years >= 20) add(200, label);
+    else if (years >= 10) add(150, label);
+    else if (years >= 5) add(100, label);
+    else if (years >= 2) add(50, label);
+    else add(-100, label);
   }
 
   // 3. Capital Social
   const capital = parseFloat(data.capital_social || 0);
-  if (capital >= 1000000) currentBoost += 150;
-  else if (capital >= 100000) currentBoost += 80;
-  else if (capital >= 50000) currentBoost += 40;
+  const capitalLabel = `Capital social de R$ ${capital.toLocaleString("pt-BR")}`;
+  if (capital >= 1000000) add(150, capitalLabel);
+  else if (capital >= 100000) add(80, capitalLabel);
+  else if (capital >= 50000) add(40, capitalLabel);
 
   // 4. Módulo Reclame AQUI (Ponderação Dinâmica)
-  // Se existem dados reais do Reclame AQUI, eles influenciam o score (15% de peso no boost)
+  // Se não existe (total_reclamacoes === 0), o módulo é ignorado e não penaliza nem bonifica.
   if (includeReclameAqui && deepScanData?.reclame_aqui && deepScanData.reclame_aqui.total_reclamacoes > 0) {
     const raNota = deepScanData.reclame_aqui.nota || 0;
-    if (raNota >= 8) currentBoost += 100;
-    else if (raNota >= 6) currentBoost += 50;
-    else if (raNota < 4 && deepScanData.reclame_aqui.total_reclamacoes > 5) currentBoost -= 150;
+    const raLabel = `Reclame Aqui (nota ${raNota}, ${deepScanData.reclame_aqui.total_reclamacoes} reclamações)`;
+    if (raNota >= 8) add(100, raLabel);
+    else if (raNota >= 6) add(50, raLabel);
+    else if (raNota < 4 && deepScanData.reclame_aqui.total_reclamacoes > 5) add(-150, raLabel);
   }
-  // Se não existe (total_reclamacoes === 0), o módulo é ignorado e não penaliza nem bonifica, 
-  // mantendo o score focado nos outros 9 fatores.
 
   // 5. Natureza Jurídica
   const natureza = getStringValue(data.natureza_juridica).toUpperCase();
-  if (natureza.includes("S/A") || natureza.includes("ANÔNIMA")) currentBoost += 50;
-  if (natureza.includes("LIMITADA") || natureza.includes("LTDA")) currentBoost += 30;
+  if (natureza.includes("S/A") || natureza.includes("ANÔNIMA")) add(50, `Natureza jurídica ${natureza}`);
+  if (natureza.includes("LIMITADA") || natureza.includes("LTDA")) add(30, `Natureza jurídica ${natureza}`);
 
   // 6. Quadro Societário
   if (data.qsa && Array.isArray(data.qsa)) {
-    if (data.qsa.length > 2) currentBoost += 50;
+    if (data.qsa.length > 2) add(50, `Quadro societário com ${data.qsa.length} sócios`);
   }
 
   // 7. Porte da Empresa
   const porte = getStringValue(data.porte).toUpperCase();
-  if (porte.includes("DEMAIS")) currentBoost += 40;
-  else if (porte.includes("PEQUENO") || porte.includes("EPP")) currentBoost += 20;
-  else if (porte.includes("MICRO") && !porte.includes("INDIVIDUAL")) currentBoost += 0;
-  else if (porte.includes("INDIVIDUAL") || porte.includes("MEI")) currentBoost -= 20;
+  if (porte.includes("DEMAIS")) add(40, `Porte ${porte}`);
+  else if (porte.includes("PEQUENO") || porte.includes("EPP")) add(20, `Porte ${porte}`);
+  else if (porte.includes("INDIVIDUAL") || porte.includes("MEI")) add(-20, `Porte ${porte}`);
 
   // 8. Inscrições Estaduais
   const inscricoes = data.inscricoes_estaduais || data.estabelecimento?.inscricoes_estaduais;
   if (inscricoes && Array.isArray(inscricoes)) {
     const activeIE = inscricoes.filter((ie: any) => ie.ativo === true);
-    if (activeIE.length > 0) currentBoost += 40;
+    if (activeIE.length > 0) add(40, "Inscrição estadual ativa");
   }
 
   // 9. Contato e E-mail
-  if (data.email) currentBoost += 20;
+  if (data.email) add(20, "E-mail de contato cadastrado");
 
   // 10. CNAE — setores de alto risco reduzem o score
   const cnae = String(data.cnae_fiscal || data.cnae_fiscal_principal || data.estabelecimento?.atividade_principal?.id || "");
   const HIGH_RISK_CNAES = ["6492", "6493", "8299", "8230", "9200", "9201", "9209", "6499", "6470", "6612"];
-  if (HIGH_RISK_CNAES.some(prefix => cnae.startsWith(prefix))) currentBoost -= 80;
+  if (HIGH_RISK_CNAES.some(prefix => cnae.startsWith(prefix))) add(-80, `CNAE ${cnae} de setor de alto risco`);
 
-  // 11. QSA com sócios PJ (empresa mais estruturada) → bônus adicional
+  // 11. QSA com sócio administrador
   if (data.qsa && Array.isArray(data.qsa)) {
     const hasPJPartner = data.qsa.some((s: any) => {
       const qual = getStringValue(s.qualificacao_socio || s.qualificacao).toUpperCase();
       return qual.includes("ADMINISTRADOR") || qual.includes("SÓCIO-ADMINISTRADOR");
     });
-    if (hasPJPartner) currentBoost += 20;
+    if (hasPJPartner) add(20, "Sócio-administrador identificado");
   }
 
-  // Final Calculation
   score += currentBoost;
-  return Math.max(0, Math.min(1000, score));
+  return { score: Math.max(0, Math.min(1000, score)), factors };
+}
+
+function calcCNPJScore(data: any, deepScanData?: any, includeReclameAqui?: boolean): number {
+  return scoreCNPJ(data, deepScanData, includeReclameAqui).score;
 }
 
 const MAX_PDF_PAGES_FOR_ANALYSIS = 4;
@@ -1463,6 +1470,8 @@ const ScorePage = () => {
           payment_method: paymentMethod,
           installments: parseInt(installments) || 1,
           attachment_count: uniqueUploadedUrls.length,
+          attachment_names: attachments.map((attachment) => attachment.file.name),
+          score_factors: docType === "cnpj" ? scoreCNPJ(result, deepScanData, includeReclameAqui).factors : undefined,
           images: analysisImages.length > 0 ? analysisImages : undefined,
           document_extracts: documentExtracts.length > 0 ? documentExtracts : undefined,
           model: featureModel || undefined,

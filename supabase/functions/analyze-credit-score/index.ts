@@ -142,7 +142,7 @@ const DEFAULT_CREDIT_ANALYST_PROMPT = `Você é o analista de crédito da empres
 ## Como escrever (muito importante)
 - Texto corrido, em parágrafos curtos, como numa conversa ou num e-mail interno bem escrito.
 - NÃO use tabelas, barras verticais, linhas de traços, listas de marcadores nem blocos de campos do tipo "Campo: valor". Se precisar enumerar, faça isso dentro da frase ("primeiro..., depois..., por fim...").
-- Pode usar no máximo quatro títulos curtos em negrito, cada um sozinho numa linha, para a pessoa se achar no texto. Sugestão: **Decisão**, **O que encontramos**, **Pontos de atenção**, **Condições de pagamento e próximos passos**. Cenários melhor, base e pior entram em prosa, dentro de "Pontos de atenção", em poucas frases.
+- Pode usar no máximo cinco títulos curtos em negrito, cada um sozinho numa linha, para a pessoa se achar no texto. Use estes títulos: **Decisão**, **O que o sistema mostra**, **O que os documentos anexos mostram**, **Riscos e cenários**, **Condições de pagamento e próximos passos**. Cenários melhor, base e pior entram em prosa, dentro de "Pontos de atenção", em poucas frases.
 - Comece pela decisão, na primeira linha, em negrito, por exemplo: **Decisão: REPROVADO**. Em seguida explique o porquê logo no primeiro parágrafo.
 - Português do Brasil, frases curtas, voz ativa. Sem emojis, sem abertura ou fechamento genéricos e sem mencionar que é uma IA.
 - Não repita o mesmo dado em várias partes; cada parágrafo deve acrescentar algo novo.`;
@@ -169,7 +169,8 @@ function buildMandatoryRules(grantor: string): string {
 5. Se a operação pedida não for permitida pela política (por exemplo valor abaixo do piso para faturamento a prazo, prazo acima do máximo da faixa, entrada ausente ou pessoa física), a decisão NÃO pode ser APROVADO. Diga qual regra foi violada e apresente a contraproposta que a política permite (valor, entrada e prazo), ou REPROVADO se não houver saída.
 6. A política comercial acima É a política da empresa e deve ser aplicada sempre. Nunca escreva que a política não foi fornecida.
 7. Falta de documento do cliente não é motivo para REPROVADO nem para nota zero. Nunca invente score, nota, faturamento ou qualquer valor: diga o que não consta e peça o que falta (relatório Serasa, balanço, extratos, contrato social etc.), classificando como EM ATENÇÃO. Reprove apenas por fatos concretos: restrições, score baixo, processos graves ou política violada sem alternativa.
-8. Se o cliente for órgão ou entidade pública (prefeitura, universidade, autarquia, estado), não exija balanço nem DRE e não aplique critérios de empresa privada. Avalie o risco de recebimento: nota de empenho emitida antes da entrega, dotação orçamentária, histórico de atraso de pagamento e necessidade de contrato, e informe as condições de pagamento da política.`;
+8. Se o cliente for órgão ou entidade pública (prefeitura, universidade, autarquia, estado), não exija balanço nem DRE e não aplique critérios de empresa privada. Avalie o risco de recebimento: nota de empenho emitida antes da entrega, dotação orçamentária, histórico de atraso de pagamento e necessidade de contrato, e informe as condições de pagamento da política.
+9. Cobertura obrigatória: sua análise precisa usar os dados do sistema (cadastro, composição do score do sistema, Reclame Aqui, dossiê) E todos os documentos anexos, citando cada arquivo pelo nome e o que ele mostra (valores, datas, saldos, restrições, contradições). Nunca ignore os anexos nem os dados do sistema. Se um anexo estiver ilegível ou não puder ser lido, diga qual.`;
 }
 
 function buildPaymentPolicyBlock(rules: string): string {
@@ -627,6 +628,8 @@ Deno.serve(async (req: Request) => {
       payment_method,
       installments,
       attachment_count,
+      attachment_names,
+      score_factors,
       images, // base64 images array
       document_extracts,
       model: clientModel,
@@ -691,6 +694,18 @@ ${buildMandatoryRules(grantorName)}`;
     const installmentCount = Number(installments) || 1;
     const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
+    const cadastral = (() => {
+      const r: any = result_data || {};
+      const pick: Record<string, unknown> = {};
+      const keys = ['razao_social', 'nome_fantasia', 'cnpj', 'cpf', 'nome', 'descricao_situacao_cadastral', 'data_situacao_cadastral', 'motivo_situacao_cadastral', 'data_inicio_atividade', 'capital_social', 'porte', 'natureza_juridica', 'cnae_fiscal', 'cnae_fiscal_descricao', 'uf', 'municipio', 'bairro', 'opcao_pelo_simples', 'opcao_pelo_mei', 'situacao_especial', 'regime_tributario'];
+      for (const k of keys) { if (r[k] !== undefined && r[k] !== null && r[k] !== '') pick[k] = r[k]; }
+      if (Array.isArray(r.qsa)) pick.socios = r.qsa.slice(0, 12).map((q: any) => ({ nome: q.nome_socio || q.nome, qualificacao: q.qualificacao_socio || q.qualificacao, entrada: q.data_entrada_sociedade }));
+      if (Array.isArray(r.cnaes_secundarios)) pick.cnaes_secundarios = r.cnaes_secundarios.slice(0, 6).map((c: any) => c.descricao || c);
+      return JSON.stringify(pick);
+    })();
+    const factorsText = Array.isArray(score_factors) && score_factors.length ? score_factors.map((x: string) => `- ${x}`).join('\n') : 'Composição não informada pelo sistema.';
+    const namesText = Array.isArray(attachment_names) && attachment_names.length ? attachment_names.map((n: string) => `- ${n}`).join('\n') : 'Nenhum arquivo anexado.';
+
     const promptText = `## Empresa que concede o crédito (NÃO é o analisado)
 - ${grantorName}
 
@@ -707,6 +722,14 @@ ${document_type === "cnpj" ? `
 - Porte: ${result_data?.porte || "N/A"}
 - Natureza Jurídica: ${result_data?.natureza_juridica || "N/A"}
 ` : ""}
+
+## DADOS DO SISTEMA (cadastro e composição do score do sistema)
+- Cadastro: ${cadastral}
+- Como o score do sistema foi composto:
+${factorsText}
+
+## ANEXOS ENVIADOS (cada um deve ser analisado pelo nome)
+${namesText}
 
 ## Operação Solicitada
 - Valor: R$ ${(requested_amount || 0).toLocaleString("pt-BR")}
@@ -731,6 +754,7 @@ Escreva o seu parecer para a equipe do financeiro, em texto corrido e conversado
 - Baseie-se nos dados reais acima e nos anexos; cite números, datas e fontes. Não invente informação ausente: diga o que faltou e como isso pesa na decisão.
 - Reclamações sobre vendas a crédito para terceiros ou problemas de cobrança pesam de forma especial.
 - Aplique a política comercial de pagamento ao valor solicitado (R$ ${(requested_amount || 0).toLocaleString("pt-BR")}, documento ${document_type?.toUpperCase() || "N/A"}) e explique ao financeiro se a operação pedida (entrada, parcelas, forma de pagamento) está dentro dela e o que fazer.
+- Cubra obrigatoriamente, nesta ordem de importância: o que o sistema mostra do cliente (cadastro, composição do score do sistema, Reclame Aqui e dossiê); o que cada documento anexo mostra, citando cada arquivo pelo nome, com números, datas e contradições; o score do Serasa; e a operação pedida frente à política. Não pule nenhum desses blocos; se algo não existir, diga que não existe.
 - Compare o score do Serasa dos anexos (principal) com o score do sistema (secundário) e comente a entrada e o prazo pedidos frente à política.
 - Seja específico para esta empresa, como quem fala com o time, sem texto genérico.`;
 
