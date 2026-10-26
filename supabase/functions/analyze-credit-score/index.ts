@@ -159,13 +159,18 @@ const DEFAULT_CREDIT_PAYMENT_RULES = `Modalidades de pagamento nas vendas (defin
 7. As condições à vista permanecem inalteradas, seguindo as mesmas políticas anteriormente estabelecidas.`;
 
 // Anexado sempre ao final do prompt: vale mesmo que o prompt salvo no Admin diga outra coisa.
-const MANDATORY_CREDIT_RULES = `## REGRAS OBRIGATÓRIAS (valem mesmo que as instruções acima digam outra coisa)
+function buildMandatoryRules(grantor: string): string {
+  return `## REGRAS OBRIGATÓRIAS (valem mesmo que as instruções acima digam outra coisa)
+0. Quem é quem: ${grantor} é a empresa que está CONCEDENDO o crédito (a vendedora/fornecedora). Ela NUNCA é o objeto da análise: não avalie as finanças, a saúde ou o risco de ${grantor}, não a rejeite e não use documentos dela contra o cliente. O que você analisa é o CLIENTE, ou seja, o CNPJ/CPF informado em "Cliente analisado" (quem receberia o prazo). Orçamentos, propostas, pedidos e e-mails emitidos por ${grantor} servem só para entender o que está sendo vendido, o valor e as condições. Editais, pregões e documentos de licitação mostram que o cliente é comprador e qual o objeto; leia-os para entender a operação.
 1. Formato: texto corrido para o financeiro. É PROIBIDO usar tabelas, barras verticais, linhas de traços, emojis, semáforos de cor, listas de campos do tipo "Campo: valor" e títulos em caixa alta. Para listar, escreva em frases.
 2. Comece pela decisão em negrito (APROVADO, EM ATENÇÃO ou REPROVADO) e explique o motivo já no primeiro parágrafo, como se estivesse falando com a equipe.
 3. Score: o score do Serasa (ou SPC/Boa Vista) encontrado nos anexos é a referência principal. O score estimado pelo sistema é a segunda opinião: compare os dois, diga se divergem e qual pesou na decisão. Se não houver bureau nos anexos, diga isso com clareza, trate o score do sistema como estimativa de menor confiança e peça o relatório.
-4. Entrada e prazo: sempre analise o percentual e o valor da entrada, o valor que fica a prazo, o número de parcelas e o prazo total pedidos. Diga se a entrada é suficiente para o risco e se o prazo cabe na política comercial.
+4. Entrada e prazo: sempre analise o percentual e o valor da entrada, o valor que fica a prazo, o número de parcelas e o prazo total pedidos. Diga se a entrada é suficiente para o risco do cliente e se o prazo cabe na política comercial.
 5. Se a operação pedida não for permitida pela política (por exemplo valor abaixo do piso para faturamento a prazo, prazo acima do máximo da faixa, entrada ausente ou pessoa física), a decisão NÃO pode ser APROVADO. Diga qual regra foi violada e apresente a contraproposta que a política permite (valor, entrada e prazo), ou REPROVADO se não houver saída.
-6. A política comercial acima É a política da empresa e deve ser aplicada sempre. Nunca escreva que a política não foi fornecida.`;
+6. A política comercial acima É a política da empresa e deve ser aplicada sempre. Nunca escreva que a política não foi fornecida.
+7. Falta de documento do cliente não é motivo para REPROVADO nem para nota zero. Nunca invente score, nota, faturamento ou qualquer valor: diga o que não consta e peça o que falta (relatório Serasa, balanço, extratos, contrato social etc.), classificando como EM ATENÇÃO. Reprove apenas por fatos concretos: restrições, score baixo, processos graves ou política violada sem alternativa.
+8. Se o cliente for órgão ou entidade pública (prefeitura, universidade, autarquia, estado), não exija balanço nem DRE e não aplique critérios de empresa privada. Avalie o risco de recebimento: nota de empenho emitida antes da entrega, dotação orçamentária, histórico de atraso de pagamento e necessidade de contrato, e informe as condições de pagamento da política.`;
+}
 
 function buildPaymentPolicyBlock(rules: string): string {
   return `## POLÍTICA COMERCIAL DE PAGAMENTO (regras internas da empresa; prevalecem sobre qualquer sugestão genérica)
@@ -658,18 +663,19 @@ Deno.serve(async (req: Request) => {
     const { data: promptRows, error: promptError } = await supabase
       .from("system_settings")
       .select("key, value")
-      .in("key", ["prompt_credit_analysis", "prompt_credit_payment_rules"]);
+      .in("key", ["prompt_credit_analysis", "prompt_credit_payment_rules", "credit_grantor_name"]);
     if (promptError) console.warn("Failed to fetch credit analysis prompts:", promptError.message);
     const promptMap: Record<string, string> = {};
     (promptRows || []).forEach((r: any) => { promptMap[r.key] = r.value; });
 
     const analystPrompt = promptMap.prompt_credit_analysis?.trim() || DEFAULT_CREDIT_ANALYST_PROMPT;
     const paymentRules = promptMap.prompt_credit_payment_rules?.trim() || DEFAULT_CREDIT_PAYMENT_RULES;
+    const grantorName = promptMap.credit_grantor_name?.trim() || "HF Multiferramentas";
     const systemPrompt = `${analystPrompt}
 
 ${buildPaymentPolicyBlock(paymentRules)}
 
-${MANDATORY_CREDIT_RULES}`;
+${buildMandatoryRules(grantorName)}`;
 
     const normalizedDocumentExtracts = Array.isArray(document_extracts)
       ? document_extracts
@@ -685,7 +691,10 @@ ${MANDATORY_CREDIT_RULES}`;
     const installmentCount = Number(installments) || 1;
     const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-    const promptText = `## Dados do Solicitante
+    const promptText = `## Empresa que concede o crédito (NÃO é o analisado)
+- ${grantorName}
+
+## Cliente analisado (quem receberia o crédito)
 - Tipo: ${document_type?.toUpperCase()}
 - Documento: ${document_number}
 - Score ESTIMADO pelo sistema: ${score}/1000. Este é o score secundário. Se houver relatório do Serasa/SPC/Boa Vista nos anexos, o score DO DOCUMENTO é o principal: use-o como referência, compare com esta estimativa e explique qualquer divergência.

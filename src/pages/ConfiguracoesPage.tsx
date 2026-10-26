@@ -75,6 +75,7 @@ const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
     promptSellerAnalysis: "",
     promptCreditAnalysis: "",
     promptCreditPaymentRules: DEFAULT_CREDIT_PAYMENT_RULES,
+    creditGrantorName: "HF Multiferramentas",
     promptFiscalSim: "",
     promptNcmAnalysis: "",
     aiModel: "groq/openai/gpt-oss-120b",
@@ -107,6 +108,7 @@ const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
           if (item.key === "prompt_seller_analysis") s.promptSellerAnalysis = item.value;
           if (item.key === "prompt_credit_analysis") s.promptCreditAnalysis = item.value;
           if (item.key === "prompt_credit_payment_rules" && item.value?.trim()) s.promptCreditPaymentRules = item.value;
+          if (item.key === "credit_grantor_name" && item.value?.trim()) s.creditGrantorName = item.value;
           if (item.key === "prompt_fiscal_sim") s.promptFiscalSim = item.value;
           if (item.key === "prompt_ncm_analysis") s.promptNcmAnalysis = item.value;
           if (item.key === "enable_ai_insights") s.enableAiInsights = item.value === "true";
@@ -139,6 +141,7 @@ const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
         { key: "prompt_seller_analysis", value: settings.promptSellerAnalysis },
         { key: "prompt_credit_analysis", value: settings.promptCreditAnalysis },
         { key: "prompt_credit_payment_rules", value: settings.promptCreditPaymentRules },
+        { key: "credit_grantor_name", value: settings.creditGrantorName },
         { key: "prompt_fiscal_sim", value: settings.promptFiscalSim },
         { key: "prompt_ncm_analysis", value: settings.promptNcmAnalysis },
         { key: "enable_ai_insights", value: settings.enableAiInsights.toString() },
@@ -647,6 +650,17 @@ const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
                           </div>
                         </div>
                         <div className="grid grid-cols-1 gap-2 pt-4 border-t border-border">
+                          <div className="max-w-md mb-3">
+                            <label className="text-xs font-mono text-muted-foreground mb-1.5 block uppercase">Score de Crédito: empresa que concede o crédito</label>
+                            <input
+                              type="text"
+                              value={settings.creditGrantorName}
+                              onChange={(e) => setSettings({ ...settings, creditGrantorName: e.target.value })}
+                              placeholder="Ex: HF Multiferramentas"
+                              className="w-full px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                            />
+                            <p className="text-[10px] text-muted-foreground mt-1">A IA nunca avalia esta empresa: ela analisa apenas o cliente que vai receber o prazo.</p>
+                          </div>
                           <div>
                             <div className="flex items-center justify-between mb-1.5">
                               <label className="text-xs font-mono text-muted-foreground block uppercase">Score de Crédito: Regras de Pagamento (política comercial)</label>
