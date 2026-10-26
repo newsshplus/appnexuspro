@@ -29,6 +29,17 @@ import AiProvidersManager from "@/components/AiProvidersManager";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
+// Mantido igual ao padrão da Edge Function analyze-credit-score.
+const DEFAULT_CREDIT_PAYMENT_RULES = `Modalidades de pagamento nas vendas (definidas em reunião com a diretoria):
+
+1. Faturamento para pessoa física não está mais disponível na empresa.
+2. Faturamento para CNPJ: somente valores acima de R$ 5.000,00, com prazo de pagamento de 30/60 dias e entrada inicial obrigatória.
+3. Faturamento para CNPJ com valores entre R$ 5.001,00 e R$ 20.000,00: prazo de pagamento de 30/60/90 dias, também com entrada.
+4. Faturamento para CNPJ com valores acima de R$ 10.001,00: prazo avaliado caso a caso, podendo ser 30/60/90/120 dias, com entrada.
+5. As condições de pagamento por cartão permanecem inalteradas, seguindo as mesmas regras previamente estabelecidas.
+6. Não há desconto na entrada referente ao valor à vista, pois todo o faturamento é realizado a prazo.
+7. As condições à vista permanecem inalteradas, seguindo as mesmas políticas anteriormente estabelecidas.`;
+
 const ConfiguracoesPage = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -63,6 +74,7 @@ const ConfiguracoesPage = () => {
     promptViralHooks: "",
     promptSellerAnalysis: "",
     promptCreditAnalysis: "",
+    promptCreditPaymentRules: DEFAULT_CREDIT_PAYMENT_RULES,
     promptFiscalSim: "",
     promptNcmAnalysis: "",
     aiModel: "groq/openai/gpt-oss-120b",
@@ -94,6 +106,7 @@ const ConfiguracoesPage = () => {
           if (item.key === "prompt_viral_hooks") s.promptViralHooks = item.value;
           if (item.key === "prompt_seller_analysis") s.promptSellerAnalysis = item.value;
           if (item.key === "prompt_credit_analysis") s.promptCreditAnalysis = item.value;
+          if (item.key === "prompt_credit_payment_rules" && item.value?.trim()) s.promptCreditPaymentRules = item.value;
           if (item.key === "prompt_fiscal_sim") s.promptFiscalSim = item.value;
           if (item.key === "prompt_ncm_analysis") s.promptNcmAnalysis = item.value;
           if (item.key === "enable_ai_insights") s.enableAiInsights = item.value === "true";
@@ -125,6 +138,7 @@ const ConfiguracoesPage = () => {
         { key: "prompt_viral_hooks", value: settings.promptViralHooks },
         { key: "prompt_seller_analysis", value: settings.promptSellerAnalysis },
         { key: "prompt_credit_analysis", value: settings.promptCreditAnalysis },
+        { key: "prompt_credit_payment_rules", value: settings.promptCreditPaymentRules },
         { key: "prompt_fiscal_sim", value: settings.promptFiscalSim },
         { key: "prompt_ncm_analysis", value: settings.promptNcmAnalysis },
         { key: "enable_ai_insights", value: settings.enableAiInsights.toString() },
@@ -618,7 +632,7 @@ const ConfiguracoesPage = () => {
                             <textarea 
                               value={settings.promptCreditAnalysis}
                               onChange={(e) => setSettings({ ...settings, promptCreditAnalysis: e.target.value })}
-                              placeholder="Personalize a lógica do Analista de Risco de Crédito..."
+                              placeholder="Vazio = usa o prompt padrão do analista (parecer analítico com matriz de risco, cenários e recomendação). Preencha só para substituir."
                               className="w-full h-40 px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-mono"
                             />
                           </div>
@@ -630,6 +644,29 @@ const ConfiguracoesPage = () => {
                               placeholder="Personalize a lógica do Especialista Tributário..."
                               className="w-full h-40 px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-mono"
                             />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 gap-2 pt-4 border-t border-border">
+                          <div>
+                            <div className="flex items-center justify-between mb-1.5">
+                              <label className="text-xs font-mono text-muted-foreground block uppercase">Score de Crédito: Regras de Pagamento (política comercial)</label>
+                              <button
+                                type="button"
+                                onClick={() => setSettings({ ...settings, promptCreditPaymentRules: DEFAULT_CREDIT_PAYMENT_RULES })}
+                                className="text-[10px] font-mono uppercase text-primary hover:underline"
+                              >
+                                Restaurar padrão
+                              </button>
+                            </div>
+                            <textarea
+                              value={settings.promptCreditPaymentRules}
+                              onChange={(e) => setSettings({ ...settings, promptCreditPaymentRules: e.target.value })}
+                              placeholder="Regras de prazo, entrada e faturamento que a IA deve aplicar ao avaliar o crédito..."
+                              className="w-full h-56 px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-mono"
+                            />
+                            <p className="text-[10px] text-muted-foreground mt-1">
+                              Estas regras são enviadas junto com o prompt de análise de crédito, e o parecer da IA informa em qual regra a operação se enquadra. Edite livremente e clique em Salvar.
+                            </p>
                           </div>
                         </div>
                         <div className="grid grid-cols-1 gap-6 pt-4 border-t border-border">

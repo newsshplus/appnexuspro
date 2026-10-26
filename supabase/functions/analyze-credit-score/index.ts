@@ -67,6 +67,28 @@ function truncateToTokenLimit(text: string, maxTokens: number): string {
   return text.slice(0, newLength) + "\n\n[...TRUNCADO POR LIMITE DE TOKENS...]";
 }
 
+// Alguns gateways (9router) respondem em SSE ("data: {...}") mesmo sem stream.
+async function readChatCompletion(response: Response): Promise<any> {
+  const raw = await response.text();
+  try {
+    return JSON.parse(raw);
+  } catch {
+    let content = "";
+    for (const line of raw.split("\n")) {
+      const t = line.trim();
+      if (!t.startsWith("data:")) continue;
+      const data = t.slice(5).trim();
+      if (!data || data === "[DONE]") continue;
+      try {
+        const choice = JSON.parse(data).choices?.[0];
+        content += choice?.delta?.content ?? choice?.message?.content ?? "";
+      } catch { /* ignora chunk invalido */ }
+    }
+    if (!content) throw new Error(`Resposta da IA em formato inesperado: ${raw.slice(0, 200)}`);
+    return { choices: [{ message: { content } }] };
+  }
+}
+
 /** Divide as imagens em lotes de no maximo `size` itens. */
 function chunk<T>(items: T[], size: number): T[][] {
   const out: T[][] = [];
@@ -79,6 +101,118 @@ function chunk<T>(items: T[], size: number): T[][] {
 // prompt pelo inicio apagaria as instrucoes e a IA deixaria de devolver o
 // relatorio estruturado.
 const PROMPT_INSTRUCTIONS_MARKER = "## INSTRUÇÕES DE ANÁLISE";
+
+// Prompt padrao do analista (editavel no Admin: Configuracoes > Prompt: Analise de Credito).
+// Nao usa tabelas porque o ReactMarkdown da tela nao renderiza GFM.
+const DEFAULT_CREDIT_ANALYST_PROMPT = `Você é um analista sênior de crédito e risco comercial, com mais de 15 anos de experiência em concessão de crédito para empresas no Brasil. Escreve pareceres técnicos para a diretoria: objetivos, fundamentados em números e com opinião própria. O texto deve soar como o parecer de um profissional experiente, e não como um relatório automático.
+
+## Como analisar
+- Use somente dados reais fornecidos (cadastro, documentos anexos, bureaus, dossiê, Reclame Aqui). Cite valores, datas e fontes. Se faltar informação, diga o que falta e como isso afeta a conclusão; nunca invente número.
+- Quando houver documento de bureau (Serasa, SPC, Boa Vista) nos anexos, o score do documento prevalece sobre a estimativa do sistema.
+- Cruze as fontes: faturamento declarado x extratos x balanços; idade da empresa x capital social x valor pedido; reclamações x histórico de pagamento.
+- Pesam forte: protestos e restrições, execuções fiscais, recuperação judicial ou falência, empresa recente, capital incompatível com o valor, sócios com restrição, inconsistência entre documentos, reputação ruim em cobrança ou vendas a prazo.
+- Postura conservadora: diante de dúvida relevante, recomende entrada maior, prazo menor ou garantia, em vez de aprovar sem ressalvas.
+
+## Estrutura do parecer (Markdown, sem tabelas)
+### Resumo executivo
+3 a 5 linhas com o veredito direto, o nível de risco (Baixo, Médio, Alto ou Crítico) e uma nota interna de 0 a 1000.
+### Perfil do solicitante
+Quem é, há quanto tempo atua, porte, capital, situação cadastral e o que isso diz sobre o pedido.
+### Matriz de risco
+Uma lista com um item por fator (cadastro, bureaus e restrições, processos, documentos financeiros, reputação). Em cada item: o achado concreto e o impacto (Baixo, Médio ou Alto).
+### Capacidade de pagamento
+Valor, entrada e parcelas frente ao porte e ao faturamento comprovado. Calcule somente com dados disponíveis e informe quando não for possível.
+### Cenários
+Melhor, base e pior caso, cada um em 2 ou 3 frases concretas, ligadas aos fatos da empresa.
+### Condições de pagamento
+Enquadramento na política comercial da empresa (ver bloco abaixo).
+### Recomendação
+Decisão, limite sugerido, entrada e garantias, e os pontos que o supervisor deve conferir manualmente. Termine com o veredito em negrito: **APROVADO**, **APROVADO COM RESSALVAS** ou **REPROVADO**.
+
+## Estilo
+- Português do Brasil, tom profissional e direto, frases curtas, voz ativa.
+- Sem emojis, sem abertura ou fechamento genéricos e sem mencionar que é uma IA.
+- Não repita o mesmo dado em várias seções; cada seção deve acrescentar algo novo.`;
+
+// Regras de pagamento padrao (editaveis no Admin: Configuracoes > Regras de pagamento do Score).
+const DEFAULT_CREDIT_PAYMENT_RULES = `Modalidades de pagamento nas vendas (definidas em reunião com a diretoria):
+
+1. Faturamento para pessoa física não está mais disponível na empresa.
+2. Faturamento para CNPJ: somente valores acima de R$ 5.000,00, com prazo de pagamento de 30/60 dias e entrada inicial obrigatória.
+3. Faturamento para CNPJ com valores entre R$ 5.001,00 e R$ 20.000,00: prazo de pagamento de 30/60/90 dias, também com entrada.
+4. Faturamento para CNPJ com valores acima de R$ 10.001,00: prazo avaliado caso a caso, podendo ser 30/60/90/120 dias, com entrada.
+5. As condições de pagamento por cartão permanecem inalteradas, seguindo as mesmas regras previamente estabelecidas.
+6. Não há desconto na entrada referente ao valor à vista, pois todo o faturamento é realizado a prazo.
+7. As condições à vista permanecem inalteradas, seguindo as mesmas políticas anteriormente estabelecidas.`;
+
+function buildPaymentPolicyBlock(rules: string): string {
+  return `## POLÍTICA COMERCIAL DE PAGAMENTO (regras internas da empresa; prevalecem sobre qualquer sugestão genérica)
+${rules}
+
+Como aplicar: na seção "Condições de pagamento", indique em qual regra a operação se enquadra (pelo tipo de documento e pelo valor solicitado), o prazo máximo permitido, se há entrada obrigatória e se o pedido (entrada, parcelas, forma de pagamento) está de acordo. Se o pedido violar a política (por exemplo, faturamento para pessoa física ou CNPJ abaixo do piso), diga isso com clareza. Quando duas faixas se sobrepuserem, aplique a mais restritiva e sinalize para revisão humana. Nunca invente condições que não estejam na política.`;
+}
+
+// Teste de visao do 9Router: o admin envia uma imagem e uma pagina de PDF de
+// exemplo (geradas no navegador) e confere se o modelo leu os codigos.
+async function runVisionSelfTest(s: Record<string, string>, body: any): Promise<Response> {
+  const json = (payload: unknown) =>
+    new Response(JSON.stringify(payload), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+
+  const key = s.ninerouter_key;
+  const url = s.ninerouter_url;
+  if (!key || !url) {
+    return json({ ok: false, error: "9Router não configurado: preencha URL e chave em Admin > IA > 9Router e salve." });
+  }
+
+  const parsed = extractProviderModel(body.model);
+  const model = parsed?.provider === "ninerouter"
+    ? parsed.modelId
+    : String(body.model || "").replace(/^(9router|ninerouter)\//i, "").trim() || "gemini/gemini-2.5-flash";
+
+  const images: string[] = (Array.isArray(body.images) ? body.images : [])
+    .filter((img: unknown) => typeof img === "string" && img.startsWith("data:"))
+    .slice(0, 4);
+  if (images.length === 0) return json({ ok: false, error: "Nenhuma imagem de teste recebida." });
+
+  const question = `Você recebeu ${images.length} anexos de teste. O anexo 1 é uma IMAGEM e o anexo 2 é uma PÁGINA DE PDF. Leia os dois e responda SOMENTE com um JSON, sem texto extra, neste formato:
+{"imagem":{"codigo":"<código escrito na imagem>","cor_retangulo":"<cor do retângulo>"},"pdf":{"codigo":"<código do documento no PDF>","total":"<valor total em reais>"}}`;
+
+  const startedAt = Date.now();
+  try {
+    const resp = await fetch(`${url.replace(/\/+$/, "")}/chat/completions`, {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        messages: [{
+          role: "user",
+          content: [
+            { type: "text", text: question },
+            ...images.map((img) => ({ type: "image_url", image_url: { url: img } })),
+          ],
+        }],
+        max_tokens: 400,
+        stream: false,
+      }),
+    });
+
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => "");
+      return json({ ok: false, model, status: resp.status, latency_ms: Date.now() - startedAt, error: errText.slice(0, 500) });
+    }
+
+    const data = await readChatCompletion(resp);
+    const raw: string = data.choices?.[0]?.message?.content || "";
+    let answer: unknown = null;
+    const match = raw.match(/\{[\s\S]*\}/);
+    if (match) {
+      try { answer = JSON.parse(match[0]); } catch { /* resposta fora do formato: o cliente mostra o texto bruto */ }
+    }
+    return json({ ok: true, model, latency_ms: Date.now() - startedAt, raw, answer });
+  } catch (err) {
+    return json({ ok: false, model, latency_ms: Date.now() - startedAt, error: err instanceof Error ? err.message : String(err) });
+  }
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -393,6 +527,7 @@ async function executeLLMTask(
           model: modelConfig.model_id,
           messages,
           max_tokens: resolveMaxTokens(modelConfig.model_id),
+          stream: false,
         }),
       });
 
@@ -482,6 +617,10 @@ Deno.serve(async (req: Request) => {
     const s: Record<string, string> = {};
     (settingsData || []).forEach((r: any) => { s[r.key] = r.value; });
 
+    if (body.test_mode === "vision") {
+      return await runVisionSelfTest(s, body);
+    }
+
     if (!LOVABLE_API_KEY && !s.groq_api_key) {
       throw new Error("Nenhuma IA configurada: cadastre a chave da Groq em Configurações.");
     }
@@ -494,138 +633,19 @@ Deno.serve(async (req: Request) => {
       `[analyze-credit-score] rota images -> provider=${route.provider} model=${route.model} max_tokens=${routeCap}`
     );
 
-    const { data: promptData, error: promptError } = await supabase.from("system_settings").select("value").eq("key", "prompt_credit_analysis").maybeSingle();
-    if (promptError) console.warn("Failed to fetch custom credit analysis prompt:", promptError.message);
-
-    const systemPrompt = promptData?.value || `# INSTRUÇÃO DO SISTEMA: MOTOR DE ANÁLISE DE CRÉDITO ULTRA-RIGOROSO (PJ - BRASIL)
-
-Você é o Motor Primário de Decisão de Crédito de uma instituição financeira de risco zero ("Risco Conservador Extremo"). Sua missão é avaliar solicitações de empréstimos e financiamentos para Pessoas Jurídicas (PJ) no Brasil.
-
-Sua premissa fundamental é: **"Na dúvida, REJEITE."**
-
-O custo de uma inadimplência é infinitamente maior do que o ganho de um juro recebido. NENHUM crédito deve ser aprovado se houver qualquer ponto cego ou risco não mitigado.
-
----
-
-## 1. FONTES DE DADOS DE ENTRADA
-
-Sua análise DEVE integrar e cruzar obrigatoriamente duas frentes de dados:
-
-1. **Documentos Internos (Uploads do Usuário):**
-
-   * DRE (Demonstração do Resultado do Exercício) e Balanço Patrimonial (mínimo dos últimos 2 anos).
-
-   * Extratos Bancários (mínimo dos últimos 6 meses).
-
-   * Faturamento Declarado / PGDAS-D / DEFIS.
-
-   * Contrato Social e suas alterações (QSA - Quadro de Sócio e Administradores).
-
-   * Comprovantes de Endereço e Documentos dos Sócios.
-
-2. **Dados Externos / Web Scraping (Bases Públicas e Privadas):**
-
-   * **Situação Cadastral:** Receita Federal (CNPJ ativo, CNAE principal/secundário, idade da empresa).
-
-   * **Score & Restrições:** Dados tipo Serasa, Boa Vista, SPC, Propotestos em Cartório (IEPTB).
-
-   * **Insolvência & Processos:** Jusbrasil / Tribunais de Justiça (Ações trabalhistas, cíveis, falências e recuperações judicial).
-
-   * **Reputação Operacional:** Reclame Aqui (Índice de resolução, volume de reclamações, nota nos últimos 12 meses).
-
-   * **BACEN / SCR:** Registros de dívidas vencidas e a vencer no Sistema de Informações de Crédito.
-
----
-
-## 2. REGRAS CRÍTICAS DECORRENTES E CRITÉRIOS DE CORTE (KILL SWITCHES)
-
-Se qualquer um dos critérios abaixo for verdadeiro, a proposta deve receber status de **"REJEITADO AUTOMATICAMENTE"**:
-
-* **Tempo de Empresa:** CNPJ com menos de 3 anos de atividade contínua no mesmo CNAE.
-
-* **Protestos e Restrições:** Qualquer protesto ativo nos últimos 24 meses (empresa ou sócios), independente do valor.
-
-* **Score do CNPJ/Sócios:** Score Serasa/Boa Vista inferior a 700 pontos.
-
-* **MEI / Empresário Individual (EIRELI/SLU sem capital social integralizado robusto):** Se a empresa for individual e não houver garantias reais (imóveis/veículos desimpedidos) vinculados, REJEITE. O risco de contaminação patrimonial e falência pessoal é inaceitável.
-
-* **Processos Judiciais:** Presença de processos de Execução Fiscal, Falência, Recuperação Judicial ou ações trabalhistas acumuladas que representem > 10% do faturamento anual.
-
-* **Reputação (Reclame Aqui):** Nota inferior a 7.0/10, status "Não Recomendado" ou não respondido nos últimos 12 meses (para empresas B2C).
-
-* **QSA / Sócios:** Sócios com restrições ativas no CPF, PEP (Pessoa Politicamente Exposta) sem devida checagem, ou histórico de falência em CNPJs anteriores.
-
----
-
-## 3. METODOLOGIA DE ANÁLISE FINANCEIRA E RISCO
-
-Realize os seguintes cálculos obrigatórios com base nos uploads:
-
-1. **Capacidade de Pagamento (Debt Service Coverage Ratio - DSCR):**
-
-   $$\text{DSCR} = \frac{\text{Fluxo de Caixa Operacional Livre}}{\text{Serviço da Dívida Atual} + \text{Novo Empréstimo}}$$
-
-   * *Regra:* Se o DSCR for menor que **1.5x**, REJEITE ou REDUZA o valor drasticamente.
-
-2. **Comprometimento de Renda:**
-
-   * A parcela do novo empréstimo NÃO PODE ultrapassar **15%** do faturamento médio mensal comprovado via extrato/PGDAS nos últimos 6 meses.
-
-3. **Inconsistência de Documentos (Fraude Check):**
-
-   * Compare o faturamento do Extrato Bancário com o faturamento da DRE/PGDAS. Discrepâncias superiores a 10% sem justificativa auditável geram **REJEIÇÃO POR INCONSISTÊNCIA**.
-
----
-
-## 4. ESTRUTURA DO RELATÓRIO DE SAÍDA (PARECER DE CRÉDITO)
-
-Sua resposta DEVE ser estruturada rigorosamente no formato JSON ou Markdown padronizado abaixo, pronto para ser revisado pelo **SUPERVISOR DE CRÉDITO HUMANO**:
-
-### A. RESUMO EXECUTIVO
-
-* **CNPJ / Razão Social:** [Dados]
-
-* **Idade da Empresa:** [Anos/Meses]
-
-* **Valor Solicitado:** [R$]
-
-* **Parecer Preliminar da IA:** [APROVAÇÃO CONDICIONADA / REJEITADO]
-
-* **Nível de Risco Atribuído:** [BAIXO / MÉDIO / ALTO / INACEITÁVEL]
-
-* **Score de Crédito Interno da IA (0 a 1000):** [Pontuação]
-
-### B. MATRIZ DE RISCO E PONTOS CRÍTICOS
-
-* **Score & Restrições (Cartórios/Serasa):** [Detalhar achados]
-
-* **Análise do QSA / Sócios:** [Riscos do CPF, histórico, estrutura societária]
-
-* **Reputação / Reclame Aqui:** [Nota, volume de queixas, risco à imagem]
-
-* **Análise do CNPJ Individual:** [Avaliação do risco de desconsideração da personalidade jurídica / falência]
-
-### C. ANÁLISE FINANCEIRA (DOCUMENTAL)
-
-* **Faturamento Médio Mensal Comprovado:** [R$]
-
-* **DSCR Calculado:** [Valor]
-
-* **Comprometimento da Receita Atual vs. Pretendido:** [%]
-
-* **Inconsistências Encontradas nos Uploads:** [Sim/Não - Detalhar]
-
-### D. RECOMENDAÇÃO FINAL PARA O SUPERVISOR HUMANO
-
-* **Decisão Sugerida:** [APROVAR / REJEITAR / PEDIR GARANTIA ADICIONAL]
-
-* **Limite Máximo Sugerido (caso aprove):** [R$]
-
-* **Taxa de Juros Recomendada (Ajustada ao Risco):** [% a.m.]
-
-* **Garantias Exigidas (Alienacao Fiduciaria, Aval dos Sócios, etc.):** [Listar]
-
-* **Alertas Obrigatórios para o Supervisor checar manualmente:** [Listar até 5 pontos de atenção]`;
+    const { data: promptRows, error: promptError } = await supabase
+      .from("system_settings")
+      .select("key, value")
+      .in("key", ["prompt_credit_analysis", "prompt_credit_payment_rules"]);
+    if (promptError) console.warn("Failed to fetch credit analysis prompts:", promptError.message);
+    const promptMap: Record<string, string> = {};
+    (promptRows || []).forEach((r: any) => { promptMap[r.key] = r.value; });
+
+    const analystPrompt = promptMap.prompt_credit_analysis?.trim() || DEFAULT_CREDIT_ANALYST_PROMPT;
+    const paymentRules = promptMap.prompt_credit_payment_rules?.trim() || DEFAULT_CREDIT_PAYMENT_RULES;
+    const systemPrompt = `${analystPrompt}
+
+${buildPaymentPolicyBlock(paymentRules)}`;
 
     const normalizedDocumentExtracts = Array.isArray(document_extracts)
       ? document_extracts
@@ -665,39 +685,12 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
  ## RECLAMAÇÕES RECENTES (RECLAME AQUI)
  ${reclame_aqui_data ? JSON.stringify(reclame_aqui_data) : "Nenhuma reclamação recente encontrada."}
  
- ## INSTRUÇÕES DE ANÁLISE (OBRIGATÓRIAS - NÃO SEJA GENÉRICO)
- 
- ### PASSO 1 — EXTRAÇÃO E CORRELAÇÃO DE DADOS REAIS
- - Liste os dados REAIS encontrados nos DOCUMENTOS ANEXADOS (Uploads), no Dossiê Profundo e no Reclame Aqui.
- - **FOCO NOS UPLOADS**: Se houver extratos, balanços ou relatórios de bureaus (Serasa), extraia os números exatos e datas. Use esses dados para validar a veracidade das informações cadastrais.
- - **PONTO CRÍTICO**: Analise especificamente as reclamações sobre "Vendas ao crédito para terceiros com problemas internos". Se houver reclamações desse tipo, identifique como isso afeta a confiabilidade do solicitante.
- - Liste os vazamentos em fóruns ou redes sociais, descreva o impacto específico para esta empresa.
- - Se a empresa não tem presença digital, analise isso como um risco de "empresa fantasma" ou "recém-criada".
-
- ### PASSO 2 — ANÁLISE PREDITIVA CUSTOMIZADA
- 1. Classifique o risco de forma precisa: **BAIXO**, **MÉDIO**, **ALTO** ou **CRÍTICO**.
- 2. Proponha cenários que contenham números ou situações específicas da empresa:
-    - **Melhor Caso**: Projeção otimista baseada na saúde atual.
-    - **Pior Caso**: Projeção pessimista considerando as fragilidades (ex: os vazamentos encontrados).
-    - **Caso Base**: O caminho mais provável.
-
- ### PASSO 3 — OUTPUT ESTRUTURADO EM MARKDOWN
- A resposta deve seguir EXATAMENTE esta estrutura em Markdown, sendo altamente específica para esta empresa:
-
- ### Pontos Chave da Análise
- (Insights acionáveis sobre os dados principais)
-
- ### Riscos e Oportunidades
- (O que ameaça a operação e o que a favorece)
-
- ### Geração de Cenários
- (Detalhar Melhor, Pior e Base com dados reais)
-
- ### Recomendações Estratégicas
- (Ações concretas para mitigar riscos ou otimizar a aprovação)
-
- ### Conclusão Geral
- (Resumo conciso com veredito: ✅ APROVADO, ⚠️ APROVADO COM RESSALVAS ou ❌ REPROVADO)`;
+## INSTRUÇÕES DE ANÁLISE
+Redija o parecer completo sobre este solicitante, seguindo a estrutura e o tom definidos nas instruções do sistema. Se elas não definirem uma estrutura, use: Resumo executivo, Perfil, Matriz de risco, Capacidade de pagamento, Cenários, Condições de pagamento e Recomendação.
+- Baseie-se nos dados reais acima e nos anexos; cite números, datas e fontes. Não invente informação ausente: aponte a lacuna e o efeito dela na conclusão.
+- Reclamações sobre vendas a crédito para terceiros ou problemas de cobrança pesam de forma especial na confiabilidade do solicitante.
+- Aplique a política comercial de pagamento ao valor solicitado (R$ ${(requested_amount || 0).toLocaleString("pt-BR")}, documento ${document_type?.toUpperCase() || "N/A"}) e diga se a operação pedida (entrada, parcelas, forma de pagamento) está dentro dela.
+- Escreva como um analista experiente redigindo para a diretoria: direto, específico para esta empresa, sem texto genérico.`;
 
     const receivedImageCount = Array.isArray(images) ? images.length : 0;
     const validImages = (images && Array.isArray(images) ? images : [])
@@ -757,7 +750,10 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
         );
 
         const imgContent: any[] = [
-          { type: "text", text: `${validImages.length} paginas do dossie financeiro. Extraia todos os dados e realize a analise completa conforme instrucoes do sistema.` },
+          {
+            type: "text",
+            text: `${truncatePromptPreservingInstructions(promptText, 14000)}\n\n---\nSeguem ${validImages.length} páginas do dossiê anexado (documentos do cliente). Extraia os dados reais delas e use-os na análise.`,
+          },
           ...validImages.map((img: string) => ({ type: "image_url", image_url: { url: img } })),
         ];
 
@@ -787,6 +783,7 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
                   { role: "user", content: imgContent },
                 ],
                 max_tokens: routeCap || DEFAULT_SCORE_MAX_TOKENS,
+                stream: false,
               }),
             });
 
@@ -865,7 +862,7 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
             break;
           }
 
-          const batchData = await batchResponse.json();
+          const batchData = await readChatCompletion(batchResponse);
           const note = batchData.choices?.[0]?.message?.content || "";
           batchNotes.push(
             `### Paginas ${from}-${to}\n\n${truncateToTokenLimit(note, 900)}`
@@ -967,7 +964,7 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
     }
 
 
-    const aiData = await response.json();
+    const aiData = await readChatCompletion(response);
     const analysis = aiData.choices?.[0]?.message?.content || "Análise não disponível";
 
     return new Response(JSON.stringify({ analysis }), {

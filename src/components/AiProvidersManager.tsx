@@ -56,6 +56,103 @@ export default function AiProvidersManager() {
     setNewNineModel("");
   };
 
+  // --- Teste de leitura de anexos (imagem + PDF) no 9Router ---
+  type VisionCheck = { label: string; expected: string; got: string; ok: boolean };
+  const [nineTestModel, setNineTestModel] = useState("PDFImagens");
+  const [nineTest, setNineTest] = useState<{
+    running: boolean;
+    error?: string;
+    model?: string;
+    latencyMs?: number;
+    raw?: string;
+    checks?: VisionCheck[];
+  }>({ running: false });
+
+  const buildSampleImage = (): string => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 320;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Não foi possível gerar a imagem de teste.");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, 640, 320);
+    ctx.fillStyle = "#1d4ed8";
+    ctx.fillRect(40, 40, 560, 240);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 40px Arial";
+    ctx.fillText("TESTE DE IMAGEM", 70, 130);
+    ctx.font = "bold 64px Arial";
+    ctx.fillText("IMG-4821", 70, 215);
+    return canvas.toDataURL("image/png");
+  };
+
+  // Gera um PDF de exemplo e o converte em imagem pelo mesmo caminho usado no Score (pdfjs -> canvas).
+  const buildSamplePdfPage = async (): Promise<string> => {
+    const { jsPDF } = await import("jspdf");
+    const doc = new jsPDF({ unit: "pt", format: "a4" });
+    doc.setFontSize(22);
+    doc.text("RELATORIO DE TESTE", 56, 90);
+    doc.setFontSize(16);
+    doc.text("Documento: PDF-7305", 56, 140);
+    doc.text("Cliente: Empresa Exemplo Ltda", 56, 170);
+    doc.setFontSize(20);
+    doc.text("TOTAL: R$ 12.345,67", 56, 230);
+    const buffer = doc.output("arraybuffer");
+
+    const pdfjs = await import("pdfjs-dist");
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
+    const pdf = await pdfjs.getDocument({ data: new Uint8Array(buffer) }).promise;
+    const page = await pdf.getPage(1);
+    const viewport = page.getViewport({ scale: 1.5 });
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Não foi possível renderizar o PDF de teste.");
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+    return canvas.toDataURL("image/jpeg", 0.85);
+  };
+
+  const runNineVisionTest = async () => {
+    const model = nineTestModel.trim().replace(/^9router\//i, "");
+    if (!model) {
+      toast({ title: "Informe o modelo", description: "Digite o nome do modelo/combo do 9Router a testar.", variant: "destructive" });
+      return;
+    }
+    setNineTest({ running: true });
+    try {
+      const image = buildSampleImage();
+      const pdfPage = await buildSamplePdfPage();
+      const { data, error } = await supabase.functions.invoke("analyze-credit-score", {
+        body: { test_mode: "vision", model: `9router/${model}`, images: [image, pdfPage] },
+      });
+      if (error) throw error;
+      if (!data?.ok) {
+        setNineTest({
+          running: false,
+          model,
+          latencyMs: data?.latency_ms,
+          error: `${data?.status ? `HTTP ${data.status}: ` : ""}${data?.error || "Falha ao consultar o 9Router."}`,
+        });
+        return;
+      }
+
+      const code = (v: unknown) => String(v ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      const money = (v: unknown) => String(v ?? "").replace(/[^0-9,]/g, "");
+      const a = data.answer || {};
+      const gotColor = String(a?.imagem?.cor_retangulo ?? "");
+      const checks: VisionCheck[] = [
+        { label: "Imagem: código lido", expected: "IMG-4821", got: String(a?.imagem?.codigo ?? "—"), ok: code(a?.imagem?.codigo) === "IMG4821" },
+        { label: "Imagem: cor do retângulo", expected: "azul", got: gotColor || "—", ok: /azul|blue/i.test(gotColor) },
+        { label: "PDF: código do documento", expected: "PDF-7305", got: String(a?.pdf?.codigo ?? "—"), ok: code(a?.pdf?.codigo) === "PDF7305" },
+        { label: "PDF: valor total", expected: "R$ 12.345,67", got: String(a?.pdf?.total ?? "—"), ok: money(a?.pdf?.total) === "12345,67" },
+      ];
+      setNineTest({ running: false, model: data.model || model, latencyMs: data.latency_ms, raw: data.raw, checks });
+    } catch (err) {
+      setNineTest({ running: false, error: err instanceof Error ? err.message : "Erro inesperado no teste." });
+    }
+  };
+
   // --- Avaliacao de Score de Credito (le imagem + PDF) ---
   const [scoreModel, setScoreModel] = useState(`${GROQ_PREFIX}${DEFAULT_SCORE_VISION_MODEL}`);
   const [scoreModelOptions, setScoreModelOptions] = useState<ScoreModelOption[]>([]);
@@ -460,6 +557,71 @@ export default function AiProvidersManager() {
                   <Button variant="secondary" onClick={() => testConnection("9router")}>
                     Testar Conexão e Validar Modelos
                   </Button>
+                </div>
+
+                <div className="space-y-3 pt-4 border-t border-border/50">
+                  <div>
+                    <Label className="text-[10px] uppercase text-muted-foreground flex items-center gap-1">
+                      <FileSearch className="w-3 h-3" /> Teste de leitura de anexos (imagem + PDF)
+                    </Label>
+                    <p className="text-[10px] text-muted-foreground mt-1">
+                      Envia uma imagem e um PDF de exemplo ao modelo escolhido e confere se ele leu os códigos e o valor corretamente. Salve a configuração antes de testar.
+                    </p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <Input
+                      list="nine-test-models"
+                      value={nineTestModel}
+                      onChange={(e) => setNineTestModel(e.target.value)}
+                      placeholder="Modelo ou combo (ex: PDFImagens)"
+                      className="font-mono text-xs"
+                    />
+                    <datalist id="nine-test-models">
+                      {nineModels.map((m) => <option key={m} value={m} />)}
+                    </datalist>
+                    <Button type="button" onClick={runNineVisionTest} disabled={nineTest.running} className="shrink-0">
+                      {nineTest.running ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <FileSearch className="w-4 h-4 mr-2" />}
+                      Testar com imagem + PDF
+                    </Button>
+                  </div>
+
+                  {nineTest.error && (
+                    <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive flex gap-2">
+                      <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span className="break-words min-w-0">Falha no teste{nineTest.model ? ` (${nineTest.model})` : ""}: {nineTest.error}</span>
+                    </div>
+                  )}
+
+                  {nineTest.checks && (
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2 text-xs font-bold">
+                        {nineTest.checks.every((c) => c.ok) ? (
+                          <><CheckCircle2 className="w-4 h-4 text-emerald-500" /> O modelo interpretou imagem e PDF corretamente</>
+                        ) : (
+                          <><XCircle className="w-4 h-4 text-destructive" /> O modelo errou {nineTest.checks.filter((c) => !c.ok).length} de {nineTest.checks.length} itens</>
+                        )}
+                        <span className="font-normal text-muted-foreground">
+                          · {nineTest.model}{nineTest.latencyMs ? ` · ${(nineTest.latencyMs / 1000).toFixed(1)}s` : ""}
+                        </span>
+                      </div>
+                      <ul className="space-y-1">
+                        {nineTest.checks.map((c) => (
+                          <li key={c.label} className="flex items-start gap-2 text-xs">
+                            {c.ok ? <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" /> : <XCircle className="w-4 h-4 text-destructive shrink-0" />}
+                            <span>
+                              {c.label}: esperado <span className="font-mono">{c.expected}</span>, recebido <span className="font-mono">{c.got}</span>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      {nineTest.raw && (
+                        <details className="text-[10px] text-muted-foreground">
+                          <summary className="cursor-pointer">Resposta bruta do modelo</summary>
+                          <pre className="mt-1 p-2 bg-secondary rounded-md whitespace-pre-wrap break-words font-mono">{nineTest.raw}</pre>
+                        </details>
+                      )}
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>
