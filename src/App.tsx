@@ -25,7 +25,6 @@ import { ChunkErrorBoundary } from "@/components/ChunkErrorBoundary";
 import VendasHub from "./pages/hubs/VendasHub";
 import OperacoesHub from "./pages/hubs/OperacoesHub";
 import IAHub from "./pages/hubs/IAHub";
-import ContaHub from "./pages/hubs/ContaHub";
 
 
 const FiscalPage = lazy(() => import("./pages/FiscalPage"));
@@ -103,7 +102,7 @@ const AppRoutes = () => (
           <Route path="/operacoes" element={<OperacoesHub />} />
           <Route path="/ia" element={<IAHub />} />
           <Route path="/catalog-ai" element={<CatalogAIPage />} />
-          <Route path="/conta" element={<ContaHub />} />
+          <Route path="/conta" element={<Navigate to="/admin?tab=configuracoes" replace />} />
 
           <Route path="/admin" element={<AdminPage />} />
           <Route path="/link/:linkId" element={<CustomLinkPage />} />
@@ -141,9 +140,9 @@ const AppRoutes = () => (
         <Route path="/score"               element={<Navigate to="/ia?tab=score" replace />} />
         <Route path="/reclame-aqui"        element={<Navigate to="/ia?tab=reclame" replace />} />
 
-        {/* Legacy redirects → ContaHub */}
-        <Route path="/configuracoes"       element={<Navigate to="/conta?tab=configuracoes" replace />} />
-        <Route path="/ecommerce-integracao" element={<Navigate to="/conta?tab=integracao" replace />} />
+        {/* Legacy redirects → Painel Admin (tudo unificado) */}
+        <Route path="/configuracoes"       element={<Navigate to="/admin?tab=configuracoes" replace />} />
+        <Route path="/ecommerce-integracao" element={<Navigate to="/admin?tab=integracao" replace />} />
 
         {/* Legacy redirects → FiscalPage */}
         <Route path="/repositorio"         element={<Navigate to="/fiscal" replace />} />

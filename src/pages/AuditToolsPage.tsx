@@ -139,7 +139,7 @@ const AuditToolsPage = () => {
             <p className="text-muted-foreground mb-6">
               As Audit Tools precisam ser ativadas pelo Admin nas Configurações → Feature Flags.
             </p>
-            <Button onClick={() => navigate("/conta?tab=configuracoes")}>
+            <Button onClick={() => navigate("/admin?tab=configuracoes")}>
               Ativar Agora
             </Button>
           </AnimatedCard>

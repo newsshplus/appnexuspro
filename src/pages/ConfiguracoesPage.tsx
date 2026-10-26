@@ -40,7 +40,7 @@ const DEFAULT_CREDIT_PAYMENT_RULES = `Modalidades de pagamento nas vendas (defin
 6. Não há desconto na entrada referente ao valor à vista, pois todo o faturamento é realizado a prazo.
 7. As condições à vista permanecem inalteradas, seguindo as mesmas políticas anteriormente estabelecidas.`;
 
-const ConfiguracoesPage = () => {
+const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState("geral");
@@ -239,9 +239,9 @@ const ConfiguracoesPage = () => {
   );
 
   return (
-    <div className="p-3 sm:p-6 lg:p-8">
+    <div className={embedded ? "" : "p-3 sm:p-6 lg:p-8"}>
       <AnimatedPage>
-          <DashboardHeader title="Configurações" subtitle="Configurações do sistema NEXUS-CORE" />
+          {!embedded && <DashboardHeader title="Configurações" subtitle="Configurações do sistema NEXUS-CORE" />}
 
           <div className="flex gap-6">
             {/* Tabs sidebar */}
@@ -281,7 +281,7 @@ const ConfiguracoesPage = () => {
                         size="sm" 
                         variant="outline" 
                         className="font-mono text-[10px]"
-                        onClick={() => navigate("/conta?tab=integracao")}
+                        onClick={() => navigate("/admin?tab=integracao")}
                       >
                         Configurar
                       </Button>

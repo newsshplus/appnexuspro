@@ -594,7 +594,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     purpose: "Preferências, tema, permissões e opções avançadas do sistema.",
     howTo: "Aba 'Configurações' dentro de Conta & Sistema.",
     supportTip: "Alterações de permissão só afetam não-admin. Admin sempre vê tudo.",
-    routes: ["/conta?tab=configuracoes", "/configuracoes"],
+    routes: ["/admin?tab=configuracoes", "/configuracoes"],
   },
   {
     id: "conta-acesso",
@@ -624,7 +624,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     purpose: "Credenciais Magento REST API.",
     howTo: "Informe URL da loja, usuário e chave. Teste antes de salvar.",
     supportTip: "Erro 401/403 = credenciais inválidas. Erro CORS = URL sem HTTPS.",
-    routes: ["/conta?tab=integracao", "/ecommerce-integracao"],
+    routes: ["/admin?tab=integracao", "/ecommerce-integracao"],
   },
   {
     id: "conta-tema",
@@ -763,7 +763,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       { problem: "Não recebo mensagens no WhatsApp", solution: "Verifique webhook registrado no Evolution API. Confirme URL base + caminho `/api/whatsapp-inbox`." },
       { problem: "Não consigo enviar mensagens", solution: "Confirme evolution_api_url, evolution_api_key e evolution_instance em system_settings." },
     ],
-    routes: ["/whatsapp", "/conta?tab=integracao"],
+    routes: ["/whatsapp", "/admin?tab=integracao"],
   },
   {
     id: "feature-flags-audit-tools",

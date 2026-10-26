@@ -58,7 +58,7 @@ const AIInsightsPage = () => {
             <p className="text-muted-foreground mb-6">
               O módulo AI Insights precisa ser ativado pelo Admin nas Configurações → Feature Flags.
             </p>
-            <Button onClick={() => navigate("/conta?tab=configuracoes")}>
+            <Button onClick={() => navigate("/admin?tab=configuracoes")}>
               Ativar Agora
             </Button>
           </AnimatedCard>

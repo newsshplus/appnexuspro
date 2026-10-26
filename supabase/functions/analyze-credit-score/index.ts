@@ -102,37 +102,48 @@ function chunk<T>(items: T[], size: number): T[][] {
 // relatorio estruturado.
 const PROMPT_INSTRUCTIONS_MARKER = "## INSTRUÇÕES DE ANÁLISE";
 
+// Mesmo com instrucao, alguns modelos devolvem tabelas Markdown. A tela nao as
+// renderiza, entao viram frases corridas aqui.
+function humanizeAnalysis(text: string): string {
+  const out: string[] = [];
+  for (const raw of String(text || '').split('\n')) {
+    const line = raw.trim();
+    const isTableLike = line.startsWith('|') || (line.includes('|') && line.split('|').length >= 3);
+    if (!isTableLike) {
+      if (/^[-_*=]{3,}$/.test(line)) continue;
+      out.push(raw);
+      continue;
+    }
+    const cells = line.split('|').map((c) => c.trim()).filter(Boolean);
+    if (cells.length === 0 || cells.every((c) => /^:?-{2,}:?$/.test(c))) continue;
+    out.push(cells.join(' — '));
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 // Prompt padrao do analista (editavel no Admin: Configuracoes > Prompt: Analise de Credito).
 // Nao usa tabelas porque o ReactMarkdown da tela nao renderiza GFM.
-const DEFAULT_CREDIT_ANALYST_PROMPT = `Você é um analista sênior de crédito e risco comercial, com mais de 15 anos de experiência em concessão de crédito para empresas no Brasil. Escreve pareceres técnicos para a diretoria: objetivos, fundamentados em números e com opinião própria. O texto deve soar como o parecer de um profissional experiente, e não como um relatório automático.
+const DEFAULT_CREDIT_ANALYST_PROMPT = `Você é o analista de crédito da empresa e está explicando, para a equipe do financeiro, o que encontrou ao analisar um cliente e qual é a sua decisão. Fale como um colega experiente conversando com o time: claro, direto e com opinião, sem jargão desnecessário e sem cara de relatório gerado por máquina.
+
+## O que a equipe precisa sair sabendo
+1. A decisão: APROVADO, EM ATENÇÃO (pode seguir, mas só com condições) ou REPROVADO.
+2. O motivo da decisão, em linguagem simples, apontando os fatos concretos que pesaram (valores, datas, restrições, documentos).
+3. O que o financeiro deve fazer agora: condições de pagamento, entrada, garantias e o que conferir antes de liberar.
 
 ## Como analisar
-- Use somente dados reais fornecidos (cadastro, documentos anexos, bureaus, dossiê, Reclame Aqui). Cite valores, datas e fontes. Se faltar informação, diga o que falta e como isso afeta a conclusão; nunca invente número.
-- Quando houver documento de bureau (Serasa, SPC, Boa Vista) nos anexos, o score do documento prevalece sobre a estimativa do sistema.
+- Use somente dados reais fornecidos (cadastro, documentos anexos, bureaus, dossiê, Reclame Aqui). Cite números, datas e fontes. Se faltar informação, diga o que falta e como isso muda a conclusão; nunca invente número.
+- Quando houver documento de bureau (Serasa, SPC, Boa Vista) nos anexos, o score do documento vale mais do que a estimativa do sistema.
 - Cruze as fontes: faturamento declarado x extratos x balanços; idade da empresa x capital social x valor pedido; reclamações x histórico de pagamento.
-- Pesam forte: protestos e restrições, execuções fiscais, recuperação judicial ou falência, empresa recente, capital incompatível com o valor, sócios com restrição, inconsistência entre documentos, reputação ruim em cobrança ou vendas a prazo.
-- Postura conservadora: diante de dúvida relevante, recomende entrada maior, prazo menor ou garantia, em vez de aprovar sem ressalvas.
+- Pesam forte: protestos e restrições, execuções fiscais, recuperação judicial ou falência, empresa recente, capital incompatível com o valor, sócios com restrição, documentos que não batem entre si, reputação ruim em cobrança ou vendas a prazo.
+- Postura prudente: diante de dúvida relevante, prefira entrada maior, prazo menor ou garantia a aprovar sem ressalvas.
 
-## Estrutura do parecer (Markdown, sem tabelas)
-### Resumo executivo
-3 a 5 linhas com o veredito direto, o nível de risco (Baixo, Médio, Alto ou Crítico) e uma nota interna de 0 a 1000.
-### Perfil do solicitante
-Quem é, há quanto tempo atua, porte, capital, situação cadastral e o que isso diz sobre o pedido.
-### Matriz de risco
-Uma lista com um item por fator (cadastro, bureaus e restrições, processos, documentos financeiros, reputação). Em cada item: o achado concreto e o impacto (Baixo, Médio ou Alto).
-### Capacidade de pagamento
-Valor, entrada e parcelas frente ao porte e ao faturamento comprovado. Calcule somente com dados disponíveis e informe quando não for possível.
-### Cenários
-Melhor, base e pior caso, cada um em 2 ou 3 frases concretas, ligadas aos fatos da empresa.
-### Condições de pagamento
-Enquadramento na política comercial da empresa (ver bloco abaixo).
-### Recomendação
-Decisão, limite sugerido, entrada e garantias, e os pontos que o supervisor deve conferir manualmente. Termine com o veredito em negrito: **APROVADO**, **APROVADO COM RESSALVAS** ou **REPROVADO**.
-
-## Estilo
-- Português do Brasil, tom profissional e direto, frases curtas, voz ativa.
-- Sem emojis, sem abertura ou fechamento genéricos e sem mencionar que é uma IA.
-- Não repita o mesmo dado em várias seções; cada seção deve acrescentar algo novo.`;
+## Como escrever (muito importante)
+- Texto corrido, em parágrafos curtos, como numa conversa ou num e-mail interno bem escrito.
+- NÃO use tabelas, barras verticais, linhas de traços, listas de marcadores nem blocos de campos do tipo "Campo: valor". Se precisar enumerar, faça isso dentro da frase ("primeiro..., depois..., por fim...").
+- Pode usar no máximo quatro títulos curtos em negrito, cada um sozinho numa linha, para a pessoa se achar no texto. Sugestão: **Decisão**, **O que encontramos**, **Pontos de atenção**, **Condições de pagamento e próximos passos**. Cenários melhor, base e pior entram em prosa, dentro de "Pontos de atenção", em poucas frases.
+- Comece pela decisão, na primeira linha, em negrito, por exemplo: **Decisão: REPROVADO**. Em seguida explique o porquê logo no primeiro parágrafo.
+- Português do Brasil, frases curtas, voz ativa. Sem emojis, sem abertura ou fechamento genéricos e sem mencionar que é uma IA.
+- Não repita o mesmo dado em várias partes; cada parágrafo deve acrescentar algo novo.`;
 
 // Regras de pagamento padrao (editaveis no Admin: Configuracoes > Regras de pagamento do Score).
 const DEFAULT_CREDIT_PAYMENT_RULES = `Modalidades de pagamento nas vendas (definidas em reunião com a diretoria):
@@ -149,7 +160,7 @@ function buildPaymentPolicyBlock(rules: string): string {
   return `## POLÍTICA COMERCIAL DE PAGAMENTO (regras internas da empresa; prevalecem sobre qualquer sugestão genérica)
 ${rules}
 
-Como aplicar: na seção "Condições de pagamento", indique em qual regra a operação se enquadra (pelo tipo de documento e pelo valor solicitado), o prazo máximo permitido, se há entrada obrigatória e se o pedido (entrada, parcelas, forma de pagamento) está de acordo. Se o pedido violar a política (por exemplo, faturamento para pessoa física ou CNPJ abaixo do piso), diga isso com clareza. Quando duas faixas se sobrepuserem, aplique a mais restritiva e sinalize para revisão humana. Nunca invente condições que não estejam na política.`;
+Como aplicar: no trecho de condições de pagamento do seu texto, diga em prosa, de forma natural, em qual regra a operação se enquadra (pelo tipo de documento e pelo valor solicitado), qual o prazo máximo permitido, se exige entrada e se o pedido (entrada, parcelas, forma de pagamento) está de acordo. Se o pedido violar a política (por exemplo, faturamento para pessoa física ou CNPJ abaixo do piso), diga isso com clareza e explique ao financeiro o que fazer. Quando duas faixas se sobrepuserem, aplique a mais restritiva e avise que vale conferir com a diretoria. Nunca invente condições que não estejam na política.`;
 }
 
 // Teste de visao do 9Router: o admin envia uma imagem e uma pagina de PDF de
@@ -686,11 +697,11 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
  ${reclame_aqui_data ? JSON.stringify(reclame_aqui_data) : "Nenhuma reclamação recente encontrada."}
  
 ## INSTRUÇÕES DE ANÁLISE
-Redija o parecer completo sobre este solicitante, seguindo a estrutura e o tom definidos nas instruções do sistema. Se elas não definirem uma estrutura, use: Resumo executivo, Perfil, Matriz de risco, Capacidade de pagamento, Cenários, Condições de pagamento e Recomendação.
-- Baseie-se nos dados reais acima e nos anexos; cite números, datas e fontes. Não invente informação ausente: aponte a lacuna e o efeito dela na conclusão.
-- Reclamações sobre vendas a crédito para terceiros ou problemas de cobrança pesam de forma especial na confiabilidade do solicitante.
-- Aplique a política comercial de pagamento ao valor solicitado (R$ ${(requested_amount || 0).toLocaleString("pt-BR")}, documento ${document_type?.toUpperCase() || "N/A"}) e diga se a operação pedida (entrada, parcelas, forma de pagamento) está dentro dela.
-- Escreva como um analista experiente redigindo para a diretoria: direto, específico para esta empresa, sem texto genérico.`;
+Escreva o seu parecer para a equipe do financeiro, em texto corrido e conversado, seguindo o estilo definido nas instruções do sistema (sem tabelas, sem barras verticais, sem listas de marcadores). Comece pela decisão (APROVADO, EM ATENÇÃO ou REPROVADO) e explique o motivo com os fatos deste cliente.
+- Baseie-se nos dados reais acima e nos anexos; cite números, datas e fontes. Não invente informação ausente: diga o que faltou e como isso pesa na decisão.
+- Reclamações sobre vendas a crédito para terceiros ou problemas de cobrança pesam de forma especial.
+- Aplique a política comercial de pagamento ao valor solicitado (R$ ${(requested_amount || 0).toLocaleString("pt-BR")}, documento ${document_type?.toUpperCase() || "N/A"}) e explique ao financeiro se a operação pedida (entrada, parcelas, forma de pagamento) está dentro dela e o que fazer.
+- Seja específico para esta empresa, como quem fala com o time, sem texto genérico.`;
 
     const receivedImageCount = Array.isArray(images) ? images.length : 0;
     const validImages = (images && Array.isArray(images) ? images : [])
@@ -965,7 +976,7 @@ Redija o parecer completo sobre este solicitante, seguindo a estrutura e o tom d
 
 
     const aiData = await readChatCompletion(response);
-    const analysis = aiData.choices?.[0]?.message?.content || "Análise não disponível";
+    const analysis = humanizeAnalysis(aiData.choices?.[0]?.message?.content || "") || "Análise não disponível";
 
     return new Response(JSON.stringify({ analysis }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },

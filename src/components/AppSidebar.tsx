@@ -120,12 +120,6 @@ const navGroups: NavGroup[] = [
     items: [{ icon: Brain, label: "Ferramentas IA", path: "/ia" }],
   },
   {
-    key: "conta",
-    label: "Conta & Sistema",
-    icon: Settings,
-    items: [{ icon: Settings, label: "Conta & Sistema", path: "/conta" }],
-  },
-  {
     key: "integracoes",
     label: "Integrações",
     icon: MessageSquare,

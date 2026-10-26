@@ -48,7 +48,7 @@ const WhatsAppPage = () => {
             <p className="text-muted-foreground mb-6">
               O WhatsApp Integration precisa ser ativado pelo Admin nas Configurações → Feature Flags.
             </p>
-            <Button onClick={() => navigate("/conta?tab=configuracoes")}>
+            <Button onClick={() => navigate("/admin?tab=configuracoes")}>
               Ativar Agora
             </Button>
           </AnimatedCard>
@@ -92,7 +92,7 @@ const WhatsAppPage = () => {
                 <div className="text-center py-4">
                   <XCircle className="w-8 h-8 mx-auto text-muted-foreground mb-2" />
                   <p className="text-sm text-muted-foreground">Nenhuma instância configurada</p>
-                  <Button variant="outline" size="sm" className="mt-2 w-full" onClick={() => navigate("/conta?tab=integracao")}>
+                  <Button variant="outline" size="sm" className="mt-2 w-full" onClick={() => navigate("/admin?tab=integracao")}>
                     Configurar Evolution API
                   </Button>
                 </div>

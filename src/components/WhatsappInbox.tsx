@@ -299,7 +299,7 @@ export default function WhatsappInbox() {
           <p className="text-muted-foreground mb-6">
             Ative "WhatsApp Integration" em Configurações → Feature Flags.
           </p>
-          <Button onClick={() => navigate("/conta?tab=configuracoes")}>
+          <Button onClick={() => navigate("/admin?tab=configuracoes")}>
             Ativar Agora
           </Button>
         </AnimatedCard>
