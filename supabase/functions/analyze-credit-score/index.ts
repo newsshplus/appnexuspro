@@ -170,7 +170,8 @@ function buildMandatoryRules(grantor: string): string {
 6. A política comercial acima É a política da empresa e deve ser aplicada sempre. Nunca escreva que a política não foi fornecida.
 7. Falta de documento do cliente não é motivo para REPROVADO nem para nota zero. Nunca invente score, nota, faturamento ou qualquer valor: diga o que não consta e peça o que falta (relatório Serasa, balanço, extratos, contrato social etc.), classificando como EM ATENÇÃO. Reprove apenas por fatos concretos: restrições, score baixo, processos graves ou política violada sem alternativa.
 8. Se o cliente for órgão ou entidade pública (prefeitura, universidade, autarquia, estado), não exija balanço nem DRE e não aplique critérios de empresa privada. Avalie o risco de recebimento: nota de empenho emitida antes da entrega, dotação orçamentária, histórico de atraso de pagamento e necessidade de contrato, e informe as condições de pagamento da política.
-9. Cobertura obrigatória: sua análise precisa usar os dados do sistema (cadastro, composição do score do sistema, Reclame Aqui, dossiê) E todos os documentos anexos, citando cada arquivo pelo nome e o que ele mostra (valores, datas, saldos, restrições, contradições). Nunca ignore os anexos nem os dados do sistema. Se um anexo estiver ilegível ou não puder ser lido, diga qual.`;
+9. Cobertura obrigatória: sua análise precisa usar os dados do sistema (cadastro, composição do score do sistema, Reclame Aqui, dossiê) E todos os documentos anexos, citando cada arquivo pelo nome e o que ele mostra (valores, datas, saldos, restrições, contradições). Nunca ignore os anexos nem os dados do sistema. Se um anexo estiver ilegível ou não puder ser lido, diga qual.
+10. O cliente analisado é SEMPRE o documento informado em "Cliente analisado". Se os anexos tratarem de outra pessoa ou empresa (por exemplo, o edital é de uma entidade diferente da consultada), avise isso com clareza logo no início, diga a quem os anexos parecem pertencer e não misture os dados. Documentos de licitação, empenho e contrato firmados com ${grantor} fazem parte da análise do cliente: mostram o objeto, o valor e o prazo da compra.`;
 }
 
 function buildPaymentPolicyBlock(rules: string): string {
@@ -666,7 +667,7 @@ Deno.serve(async (req: Request) => {
     const { data: promptRows, error: promptError } = await supabase
       .from("system_settings")
       .select("key, value")
-      .in("key", ["prompt_credit_analysis", "prompt_credit_payment_rules", "credit_grantor_name"]);
+      .in("key", ["prompt_credit_analysis", "prompt_credit_payment_rules", "credit_grantor_name", "credit_grantor_cnpj"]);
     if (promptError) console.warn("Failed to fetch credit analysis prompts:", promptError.message);
     const promptMap: Record<string, string> = {};
     (promptRows || []).forEach((r: any) => { promptMap[r.key] = r.value; });
@@ -674,6 +675,14 @@ Deno.serve(async (req: Request) => {
     const analystPrompt = promptMap.prompt_credit_analysis?.trim() || DEFAULT_CREDIT_ANALYST_PROMPT;
     const paymentRules = promptMap.prompt_credit_payment_rules?.trim() || DEFAULT_CREDIT_PAYMENT_RULES;
     const grantorName = promptMap.credit_grantor_name?.trim() || "HF Multiferramentas";
+    const grantorCnpj = (promptMap.credit_grantor_cnpj || "15718511000110").replace(/\D/g, "");
+    if (grantorCnpj && String(document_number || "").replace(/\D/g, "") === grantorCnpj) {
+      return new Response(JSON.stringify({
+        code: "grantor_selected",
+        error: `O documento informado é o da própria ${grantorName}, que é quem concede o crédito.`,
+        analysis: `**Documento consultado é o da própria ${grantorName}**\n\nA ${grantorName} é a empresa que concede o crédito e não é analisada aqui. Consulte o CNPJ ou CPF do cliente que está pedindo aprovação (por exemplo, a UNIOESTE) e anexe os documentos dele. Depois é só rodar a análise de novo.`,
+      }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
     const systemPrompt = `${analystPrompt}
 
 ${buildPaymentPolicyBlock(paymentRules)}
