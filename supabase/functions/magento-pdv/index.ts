@@ -6,6 +6,9 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+// Alguns WAFs (mod_security, Cloudflare) bloqueiam chamadas de API sem User-Agent de navegador.
+const MAGENTO_USER_AGENT = "Mozilla/5.0 (compatible; NexusIntegration/1.0)";
+
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const sb = createClient(supabaseUrl, serviceRoleKey);
@@ -18,7 +21,7 @@ const sb = createClient(supabaseUrl, serviceRoleKey);
 // `magento_access_token_secret`, então o ramo também era inalcançável.
 async function getMagentoAuth(cfg: any) {
   const url = cfg.magento_url.trim().replace(/\/+$/, "") + "/rest";
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const headers: Record<string, string> = { "Content-Type": "application/json", "User-Agent": MAGENTO_USER_AGENT };
 
   if (cfg.magento_access_token) {
     headers["Authorization"] = `Bearer ${cfg.magento_access_token}`;
@@ -27,7 +30,7 @@ async function getMagentoAuth(cfg: any) {
   if (cfg.magento_username && cfg.magento_password) {
     const tokenResp = await fetch(`${url}/V1/integration/admin/token`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "User-Agent": MAGENTO_USER_AGENT },
       body: JSON.stringify({ username: cfg.magento_username, password: cfg.magento_password }),
     });
     if (!tokenResp.ok) {
@@ -211,7 +214,7 @@ async function adminHeaders(cfg: any, url: string) {
   });
   if (!tokenResp.ok) return null;
   const token = await tokenResp.json();
-  return { "Content-Type": "application/json", Authorization: `Bearer ${token}` } as Record<string, string>;
+  return { "Content-Type": "application/json", "User-Agent": MAGENTO_USER_AGENT, Authorization: `Bearer ${token}` } as Record<string, string>;
 }
 
 async function getAbandonedCarts(body: any) {
@@ -364,9 +367,33 @@ async function riskScore(body: any) {
 // ──────────────────────────────────────────────────────────────
 // 6. BUSCA DE CLIENTE POR EMAIL NO MAGENTO 2
 // ──────────────────────────────────────────────────────────────
+/** Erro legível para respostas do Magento (inclui bloqueio de WAF com corpo HTML e falta de permissão do token). */
+function magentoHttpError(status: number, body: string, what: string): Error {
+  const t = body.trim().toLowerCase();
+  if (t.startsWith("<html") || t.startsWith("<!doctype")) {
+    return new Error(`O servidor da loja bloqueou a consulta de ${what} (resposta ${status} em HTML — firewall/WAF). Libere as chamadas de API do servidor do sistema ou peça ao responsável pela hospedagem.`);
+  }
+  if (status === 401 || status === 403) {
+    return new Error(`O token do Magento não tem permissão para ${what} (${status}). Em Sistema > Integrações, marque os recursos Clientes e Vendas > Pedidos, ou configure usuário/senha de admin.`);
+  }
+  return new Error(`Erro ao consultar ${what} no Magento (${status}): ${body.slice(0, 200)}`);
+}
+
+/** GET no Magento: tenta o token de integração e, se negado, o token de admin. */
+async function magentoGet(cfg: any, url: string, headers: Record<string, string>, endpoint: string, what: string) {
+  let res = await fetch(`${url}${endpoint}`, { headers });
+  if ((res.status === 401 || res.status === 403) && cfg.magento_username && cfg.magento_password) {
+    const adm = await adminHeaders(cfg, url);
+    if (adm) res = await fetch(`${url}${endpoint}`, { headers: adm });
+  }
+  const text = await res.text();
+  if (!res.ok) throw magentoHttpError(res.status, text, what);
+  try { return text ? JSON.parse(text) : null; } catch { throw magentoHttpError(res.status, text, what); }
+}
+
 // Pedidos mais recentes de um e-mail (mais novo primeiro). Serve de histórico e de
 // fonte de dados para clientes que compraram como convidado (sem cadastro).
-async function fetchOrdersByEmail(url: string, headers: Record<string, string>, email: string, pageSize = 20) {
+async function fetchOrdersByEmail(cfg: any, url: string, headers: Record<string, string>, email: string, pageSize = 20) {
   const qs = new URLSearchParams({
     "searchCriteria[filterGroups][0][filters][0][field]": "customer_email",
     "searchCriteria[filterGroups][0][filters][0][value]": email,
@@ -375,12 +402,7 @@ async function fetchOrdersByEmail(url: string, headers: Record<string, string>, 
     "searchCriteria[sortOrders][0][direction]": "DESC",
     "searchCriteria[pageSize]": String(pageSize),
   });
-  const res = await fetch(`${url}/V1/orders?${qs}`, { headers });
-  if (!res.ok) {
-    console.warn("[magento-pdv] pedidos do cliente indisponíveis:", res.status);
-    return [] as any[];
-  }
-  const data = await res.json();
+  const data = await magentoGet(cfg, url, headers, `/V1/orders?${qs}`, "os pedidos do cliente");
   return (data.items || []) as any[];
 }
 
@@ -418,26 +440,21 @@ async function searchCustomerByEmail(body: any) {
     "searchCriteria[pageSize]": "1",
   });
 
-  // Cadastro e pedidos em paralelo.
-  const [res, rawOrders] = await Promise.all([
-    fetch(`${url}/V1/customers/search?${searchParams}`, { headers }),
-    fetchOrdersByEmail(url, headers, cleanEmail),
+  // Cadastro e pedidos em paralelo. Falha em pedidos não impede de preencher o cadastro.
+  let ordersError: string | null = null;
+  const [data, rawOrders] = await Promise.all([
+    magentoGet(cfg, url, headers, `/V1/customers/search?${searchParams}`, "o cadastro do cliente"),
+    fetchOrdersByEmail(cfg, url, headers, cleanEmail).catch((e) => { ordersError = e.message; return [] as any[]; }),
   ]);
-  if (!res.ok) {
-    const err = await res.text();
-    console.error("[magento-pdv] busca de cliente falhou:", res.status, err.slice(0, 300));
-    throw new Error(`Erro ao buscar cliente (${res.status}): ${err.slice(0, 200)}`);
-  }
 
-  const data = await res.json();
-  let customer = data.items?.[0] || null;
+  let customer = data?.items?.[0] || null;
   // No REST do Magento o identificador do cliente é `id` (não existe `entity_id`).
   const customerId = customer ? (customer.id ?? customer.entity_id ?? null) : null;
 
   if (customer && customerId && !customer.addresses?.length) {
-    const detailRes = await fetch(`${url}/V1/customers/${customerId}`, { headers });
-    if (detailRes.ok) customer = { ...customer, ...(await detailRes.json()) };
-    else console.warn(`[magento-pdv] detalhe do cliente ${customerId} indisponivel (${detailRes.status})`);
+    try {
+      customer = { ...customer, ...(await magentoGet(cfg, url, headers, `/V1/customers/${customerId}`, "o endereço do cliente")) };
+    } catch (e) { console.warn("[magento-pdv] detalhe do cliente indisponível:", e instanceof Error ? e.message : e); }
   }
 
   const { orders, stats } = summarizeOrders(rawOrders);
@@ -451,8 +468,11 @@ async function searchCustomerByEmail(body: any) {
   const orderShipping = lastOrder?.extension_attributes?.shipping_assignments?.[0]?.shipping?.address || null;
 
   const addresses: any[] = Array.isArray(customer?.addresses) ? customer.addresses : [];
-  const defaultBilling = addresses.find((a: any) => a.default_billing) || addresses[0] || orderBilling;
-  const defaultShipping = addresses.find((a: any) => a.default_shipping) || addresses[0] || orderShipping || orderBilling;
+  const isDefault = (a: any, kind: "billing" | "shipping") =>
+    a[`default_${kind}`] === true || (customer && String(customer[`default_${kind}`]) === String(a.id));
+  const defaultBilling = addresses.find((a: any) => isDefault(a, "billing")) || addresses[0] || orderBilling;
+  const defaultShipping = addresses.find((a: any) => isDefault(a, "shipping")) || addresses[0] || orderShipping || orderBilling;
+  const attrPhone = (customer?.custom_attributes || []).find((x: any) => x.attribute_code === "telephone")?.value;
 
   const regionName = (r: any): string | null => {
     if (!r) return null;
@@ -473,6 +493,7 @@ async function searchCustomerByEmail(body: any) {
 
   const telephone =
     customer?.telephone
+    || attrPhone
     || defaultBilling?.telephone
     || defaultShipping?.telephone
     || addresses.find((a: any) => a.telephone)?.telephone
@@ -507,6 +528,7 @@ async function searchCustomerByEmail(body: any) {
     },
     orders,
     stats,
+    orders_error: ordersError,
   };
 }
 
@@ -520,12 +542,11 @@ async function customerHistory(body: any) {
   let email = customer_email ? String(customer_email).trim().toLowerCase() : "";
   let customer: any = null;
   if (customer_id) {
-    const res = await fetch(`${url}/V1/customers/${customer_id}`, { headers });
-    if (res.ok) { customer = await res.json(); email = email || customer.email; }
+    try { customer = await magentoGet(cfg, url, headers, `/V1/customers/${customer_id}`, "o cadastro do cliente"); email = email || customer?.email; } catch (_) { /* segue só pelo e-mail */ }
   }
   if (!email) return { ok: true, customer: null, orders: [], top_products: [] };
 
-  const rawOrders = await fetchOrdersByEmail(url, headers, email, 50);
+  const rawOrders = await fetchOrdersByEmail(cfg, url, headers, email, 50);
   const { orders, stats } = summarizeOrders(rawOrders);
 
   // Top produtos a partir dos itens que já vêm no pedido (sem N chamadas extras).

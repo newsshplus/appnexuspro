@@ -306,6 +306,7 @@ export function PDVTab({
         if (!Array.isArray(data.orders)) loadCustomerHistory(c.email || email, c.id != null ? Number(c.id) : null);
         // Aplica 2% de desconto automático em todos os items do carrinho quando cliente está cadastrado
         setCart(prev => prev.map(item => ({ ...item, discountPct: item.discountPct > 2 ? item.discountPct : 2 })));
+        if (data.orders_error) toast({ title: "Histórico indisponível", description: data.orders_error, variant: "destructive" });
         toast({
           title: "Cliente encontrado",
           description: `${data.registered === false ? "Sem cadastro no site — dados do último pedido" : "Cadastro do Magento 2"}${addr ? ", com endereço" : ", sem endereço"}${data.stats?.orders_count ? ` · ${data.stats.orders_count} pedido(s)` : ""}. Desconto de 2% aplicado.`,
@@ -757,6 +758,7 @@ export function PDVTab({
                     onChange={(e) => { setCustomerEmail(e.target.value); if (customerFound) { setCustomerFound(false); setCustomerAddress(null); setCustomerOrders([]); setCustomerStats(null); setCustomerId(null); } }}
                     className="h-8 text-xs flex-1"
                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (!loadingCustomerSearch) searchCustomerByEmail(e.currentTarget.value); } }}
+                    onBlur={(e) => { const v = e.target.value.trim(); if (!customerFound && !loadingCustomerSearch && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) searchCustomerByEmail(v); }}
                   />
                   <Button
                     type="button"
