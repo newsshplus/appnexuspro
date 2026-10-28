@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { saleValue } from "@/lib/salesRules";
 import { AnimatedCard } from "./AnimatedComponents";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
@@ -128,8 +129,8 @@ export default function SellerGoalWeeklyCards({
 
       const canalDevolvidas = filterCanal(devolvidas);
 
-      const realizadoBruto = canalSales.reduce((sum, d) => sum + (d.valor_sem_frete ?? d.valor_total ?? 0), 0);
-      const totalDevolvido = canalDevolvidas.reduce((sum, d) => sum + (d.valor_sem_frete ?? d.valor_total ?? 0), 0);
+      const realizadoBruto = canalSales.reduce((sum, d) => sum + saleValue(d), 0);
+      const totalDevolvido = canalDevolvidas.reduce((sum, d) => sum + saleValue(d), 0);
       const realizado = realizadoBruto - totalDevolvido;
       const meta = goal.meta_valor || 0;
       const pct = meta > 0 ? Math.round((realizado / meta) * 100) : 0;
@@ -146,7 +147,7 @@ export default function SellerGoalWeeklyCards({
           return !!date && date >= week.start && date <= week.end;
         });
         const weekReal = weekSales.reduce(
-          (sum, d) => sum + (d.valor_sem_frete ?? d.valor_total ?? 0),
+          (sum, d) => sum + saleValue(d),
           0
         );
         const hit = weekMeta > 0 && weekReal >= weekMeta;

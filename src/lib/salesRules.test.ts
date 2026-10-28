@@ -14,9 +14,10 @@ describe("salesRules", () => {
     expect(isCountableSale({ status: "Faturada", categoria: "Interna" })).toBe(false);
     expect(isCountableSale({ status: "Faturada", categoria: "Externa" })).toBe(true);
   });
-  it("valor sem frete com fallback para o total", () => {
+  it("valor faturado é só o valor sem frete", () => {
     expect(saleValue({ valor_sem_frete: 90, valor_total: 100 })).toBe(90);
-    expect(saleValue({ valor_sem_frete: 0, valor_total: 100 })).toBe(100);
+    expect(saleValue({ valor_sem_frete: 0, valor_total: 100 })).toBe(0);
+    expect(saleValue({ valorSemFrete: 55 })).toBe(55);
     expect(saleValue({})).toBe(0);
   });
 });

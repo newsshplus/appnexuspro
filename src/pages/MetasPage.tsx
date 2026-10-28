@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { saleValue } from "@/lib/salesRules";
 import { cn } from "@/lib/utils";
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
@@ -304,8 +305,8 @@ const MetasPage = () => {
       const vendSales = monthSales.filter(s => s.vendedora === g.vendedor);
       const canalSales = g.canal ? vendSales.filter(s => s.categoria === g.canal) : vendSales;
       
-      const pos = canalSales.filter(s => s.status === "Faturada").reduce((s, d) => s + (d.valor_sem_frete || d.valor_total || 0), 0);
-      const neg = canalSales.filter(s => s.status === "Cancelada" || s.status.includes("Devol")).reduce((s, d) => s + (d.valor_sem_frete || d.valor_total || 0), 0);
+      const pos = canalSales.filter(s => s.status === "Faturada").reduce((s, d) => s + saleValue(d), 0);
+      const neg = canalSales.filter(s => s.status === "Cancelada" || s.status.includes("Devol")).reduce((s, d) => s + saleValue(d), 0);
       
       map[key] = { total: pos - neg, cancellations: neg };
     });
@@ -323,7 +324,7 @@ const MetasPage = () => {
       if (d.status !== "Faturada") return;
       if (d.categoria === "Interna") return;
       if (!d.vendedora) return;
-      const val = d.valor_sem_frete || d.valor_total || 0;
+      const val = saleValue(d);
       byVend[d.vendedora] = (byVend[d.vendedora] || 0) + val;
       if (d.categoria) {
         const k = `${d.vendedora}__${d.categoria}`;
@@ -360,8 +361,8 @@ const MetasPage = () => {
       const vendSales = weekSales.filter(s => s.vendedora === g.vendedor);
       const canalSales = g.canal ? vendSales.filter(s => s.categoria === g.canal) : vendSales;
       
-      const pos = canalSales.filter(s => s.status === "Faturada").reduce((s, d) => s + (d.valor_sem_frete || d.valor_total || 0), 0);
-      const neg = canalSales.filter(s => s.status === "Cancelada" || s.status.includes("Devol")).reduce((s, d) => s + (d.valor_sem_frete || d.valor_total || 0), 0);
+      const pos = canalSales.filter(s => s.status === "Faturada").reduce((s, d) => s + saleValue(d), 0);
+      const neg = canalSales.filter(s => s.status === "Cancelada" || s.status.includes("Devol")).reduce((s, d) => s + saleValue(d), 0);
       
       map[key] = pos - neg;
     });

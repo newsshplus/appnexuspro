@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { saleValue } from "@/lib/salesRules";
 import { Target, TrendingUp, CalendarDays, Gauge } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -51,7 +52,7 @@ export default function ForecastTab() {
         goals.forEach((g: any) => { ensure(g.vendedor).goal += Number(g.meta_valor || 0); });
         sales.forEach((s: any) => {
           if (s.categoria === "Interna" || !String(s.vendedora || "").trim()) return;
-          ensure(s.vendedora).sales.push({ date: String(s.data_pedido).slice(0, 10), value: Number(s.valor_sem_frete || s.valor_total || 0) });
+          ensure(s.vendedora).sales.push({ date: String(s.data_pedido).slice(0, 10), value: saleValue(s) });
         });
         if (alive) setRows([...map.values()]);
       } catch (e: any) { toast.error("Erro ao carregar previsão: " + (e?.message || e)); }

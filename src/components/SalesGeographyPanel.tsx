@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { saleValue } from "@/lib/salesRules";
 import { AnimatedCard } from "@/components/AnimatedComponents";
 import { MapPin, ChevronDown, ChevronRight, TrendingUp, TrendingDown, Minus } from "lucide-react";
 import {
@@ -36,7 +37,7 @@ const tooltipStyle = {
 const formatCurrency = (val: number) =>
   `R$ ${val.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const getValue = (d: SalesOrder) => d.valor_sem_frete || d.valor_total || 0;
+const getValue = (d: SalesOrder) => saleValue(d);
 
 export const SalesGeographyPanel = ({ vendasFiltered, prevVendasFiltered }: Props) => {
   const [expandedState, setExpandedState] = useState<string | null>(null);

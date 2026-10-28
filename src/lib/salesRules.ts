@@ -12,8 +12,10 @@ export function isCountableSale(row: any): boolean {
   return status === "" || status === "faturada";
 }
 
-/** Valor da venda sem frete; cai para o total quando o valor sem frete não existe ou é zero. */
+/**
+ * Valor faturado = valor SEM frete (regra definida pela diretoria para cards, ranking e metas).
+ * Não cai para o valor total: pedido sem "valor sem frete" conta zero (e aparece no aviso de qualidade de dados).
+ */
 export function saleValue(row: any): number {
-  const v = Number(row?.valor_sem_frete) || Number(row?.valorSemFrete) || Number(row?.valor_total) || Number(row?.valorItens) || 0;
-  return v;
+  return Number(row?.valor_sem_frete) || Number(row?.valorSemFrete) || 0;
 }

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { saleValue } from "@/lib/salesRules";
 import { useCachedData } from "@/hooks/useCachedData";
 import { format, startOfMonth, endOfMonth, getDaysInMonth, getDate, startOfWeek, addDays, parseISO } from "date-fns";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
@@ -833,7 +834,7 @@ const WarRoomPage = () => {
     return sellerGoals.filter(g => g.vendedor === selectedSeller);
   }, [sellerGoals, selectedSeller]);
 
-  const getValor = (d: SalesOrder) => (d.valor_sem_frete ?? d.valor_total ?? 0);
+  const getValor = (d: SalesOrder) => saleValue(d);
   const totalFaturada = filtered.filter(d => d.status === "Faturada").reduce((s, d) => s + getValor(d), 0);
   const totalCancelada = filtered.filter(d => d.status === "Cancelada").reduce((s, d) => s + getValor(d), 0);
   const totalDevolvida = filtered.filter(d => ["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status)).reduce((s, d) => s + getValor(d), 0);
@@ -844,6 +845,9 @@ const WarRoomPage = () => {
   const numPedidos = new Set(faturadas.map(d => d.numero_pedido).filter(Boolean)).size;
   const numClientes = new Set(faturadas.map(d => d.cliente).filter(Boolean)).size;
   const ticketMedio = numPedidos > 0 ? totalVendas / numPedidos : 0;
+
+  // Faturadas com valor total mas sem "valor sem frete": contam R$ 0 pela regra e precisam de correção na origem.
+  const semFreteFaltando = faturadas.filter(d => !(Number(d.valor_sem_frete) > 0) && Number(d.valor_total) > 0).length;
 
   const todayStr = todayViewDate;
   const vendaHoje = allData
@@ -1303,7 +1307,7 @@ const WarRoomPage = () => {
         }
       });
 
-    return Array.from(goalsBySellerChannel.values())
+    const goalRows = Array.from(goalsBySellerChannel.values())
       .map((goal) => {
         const vendedorSales = rankingVendasFiltered.filter((sale) => sale.vendedora === goal.vendedor);
         const normalizedCanal = (goal.canal || "").trim().toLowerCase();
@@ -1352,9 +1356,50 @@ const WarRoomPage = () => {
           vaiBater: willHit,
           weekReal,
           weekPct,
+          semMeta: false,
         };
-      })
-      .sort((a, b) => b.pct - a.pct);
+      });
+
+    // Vendas faturadas que nenhuma meta cadastrada cobre (vendedor sem meta ou canal fora das metas dele):
+    // entram numa linha "Sem meta" para o ranking fechar com o card Total Faturado.
+    const goals = Array.from(goalsBySellerChannel.values());
+    const covered = (sale: (typeof rankingVendasFiltered)[number]) => goals.some((g) => {
+      if (g.vendedor !== sale.vendedora) return false;
+      const key = (g.canal || "").trim().toLowerCase();
+      if (!key) return true;
+      return (sale.categoria || "").trim().toLowerCase() === key || (sale.canal || "").trim().toLowerCase() === key;
+    });
+    const orphan = new Map<string, { vendedor: string; canal: string; faturado: number; weekReal: number }>();
+    rankingVendasFiltered.forEach((sale) => {
+      if (covered(sale)) return;
+      const vendedor = sale.vendedora || "Sem vendedor";
+      const canal = (sale.canal || sale.categoria || "Sem canal").trim();
+      const k = `${vendedor}::${canal.toLowerCase()}`;
+      const cur = orphan.get(k) || { vendedor, canal, faturado: 0, weekReal: 0 };
+      const v = getValor(sale);
+      cur.faturado += v;
+      const date = sale.data_pedido?.substring(0, 10);
+      if (date && date >= currentWeekStartStr && date <= currentWeekEndStr) cur.weekReal += v;
+      orphan.set(k, cur);
+    });
+    const orphanRows = Array.from(orphan.values()).map((o) => ({
+      vendedor: o.vendedor,
+      canal: `${o.canal} (sem meta)`,
+      meta: 0,
+      faturado: o.faturado,
+      realizado: o.faturado,
+      pct: 0,
+      falta: 0,
+      mediadiaria: Math.round(o.faturado / daysElapsed),
+      projecao: Math.round((o.faturado / daysElapsed) * totalDays),
+      diasRestantes: Math.max(0, totalDays - daysElapsed),
+      vaiBater: false,
+      weekReal: o.weekReal,
+      weekPct: 0,
+      semMeta: true,
+    }));
+
+    return [...goalRows, ...orphanRows].sort((a, b) => (a.semMeta === b.semMeta ? b.pct - a.pct || b.faturado - a.faturado : a.semMeta ? 1 : -1));
   }, [filteredRankingGoals, rankingVendasFiltered, rankingYear, rankingMonth]);
 
   return (
@@ -1459,6 +1504,7 @@ const WarRoomPage = () => {
             <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-2">Total Faturado</div>
             <div className="text-3xl font-mono font-bold text-primary">{formatCurrency(totalFaturada)}</div>
             <div className="text-xs text-muted-foreground mt-1">{numPedidos} pedidos • TM: {formatCurrency(ticketMedio)}</div>
+            {semFreteFaltando > 0 && <div className="text-[10px] text-amber-600 mt-1">⚠ {semFreteFaltando} itens faturados sem valor sem frete (contam R$ 0)</div>}
           </AnimatedCard>
 
           <AnimatedCard delay={0.15} className="rounded-xl border border-border bg-card p-4 relative group cursor-pointer hover:border-primary/50 transition-colors" onClick={() => setIsTodayModalOpen(true)}>
@@ -1655,11 +1701,11 @@ const WarRoomPage = () => {
                       </TableCell>
                       <TableCell>{row.canal}</TableCell>
                       <TableCell className="text-right font-mono text-primary">{formatCurrency(row.faturado)}</TableCell>
-                      <TableCell className="text-right font-mono text-muted-foreground">{formatCurrency(row.meta)}</TableCell>
-                      <TableCell className="text-right font-mono font-bold">{row.pct}%</TableCell>
+                      <TableCell className="text-right font-mono text-muted-foreground">{row.semMeta ? "—" : formatCurrency(row.meta)}</TableCell>
+                      <TableCell className="text-right font-mono font-bold">{row.semMeta ? "—" : `${row.pct}%`}</TableCell>
                       <TableCell className="text-center">
-                        <Badge variant={row.pct >= 100 ? "default" : row.vaiBater ? "secondary" : "destructive"}>
-                          {row.pct >= 100 ? "Meta Batida" : row.vaiBater ? "No Ritmo" : "Abaixo"}
+                        <Badge variant={row.semMeta ? "outline" : row.pct >= 100 ? "default" : row.vaiBater ? "secondary" : "destructive"}>
+                          {row.semMeta ? "Sem meta" : row.pct >= 100 ? "Meta Batida" : row.vaiBater ? "No Ritmo" : "Abaixo"}
                         </Badge>
                       </TableCell>
                     </TableRow>
