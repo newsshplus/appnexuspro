@@ -34,7 +34,13 @@ export function PDVDiscountAuthDialog({ open, onOpenChange, cart, totalValue, on
         
       if (settingErr) throw settingErr;
 
-      const validPin = setting?.value || '1234';
+      // Sem PIN configurado a liberação fica bloqueada (antes caía num PIN padrão público).
+      const validPin = setting?.value;
+      if (!validPin) {
+        toast.error("PIN de administrador não configurado. Defina 'pdv_admin_pin' em Configurações.");
+        setLoading(false);
+        return;
+      }
 
       if (pin !== validPin) {
         toast.error("PIN inválido ou incorreto.");
@@ -77,7 +83,7 @@ export function PDVDiscountAuthDialog({ open, onOpenChange, cart, totalValue, on
             Liberação de Desconto
           </DialogTitle>
           <DialogDescription>
-            O valor da venda atinge limites abaixo da margem permitida. Solicite a senha de um administrador para prosseguir.
+            O desconto ultrapassa o teto permitido ou a margem mínima. Solicite a senha de um administrador para prosseguir.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 py-4">

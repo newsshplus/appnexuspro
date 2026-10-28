@@ -80,7 +80,7 @@ const EcommerceIntegracaoPage = () => {
   });
   const [logs, setLogs] = useState<SyncLog[]>([]);
 
-  const lovableStores = [
+  const nextStores = [
     { id: '00000000-0000-0000-0000-000000000001', name: 'Loja Principal - NEXUS' },
     { id: '00000000-0000-0000-0000-000000000002', name: 'Filial São Paulo' },
     { id: '00000000-0000-0000-0000-000000000003', name: 'Outlet Online' },
@@ -295,7 +295,7 @@ const EcommerceIntegracaoPage = () => {
                         </div>
 
                         <div className="space-y-2">
-                          <label className="text-xs font-mono text-muted-foreground uppercase">Loja do Lovable (Mapeamento)</label>
+                          <label className="text-xs font-mono text-muted-foreground uppercase">Loja do Next (Mapeamento)</label>
                           <Select 
                             value={integration.lovable_store_id || undefined} 
                             onValueChange={(v) => setIntegration({...integration, lovable_store_id: v})}
@@ -304,7 +304,7 @@ const EcommerceIntegracaoPage = () => {
                               <SelectValue placeholder="Selecione a loja interna" />
                             </SelectTrigger>
                             <SelectContent>
-                              {lovableStores.map(store => (
+                              {nextStores.map(store => (
                                 <SelectItem key={store.id} value={store.id}>{store.name}</SelectItem>
                               ))}
                             </SelectContent>

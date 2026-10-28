@@ -76,7 +76,7 @@
 - **Erro:** "Não autorizado ou token inválido"
 - **Impacto:** Sincronização do Google Feed quebrada
 - **Causa:** Variável de ambiente não configurada no Supabase
-- **Status:** ⏳ PENDENTE (precisa configurar no Lovable)
+- **Status:** ⏳ PENDENTE (precisa configurar no Next)
 
 ---
 
@@ -90,7 +90,7 @@
   - perform-deep-scan (existe)
   - magento-order-details (pode não existir)
 - **Impacto:** Funcionalidades avançadas não funcionam
-- **Solução:** Deploy via Lovable ou Supabase CLI
+- **Solução:** Deploy via Next ou Supabase CLI
 - **Status:** ⏳ PENDENTE
 
 ### 6. ecommerce-sync 401 Unauthorized
@@ -263,4 +263,4 @@ Acesse `/admin` → aba "Diagnóstico" para ver status completo
 2. **LIMPAR CACHE** no navegador
 3. **TESTAR** todas as páginas
 4. **REPORTAR** novos erros encontrados
-5. **CONFIGURAR** variáveis de ambiente no Lovable (sheets_url, magento_*)
+5. **CONFIGURAR** variáveis de ambiente no Next (sheets_url, magento_*)

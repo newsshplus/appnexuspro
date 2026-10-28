@@ -37,7 +37,7 @@ export const openExternalProductUrl = (rawUrl?: string | null) => {
   if (!normalizedUrl) return;
 
   // Use a synthetic anchor click instead of window.open(...,"noopener").
-  // Popups opened with noopener from a COOP-restricted parent (Lovable preview
+  // Popups opened with noopener from a COOP-restricted parent (Next preview
   // iframe) can trigger ERR_BLOCKED_BY_RESPONSE on Google. An anchor click
   // navigates cleanly via the browser's normal top-level flow.
   const a = document.createElement("a");

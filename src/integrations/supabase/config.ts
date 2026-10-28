@@ -1,7 +1,7 @@
 /**
  * Configuração central do Supabase (instância self-hosted).
  *
- * O build de produção (Lovable) não injeta VITE_SUPABASE_* por padrão. Quando a
+ * O build de produção (Next) não injeta VITE_SUPABASE_* por padrão. Quando a
  * variável falta, o fetchava uma URL relativa ("undefined/functions/v1/..."),
  * a SPA respondia `index.html` e o `response.json()` estourava com
  * "Unexpected token '<' , "<!doctype "... is not valid JSON".

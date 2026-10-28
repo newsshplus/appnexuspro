@@ -238,7 +238,7 @@ const AdminPage = () => {
   };
 
   const AI_PROVIDERS = [
-    { id: "lovable", name: "Lovable Cloud", keyField: null, icon: "🟢", desc: "Integrado — sem necessidade de chave", url: "" },
+    { id: "lovable", name: "Next Cloud", keyField: null, icon: "🟢", desc: "Integrado — sem necessidade de chave", url: "" },
     { id: "groq", name: "Groq", keyField: "groq_api_key", icon: "⚡", desc: "A Groq é ultra-rápida, mas requer crédito (saldo) na conta deles se o limite gratuito for excedido.", url: "https://console.groq.com/keys" },
     { id: "grok", name: "Grok (xAI)", keyField: "grok_api_key", icon: "🤖", desc: "Modelos da xAI — raciocínio avançado", url: "https://console.x.ai/" },
     { id: "openai", name: "OpenAI (direto)", keyField: "openai_api_key", icon: "🧠", desc: "Acesso direto à API da OpenAI", url: "https://platform.openai.com/api-keys" },
@@ -250,12 +250,12 @@ const AdminPage = () => {
 
   const AI_MODELS: AiModelDef[] = [
     { value: "groq/openai/gpt-oss-120b", label: "GPT-OSS 120B (Groq) ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Excelente para texto e lógica", useCases: "Análises textuais e raciocínio", supportsVision: false, recommendedForScore: false },
-    { value: "google/gemini-2.0-flash-exp", label: "Gemini 2.0 Flash ⭐", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Padrão recomendado — ultra-rápido e com visão", useCases: "Score com PDFs/imagens, análises gerais", supportsVision: true, recommendedForScore: true },
-    { value: "google/gemini-2.0-pro-exp-02-05", label: "Gemini 2.0 Pro", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Mais forte para casos complexos com documentos", useCases: "Análises profundas e score detalhado", supportsVision: true, recommendedForScore: true },
-    { value: "google/gemini-1.5-flash", label: "Gemini 1.5 Flash", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Ótimo equilíbrio entre velocidade e precisão", useCases: "Score com anexos, análise de vendas", supportsVision: true, recommendedForScore: true },
-    { value: "google/gemini-1.5-pro", label: "Gemini 1.5 Pro", provider: "Google via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Raciocínio avançado com suporte multimodal", useCases: "Investigação documental e casos difíceis", supportsVision: true, recommendedForScore: true },
-    { value: "openai/gpt-4o-mini", label: "GPT-4o Mini", provider: "OpenAI via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Resposta rápida com suporte multimodal", useCases: "Triagem e análises rápidas", supportsVision: true, recommendedForScore: true },
-    { value: "openai/gpt-4o", label: "GPT-4o", provider: "OpenAI via Lovable", providerId: "lovable", free: true, cost: "Gratuito", desc: "Modelo avançado multimodal", useCases: "Raciocínio complexo e estratégia", supportsVision: true, recommendedForScore: true },
+    { value: "google/gemini-2.0-flash-exp", label: "Gemini 2.0 Flash ⭐", provider: "Google via Next", providerId: "lovable", free: true, cost: "Gratuito", desc: "Padrão recomendado — ultra-rápido e com visão", useCases: "Score com PDFs/imagens, análises gerais", supportsVision: true, recommendedForScore: true },
+    { value: "google/gemini-2.0-pro-exp-02-05", label: "Gemini 2.0 Pro", provider: "Google via Next", providerId: "lovable", free: true, cost: "Gratuito", desc: "Mais forte para casos complexos com documentos", useCases: "Análises profundas e score detalhado", supportsVision: true, recommendedForScore: true },
+    { value: "google/gemini-1.5-flash", label: "Gemini 1.5 Flash", provider: "Google via Next", providerId: "lovable", free: true, cost: "Gratuito", desc: "Ótimo equilíbrio entre velocidade e precisão", useCases: "Score com anexos, análise de vendas", supportsVision: true, recommendedForScore: true },
+    { value: "google/gemini-1.5-pro", label: "Gemini 1.5 Pro", provider: "Google via Next", providerId: "lovable", free: true, cost: "Gratuito", desc: "Raciocínio avançado com suporte multimodal", useCases: "Investigação documental e casos difíceis", supportsVision: true, recommendedForScore: true },
+    { value: "openai/gpt-4o-mini", label: "GPT-4o Mini", provider: "OpenAI via Next", providerId: "lovable", free: true, cost: "Gratuito", desc: "Resposta rápida com suporte multimodal", useCases: "Triagem e análises rápidas", supportsVision: true, recommendedForScore: true },
+    { value: "openai/gpt-4o", label: "GPT-4o", provider: "OpenAI via Next", providerId: "lovable", free: true, cost: "Gratuito", desc: "Modelo avançado multimodal", useCases: "Raciocínio complexo e estratégia", supportsVision: true, recommendedForScore: true },
     
     // Groq / OpenRouter Production Models
     { value: "groq/openai/gpt-oss-120b", label: "GPT-OSS 120B ⚡", provider: "Groq", providerId: "groq", free: true, cost: "Gratuito (texto)", desc: "Excelente para texto e lógica", useCases: "Análises textuais e raciocínio", supportsVision: false, recommendedForScore: false },
@@ -274,9 +274,9 @@ const AdminPage = () => {
   ];
 
   const AI_IMAGE_MODELS = [
-    { value: "google/gemini-2.0-flash-exp", label: "Gemini 2.0 Flash Image ⚡", provider: "Lovable Cloud", free: true, cost: "Gratuito", desc: "Rápido com qualidade pro — ideal para conteúdo" },
-    { value: "google/gemini-1.5-pro", label: "Gemini 1.5 Pro Image", provider: "Lovable Cloud", free: true, cost: "Gratuito", desc: "Qualidade máxima — mais lento" },
-    { value: "google/gemini-1.5-flash", label: "Gemini 1.5 Flash Image", provider: "Lovable Cloud", free: true, cost: "Gratuito", desc: "Geração básica de imagens" },
+    { value: "google/gemini-2.0-flash-exp", label: "Gemini 2.0 Flash Image ⚡", provider: "Next Cloud", free: true, cost: "Gratuito", desc: "Rápido com qualidade pro — ideal para conteúdo" },
+    { value: "google/gemini-1.5-pro", label: "Gemini 1.5 Pro Image", provider: "Next Cloud", free: true, cost: "Gratuito", desc: "Qualidade máxima — mais lento" },
+    { value: "google/gemini-1.5-flash", label: "Gemini 1.5 Flash Image", provider: "Next Cloud", free: true, cost: "Gratuito", desc: "Geração básica de imagens" },
     { value: "pollinations/flux", label: "🌻 Pollinations — Flux", provider: "Pollinations.ai", free: true, cost: "Gratuito", desc: "Modelo padrão Pollinations — sem chave necessária" },
     { value: "pollinations/flux-realism", label: "🌻 Pollinations — Flux Realism", provider: "Pollinations.ai", free: true, cost: "Gratuito", desc: "Estilo fotorrealista via Pollinations" },
     { value: "pollinations/flux-anime", label: "🌻 Pollinations — Flux Anime", provider: "Pollinations.ai", free: true, cost: "Gratuito", desc: "Estilo anime/ilustração via Pollinations" },

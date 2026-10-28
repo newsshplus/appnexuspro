@@ -131,30 +131,40 @@ async function createCheckoutLink(body: any) {
   const baseUrl = cfg.magento_url.trim().replace(/\/+$/, "").replace(/\/rest$/, "");
   const checkoutUrl = `${baseUrl}/checkout/cart/?guestQuoteId=${maskedId}${sellerCoupon ? `&coupon=${encodeURIComponent(sellerCoupon)}` : ""}`;
 
-  // 7. Salvar PDV order local (se tabela existir)
-  try {
-    await sb.from("pdv_orders").insert({
-      organization_id: body.organization_id || null,
-      seller_id,
-      customer_name: customer.name,
-      customer_email: customer.email,
-      customer_phone: customer.phone,
-      customer_address: customer.address ?? null,
-      magento_customer_id: linkedCustomerId,
-      quote_id: maskedId,
-      items,
-      total_value: totals.grand_total || 0,
-      status: "awaiting_payment",
-      payment_link: checkoutUrl,
-    });
-  } catch (err) {
-    // Tabela pode não existir ainda (ou sem estas colunas); não trava o checkout.
-    console.warn("[magento-pdv] pdv_orders não gravado:", err instanceof Error ? err.message : err);
+  // 7. Persiste a proposta (base dos relatórios de funil do PDV). O supabase-js não lança
+  // exceção em erro de banco, então o resultado precisa ser checado explicitamente.
+  const t = body.totals || {};
+  const { data: saved, error: saveErr } = await sb.from("pdv_orders").insert({
+    organization_id: body.organization_id || null,
+    seller_id: seller_id || null,
+    seller_name: body.seller_name || null,
+    seller_coupon: sellerCoupon || null,
+    customer_name: customer.name,
+    customer_email: customer.email || null,
+    customer_phone: customer.phone || null,
+    customer_address: customer.address ?? null,
+    magento_customer_id: linkedCustomerId,
+    quote_id: maskedId,
+    items,
+    subtotal: t.subtotal ?? null,
+    discount_value: t.discount ?? null,
+    shipping_value: t.shipping ?? null,
+    total_value: t.grand_total ?? totals.grand_total ?? 0,
+    payment_mode: body.payment_mode || null,
+    notes: body.notes || null,
+    source: body.source === "abandoned_cart" ? "abandoned_cart" : "pdv",
+    status: "awaiting_payment",
+    payment_link: checkoutUrl,
+  }).select("id").single();
+  if (saveErr) {
+    console.warn("[magento-pdv] pdv_orders não gravado:", saveErr.message);
+    warnings.push(`Proposta não registrada no histórico: ${saveErr.message}`);
   }
 
   return {
     ok: true,
     quote_id: maskedId,
+    pdv_order_id: saved?.id ?? null,
     checkout_url: checkoutUrl,
     customer_linked: linkedCustomerId != null,
     coupon_applied: couponApplied,

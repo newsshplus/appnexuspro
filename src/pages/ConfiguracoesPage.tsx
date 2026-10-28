@@ -727,7 +727,7 @@ const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
                 <div className="grid grid-cols-2 gap-3">
                   {[
                     { label: "Versão", value: "v2.4.1" },
-                    { label: "Banco de Dados", value: "Lovable Cloud" },
+                    { label: "Banco de Dados", value: "Next Cloud" },
                     { label: "Última Atualização", value: new Date().toLocaleDateString("pt-BR") },
                     { label: "Status", value: "Operacional" },
                   ].map(info => (

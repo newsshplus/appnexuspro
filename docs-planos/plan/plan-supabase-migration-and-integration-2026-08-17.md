@@ -5,19 +5,19 @@ description: Migrating the application to the new Supabase connected to the proj
 
 # Plan - Supabase Migration and Integration
 
-The goal is to move the application away from the old Supabase credentials (in `.env`) and use the new Supabase already connected to the project via Lovable Cloud. This involves removing hardcoded environment variables, updating the Supabase client, and ensuring all database queries match the schema of the new connected database.
+The goal is to move the application away from the old Supabase credentials (in `.env`) and use the new Supabase already connected to the project via Next Cloud. This involves removing hardcoded environment variables, updating the Supabase client, and ensuring all database queries match the schema of the new connected database.
 
 ## Technical Details
 
 - The current configuration uses `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` from a local `.env` file.
-- Lovable Cloud automatically provides Supabase connection details to the build environment. By removing the old `.env` variables, the application will default to the project's connected Supabase.
+- Next Cloud automatically provides Supabase connection details to the build environment. By removing the old `.env` variables, the application will default to the project's connected Supabase.
 - I will verify the schema of the connected database and adapt the application's types and queries if there are any discrepancies.
 
 ## Proposed Changes
 
 ### Configuration and Cleanup
 - **Remove old credentials**: Delete the `.env` file containing the old Supabase URL and keys.
-- **Update Supabase Client**: Modify `src/integrations/supabase/client.ts` to ensure it uses the environment variables provided by the Lovable platform.
+- **Update Supabase Client**: Modify `src/integrations/supabase/client.ts` to ensure it uses the environment variables provided by the Next platform.
 
 ### Code Adaptation
 - **Revise Edge Function Calls**: Update `src/pages/AdminPage.tsx`, `src/pages/ConfiguracoesPage.tsx`, `src/pages/RelatoriosPage.tsx`, and `src/pages/WarRoomPage.tsx` to ensure they use the correct URL for Edge Functions on the new project.

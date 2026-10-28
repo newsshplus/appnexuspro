@@ -1413,7 +1413,7 @@ const ScorePage = () => {
 
     const isExternalModel = featureModel.startsWith("groq/") || featureModel.startsWith("grok/") || featureModel.includes("/");
     
-    // Se for um modelo externo (Groq/Grok), ignoramos COMPLETAMENTE a validação de créditos Lovable
+    // Se for um modelo externo (Groq/Grok), ignoramos COMPLETAMENTE a validação de créditos Next
     if (!isExternalModel) {
       const hasToken = await consumeToken();
       if (!hasToken) {

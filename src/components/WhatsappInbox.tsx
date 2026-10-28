@@ -67,10 +67,12 @@ export default function WhatsappInbox() {
   const [newMessage, setNewMessage] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  // O canal realtime é criado uma vez por caixa; sem ref ele enxergava sempre a conversa aberta no momento da criação.
+  const selectedConversationRef = useRef<Conversation | null>(null);
+  useEffect(() => { selectedConversationRef.current = selectedConversation; }, [selectedConversation]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [recording, setRecording] = useState(false);
   const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
-  const [audioChunks, setAudioChunks] = useState<Blob[]>([]);
 
   // 1. Carregar Inboxes acessíveis para o usuário
   useEffect(() => {
@@ -122,8 +124,8 @@ export default function WhatsappInbox() {
       return;
     }
 
-    const loadConversations = async () => {
-      setLoadingConversations(true);
+    const loadConversations = async (reset = true) => {
+      if (reset) setLoadingConversations(true);
       try {
         const { data } = await (supabase as any)
           .from("whatsapp_conversations")
@@ -133,8 +135,10 @@ export default function WhatsappInbox() {
           .limit(50);
 
         setConversations(data || []);
-        setSelectedConversation(null);
-        setMessages([]);
+        if (reset) {
+          setSelectedConversation(null);
+          setMessages([]);
+        }
       } catch (e: any) {
         toast.error("Erro ao carregar conversas: " + e.message);
       } finally {
@@ -144,34 +148,52 @@ export default function WhatsappInbox() {
 
     loadConversations();
 
-    // Real-time subscription para novas mensagens nesta inbox
+    // Real-time: novas mensagens e mudanças de status (enviado/entregue/lido) desta caixa
     const channel = supabase
       .channel(`whatsapp-messages-${selectedInboxId}`)
       .on(
         "postgres_changes",
-        { event: "INSERT", schema: "public", table: "whatsapp_messages" },
+        { event: "INSERT", schema: "public", table: "whatsapp_messages", filter: `inbox_id=eq.${selectedInboxId}` },
         (payload) => {
           const newMsg = payload.new as Message;
-          setMessages((prev) => {
-            if (selectedConversation && selectedConversation.id === newMsg.conversation_id) {
-              return [...prev, newMsg];
-            }
-            return prev;
-          });
+          const open = selectedConversationRef.current;
+          const isOpen = open?.id === newMsg.conversation_id;
 
-          setConversations((prev) =>
-            prev.map((c) =>
+          if (isOpen) {
+            setMessages((prev) => (prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]));
+            if (newMsg.direction === "in") {
+              (supabase as any).from("whatsapp_conversations").update({ unread_count: 0 }).eq("id", newMsg.conversation_id);
+            }
+            setTimeout(scrollToBottom, 50);
+          }
+
+          setConversations((prev) => {
+            const exists = prev.some((c) => c.id === newMsg.conversation_id);
+            if (!exists) {
+              // Conversa nova (cliente que nunca escreveu antes): recarrega a lista.
+              loadConversations(false);
+              return prev;
+            }
+            const updated = prev.map((c) =>
               c.id === newMsg.conversation_id
                 ? {
                     ...c,
                     last_message_preview: newMsg.content || "[mídia]",
                     last_message_at: newMsg.created_at,
-                    unread_count: newMsg.direction === "in" ? c.unread_count + 1 : c.unread_count,
+                    unread_count: newMsg.direction === "in" && !isOpen ? c.unread_count + 1 : c.unread_count,
                   }
                 : c
-            )
-          );
-          scrollToBottom();
+            );
+            return updated.sort((x, y) => +new Date(y.last_message_at) - +new Date(x.last_message_at));
+          });
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "whatsapp_messages", filter: `inbox_id=eq.${selectedInboxId}` },
+        (payload) => {
+          const upd = payload.new as Message;
+          setMessages((prev) => prev.map((m) => (m.id === upd.id ? { ...m, status: upd.status } : m)));
         }
       )
       .subscribe();
@@ -206,20 +228,20 @@ export default function WhatsappInbox() {
   };
 
   const handleSendMessage = async () => {
-    if (!selectedConversation || (!newMessage.trim() && !audioChunks.length)) return;
+    if (!selectedConversation || !newMessage.trim()) return;
     setSending(true);
 
     try {
       const content = newMessage.trim();
-      await supabase.functions.invoke("whatsapp-send", {
+      const { data, error } = await supabase.functions.invoke("whatsapp-send", {
         body: {
           inbox_id: selectedInboxId,
           conversation_id: selectedConversation.id,
           content,
         },
       });
+      if (error || data?.error) throw new Error(data?.error || error?.message);
       setNewMessage("");
-      setAudioChunks([]);
     } catch (e: any) {
       toast.error("Erro ao enviar: " + e.message);
     } finally {
@@ -235,10 +257,15 @@ export default function WhatsappInbox() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
       setMediaRecorder(recorder);
-      setAudioChunks([]);
       recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) setAudioChunks((prev) => [...prev, e.data]);
+        if (e.data.size > 0) chunks.push(e.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const audioBlob = new Blob(chunks, { type: "audio/ogg; codecs=opus" });
+        await sendAudioFile(new File([audioBlob], "audio.ogg", { type: "audio/ogg" }));
       };
       recorder.start();
       setRecording(true);
@@ -247,42 +274,52 @@ export default function WhatsappInbox() {
     }
   };
 
-  const stopRecording = async () => {
+  const stopRecording = () => {
     if (!mediaRecorder) return;
     mediaRecorder.stop();
-    mediaRecorder.onstop = async () => {
-      const audioBlob = new Blob(audioChunks, { type: "audio/ogg; codecs=opus" });
-      const audioFile = new File([audioBlob], "audio.ogg", { type: "audio/ogg" });
-      await sendAudioFile(audioFile);
-    };
     setRecording(false);
   };
 
-  const sendAudioFile = async (file: File) => {
+  const fileToDataUrl = (file: File) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result as string);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+
+  const sendMediaFile = async (file: File, mediaType: "audio" | "image" | "video" | "document", caption = "") => {
     if (!selectedConversation) return;
+    if (file.size > 15 * 1024 * 1024) { toast.error("Arquivo acima de 15 MB."); return; }
     setSending(true);
     try {
-      const base64 = await new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result as string);
-        reader.readAsDataURL(file);
-      });
-
-      await supabase.functions.invoke("whatsapp-send", {
+      const { data, error } = await supabase.functions.invoke("whatsapp-send", {
         body: {
           inbox_id: selectedInboxId,
           conversation_id: selectedConversation.id,
-          content: "[áudio]",
-          media_url: base64,
-          media_type: "audio",
+          content: caption || (mediaType === "audio" ? "[áudio]" : file.name),
+          media_url: await fileToDataUrl(file),
+          media_type: mediaType,
+          media_name: file.name,
         },
       });
-      setAudioChunks([]);
+      if (error || data?.error) throw new Error(data?.error || error?.message);
     } catch (e: any) {
-      toast.error("Erro ao enviar áudio: " + e.message);
+      toast.error("Erro ao enviar arquivo: " + e.message);
     } finally {
       setSending(false);
     }
+  };
+
+  const sendAudioFile = (file: File) => sendMediaFile(file, "audio");
+
+  const handleFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const type = file.type.startsWith("image/") ? "image" : file.type.startsWith("video/") ? "video" : file.type.startsWith("audio/") ? "audio" : "document";
+    sendMediaFile(file, type, newMessage.trim());
+    setNewMessage("");
   };
 
   if (flagsLoading || loadingInboxes) {
@@ -450,7 +487,7 @@ export default function WhatsappInbox() {
                           <span>{new Date(msg.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>
                           {msg.direction === "out" && msg.status && (
                             <span className={msg.status === "read" ? "text-blue-300" : msg.status === "delivered" ? "text-green-300" : ""}>
-                              {msg.status === "read" ? <CheckCheck className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                              {msg.status === "read" || msg.status === "delivered" ? <CheckCheck className="w-3 h-3" /> : msg.status === "failed" ? <span title="Falha no envio">⚠</span> : <Clock className="w-3 h-3" />}
                             </span>
                           )}
                         </div>
@@ -473,7 +510,7 @@ export default function WhatsappInbox() {
                     >
                       <Paperclip className="w-4 h-4" />
                     </Button>
-                    <input type="file" ref={fileInputRef} className="hidden" accept="image/*,video/*,audio/*,.pdf,.doc,.xls" />
+                    <input type="file" ref={fileInputRef} onChange={handleFilePicked} className="hidden" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx" />
                     <Button
                       variant={recording ? "secondary" : "ghost"}
                       size="icon"
@@ -492,7 +529,7 @@ export default function WhatsappInbox() {
                       disabled={sending}
                     />
                   </div>
-                  <Button onClick={handleSendMessage} disabled={sending || (!newMessage.trim() && !audioChunks.length)} size="sm" className="h-9 px-3">
+                  <Button onClick={handleSendMessage} disabled={sending || !newMessage.trim()} size="sm" className="h-9 px-3">
                     <Send className="w-4 h-4" />
                   </Button>
                 </div>

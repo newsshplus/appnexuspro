@@ -586,7 +586,7 @@ async function executeLLMTask(
     }
   }
 
-  // Fallback final: Groq quando nao ha chave Lovable, senao gateway
+  // Fallback final: Groq quando nao ha chave Next, senao gateway
   if (!LOVABLE_API_KEY && groqKey) {
     const fallbackModel = resolveGroqModelId(
       category === 'vision_ocr' ? undefined : clientModel,

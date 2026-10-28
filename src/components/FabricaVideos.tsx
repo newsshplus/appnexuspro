@@ -206,7 +206,7 @@ const FabricaVideos = () => {
                 <Select value={aiProvider} onValueChange={(v) => { setAiProvider(v); setAiModel(""); }}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="lovable">🤖 Lovable AI</SelectItem>
+                    <SelectItem value="lovable">🤖 Next AI</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

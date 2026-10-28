@@ -420,10 +420,15 @@ const AbandonedCartsPage = () => {
         body: {
           inbox_id: selectedInboxId,
           contact_phone: phone,
+          contact_name: cartForWa?.customer_name || undefined,
           content: waMessage,
         },
       });
-      if (error) throw error;
+      if (error || data?.error) {
+        let detail = data?.error || error?.message;
+        try { const b = await (error as any)?.context?.json?.(); if (b?.error) detail = b.error; } catch { /* sem corpo */ }
+        throw new Error(detail);
+      }
       toast.success("Mensagem enviada com sucesso!");
       setWaModalOpen(false);
     } catch(e: any) {
@@ -441,8 +446,10 @@ const AbandonedCartsPage = () => {
         body: {
           action: "create_checkout_link",
           items: cart.items?.map((i: any) => ({ sku: i.sku, quantity: i.qty || 1, name: i.name })) || [],
-          customer: { name: cart.customer_name || "Visitante", email: cart.customer_email || "sem@email.com", phone: cart.phone || "00000000000" },
+          customer: { name: cart.customer_name || "Visitante", email: cart.customer_email || "", phone: cart.phone || "" },
           seller_id: user?.id,
+          seller_name: user?.user_metadata?.full_name || user?.email || "",
+          source: "abandoned_cart",
         },
       });
       if (error || data?.error) throw new Error(data?.error || error?.message);

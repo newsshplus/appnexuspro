@@ -105,7 +105,7 @@ export function useAiTokens() {
 
     const isUsingExternalProvider = isExternalProvider(currentModel);
 
-    // Se for administrador OU estiver usando um provedor externo/personalizado, isenta o uso do token interno da Lovable
+    // Se for administrador OU estiver usando um provedor externo/personalizado, isenta o uso do token interno da Next
     if (isAdmin || isUsingExternalProvider || isForcedExternalCheck) {
       if (tokenData) {
         setTokenData(prev => prev ? { ...prev, tokens_remaining: prev.tokens_remaining } : null);

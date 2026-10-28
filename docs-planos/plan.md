@@ -5,7 +5,7 @@ O usuário relatou erros de token ("sem token") mesmo sendo administrador e tend
 ## Alterações Técnicas
 
 ### 1. Sistema de Tokens (`src/hooks/useAiTokens.tsx`)
-- Ajustar a lógica de `consumeToken` para que, se o modelo configurado for da Groq (começar com `groq/`), o consumo de tokens Lovable seja ignorado.
+- Ajustar a lógica de `consumeToken` para que, se o modelo configurado for da Groq (começar com `groq/`), o consumo de tokens Next seja ignorado.
 - Garantir que administradores ignorem completamente a validação de `tokenData` nulo ou zerado se houver um provedor externo configurado.
 
 ### 2. Dashboard de Administração (`src/pages/AdminPage.tsx`)

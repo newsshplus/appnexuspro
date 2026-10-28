@@ -414,7 +414,7 @@ export default function AiProvidersManager() {
         <div className="space-y-1">
           <p className="text-sm font-bold text-foreground">Regras de Consumo de Créditos de IA</p>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            <strong>Administradores:</strong> Podem realizar requisições ilimitadas para testes e configurações (usando as chaves inseridas abaixo ou os modelos default Lovable).
+            <strong>Administradores:</strong> Podem realizar requisições ilimitadas para testes e configurações (usando as chaves inseridas abaixo ou os modelos default Next).
             <br />
             <strong>Usuários Comuns (Vendedores):</strong> O uso das ferramentas de IA abate os tokens/créditos de suas <i>cotas mensais</i>. Se o saldo acabar, o sistema os alertará para solicitar mais limite.
           </p>
@@ -774,7 +774,7 @@ export default function AiProvidersManager() {
                         <SelectValue placeholder="Selecione" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="lovable">Padrão (Lovable Edge)</SelectItem>
+                        <SelectItem value="lovable">Padrão (Next Edge)</SelectItem>
                         <SelectItem value="groq">Groq</SelectItem>
                         <SelectItem value="9router">9Router</SelectItem>
                         <SelectItem value="openrouter">OpenRouter</SelectItem>

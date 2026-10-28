@@ -40,7 +40,7 @@ const WebViewWindow = ({ id, src, onClose }: WebViewWindowProps) => {
           className="w-full h-full border-none"
           allowFullScreen={true}
           // Nota: Atributos como 'partition' e 'webpreferences' são específicos do Electron <webview>.
-          // Em um navegador padrão (que é onde o Lovable roda no preview), eles não funcionam nativamente em <iframe>.
+          // Em um navegador padrão (que é onde o Next roda no preview), eles não funcionam nativamente em <iframe>.
           // Mas estou aplicando os dados conforme solicitado no contexto do que seria o componente webview.
           data-partition="persist:meu-particionamento"
           data-webpreferences="spellcheck=false, contextIsolation=false, nodeIntegration=false, webSecurity=false"

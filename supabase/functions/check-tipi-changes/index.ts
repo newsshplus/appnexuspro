@@ -43,7 +43,7 @@ async function downloadTipi(): Promise<Map<string, { aliquota: string; ex: strin
   const res = await fetch(TIPI_URL, {
     headers: {
       "User-Agent":
-        "Mozilla/5.0 (compatible; NexusTipiMonitor/1.0; +https://appnexuspro.lovable.app)",
+        "Mozilla/5.0 (compatible; NexusTipiMonitor/1.0)",
       Accept: "*/*",
     },
   });

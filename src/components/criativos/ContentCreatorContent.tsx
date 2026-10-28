@@ -154,15 +154,15 @@ const TEXT_AI_MODELS: ModelOption[] = [
   { value: "groq/qwen-qwen3-32b", label: "Qwen 3 32B ⚡", provider: "Groq (Gratuito)", isFree: true },
   { value: "groq/llama-3.1-8b-instant", label: "Llama 3.1 8B Instant ⚡", provider: "Groq (Gratuito)", isFree: true },
   { value: "groq/gemma2-9b-it", label: "Gemma 2 9B IT ⚡", provider: "Groq (Gratuito)", isFree: true },
-  { value: "google/gemini-3-flash-preview", label: "Gemini 3 Flash (Rápido)", provider: "Lovable AI", isFree: false },
-  { value: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash", provider: "Lovable AI", isFree: false },
-  { value: "google/gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite", provider: "Lovable AI", isFree: false },
-  { value: "google/gemini-2.5-pro", label: "Gemini 2.5 Pro (Melhor)", provider: "Lovable AI", isFree: false },
-  { value: "google/gemini-3.1-pro-preview", label: "Gemini 3.1 Pro Preview", provider: "Lovable AI", isFree: false },
-  { value: "openai/gpt-5-nano", label: "GPT-5 Nano", provider: "Lovable AI", isFree: false },
-  { value: "openai/gpt-5-mini", label: "GPT-5 Mini", provider: "Lovable AI", isFree: false },
-  { value: "openai/gpt-5", label: "GPT-5 (Premium)", provider: "Lovable AI", isFree: false },
-  { value: "openai/gpt-5.2", label: "GPT-5.2 (Último)", provider: "Lovable AI", isFree: false },
+  { value: "google/gemini-3-flash-preview", label: "Gemini 3 Flash (Rápido)", provider: "Next AI", isFree: false },
+  { value: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash", provider: "Next AI", isFree: false },
+  { value: "google/gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite", provider: "Next AI", isFree: false },
+  { value: "google/gemini-2.5-pro", label: "Gemini 2.5 Pro (Melhor)", provider: "Next AI", isFree: false },
+  { value: "google/gemini-3.1-pro-preview", label: "Gemini 3.1 Pro Preview", provider: "Next AI", isFree: false },
+  { value: "openai/gpt-5-nano", label: "GPT-5 Nano", provider: "Next AI", isFree: false },
+  { value: "openai/gpt-5-mini", label: "GPT-5 Mini", provider: "Next AI", isFree: false },
+  { value: "openai/gpt-5", label: "GPT-5 (Premium)", provider: "Next AI", isFree: false },
+  { value: "openai/gpt-5.2", label: "GPT-5.2 (Último)", provider: "Next AI", isFree: false },
   { value: "grok/grok-3", label: "Grok 3", provider: "xAI", isFree: false },
   { value: "grok/grok-3-mini", label: "Grok 3 Mini", provider: "xAI", isFree: false },
 ];
@@ -928,7 +928,7 @@ const ContentCreatorContent = () => {
                 <Select value={imageProvider} onValueChange={(v) => { setImageProvider(v); setImageModel(""); }}>
                   <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="lovable">🤖 Lovable AI (Gemini)</SelectItem>
+                    <SelectItem value="lovable">🤖 Next AI (Gemini)</SelectItem>
                     <SelectItem value="pollinations">🌻 Pollinations.ai (Grátis)</SelectItem>
                     <SelectItem value="stability">🎨 Stability AI</SelectItem>
                   </SelectContent>

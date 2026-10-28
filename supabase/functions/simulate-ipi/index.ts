@@ -189,7 +189,7 @@ Analise se o NCM atual está correto. Se existir um NCM alternativo com menor IP
           error: "Créditos de IA insuficientes no workspace.",
           ncm_atual: "Erro",
           ncm_atual_correto: false,
-          ncm_atual_observacao: "O sistema de IA está sem créditos. Por favor, recarregue os créditos no painel Lovable ou configure uma chave de API própria (Groq/OpenAI) no painel Admin.",
+          ncm_atual_observacao: "O sistema de IA está sem créditos. Por favor, recarregue os créditos no painel Next ou configure uma chave de API própria (Groq/OpenAI) no painel Admin.",
           justificativa: "Não foi possível realizar a análise técnica automática por falta de créditos de IA.",
           risco: "ALTO",
           risco_detalhe: "Sem créditos de IA para validar a operação."

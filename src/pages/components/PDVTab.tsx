@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { PDVDiscountAuthDialog } from "@/components/PDVDiscountAuthDialog";
+import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
 
 interface Product {
   id: string;
@@ -97,6 +98,12 @@ const adaptMagentoProduct = (raw: any, storeBaseUrl: string, feedImage?: string 
     gtin: null,
   };
 };
+
+/** Telefone BR com DDI (a API do WhatsApp exige 55 + DDD + número). */
+function toBrPhone(raw: string): string {
+  const d = (raw || "").replace(/\D/g, "").replace(/^0+/, "");
+  return d.length === 10 || d.length === 11 ? `55${d}` : d;
+}
 
 /** URL da imagem do catálogo a partir do SKU (padrão do Magento). */
 function buildProductImageUrl(sku: string, storeBaseUrl: string): string | null {
@@ -190,6 +197,14 @@ export function PDVTab({
   );
   const [sellerCoupon, setSellerCoupon] = useState<string>(() => localStorage.getItem("pdv_seller_coupon") || "");
   const [orderNotes, setOrderNotes] = useState<string>("");
+  const [waModalOpen, setWaModalOpen] = useState(false);
+  const [bulkDiscount, setBulkDiscount] = useState<string>("");
+  // Desconto máximo por item sem autorização de admin (configurável em system_settings.pdv_max_discount_percent).
+  const [maxDiscount, setMaxDiscount] = useState<number>(10);
+  useEffect(() => {
+    supabase.from("system_settings").select("value").eq("key", "pdv_max_discount_percent").maybeSingle()
+      .then(({ data }) => { const n = parseFloat(String(data?.value ?? "")); if (Number.isFinite(n) && n >= 0) setMaxDiscount(n); });
+  }, []);
   useEffect(() => { sessionStorage.setItem("pdv_payment_mode", paymentMode); }, [paymentMode]);
   useEffect(() => { localStorage.setItem("pdv_seller_coupon", sellerCoupon); }, [sellerCoupon]);
 
@@ -333,6 +348,16 @@ export function PDVTab({
     return calcMargin(sale, cost, item.discountPct || 0) < marginThreshold;
   });
 
+  // Cliente cadastrado ganha 2% automático; acima do teto o desconto também exige PIN de admin.
+  const discountOverLimit = cart.some((item) => (item.discountPct || 0) > maxDiscount);
+  const needsAuth = (marginBlocked || discountOverLimit) && !discountAuthorized;
+
+  const applyBulkDiscount = () => {
+    const pct = Math.max(0, Math.min(100, parseFloat(bulkDiscount.replace(",", ".")) || 0));
+    setCart((prev) => prev.map((item) => ({ ...item, discountPct: customerFound ? Math.max(pct, 2) : pct })));
+    toast({ title: "Desconto aplicado", description: `${pct}% em todos os itens${pct > maxDiscount ? ` (acima do teto de ${maxDiscount}% — exige PIN do admin)` : ""}.` });
+  };
+
   const subtotalCart = cart.reduce((sum, item) => {
     const sale = getItemSalePrice(item);
     const discounted = sale * (1 - (item.discountPct || 0) / 100);
@@ -388,6 +413,15 @@ export function PDVTab({
         .filter((p: Product) => p.product_id !== "");
 
       setProductSearchResults(adapted);
+
+      // Leitor de código de barras / SKU digitado exato: adiciona direto ao carrinho.
+      const exact = adapted.filter((p: Product) => p.product_id.toLowerCase() === trimmed.toLowerCase());
+      if (exact.length === 1 && adapted.length >= 1) {
+        addToCart(exact[0]);
+        fetchCost(exact[0].product_id);
+        setSearchTerm("");
+        toast({ title: "Adicionado ao carrinho", description: exact[0].title });
+      }
 
       if (adapted.length === 0) {
         toast({
@@ -467,9 +501,17 @@ export function PDVTab({
 
   const handleSendOrder = async () => {
     if (cart.length === 0) { toast({ title: "Carrinho vazio", variant: "destructive" }); return; }
-    if (marginBlocked && !discountAuthorized) { 
-      toast({ title: "Trava de margem", description: `Itens abaixo da margem mínima de ${marginThreshold}%. Solicite autorização.`, variant: "destructive" }); 
-      return; 
+    if (needsAuth) {
+      toast({
+        title: marginBlocked ? "Trava de margem" : "Desconto acima do teto",
+        description: marginBlocked ? `Itens abaixo da margem mínima de ${marginThreshold}%. Solicite autorização.` : `Desconto acima de ${maxDiscount}%. Solicite autorização.`,
+        variant: "destructive",
+      });
+      return;
+    }
+    if (customerPhone && customerPhone.replace(/\D/g, "").length < 10) {
+      toast({ title: "WhatsApp inválido", description: "Informe DDD + número (ex.: 11 99999-8888).", variant: "destructive" });
+      return;
     }
     if (!customerEmail && !customerPhone) { toast({ title: "Dados do cliente incompletos", description: "Informe e-mail ou WhatsApp do cliente.", variant: "destructive" }); return; }
     if (!customerName) setCustomerName(customerEmail ? customerEmail.split("@")[0] : "Cliente");
@@ -499,6 +541,7 @@ export function PDVTab({
           seller_id: user?.id,
           seller_name: sellerLabel,
           seller_coupon: sellerCoupon.trim() || null,
+          source: "pdv",
           payment_mode: paymentMode,
           notes: orderNotes.trim() || null,
           shipping: { method: shippingMethod, total: totalShipping },
@@ -547,8 +590,9 @@ export function PDVTab({
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
                 <Input
                   placeholder="Buscar por Nome ou SKU..."
-                  onChange={(e) => setSearchTerm((e.target as HTMLInputElement).value)}
-                  onKeyDown={(e) => e.key === 'Enter' && searchProducts((e.target as HTMLInputElement).value)}
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && searchProducts(searchTerm)}
                   disabled={loadingSearch}
                   className="pl-9"
                 />
@@ -576,7 +620,7 @@ export function PDVTab({
                         <p className="text-sm font-black text-destructive">R$ {vistaPrice(p).toFixed(2)} <span className="text-[9px] font-normal text-muted-foreground">à vista</span></p>
                         <p className="text-[10px] text-muted-foreground">R$ {fullPrice(p).toFixed(2)} a prazo</p>
                       </div>
-                      <Button size="sm" onClick={() => addToCart(p)} className="h-8 gap-1 shrink-0" disabled={!p.product_id}>
+                      <Button size="sm" onClick={() => { addToCart(p); if (costBySku[p.product_id] === undefined) fetchCost(p.product_id); }} className="h-8 gap-1 shrink-0" disabled={!p.product_id}>
                         <Plus size={14} /> Adicionar
                       </Button>
                     </div>
@@ -604,7 +648,7 @@ export function PDVTab({
                       <p className="text-sm font-black text-destructive">R$ {vistaPrice(p).toFixed(2)} <span className="text-[9px] font-normal text-muted-foreground">à vista</span></p>
                       <p className="text-[10px] text-muted-foreground">R$ {fullPrice(p).toFixed(2)} a prazo</p>
                     </div>
-                    <Button size="sm" onClick={() => addToCart(p)} className="h-8 gap-1 shrink-0"><Plus size={14} /> Adicionar</Button>
+                    <Button size="sm" onClick={() => { addToCart(p); if (costBySku[p.product_id] === undefined) fetchCost(p.product_id); }} className="h-8 gap-1 shrink-0"><Plus size={14} /> Adicionar</Button>
                   </div>
                 </Card>
               );
@@ -805,7 +849,11 @@ export function PDVTab({
                     </Badge>
                   )}
                 </div>
-                <p className="text-[10px] text-muted-foreground">Checkout travado se qualquer item ficar abaixo da margem. Requer senha de administrador para liberar.</p>
+                <div className="flex items-center gap-2">
+                  <Input placeholder="Desc. em todos (%)" value={bulkDiscount} onChange={(e) => setBulkDiscount(e.target.value)} className="h-7 text-xs flex-1" />
+                  <Button type="button" size="sm" variant="outline" className="h-7 text-[10px]" onClick={applyBulkDiscount} disabled={!cart.length || !bulkDiscount}>Aplicar</Button>
+                </div>
+                <p className="text-[10px] text-muted-foreground">Checkout travado se algum item ficar abaixo da margem ou acima de {maxDiscount}% de desconto. Requer PIN de administrador para liberar.</p>
               </div>
 
               <div className="rounded-xl border bg-muted/30 p-3 space-y-2">
@@ -831,13 +879,14 @@ export function PDVTab({
                   {checkoutResult.checkout_url && <a href={checkoutResult.checkout_url} target="_blank" rel="noreferrer" className="text-xs text-primary underline block break-all font-mono">{checkoutResult.checkout_url}</a>}
                   {sellerCoupon && <p className="text-[10px] font-mono">Cupom: <b>{sellerCoupon}</b>{(checkoutResult as any).coupon_applied ? " ✓ aplicado" : ""}</p>}
                   <div className="grid grid-cols-1 gap-1">
-                    <Button size="sm" className="h-8 text-xs gap-1" onClick={() => window.open(`https://api.whatsapp.com/send?phone=${customerPhone.replace(/\D/g, '')}&text=${encodeURIComponent((checkoutResult as any).proposal_text || buildProposalText(checkoutResult.checkout_url))}`)}><MessageCircle size={12} /> Enviar Proposta no WhatsApp (1-click)</Button>
+                    <Button size="sm" className="h-8 text-xs gap-1" onClick={() => setWaModalOpen(true)} disabled={!customerPhone}><MessageCircle size={12} /> Enviar pelo WhatsApp do sistema</Button>
+                    <Button size="sm" variant="outline" className="h-8 text-xs gap-1" disabled={!customerPhone} onClick={() => window.open(`https://api.whatsapp.com/send?phone=${toBrPhone(customerPhone)}&text=${encodeURIComponent((checkoutResult as any).proposal_text || buildProposalText(checkoutResult.checkout_url))}`)}><ExternalLink size={12} /> Abrir no WhatsApp Web</Button>
                     <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => navigator.clipboard.writeText((checkoutResult as any).proposal_text || checkoutResult.checkout_url || '')}>Copiar proposta</Button>
                     <Button size="sm" variant="ghost" className="h-7 text-[10px]" onClick={() => setCheckoutResult(null)}>Nova proposta</Button>
                   </div>
                 </div>
               ) : (
-                marginBlocked && !discountAuthorized ? (
+                needsAuth ? (
                   <Button onClick={() => setAuthDialogOpen(true)} className="w-full gap-2 bg-amber-600 hover:bg-amber-700 text-white" disabled={cart.length === 0}>
                     <ShieldAlert size={15} /> Liberar Desconto (Admin)
                   </Button>
@@ -852,6 +901,25 @@ export function PDVTab({
         </div>
       </div>
       
+      <WhatsAppSendModal
+        open={waModalOpen}
+        onOpenChange={setWaModalOpen}
+        contactName={customerName}
+        contactPhone={customerPhone}
+        defaultMessage={(checkoutResult as any)?.proposal_text || ""}
+        onSuccess={async (res) => {
+          const id = (checkoutResult as any)?.pdv_order_id;
+          if (id) {
+            await supabase.from("pdv_orders").update({
+              status: "sent",
+              sent_via_whatsapp_at: new Date().toISOString(),
+              whatsapp_conversation_id: res?.conversation_id ?? null,
+              updated_at: new Date().toISOString(),
+            }).eq("id", id);
+          }
+        }}
+      />
+
       <PDVDiscountAuthDialog 
         open={authDialogOpen} 
         onOpenChange={setAuthDialogOpen} 

@@ -17,7 +17,7 @@ async function getSystemSetting(key: string): Promise<string | null> {
   } catch { return null; }
 }
 
-async function generateWithLovable(prompt: string, model: string): Promise<{ imageUrl: string; description: string }> {
+async function generateWithNext(prompt: string, model: string): Promise<{ imageUrl: string; description: string }> {
   const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
   if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
 
@@ -176,7 +176,7 @@ serve(async (req) => {
       }
       case "lovable":
       default:
-        result = await generateWithLovable(fullPrompt, model || "");
+        result = await generateWithNext(fullPrompt, model || "");
         break;
     }
 

@@ -14,7 +14,8 @@ interface WhatsAppSendModalProps {
   contactName: string;
   contactPhone: string;
   defaultMessage: string;
-  onSuccess?: () => void;
+  /** Recebe o retorno da edge (conversation_id, message_id) para vincular ao pedido/carrinho. */
+  onSuccess?: (result?: { conversation_id?: string; message_id?: string; inbox_id?: string }) => void;
 }
 
 export function WhatsAppSendModal({ open, onOpenChange, contactName, contactPhone, defaultMessage, onSuccess }: WhatsAppSendModalProps) {
@@ -32,9 +33,10 @@ export function WhatsAppSendModal({ open, onOpenChange, contactName, contactPhon
 
   const loadInboxes = async () => {
     const { data } = await supabase.from("whatsapp_inboxes").select("id, name, instance_name").eq("status", "connected");
+    setInboxes(data || []);
     if (data && data.length > 0) {
-      setInboxes(data);
-      if (!selectedInboxId) setSelectedInboxId(data[0].id);
+      const last = localStorage.getItem("wa_last_inbox");
+      setSelectedInboxId((cur) => cur || (data.find((i: any) => i.id === last)?.id ?? data[0].id));
     }
   };
 
@@ -43,8 +45,12 @@ export function WhatsAppSendModal({ open, onOpenChange, contactName, contactPhon
       toast.error("Selecione uma caixa de entrada.");
       return;
     }
-    if (!contactPhone) {
-      toast.error("Telefone do contato inválido.");
+    if (!contactPhone || contactPhone.replace(/\D/g, "").length < 10) {
+      toast.error("Telefone do contato inválido. Use DDD + número.");
+      return;
+    }
+    if (!message.trim()) {
+      toast.error("Digite a mensagem.");
       return;
     }
     setSending(true);
@@ -54,12 +60,18 @@ export function WhatsAppSendModal({ open, onOpenChange, contactName, contactPhon
         body: {
           inbox_id: selectedInboxId,
           contact_phone: phone,
+          contact_name: contactName || undefined,
           content: message,
         },
       });
-      if (error) throw error;
+      if (error || data?.error) {
+        let detail = data?.error || error?.message;
+        try { const b = await (error as any)?.context?.json?.(); if (b?.error) detail = b.error; } catch { /* sem corpo */ }
+        throw new Error(detail);
+      }
+      try { localStorage.setItem("wa_last_inbox", selectedInboxId); } catch { /* ignore */ }
       toast.success("Mensagem enviada com sucesso!");
-      onSuccess?.();
+      onSuccess?.({ conversation_id: data?.conversation_id, message_id: data?.message_id, inbox_id: selectedInboxId });
       onOpenChange(false);
     } catch(e: any) {
       toast.error("Erro ao enviar: " + e.message);
@@ -82,6 +94,9 @@ export function WhatsAppSendModal({ open, onOpenChange, contactName, contactPhon
         </DialogHeader>
 
         <div className="space-y-4 py-4">
+          {inboxes.length === 0 && (
+            <p className="text-xs text-amber-500 font-semibold">Nenhuma caixa de WhatsApp conectada. Conecte uma em WhatsApp → Caixas de entrada.</p>
+          )}
           <div className="space-y-1.5">
             <Label className="text-xs font-mono text-muted-foreground">Caixa de Entrada Remetente</Label>
             <Select value={selectedInboxId} onValueChange={setSelectedInboxId}>
@@ -110,7 +125,7 @@ export function WhatsAppSendModal({ open, onOpenChange, contactName, contactPhon
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-          <Button onClick={handleSend} disabled={sending} className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white">
+          <Button onClick={handleSend} disabled={sending || inboxes.length === 0} className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white">
             {sending ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
             Enviar Mensagem
           </Button>

@@ -137,7 +137,7 @@ const AiProcessing = () => {
             onChange={(e) => setSelectedEngine(e.target.value)}
             className="bg-secondary border border-border rounded px-2 py-1 text-[10px] font-mono font-bold text-primary focus:outline-none focus:ring-1 focus:ring-primary"
           >
-            <option value="google/gemini-2.5-flash">GEMINI 2.5 FLASH (Lovable)</option>
+            <option value="google/gemini-2.5-flash">GEMINI 2.5 FLASH (Next)</option>
             <option value="groq/openai/gpt-oss-120b">GPT-OSS 120B (Groq - Free Tier)</option>
             <option value="grok/grok-2">GROK 2 (X.AI)</option>
             <option value="openai/gpt-4o">GPT-4o (OpenAI)</option>

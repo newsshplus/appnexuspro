@@ -1,78 +1,99 @@
-// Função para enviar mensagens WhatsApp via Evolution API
+// Envio de mensagens WhatsApp via Evolution API.
+// Aceita (inbox_id + conversation_id) OU (inbox_id + contact_phone): neste caso a
+// conversa é criada/reutilizada — usado pelo PDV, carrinhos abandonados e modal de envio.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { normalizeBrPhone } from "../_shared/phone.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
-    const { inbox_id, conversation_id, content, media_url, media_type } = await req.json();
+    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
-    if (!inbox_id || !conversation_id || !content) {
-      return new Response(JSON.stringify({ error: "inbox_id, conversation_id e content são obrigatórios" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    // Autenticação: só usuários logados com acesso à caixa podem enviar.
+    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    const { data: userData } = token ? await supabase.auth.getUser(token) : { data: { user: null } };
+    const user = userData?.user;
+    if (!user) return json({ error: "Não autenticado" }, 401);
+
+    const { inbox_id, conversation_id, contact_phone, contact_name, content, media_url, media_type, media_name } =
+      await req.json();
+
+    if (!inbox_id || (!conversation_id && !contact_phone) || (!content && !media_url)) {
+      return json({ error: "inbox_id, (conversation_id ou contact_phone) e content são obrigatórios" }, 400);
     }
 
-    const supabase = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
-    );
+    const { data: inbox } = await supabase.from("whatsapp_inboxes").select("*").eq("id", inbox_id).single();
+    if (!inbox) return json({ error: "Inbox não encontrada" }, 404);
 
-    // Busca configuração da inbox
-    const { data: inbox } = await supabase
-      .from("whatsapp_inboxes")
-      .select("*")
-      .eq("id", inbox_id)
-      .single();
-
-    if (!inbox) {
-      return new Response(JSON.stringify({ error: "Inbox não encontrada" }), {
-        status: 404,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    const { data: isAdmin } = await supabase.rpc("has_role", { _user_id: user.id, _role: "admin" });
+    if (!isAdmin) {
+      const { data: perm } = await supabase
+        .from("whatsapp_inbox_permissions").select("inbox_id").eq("inbox_id", inbox_id).eq("user_id", user.id).maybeSingle();
+      if (!perm) return json({ error: "Sem permissão para usar esta caixa de entrada" }, 403);
     }
 
-    // Busca conversa
-    const { data: conversation } = await supabase
-      .from("whatsapp_conversations")
-      .select("*")
-      .eq("id", conversation_id)
-      .single();
-
-    if (!conversation) {
-      return new Response(JSON.stringify({ error: "Conversa não encontrada" }), {
-        status: 404,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    if (inbox.status && inbox.status !== "connected") {
+      return json({ error: "Esta caixa de WhatsApp não está conectada. Reconecte o QR Code e tente de novo." }, 409);
     }
 
-    // Envia via Evolution API
-    const phone = conversation.contact_phone;
-    const endpoint = `${inbox.evolution_api_url}/message/sendText/${inbox.instance_name}`;
+    // Resolve/cria a conversa.
+    let conversation: any = null;
+    if (conversation_id) {
+      const { data } = await supabase.from("whatsapp_conversations").select("*").eq("id", conversation_id).single();
+      conversation = data;
+      if (!conversation) return json({ error: "Conversa não encontrada" }, 404);
+    } else {
+      const phone = normalizeBrPhone(contact_phone);
+      if (phone.length < 12) return json({ error: "Telefone inválido. Use DDD + número." }, 400);
+      const { data, error } = await supabase
+        .from("whatsapp_conversations")
+        .upsert(
+          {
+            organization_id: inbox.organization_id,
+            inbox_id: inbox.id,
+            contact_phone: phone,
+            ...(contact_name ? { contact_name } : {}),
+            status: "open",
+          },
+          { onConflict: "inbox_id,contact_phone" },
+        )
+        .select()
+        .single();
+      if (error || !data) return json({ error: `Falha ao criar conversa: ${error?.message}` }, 500);
+      conversation = data;
+    }
 
-    const sendResponse = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "apikey": inbox.evolution_api_key,
-      },
-      body: JSON.stringify({
-        number: phone,
-        text: content,
-      }),
-    });
+    const base = String(inbox.evolution_api_url).replace(/\/+$/, "");
+    const headers = { "Content-Type": "application/json", apikey: inbox.evolution_api_key };
+    const number = normalizeBrPhone(conversation.contact_phone);
 
-    const sendData = await sendResponse.json();
-    const externalId = sendData?.key?.id || sendData?.messageId;
+    // Texto puro ou mídia (data URL base64 ou URL pública).
+    let endpoint = `${base}/message/sendText/${inbox.instance_name}`;
+    let payload: Record<string, unknown> = { number, text: content };
+    if (media_url) {
+      const kind = media_type === "audio" ? "audio" : "media";
+      endpoint = `${base}/message/${kind === "audio" ? "sendWhatsAppAudio" : "sendMedia"}/${inbox.instance_name}`;
+      const raw = String(media_url);
+      const b64 = raw.startsWith("data:") ? raw.split(",")[1] : raw;
+      payload = kind === "audio"
+        ? { number, audio: b64 }
+        : { number, mediatype: media_type || "document", media: b64, fileName: media_name || "arquivo", caption: content || "" };
+    }
 
-    // Salva mensagem no banco
+    const sendResponse = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload) });
+    const sendData = await sendResponse.json().catch(() => ({}));
+    const externalId = sendData?.key?.id || sendData?.messageId || null;
+
     const { data: message, error: msgError } = await supabase
       .from("whatsapp_messages")
       .insert({
@@ -80,38 +101,28 @@ serve(async (req) => {
         inbox_id: inbox.id,
         organization_id: inbox.organization_id,
         direction: "out",
-        content,
-        media_url: media_url || null,
+        content: content || null,
+        media_url: media_url && !String(media_url).startsWith("data:") ? media_url : null,
         media_type: media_type || null,
+        media_name: media_name || null,
         external_message_id: externalId,
         status: sendResponse.ok ? "sent" : "failed",
+        sent_by: user.id,
       })
       .select()
       .single();
+    if (msgError) console.error("Erro ao salvar mensagem:", msgError);
 
-    if (msgError) {
-      console.error("Erro ao salvar mensagem:", msgError);
+    await supabase.from("whatsapp_conversations").update({ unread_count: 0 }).eq("id", conversation.id);
+
+    if (!sendResponse.ok) {
+      const detail = sendData?.response?.message || sendData?.message || sendData?.error || `HTTP ${sendResponse.status}`;
+      return json({ ok: false, error: `WhatsApp recusou o envio: ${JSON.stringify(detail).slice(0, 200)}`, message_id: message?.id }, 502);
     }
 
-    // Atualiza contador de não lidas para zero quando enviamos mensagem
-    await supabase
-      .from("whatsapp_conversations")
-      .update({ unread_count: 0 })
-      .eq("id", conversation.id);
-
-    return new Response(JSON.stringify({
-      ok: sendResponse.ok,
-      message_id: message?.id,
-      external_id: externalId,
-    }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return json({ ok: true, message_id: message?.id, external_id: externalId, conversation_id: conversation.id });
   } catch (e) {
     console.error("Send error:", e);
-    const msg = e instanceof Error ? e.message : String(e);
-    return new Response(JSON.stringify({ error: msg }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
   }
 });
