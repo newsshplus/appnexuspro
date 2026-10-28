@@ -638,7 +638,7 @@ const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
                             <textarea 
                               value={settings.promptCreditAnalysis}
                               onChange={(e) => setSettings({ ...settings, promptCreditAnalysis: e.target.value })}
-                              placeholder="Vazio = usa o prompt padrão do analista (parecer analítico com matriz de risco, cenários e recomendação). Preencha só para substituir."
+                              placeholder="Vazio = usa o prompt padrão do analista (Pontos Chave, Riscos e Oportunidades, Cenários, Recomendações e Conclusão com decisão). Se preencher, mantenha o título Pontos Chave da Análise; prompts sem ele são ignorados e o padrão é usado."
                               className="w-full h-40 px-3 py-2 bg-secondary border border-border rounded-md text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-mono"
                             />
                           </div>

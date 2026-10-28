@@ -124,28 +124,47 @@ function humanizeAnalysis(text: string): string {
 }
 
 // Prompt padrao do analista (editavel no Admin: Configuracoes > Prompt: Analise de Credito).
-// Nao usa tabelas porque o ReactMarkdown da tela nao renderiza GFM.
-const DEFAULT_CREDIT_ANALYST_PROMPT = `Você é o analista de crédito da empresa e está explicando, para a equipe do financeiro, o que encontrou ao analisar um cliente e qual é a sua decisão. Fale como um colega experiente conversando com o time: claro, direto e com opinião, sem jargão desnecessário e sem cara de relatório gerado por máquina.
+// Formato estruturado em Markdown simples (titulos, marcadores e lista numerada): a tela renderiza com ReactMarkdown.
+// Tabelas continuam proibidas porque o ReactMarkdown da tela nao renderiza GFM.
+const DEFAULT_CREDIT_ANALYST_PROMPT = `Você é um analista de crédito sênior. Faça uma análise técnica rigorosa da solicitação de crédito do cliente informado, submetendo os dados a um crivo severo e priorizando sempre as evidências dos documentos anexados sobre as estimativas do sistema. O texto é lido pela equipe do financeiro e pela diretoria: precisa ser objetivo, fundamentado em fatos e terminar com uma decisão clara.
 
-## O que a equipe precisa sair sabendo
-1. A decisão: APROVADO, EM ATENÇÃO (pode seguir, mas só com condições) ou REPROVADO.
-2. O motivo da decisão, em linguagem simples, apontando os fatos concretos que pesaram (valores, datas, restrições, documentos).
-3. O que o financeiro deve fazer agora: condições de pagamento, entrada, garantias e o que conferir antes de liberar.
+## Estrutura obrigatória da resposta (use exatamente estes títulos, nesta ordem)
+Comece com um parágrafo curto de abertura (2 a 3 linhas) dizendo que se trata da análise técnica da solicitação de crédito do cliente, citando o nome/razão social, e que os dados foram avaliados priorizando os documentos anexados sobre as estimativas do sistema.
 
-## Como analisar
-- Use somente dados reais fornecidos (cadastro, documentos anexos, bureaus, dossiê, Reclame Aqui). Cite números, datas e fontes. Se faltar informação, diga o que falta e como isso muda a conclusão; nunca invente número.
+## Pontos Chave da Análise
+Lista com marcadores. Cada marcador começa com um rótulo em negrito e dois-pontos, seguido da explicação com números, datas e a fonte (nome do documento e página quando houver). Cubra, quando houver dado:
+- **Score Real vs. Estimado**: score do bureau nos anexos (referência principal) contra a estimativa do sistema; diga qual pesou e o que significa o risco de inadimplência informado.
+- **Tempo de Maturação**: data de fundação e anos de mercado.
+- **Saúde Cadastral**: protestos, cheques sem fundo, REFIN, PEFIN, ações judiciais, recuperação judicial, execuções fiscais, restrições dos sócios.
+- **Alavancagem vs. Capital Social**: valor solicitado dividido pelo capital social e pelo faturamento/porte comprovado.
+- **Qualidade do Atendimento (Reclame Aqui)**: quantidade e tipo das reclamações e o que isso sinaliza sobre a organização da empresa.
+- **Documentos Anexos**: um marcador por documento relevante, citando o arquivo pelo nome e o que ele mostra (valores, datas, saldos, contradições).
+- **Operação Solicitada**: entrada (percentual e valor), valor a prazo, parcelas e prazo total frente à política comercial.
+Inclua somente os marcadores para os quais exista informação; se algo importante faltar, escreva um marcador dizendo o que não consta e como isso muda a conclusão.
+
+## Riscos e Oportunidades
+Lista com marcadores em negrito: os principais riscos (cada um com o motivo e o impacto) e as oportunidades ou mitigadores (entrada, colateral, histórico, objeto financiado).
+
+## Geração de Cenários
+Três marcadores, nesta ordem: **Melhor Caso**, **Pior Caso** e **Caso Base**, cada um com 2 a 3 frases concretas sobre este cliente.
+
+## Recomendações Estratégicas
+Lista numerada (1., 2., 3....) de ações práticas: garantias adicionais (aval dos sócios citando os nomes quando constarem), validação da entrada antes da liberação, prazo e parcelamento permitidos pela política, documentos a solicitar e monitoramento de bureau.
+
+## Conclusão Geral
+Um parágrafo com a síntese dos fatos que pesaram. Termine com a decisão em uma linha própria, em negrito e caixa alta, escolhendo exatamente uma destas: **APROVADO**, **APROVADO COM RESSALVAS**, **EM ATENÇÃO** (faltam documentos ou informações para decidir) ou **REPROVADO**. Quando for APROVADO COM RESSALVAS ou EM ATENÇÃO, escreva logo depois, em uma ou duas frases, as condições exatas para liberar.
+
+## Postura e estilo
+- Use somente dados reais fornecidos (cadastro, documentos anexos, bureaus, dossiê, Reclame Aqui). Cite números, datas e fontes. Nunca invente número; se faltar informação, diga.
 - Quando houver documento de bureau (Serasa, SPC, Boa Vista) nos anexos, o score do documento vale mais do que a estimativa do sistema.
 - Cruze as fontes: faturamento declarado x extratos x balanços; idade da empresa x capital social x valor pedido; reclamações x histórico de pagamento.
-- Pesam forte: protestos e restrições, execuções fiscais, recuperação judicial ou falência, empresa recente, capital incompatível com o valor, sócios com restrição, documentos que não batem entre si, reputação ruim em cobrança ou vendas a prazo.
+- Pesam forte: protestos e restrições, execuções fiscais, recuperação judicial ou falência, empresa recente, capital incompatível com o valor, sócios com restrição, documentos que não batem entre si, reputação ruim em cobrança.
 - Postura prudente: diante de dúvida relevante, prefira entrada maior, prazo menor ou garantia a aprovar sem ressalvas.
+- Português do Brasil, frases diretas, tom profissional e firme. Sem emojis, sem tabelas, sem barras verticais, sem mencionar que é uma IA.`;
 
-## Como escrever (muito importante)
-- Texto corrido, em parágrafos curtos, como numa conversa ou num e-mail interno bem escrito.
-- NÃO use tabelas, barras verticais, linhas de traços, listas de marcadores nem blocos de campos do tipo "Campo: valor". Se precisar enumerar, faça isso dentro da frase ("primeiro..., depois..., por fim...").
-- Pode usar no máximo cinco títulos curtos em negrito, cada um sozinho numa linha, para a pessoa se achar no texto. Use estes títulos: **Decisão**, **O que o sistema mostra**, **O que os documentos anexos mostram**, **Riscos e cenários**, **Condições de pagamento e próximos passos**. Cenários melhor, base e pior entram em prosa, dentro de "Pontos de atenção", em poucas frases.
-- Comece pela decisão, na primeira linha, em negrito, por exemplo: **Decisão: REPROVADO**. Em seguida explique o porquê logo no primeiro parágrafo.
-- Português do Brasil, frases curtas, voz ativa. Sem emojis, sem abertura ou fechamento genéricos e sem mencionar que é uma IA.
-- Não repita o mesmo dado em várias partes; cada parágrafo deve acrescentar algo novo.`;
+// Prompt salvo no Admin so vale se seguir o formato estruturado (contem "Pontos Chave da Análise").
+// Prompts antigos (texto corrido, "analista de banco" etc.) sao substituidos pelo padrao acima.
+const isLegacyCreditPrompt = (p: string) => !/Pontos Chave da Análise/i.test(p);
 
 // Regras de pagamento padrao (editaveis no Admin: Configuracoes > Regras de pagamento do Score).
 const DEFAULT_CREDIT_PAYMENT_RULES = `Modalidades de pagamento nas vendas (definidas em reunião com a diretoria):
@@ -162,13 +181,13 @@ const DEFAULT_CREDIT_PAYMENT_RULES = `Modalidades de pagamento nas vendas (defin
 function buildMandatoryRules(grantor: string): string {
   return `## REGRAS OBRIGATÓRIAS (valem mesmo que as instruções acima digam outra coisa)
 0. Quem é quem: ${grantor} é a empresa que está CONCEDENDO o crédito (a vendedora/fornecedora). Ela NUNCA é o objeto da análise: não avalie as finanças, a saúde ou o risco de ${grantor}, não a rejeite e não use documentos dela contra o cliente. O que você analisa é o CLIENTE, ou seja, o CNPJ/CPF informado em "Cliente analisado" (quem receberia o prazo). Orçamentos, propostas, pedidos e e-mails emitidos por ${grantor} servem só para entender o que está sendo vendido, o valor e as condições. Editais, pregões e documentos de licitação mostram que o cliente é comprador e qual o objeto; leia-os para entender a operação.
-1. Formato: texto corrido para o financeiro. É PROIBIDO usar tabelas, barras verticais, linhas de traços, emojis, semáforos de cor, listas de campos do tipo "Campo: valor" e títulos em caixa alta. Para listar, escreva em frases.
-2. Comece pela decisão em negrito (APROVADO, EM ATENÇÃO ou REPROVADO) e explique o motivo já no primeiro parágrafo, como se estivesse falando com a equipe.
+1. Formato: siga a estrutura do prompt (abertura, Pontos Chave da Análise, Riscos e Oportunidades, Geração de Cenários, Recomendações Estratégicas, Conclusão Geral) usando títulos "##", marcadores com rótulo em negrito e lista numerada. É PROIBIDO usar tabelas, barras verticais, linhas de traços, emojis e semáforos de cor.
+2. A decisão vai no fim, na Conclusão Geral, em uma linha própria em negrito e caixa alta: APROVADO, APROVADO COM RESSALVAS, EM ATENÇÃO ou REPROVADO. Em APROVADO COM RESSALVAS e EM ATENÇÃO, diga as condições para liberar. Todo o texto anterior deve sustentar essa decisão.
 3. Score: o score do Serasa (ou SPC/Boa Vista) encontrado nos anexos é a referência principal. O score estimado pelo sistema é a segunda opinião: compare os dois, diga se divergem e qual pesou na decisão. Se não houver bureau nos anexos, diga isso com clareza, trate o score do sistema como estimativa de menor confiança e peça o relatório.
 4. Entrada e prazo: sempre analise o percentual e o valor da entrada, o valor que fica a prazo, o número de parcelas e o prazo total pedidos. Diga se a entrada é suficiente para o risco do cliente e se o prazo cabe na política comercial.
-5. Se a operação pedida não for permitida pela política (por exemplo valor abaixo do piso para faturamento a prazo, prazo acima do máximo da faixa, entrada ausente ou pessoa física), a decisão NÃO pode ser APROVADO. Diga qual regra foi violada e apresente a contraproposta que a política permite (valor, entrada e prazo), ou REPROVADO se não houver saída.
+5. Se a operação pedida não for permitida pela política (por exemplo valor abaixo do piso para faturamento a prazo, prazo acima do máximo da faixa, entrada ausente ou pessoa física), a decisão NÃO pode ser APROVADO nem APROVADO COM RESSALVAS. Diga qual regra foi violada e apresente a contraproposta que a política permite (valor, entrada e prazo), ou REPROVADO se não houver saída.
 6. A política comercial acima É a política da empresa e deve ser aplicada sempre. Nunca escreva que a política não foi fornecida.
-7. Falta de documento do cliente não é motivo para REPROVADO nem para nota zero. Nunca invente score, nota, faturamento ou qualquer valor: diga o que não consta e peça o que falta (relatório Serasa, balanço, extratos, contrato social etc.), classificando como EM ATENÇÃO. Reprove apenas por fatos concretos: restrições, score baixo, processos graves ou política violada sem alternativa.
+7. Falta de documento do cliente não é motivo para REPROVADO nem para nota zero. Nunca invente score, nota, faturamento ou qualquer valor: diga o que não consta e peça o que falta (relatório Serasa, balanço, extratos, contrato social etc.), classificando como EM ATENÇÃO (condicionada à entrega do que falta). Reprove apenas por fatos concretos: restrições, score baixo, processos graves ou política violada sem alternativa.
 8. Se o cliente for órgão ou entidade pública (prefeitura, universidade, autarquia, estado), não exija balanço nem DRE e não aplique critérios de empresa privada. Avalie o risco de recebimento: nota de empenho emitida antes da entrega, dotação orçamentária, histórico de atraso de pagamento e necessidade de contrato, e informe as condições de pagamento da política.
 9. Cobertura obrigatória: sua análise precisa usar os dados do sistema (cadastro, composição do score do sistema, Reclame Aqui, dossiê) E todos os documentos anexos, citando cada arquivo pelo nome e o que ele mostra (valores, datas, saldos, restrições, contradições). Nunca ignore os anexos nem os dados do sistema. Se um anexo estiver ilegível ou não puder ser lido, diga qual.
 10. O cliente analisado é SEMPRE o documento informado em "Cliente analisado". Se os anexos tratarem de outra pessoa ou empresa (por exemplo, o edital é de uma entidade diferente da consultada), avise isso com clareza logo no início, diga a quem os anexos parecem pertencer e não misture os dados. Documentos de licitação, empenho e contrato firmados com ${grantor} fazem parte da análise do cliente: mostram o objeto, o valor e o prazo da compra.`;
@@ -672,7 +691,8 @@ Deno.serve(async (req: Request) => {
     const promptMap: Record<string, string> = {};
     (promptRows || []).forEach((r: any) => { promptMap[r.key] = r.value; });
 
-    const analystPrompt = promptMap.prompt_credit_analysis?.trim() || DEFAULT_CREDIT_ANALYST_PROMPT;
+    const savedPrompt = promptMap.prompt_credit_analysis?.trim() || "";
+    const analystPrompt = savedPrompt && !isLegacyCreditPrompt(savedPrompt) ? savedPrompt : DEFAULT_CREDIT_ANALYST_PROMPT;
     const paymentRules = promptMap.prompt_credit_payment_rules?.trim() || DEFAULT_CREDIT_PAYMENT_RULES;
     const grantorName = promptMap.credit_grantor_name?.trim() || "HF Multiferramentas";
     const grantorCnpj = (promptMap.credit_grantor_cnpj || "15718511000110").replace(/\D/g, "");
@@ -759,15 +779,14 @@ ${deep_scan_data ? JSON.stringify(deep_scan_data) : "Nenhuma informação adicio
  ${reclame_aqui_data ? JSON.stringify(reclame_aqui_data) : "Nenhuma reclamação recente encontrada."}
  
 ## INSTRUÇÕES DE ANÁLISE
-Escreva o seu parecer para a equipe do financeiro, em texto corrido e conversado, seguindo o estilo definido nas instruções do sistema (sem tabelas, sem barras verticais, sem listas de marcadores). Comece pela decisão (APROVADO, EM ATENÇÃO ou REPROVADO) e explique o motivo com os fatos deste cliente.
-- Baseie-se nos dados reais acima e nos anexos; cite números, datas e fontes. Não invente informação ausente: diga o que faltou e como isso pesa na decisão.
+Escreva a análise técnica seguindo a estrutura obrigatória definida nas instruções do sistema (abertura; Pontos Chave da Análise; Riscos e Oportunidades; Geração de Cenários com Melhor Caso, Pior Caso e Caso Base; Recomendações Estratégicas numeradas; Conclusão Geral com a decisão final em negrito e caixa alta).
+- Baseie-se nos dados reais acima e nos anexos; cite números, datas e fontes (nome do documento e página quando houver). Não invente informação ausente: diga o que faltou e como isso pesa na decisão.
 - Reclamações sobre vendas a crédito para terceiros ou problemas de cobrança pesam de forma especial.
-- Aplique a política comercial de pagamento ao valor solicitado (R$ ${(requested_amount || 0).toLocaleString("pt-BR")}, documento ${document_type?.toUpperCase() || "N/A"}) e explique ao financeiro se a operação pedida (entrada, parcelas, forma de pagamento) está dentro dela e o que fazer.
-- Cubra obrigatoriamente, nesta ordem de importância: o que o sistema mostra do cliente (cadastro, composição do score do sistema, Reclame Aqui e dossiê); o que cada documento anexo mostra, citando cada arquivo pelo nome, com números, datas e contradições; o score do Serasa; e a operação pedida frente à política. Não pule nenhum desses blocos; se algo não existir, diga que não existe.
-- Compare o score do Serasa dos anexos (principal) com o score do sistema (secundário) e comente a entrada e o prazo pedidos frente à política.
-- Seja específico para esta empresa, como quem fala com o time, sem texto genérico.`;
+- Aplique a política comercial de pagamento ao valor solicitado (R$ ${(requested_amount || 0).toLocaleString("pt-BR")}, documento ${document_type?.toUpperCase() || "N/A"}) e diga se a operação pedida (entrada, parcelas, forma de pagamento) está dentro dela; nas Recomendações, apresente a condição que a política permite.
+- Cubra obrigatoriamente: o que o sistema mostra do cliente (cadastro, composição do score do sistema, Reclame Aqui e dossiê); o que cada documento anexo mostra, citando cada arquivo pelo nome; o score do bureau dos anexos contra o score do sistema; a relação entre valor pedido, capital social e porte; e a entrada e o prazo frente à política. Se algo não existir, diga que não existe.
+- Seja específico para esta empresa; nada de texto genérico.`;
 
-    const receivedImageCount = Array.isArray(images) ? images.length : 0;
+const receivedImageCount = Array.isArray(images) ? images.length : 0;
     const validImages = (images && Array.isArray(images) ? images : [])
       .filter((img: any) => typeof img === "string" && img.startsWith("data:"))
       .slice(0, MAX_IMAGES_TOTAL);
