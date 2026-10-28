@@ -119,6 +119,11 @@ fi
 echo "==> Preparando diretório remoto"
 remote_prepare
 
+# _shared não é função, mas as funções importam "../_shared/*.ts". Sem enviá-la, funções novas
+# (auth.ts, phone.ts, ai-route.ts) quebram com erro de módulo e o painel mostra "non-2xx".
+echo "  -> _shared"
+rsync -az "$FUNCTIONS_DIR/_shared/" "$DEPLOY_HOST:$DEPLOY_PATH/volumes/functions/_shared/"
+
 echo "==> Enviando funções"
 for fn in "${TARGETS[@]}"; do
   sync_one "$fn"

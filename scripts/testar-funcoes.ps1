@@ -24,6 +24,7 @@ foreach ($fn in @("check-product-links", "magento-sync", "magento-pdv", "whatsap
 Write-Host @"
 
 Como ler:
+- 500 "could not find an appropriate entrypoint" ou erro de módulo -> a pasta _shared não foi enviada: rode o deploy-functions.ps1.
 - 401 com 'Sessão inválida'      -> função NOVA publicada (correto: ela exige login de usuário).
 - 401 com 'Invalid JWT'          -> função publicada COM verify_jwt ligado: use --no-verify-jwt no deploy.
 - 404 / NOT_FOUND                -> função não publicada.
