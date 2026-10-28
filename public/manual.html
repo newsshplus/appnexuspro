@@ -1076,7 +1076,7 @@ CREATE TABLE public.ecommerce_integrations (
   consumer_key TEXT,
   consumer_secret TEXT,
   access_token TEXT, -- For Magento or future use
-  lovable_store_id UUID, -- Reference to a store in Next (e.g., from profiles or another table)
+  next_store_id UUID, -- Reference to a store in Next (e.g., from profiles or another table)
   is_active BOOLEAN DEFAULT true,
   last_sync_at TIMESTAMP WITH TIME ZONE,
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),

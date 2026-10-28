@@ -699,7 +699,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     purpose: "Erros de runtime nas funções IA.",
     howTo: "Verifique tokens em Admin. Se persistir, abra chamado com log.",
     supportTip:
-      "500 = DNS AI gateway (usar https://ai.gateway.lovable.dev/v1/chat/completions, sem hífen). 546 = limite de recursos. 504 = timeout. Todos com correção implementada.",
+      "500 = DNS AI gateway (usar o endereço do gateway de IA configurado, sem hífen). 546 = limite de recursos. 504 = timeout. Todos com correção implementada.",
   },
   {
     id: "trouble-magento",

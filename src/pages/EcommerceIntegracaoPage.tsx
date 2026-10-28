@@ -48,7 +48,7 @@ interface Integration {
   access_token?: string;
   magento_username?: string;
   magento_password?: string;
-  lovable_store_id: string;
+  next_store_id: string;
   is_active: boolean;
   last_sync_at: string | null;
 }
@@ -76,7 +76,7 @@ const EcommerceIntegracaoPage = () => {
     access_token: '',
     magento_username: '',
     magento_password: '',
-    lovable_store_id: '',
+    next_store_id: '',
   });
   const [logs, setLogs] = useState<SyncLog[]>([]);
 
@@ -146,7 +146,7 @@ const EcommerceIntegracaoPage = () => {
         .upsert({
           ...integration,
           user_id: user.id,
-          lovable_store_id: integration.lovable_store_id || null,
+          next_store_id: integration.next_store_id || null,
           updated_at: new Date().toISOString(),
         } as any)
         .select()
@@ -297,8 +297,8 @@ const EcommerceIntegracaoPage = () => {
                         <div className="space-y-2">
                           <label className="text-xs font-mono text-muted-foreground uppercase">Loja do Next (Mapeamento)</label>
                           <Select 
-                            value={integration.lovable_store_id || undefined} 
-                            onValueChange={(v) => setIntegration({...integration, lovable_store_id: v})}
+                            value={integration.next_store_id || undefined} 
+                            onValueChange={(v) => setIntegration({...integration, next_store_id: v})}
                           >
                             <SelectTrigger className="bg-secondary/50 border-border">
                               <SelectValue placeholder="Selecione a loja interna" />

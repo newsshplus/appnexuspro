@@ -754,7 +754,7 @@ export type Database = {
           id: string
           is_active: boolean | null
           last_sync_at: string | null
-          lovable_store_id: string | null
+          next_store_id: string | null
           magento_password: string | null
           magento_username: string | null
           platform: string
@@ -770,7 +770,7 @@ export type Database = {
           id?: string
           is_active?: boolean | null
           last_sync_at?: string | null
-          lovable_store_id?: string | null
+          next_store_id?: string | null
           magento_password?: string | null
           magento_username?: string | null
           platform: string
@@ -786,7 +786,7 @@ export type Database = {
           id?: string
           is_active?: boolean | null
           last_sync_at?: string | null
-          lovable_store_id?: string | null
+          next_store_id?: string | null
           magento_password?: string | null
           magento_username?: string | null
           platform?: string
