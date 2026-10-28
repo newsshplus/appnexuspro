@@ -9,6 +9,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { PDVDiscountAuthDialog } from "@/components/PDVDiscountAuthDialog";
 import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
+import { PDVDiscountApprovalDialog, BlockedItem } from "@/components/PDVDiscountApprovalDialog";
+import { useAuth } from "@/hooks/useAuth";
 
 interface Product {
   id: string;
@@ -186,7 +188,11 @@ export function PDVTab({
   const [riskResult, setRiskResult] = useState<any>(null);
   const [loadingRisk, setLoadingRisk] = useState(false);
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
-  const [discountAuthorized, setDiscountAuthorized] = useState(false);
+  const { isAdmin, user: authUser } = useAuth();
+  const sellerName = (authUser?.user_metadata as any)?.full_name || authUser?.email || "Vendedor";
+  // Liberação concedida (por solicitação ao admin ou PIN): % máximo liberado por SKU, válida p/ a forma de pagamento aprovada.
+  const [approval, setApproval] = usePersist<{ requestId?: string; pinAuthId?: string; map: Record<string, number>; paymentMode: string } | null>("approval", null);
+  const [approvalDialogOpen, setApprovalDialogOpen] = useState(false);
   const [globalShipping, setGlobalShipping] = useState<string>("");
   const [shippingMethod, setShippingMethod] = useState<string>("correios");
   // Customer search state
@@ -200,10 +206,10 @@ export function PDVTab({
   const [waModalOpen, setWaModalOpen] = useState(false);
   const [bulkDiscount, setBulkDiscount] = useState<string>("");
   // Desconto máximo por item sem autorização de admin (configurável em system_settings.pdv_max_discount_percent).
-  const [maxDiscount, setMaxDiscount] = useState<number>(10);
+  const [maxDiscount, setMaxDiscount] = useState<number>(2);
   useEffect(() => {
-    supabase.from("system_settings").select("value").eq("key", "pdv_max_discount_percent").maybeSingle()
-      .then(({ data }) => { const n = parseFloat(String(data?.value ?? "")); if (Number.isFinite(n) && n >= 0) setMaxDiscount(n); });
+    (supabase as any).rpc("get_pdv_max_discount")
+      .then(({ data }: any) => { const n = Number(data); if (data != null && Number.isFinite(n) && n >= 0) setMaxDiscount(n); });
   }, []);
   useEffect(() => { sessionStorage.setItem("pdv_payment_mode", paymentMode); }, [paymentMode]);
   useEffect(() => { localStorage.setItem("pdv_seller_coupon", sellerCoupon); }, [sellerCoupon]);
@@ -251,10 +257,6 @@ export function PDVTab({
       setCustomerOrders(Array.isArray(data?.orders) ? data.orders : []);
     } catch { setCustomerOrders([]); } finally { setLoadingHistory(false); }
   };
-
-  useEffect(() => {
-    setDiscountAuthorized(false);
-  }, [cart]);
 
   // Buscar cliente no Magento 2 por e-mail
   const searchCustomerByEmail = async (rawEmail: string) => {
@@ -367,22 +369,36 @@ export function PDVTab({
     return paymentMode === "vista" ? applyVistaDiscount(base) : base;
   };
 
-  const marginBlocked = cart.some((item) => {
+  // Teto efetivo por item: o definido pelo admin; cliente cadastrado mantém os 2% automáticos.
+  const discountCap = Math.max(maxDiscount, customerFound ? 2 : 0);
+  const itemMargin = (item: CartItem): number | null => {
     const cost = costBySku[item.product.product_id] || 0;
-    if (!cost) return false;
     const sale = getItemSalePrice(item);
-    if (!sale) return false;
-    return calcMargin(sale, cost, item.discountPct || 0) < marginThreshold;
+    return cost && sale ? calcMargin(sale, cost, item.discountPct || 0) : null;
+  };
+  // Itens que exigem liberação: desconto acima do teto ou margem abaixo do mínimo.
+  const blockedItems: BlockedItem[] = isAdmin ? [] : cart.flatMap((item) => {
+    const m = itemMargin(item);
+    const overDiscount = (item.discountPct || 0) > discountCap;
+    const lowMargin = m !== null && m < marginThreshold;
+    if (!overDiscount && !lowMargin) return [];
+    return [{
+      sku: item.product.product_id, name: item.product.title, quantity: item.quantity,
+      unit_price: getItemSalePrice(item), discount_pct: item.discountPct || 0, margin_pct: m,
+      reason: overDiscount ? "desconto" : "margem",
+    } as BlockedItem];
   });
-
-  // Cliente cadastrado ganha 2% automático; acima do teto o desconto também exige PIN de admin.
-  const discountOverLimit = cart.some((item) => (item.discountPct || 0) > maxDiscount);
-  const needsAuth = (marginBlocked || discountOverLimit) && !discountAuthorized;
+  const isCovered = (b: BlockedItem) =>
+    !!approval && approval.paymentMode === paymentMode && approval.map[b.sku] !== undefined && b.discount_pct <= approval.map[b.sku] + 0.001;
+  const pendingApproval = blockedItems.filter((b) => !isCovered(b));
+  const needsAuth = pendingApproval.length > 0;
+  const discountAuthorized = blockedItems.length > 0 && !needsAuth;
+  const marginBlocked = blockedItems.some((b) => b.reason === "margem");
 
   const applyBulkDiscount = () => {
     const pct = Math.max(0, Math.min(100, parseFloat(bulkDiscount.replace(",", ".")) || 0));
     setCart((prev) => prev.map((item) => ({ ...item, discountPct: customerFound ? Math.max(pct, 2) : pct })));
-    toast({ title: "Desconto aplicado", description: `${pct}% em todos os itens${pct > maxDiscount ? ` (acima do teto de ${maxDiscount}% — exige PIN do admin)` : ""}.` });
+    toast({ title: "Desconto aplicado", description: `${pct}% em todos os itens${pct > maxDiscount ? ` (acima do seu teto de ${discountCap}% — exige liberação do admin)` : ""}.` });
   };
 
   const subtotalCart = cart.reduce((sum, item) => {
@@ -530,8 +546,8 @@ export function PDVTab({
     if (cart.length === 0) { toast({ title: "Carrinho vazio", variant: "destructive" }); return; }
     if (needsAuth) {
       toast({
-        title: marginBlocked ? "Trava de margem" : "Desconto acima do teto",
-        description: marginBlocked ? `Itens abaixo da margem mínima de ${marginThreshold}%. Solicite autorização.` : `Desconto acima de ${maxDiscount}%. Solicite autorização.`,
+        title: pendingApproval.some((b) => b.reason === "margem") ? "Trava de margem" : "Desconto acima do teto",
+        description: `Peça a liberação do administrador (teto ${discountCap}%, margem mínima ${marginThreshold}%).`,
         variant: "destructive",
       });
       return;
@@ -570,6 +586,8 @@ export function PDVTab({
           seller_name: sellerLabel,
           seller_coupon: sellerCoupon.trim() || null,
           source: "pdv",
+          discount_approval_id: approval?.requestId ?? null,
+          pin_authorization_id: approval?.pinAuthId ?? null,
           payment_mode: paymentMode,
           notes: orderNotes.trim() || null,
           shipping: { method: shippingMethod, total: totalShipping },
@@ -893,7 +911,7 @@ export function PDVTab({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="text-xs">Mínima</span>
-                    <Input type="number" value={marginThreshold} onChange={(e) => setMarginThreshold(Number(e.target.value) || 0)} className="h-7 w-20 text-xs" />
+                    <Input type="number" value={marginThreshold} onChange={(e) => setMarginThreshold(Number(e.target.value) || 0)} disabled={!isAdmin} title={isAdmin ? undefined : "Somente o administrador altera a margem mínima"} className="h-7 w-20 text-xs" />
                     <span className="text-xs">%</span>
                   </div>
                   {discountAuthorized && (
@@ -906,7 +924,7 @@ export function PDVTab({
                   <Input placeholder="Desc. em todos (%)" value={bulkDiscount} onChange={(e) => setBulkDiscount(e.target.value)} className="h-7 text-xs flex-1" />
                   <Button type="button" size="sm" variant="outline" className="h-7 text-[10px]" onClick={applyBulkDiscount} disabled={!cart.length || !bulkDiscount}>Aplicar</Button>
                 </div>
-                <p className="text-[10px] text-muted-foreground">Checkout travado se algum item ficar abaixo da margem ou acima de {maxDiscount}% de desconto. Requer PIN de administrador para liberar.</p>
+                <p className="text-[10px] text-muted-foreground">Seu teto de desconto: <b>{discountCap}%</b>. Acima disso, ou abaixo da margem mínima, o pedido só segue após liberação do administrador (solicitação pelo sistema ou PIN).</p>
               </div>
 
               <div className="rounded-xl border bg-muted/30 p-3 space-y-2">
@@ -940,8 +958,8 @@ export function PDVTab({
                 </div>
               ) : (
                 needsAuth ? (
-                  <Button onClick={() => setAuthDialogOpen(true)} className="w-full gap-2 bg-amber-600 hover:bg-amber-700 text-white" disabled={cart.length === 0}>
-                    <ShieldAlert size={15} /> Liberar Desconto (Admin)
+                  <Button onClick={() => setApprovalDialogOpen(true)} className="w-full gap-2 bg-amber-600 hover:bg-amber-700 text-white" disabled={cart.length === 0}>
+                    <ShieldAlert size={15} /> Solicitar liberação do admin
                   </Button>
                 ) : (
                   <Button onClick={() => { if (cart.length) handleSendOrder(); }} disabled={checkoutLoading || cart.length === 0} className="w-full gap-2">
@@ -973,12 +991,24 @@ export function PDVTab({
         }}
       />
 
-      <PDVDiscountAuthDialog 
-        open={authDialogOpen} 
-        onOpenChange={setAuthDialogOpen} 
+      <PDVDiscountApprovalDialog
+        open={approvalDialogOpen}
+        onOpenChange={setApprovalDialogOpen}
+        blocked={blockedItems}
+        maxAllowed={discountCap}
+        paymentMode={paymentMode}
+        customerName={customerName}
+        totalValue={totalCartValue}
+        sellerName={sellerName}
+        onApproved={(requestId, map) => setApproval({ requestId, map, paymentMode })}
+        onUsePin={() => { setApprovalDialogOpen(false); setAuthDialogOpen(true); }}
+      />
+      <PDVDiscountAuthDialog
+        open={authDialogOpen}
+        onOpenChange={setAuthDialogOpen}
         cart={cart}
         totalValue={totalCartValue}
-        onSuccess={() => setDiscountAuthorized(true)}
+        onSuccess={(authId) => setApproval({ pinAuthId: authId, paymentMode, map: Object.fromEntries(blockedItems.map((b) => [b.sku, b.discount_pct])) })}
       />
     </div>
   );

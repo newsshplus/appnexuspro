@@ -66,7 +66,48 @@ async function getConfig() {
 // ──────────────────────────────────────────────────────────────
 // 1. GERADOR DE LINK DE PAGAMENTO (CRIA QUOTE + LINK CHECKOUT)
 // ──────────────────────────────────────────────────────────────
+/** Garante no servidor que descontos acima do teto têm liberação válida (a tela sozinha não basta). */
+async function assertDiscountsAllowed(body: any) {
+  const items: any[] = body.items || [];
+  const over = items.filter((i) => Number(i.discount_percent) > 0);
+  if (over.length === 0) return;
+
+  const sellerId = body.seller_id;
+  if (!sellerId) throw new Error("Vendedor não identificado para validar o desconto.");
+
+  const { data: isAdmin } = await sb.rpc("has_role", { _user_id: sellerId, _role: "admin" });
+  if (isAdmin) return;
+
+  const { data: set } = await sb.from("system_settings").select("value").eq("key", "pdv_max_discount_percent").maybeSingle();
+  const max = Number(set?.value ?? 2);
+  const cap = Math.max(Number.isFinite(max) ? max : 2, body.customer?.customer_id ? 2 : 0);
+  const exceeding = over.filter((i) => Number(i.discount_percent) > cap + 0.001);
+  if (exceeding.length === 0) return;
+
+  const now = new Date();
+  // 1) Liberação solicitada ao admin pelo sistema.
+  if (body.discount_approval_id) {
+    const { data: r } = await sb.from("pdv_discount_requests").select("*").eq("id", body.discount_approval_id).maybeSingle();
+    const valid = r && r.requested_by === sellerId && r.status === "approved" && (!r.expires_at || new Date(r.expires_at) > now)
+      && (!r.payment_mode || !body.payment_mode || r.payment_mode === body.payment_mode);
+    if (valid) {
+      const approved = r.approved_items || {};
+      const bad = exceeding.find((i) => approved[i.sku] === undefined || Number(i.discount_percent) > Number(approved[i.sku]) + 0.001);
+      if (!bad) return;
+      throw new Error(`Desconto do SKU ${bad.sku} acima do liberado pelo administrador.`);
+    }
+    throw new Error("A liberação de desconto expirou ou não é válida. Solicite uma nova ao administrador.");
+  }
+  // 2) Liberação presencial por PIN (registrada em pdv_discount_authorizations, válida por 60 min).
+  if (body.pin_authorization_id) {
+    const { data: a } = await sb.from("pdv_discount_authorizations").select("requested_by, status, authorized_at").eq("id", body.pin_authorization_id).maybeSingle();
+    if (a && a.requested_by === sellerId && a.status === "approved" && a.authorized_at && now.getTime() - new Date(a.authorized_at).getTime() < 60 * 60000) return;
+  }
+  throw new Error(`Desconto acima do teto de ${cap}% exige liberação do administrador.`);
+}
+
 async function createCheckoutLink(body: any) {
+  await assertDiscountsAllowed(body);
   const { items, customer, seller_id } = body;
   if (!items?.length || !customer?.name || (!customer.email && !customer.phone)) {
     throw new Error("Itens e dados do cliente (nome + email/phone) são obrigatórios");
@@ -641,6 +682,16 @@ serve(async (req) => {
   try {
     const body = await req.json().catch(() => ({}));
     const action = body?.action;
+
+    // O vendedor vem do token de sessão, nunca do corpo (evita se passar por admin para fugir da trava de desconto).
+    if (action === "create_checkout_link") {
+      const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      const { data: u } = token ? await sb.auth.getUser(token) : { data: { user: null } };
+      if (!u?.user) {
+        return new Response(JSON.stringify({ error: "Sessão inválida. Entre novamente." }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      body.seller_id = u.user.id;
+    }
 
     switch (action) {
       case "create_checkout_link":

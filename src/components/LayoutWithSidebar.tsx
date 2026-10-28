@@ -3,6 +3,7 @@ import { Navigate, Outlet, useLocation } from "react-router-dom";
 import AppSidebar from "@/components/AppSidebar";
 import { useAuth } from "@/hooks/useAuth";
 import { Loader2 } from "lucide-react";
+import PdvApprovalWatcher from "@/components/PdvApprovalWatcher";
 
 interface ProtectedLayoutProps {
   children?: ReactNode;
@@ -27,6 +28,7 @@ const ProtectedLayout = ({ children }: ProtectedLayoutProps) => {
   return (
     <div className="flex h-screen overflow-hidden">
       <AppSidebar />
+      <PdvApprovalWatcher />
       <main className="flex-1 overflow-y-auto bg-background">
         {children || <Outlet />}
       </main>

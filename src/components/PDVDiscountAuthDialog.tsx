@@ -11,7 +11,7 @@ interface PDVDiscountAuthDialogProps {
   onOpenChange: (open: boolean) => void;
   cart: any[];
   totalValue: number;
-  onSuccess: () => void;
+  onSuccess: (authorizationId?: string) => void;
 }
 
 export function PDVDiscountAuthDialog({ open, onOpenChange, cart, totalValue, onSuccess }: PDVDiscountAuthDialogProps) {
@@ -51,7 +51,7 @@ export function PDVDiscountAuthDialog({ open, onOpenChange, cart, totalValue, on
       const { data: user } = await supabase.auth.getUser();
       const skus = cart.map(item => item.product.product_id).join(", ");
 
-      const { error: authErr } = await supabase.from('pdv_discount_authorizations').insert({
+      const { data: authRow, error: authErr } = await supabase.from('pdv_discount_authorizations').insert({
         requested_by: user.user?.id,
         authorized_by: user.user?.id,
         original_price: totalValue,
@@ -59,13 +59,13 @@ export function PDVDiscountAuthDialog({ open, onOpenChange, cart, totalValue, on
         status: 'approved',
         sku: skus,
         authorized_at: new Date().toISOString()
-      });
+      }).select('id').single();
 
       if (authErr) throw authErr;
 
       toast.success("Desconto liberado com sucesso pelo administrador!");
       setPin("");
-      onSuccess();
+      onSuccess(authRow?.id);
       onOpenChange(false);
     } catch (e: any) {
       toast.error("Erro na liberação: " + e.message);
