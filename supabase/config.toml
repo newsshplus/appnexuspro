@@ -35,3 +35,11 @@ verify_jwt = false
 
 [functions.analyze-seller-pace]
 verify_jwt = false
+
+# Chamado pela Evolution API (sem JWT); a função valida inbox + secret.
+[functions.whatsapp-webhook]
+verify_jwt = false
+
+# A própria função valida o token do usuário e a permissão na caixa.
+[functions.whatsapp-send]
+verify_jwt = false

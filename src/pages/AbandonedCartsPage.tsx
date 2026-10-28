@@ -40,6 +40,8 @@ import {
   Pause
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import { loadSendableInboxes } from "@/lib/whatsappInboxes";
 import { useAbandonedCartsPeriod } from "@/hooks/useAbandonedCartsPeriod";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -85,6 +87,8 @@ const TRIGGER_STEPS = [
 ];
 
 const AbandonedCartsPage = () => {
+  const { user: authUser, isAdmin: authIsAdmin } = useAuth();
+  const authUserId = authUser?.id;
   const navigate = useNavigate();
   const [carts, setCarts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -168,14 +172,14 @@ const AbandonedCartsPage = () => {
 
   useEffect(() => {
     const loadInboxes = async () => {
-      const { data } = await supabase.from("whatsapp_inboxes").select("id, name, instance_name").eq("status", "connected");
+      const data = await loadSendableInboxes(authUserId, authIsAdmin);
       if (data) {
         setInboxes(data);
         if (data.length > 0 && data[0]) setSelectedInboxId(data[0].id);
       }
     };
     loadInboxes();
-  }, []);
+  }, [authUserId, authIsAdmin]);
 
   const {
     raw: hookCarts,

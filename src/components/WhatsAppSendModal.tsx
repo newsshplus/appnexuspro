@@ -6,6 +6,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { useAuth } from "@/hooks/useAuth";
+import { loadSendableInboxes } from "@/lib/whatsappInboxes";
 import { MessageSquare, Send, RefreshCw } from "lucide-react";
 
 interface WhatsAppSendModalProps {
@@ -19,6 +21,7 @@ interface WhatsAppSendModalProps {
 }
 
 export function WhatsAppSendModal({ open, onOpenChange, contactName, contactPhone, defaultMessage, onSuccess }: WhatsAppSendModalProps) {
+  const { user, isAdmin } = useAuth();
   const [inboxes, setInboxes] = useState<any[]>([]);
   const [selectedInboxId, setSelectedInboxId] = useState<string>("");
   const [message, setMessage] = useState("");
@@ -32,7 +35,7 @@ export function WhatsAppSendModal({ open, onOpenChange, contactName, contactPhon
   }, [open, defaultMessage]);
 
   const loadInboxes = async () => {
-    const { data } = await supabase.from("whatsapp_inboxes").select("id, name, instance_name").eq("status", "connected");
+    const data = await loadSendableInboxes(user?.id, isAdmin);
     setInboxes(data || []);
     if (data && data.length > 0) {
       const last = localStorage.getItem("wa_last_inbox");

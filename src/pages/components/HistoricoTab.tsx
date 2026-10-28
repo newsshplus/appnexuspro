@@ -20,6 +20,7 @@ export function HistoricoTab({ supabase, toast }: HistoricoTabProps) {
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [loadingRelated, setLoadingRelated] = useState(false);
   const [activeTab, setActiveTab] = useState("historico");
+  const [relatedSku, setRelatedSku] = useState("");
 
   const fetchHistory = async () => {
     if (!historyEmail.trim()) { toast({ title: "Informe o e-mail do cliente", variant: "destructive" }); return; }
@@ -111,8 +112,8 @@ export function HistoricoTab({ supabase, toast }: HistoricoTabProps) {
           <Card className="p-4 space-y-3">
             <p className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-1"><TrendingUp size={12} className="inline mr-1" /> Produtos Relacionados / Upsell / Cross-sell</p>
             <div className="flex gap-2">
-              <Input placeholder="SKU do produto" onChange={(e) => fetchRelated(e.target.value)} className="flex-1 h-8 text-sm" />
-              <Button size="sm" disabled={loadingRelated} className="h-8">{loadingRelated ? 'Buscando...' : 'Buscar Relacionados'}</Button>
+              <Input placeholder="SKU do produto" value={relatedSku} onChange={(e) => setRelatedSku(e.target.value)} onKeyDown={(e) => e.key === "Enter" && relatedSku.trim() && fetchRelated(relatedSku.trim())} className="flex-1 h-8 text-sm" />
+              <Button size="sm" disabled={loadingRelated || !relatedSku.trim()} onClick={() => fetchRelated(relatedSku.trim())} className="h-8">{loadingRelated ? 'Buscando...' : 'Buscar Relacionados'}</Button>
             </div>
             {relatedProducts.length > 0 && (
               <div className="flex gap-2 overflow-x-auto pb-1">

@@ -393,6 +393,8 @@ export function PDVTab({
   const pendingApproval = blockedItems.filter((b) => !isCovered(b));
   const needsAuth = pendingApproval.length > 0;
   const discountAuthorized = blockedItems.length > 0 && !needsAuth;
+  // Carrinho zerado ("nova proposta"): descarta liberação anterior.
+  useEffect(() => { if (cart.length === 0 && approval) { setApproval(null); try { sessionStorage.removeItem("pdv_pending_request"); } catch { /* ignore */ } } }, [cart.length]);
   const marginBlocked = blockedItems.some((b) => b.reason === "margem");
 
   const applyBulkDiscount = () => {
@@ -489,7 +491,7 @@ export function PDVTab({
             : item
         );
       }
-      return [...prev, { product, fiscal: fiscalMap.get(product.product_id.trim().toLowerCase()), quantity: 1, discountPct: 0, shippingValue: 0 }];
+      return [...prev, { product, fiscal: fiscalMap.get(product.product_id.trim().toLowerCase()), quantity: 1, discountPct: customerFound ? 2 : 0, shippingValue: 0 }];
     });
   };
 
@@ -748,13 +750,13 @@ export function PDVTab({
                                 min={0}
                                 max={100}
                                 step={0.5}
-                                value={customerFound ? item.discountPct || 2 : item.discountPct || ""}
-                                onChange={customerFound ? undefined : (e) => updateItemDiscount(item.product.product_id, parseFloat(e.target.value) || 0)}
+                                value={item.discountPct || ""}
+                                onChange={(e) => updateItemDiscount(item.product.product_id, Math.max(customerFound ? 2 : 0, parseFloat(e.target.value) || 0))}
                                 className="h-6 text-[10px] px-1 w-full"
                                 placeholder="0"
-                                disabled={customerFound}
                               />
-                              {customerFound && <span className="text-[8px] text-emerald-600">2% bloqueado</span>}
+                              {customerFound && <span className="text-[8px] text-emerald-600">mín. 2% (cadastrado)</span>}
+                              {(item.discountPct || 0) > discountCap && <span className="text-[8px] text-amber-600">acima do teto de {discountCap}%</span>}
                             </div>
                           <div className="flex flex-col gap-0.5">
                             <span className="text-[9px] text-muted-foreground uppercase flex items-center gap-0.5"><Truck size={8} /> Frete</span>

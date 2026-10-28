@@ -1,7 +1,7 @@
 // Webhook para receber mensagens do WhatsApp via Evolution API
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { normalizeBrPhone } from "../_shared/phone.ts";
+import { digitsOnly } from "../_shared/phone.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -93,7 +93,7 @@ serve(async (req) => {
         const remoteJid = msg.key?.remoteJid || "";
         if (remoteJid.endsWith("@g.us") || remoteJid === "status@broadcast") continue; // grupos/status fora do CRM
 
-        const phone = normalizeBrPhone(remoteJid.replace(/@.*$/, ""));
+        const phone = digitsOnly(remoteJid.replace(/@.*$/, ""));
         if (!phone) continue;
         const pushName = fromMe ? "" : (msg.pushName || "");
         const m = msg.message || {};

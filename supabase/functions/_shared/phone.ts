@@ -1,10 +1,14 @@
-/** Normaliza telefone brasileiro para o formato E.164 sem "+" (ex.: 5511999998888). */
+/**
+ * Normaliza telefone digitado pelo usuário para dígitos com DDI do Brasil (ex.: 5511999998888).
+ * Só acrescenta o 55 quando o número veio sem DDI (10/11 dígitos). Não altera o 9º dígito:
+ * o WhatsApp de algumas contas antigas usa o JID sem o 9 e mudar isso criaria conversas duplicadas.
+ */
 export function normalizeBrPhone(raw: unknown): string {
-  let d = String(raw ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  const d = String(raw ?? "").replace(/\D/g, "").replace(/^0+/, "");
   if (!d) return "";
-  // 10/11 dígitos = DDD + número (sem DDI): prefixa 55.
-  if ((d.length === 10 || d.length === 11) && !d.startsWith("55")) d = `55${d}`;
-  // 55 + DDD + 8 dígitos de celular antigo (sem o 9): insere o 9 para celulares.
-  if (d.startsWith("55") && d.length === 12 && /^[6-9]/.test(d[4])) d = `${d.slice(0, 4)}9${d.slice(4)}`;
+  if ((d.length === 10 || d.length === 11) && !d.startsWith("55")) return `55${d}`;
   return d;
 }
+
+/** Dígitos puros (usado para JIDs recebidos, que já trazem o DDI correto de qualquer país). */
+export const digitsOnly = (raw: unknown): string => String(raw ?? "").replace(/\D/g, "");

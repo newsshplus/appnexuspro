@@ -16,7 +16,7 @@ import {
   TrendingUp, DollarSign, CreditCard, ShoppingCart,
   Layers, Grid, List, Filter, Sliders, Terminal,
   Code, Bug, Rocket, Flame, Landmark,
-  Sun, Moon
+  Sun, Moon, ShieldCheck
 } from "lucide-react";
 
 const iconMap: Record<string, LucideIcon> = {
@@ -67,6 +67,7 @@ interface NavItem {
   icon: LucideIcon;
   label: string;
   path: string;
+  adminOnly?: boolean;
 }
 
 interface NavGroup {
@@ -90,6 +91,10 @@ const navGroups: NavGroup[] = [
     items: [
       { icon: BarChart3, label: "Relatórios de Vendas", path: "/relatorios" },
       { icon: ShoppingCart, label: "PDV Assistido", path: "/operacoes?tab=catalogo&sub=pdv" },
+      { icon: Send, label: "Propostas PDV", path: "/vendas?tab=propostas" },
+      { icon: ShoppingCart, label: "Carrinhos Abandonados", path: "/vendas?tab=carrinhos" },
+      { icon: Target, label: "Metas", path: "/vendas?tab=metas" },
+      { icon: ShieldCheck, label: "Aprovações de Desconto", path: "/vendas?tab=aprovacoes", adminOnly: true },
     ],
   },
   {
@@ -158,6 +163,12 @@ const useNavHelpers = () => {
   };
 
   const isActive = (path: string) => {
+    if (path.includes("?")) {
+      const [pp, qs] = path.split("?");
+      if (location.pathname !== pp) return false;
+      const have = new URLSearchParams(location.search);
+      return [...new URLSearchParams(qs)].every(([k, v]) => have.get(k) === v);
+    }
     if (path === "/") return location.pathname === "/" || location.pathname === "/war-room";
     if (path === "/relatorios") return location.pathname === "/relatorios";
     if (path === "/metas") return location.pathname === "/metas";
@@ -206,7 +217,7 @@ const MobileHeader = () => {
 
           <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto">
             {navGroups.map(group => {
-              const visibleItems = group.items.filter(i => isAllowed(i.path));
+              const visibleItems = group.items.filter(i => isAllowed(i.path) && (!i.adminOnly || isAdmin));
               if (visibleItems.length === 0) return null;
               const isSingle = visibleItems.length === 1;
               const isOpen = openGroups[group.key] ?? false;
@@ -416,7 +427,7 @@ const AppSidebar = () => {
 
         <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto overflow-x-hidden">
           {navGroups.map(group => {
-            const visibleItems = group.items.filter(i => isAllowed(i.path));
+            const visibleItems = group.items.filter(i => isAllowed(i.path) && (!i.adminOnly || isAdmin));
             if (visibleItems.length === 0) return null;
             const isSingle = visibleItems.length === 1;
             const isOpen = openGroups[group.key] ?? false;

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { SUPABASE_URL } from "@/integrations/supabase/config";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -202,8 +203,9 @@ export default function WhatsAppInboxesManager() {
                   <div className="bg-secondary/50 p-2 rounded mt-2">
                     <p className="font-semibold text-foreground mb-1">Webhook URL:</p>
                     <code className="text-[9px] block bg-background p-1 rounded border select-all">
-                      {`${window.location.origin}/api/whatsapp-webhook?inbox=${inbox.id}&secret=${inbox.webhook_secret}`}
+                      {`${SUPABASE_URL}/functions/v1/whatsapp-webhook?inbox=${inbox.id}&secret=${inbox.webhook_secret}`}
                     </code>
+                    <p className="text-[9px] text-muted-foreground mt-1">Na Evolution API ative os eventos: MESSAGES_UPSERT, MESSAGES_UPDATE, CONNECTION_UPDATE e QRCODE_UPDATED.</p>
                   </div>
                 </div>
 

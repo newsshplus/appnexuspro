@@ -614,8 +614,21 @@ async function customerHistory(body: any) {
   }
   if (!email) return { ok: true, customer: null, orders: [], top_products: [] };
 
+  // Sem id: procura o cadastro pelo e-mail para exibir o nome.
+  if (!customer) {
+    const sp = new URLSearchParams({
+      "searchCriteria[filterGroups][0][filters][0][field]": "email",
+      "searchCriteria[filterGroups][0][filters][0][value]": email,
+      "searchCriteria[filterGroups][0][filters][0][conditionType]": "eq",
+      "searchCriteria[pageSize]": "1",
+    });
+    try { customer = (await magentoGet(cfg, url, headers, `/V1/customers/search?${sp}`, "o cadastro do cliente"))?.items?.[0] || null; } catch (_) { /* segue só pelos pedidos */ }
+  }
   const rawOrders = await fetchOrdersByEmail(cfg, url, headers, email, 50);
   const { orders, stats } = summarizeOrders(rawOrders);
+  // Nem cadastro nem pedidos: cliente inexistente (a tela mostra "não encontrado").
+  if (!customer && rawOrders.length === 0) return { ok: true, customer: null, orders: [], stats, top_products: [] };
+  const lastBilling = rawOrders[0]?.billing_address;
 
   // Top produtos a partir dos itens que já vêm no pedido (sem N chamadas extras).
   const productCount: Record<string, { sku: string; name: string; count: number }> = {};
@@ -629,7 +642,7 @@ async function customerHistory(body: any) {
 
   return {
     ok: true,
-    customer: customer ? { id: customer.id, email: customer.email, firstname: customer.firstname, lastname: customer.lastname } : { email },
+    customer: { id: customer?.id ?? null, email: customer?.email || email, firstname: customer?.firstname || lastBilling?.firstname || "", lastname: customer?.lastname || lastBilling?.lastname || "" },
     orders,
     stats,
     top_products: topProducts,

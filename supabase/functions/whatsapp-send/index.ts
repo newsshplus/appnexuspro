@@ -3,7 +3,7 @@
 // conversa é criada/reutilizada — usado pelo PDV, carrinhos abandonados e modal de envio.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { normalizeBrPhone } from "../_shared/phone.ts";
+import { normalizeBrPhone, digitsOnly } from "../_shared/phone.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -38,8 +38,8 @@ serve(async (req) => {
     const { data: isAdmin } = await supabase.rpc("has_role", { _user_id: user.id, _role: "admin" });
     if (!isAdmin) {
       const { data: perm } = await supabase
-        .from("whatsapp_inbox_permissions").select("inbox_id").eq("inbox_id", inbox_id).eq("user_id", user.id).maybeSingle();
-      if (!perm) return json({ error: "Sem permissão para usar esta caixa de entrada" }, 403);
+        .from("whatsapp_inbox_permissions").select("inbox_id, can_send").eq("inbox_id", inbox_id).eq("user_id", user.id).maybeSingle();
+      if (!perm || perm.can_send === false) return json({ error: "Sem permissão para usar esta caixa de entrada" }, 403);
     }
 
     if (inbox.status && inbox.status !== "connected") {
@@ -75,7 +75,8 @@ serve(async (req) => {
 
     const base = String(inbox.evolution_api_url).replace(/\/+$/, "");
     const headers = { "Content-Type": "application/json", apikey: inbox.evolution_api_key };
-    const number = normalizeBrPhone(conversation.contact_phone);
+    // Conversa existente: usa o número exatamente como o WhatsApp o entregou (qualquer país).
+    const number = digitsOnly(conversation.contact_phone);
 
     // Texto puro ou mídia (data URL base64 ou URL pública).
     let endpoint = `${base}/message/sendText/${inbox.instance_name}`;
