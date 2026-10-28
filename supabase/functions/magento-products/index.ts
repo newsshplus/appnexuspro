@@ -248,10 +248,42 @@ serve(async (req) => {
       return { qty: 0, isInStock: false };
     };
 
+    // 2b'. Estoque em massa. O estoque embutido no produto vem vazio neste catálogo (source_items=0) e o
+    // fallback por SKU é pulado acima de 100 itens, então tudo aparecia como "sem estoque".
+    // /V1/stockItems/lowStock lista qty/is_in_stock de todos os itens (com o limite alto), poucas chamadas.
+    const bulkStock = new Map<string, { qty: number; isInStock: boolean }>();
+    const wantsBulk = !(Boolean(searchTerm) && !fetchAll);
+    if (wantsBulk) {
+      const idToSku = new Map<string, string>();
+      for (const p of allProducts) if (p.id != null) idToSku.set(String(p.id), p.sku);
+      try {
+        for (let page = 1; page <= 40; page++) {
+          const resp = await fetch(
+            `${magentoUrl}/V1/stockItems/lowStock?scopeId=0&qty=1000000000&pageSize=1000&currentPage=${page}`,
+            { headers },
+          );
+          if (!resp.ok) { console.warn(`Estoque em massa indisponível (HTTP ${resp.status}); mantendo estoque por produto.`); break; }
+          const data = await resp.json();
+          const items: any[] = Array.isArray(data?.items) ? data.items : [];
+          for (const it of items) {
+            const sku = idToSku.get(String(it.product_id));
+            const q = parseFloat(it.qty);
+            if (sku && !Number.isNaN(q)) bulkStock.set(sku, { qty: q, isInStock: it.is_in_stock === true || it.is_in_stock === 1 });
+          }
+          if (items.length < 1000) break;
+        }
+      } catch (e) {
+        console.warn("Estoque em massa falhou:", e instanceof Error ? e.message : e);
+      }
+      console.log(`Estoque em massa aplicado a ${bulkStock.size} de ${allProducts.length} produtos.`);
+    }
+
     const inventoryRows: any[] = [];
     const nowIso = new Date().toISOString();
     for (const p of allProducts) {
-      const { qty, isInStock } = extractStockFromProduct(p);
+      let { qty, isInStock } = extractStockFromProduct(p);
+      const bulk = bulkStock.get(p.sku);
+      if (bulk && qty <= 0.001) { qty = bulk.qty; isInStock = bulk.isInStock; }
       stockMap[p.sku] = qty;
       stockStatusMap[p.sku] = isInStock;
       inventoryRows.push({

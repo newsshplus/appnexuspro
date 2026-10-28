@@ -9,7 +9,7 @@ param(
   [string]$DeployHost = "root@vps.nextsolutions.pt",
   [string]$FunctionsDir = "/root/supabase_spnexuspro/docker/volumes/functions",
   [string]$Service = "supabase_spnexuspro_supabase_spnexuspro_functions",
-  [string[]]$Functions = @("check-product-links", "magento-sync", "magento-pdv", "whatsapp-send", "whatsapp-webhook", "whatsapp-suggest-reply", "analyze-credit-score")
+  [string[]]$Functions = @("check-product-links", "magento-sync", "magento-pdv", "whatsapp-send", "whatsapp-webhook", "whatsapp-suggest-reply", "analyze-credit-score", "magento-products", "system-auto-sync")
 )
 
 $ErrorActionPreference = "Stop"
