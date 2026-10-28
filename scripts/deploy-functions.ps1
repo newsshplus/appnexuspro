@@ -3,18 +3,19 @@
 #
 # Uso:
 #   .\scripts\deploy-functions.ps1                      (usa root@vps.nextsolutions.pt)
-#   .\scripts\deploy-functions.ps1 -DeployHost usuario@IP -DeployPath /opt/supabase
+#   .\scripts\deploy-functions.ps1 -DeployHost usuario@IP -FunctionsDir /caminho/volumes/functions -Service nome_do_servico
 # Requer ssh/scp (já vêm no Windows 10/11) e acesso por chave ou senha ao servidor.
 param(
   [string]$DeployHost = "root@vps.nextsolutions.pt",
-  [string]$DeployPath = "/opt/supabase",
+  [string]$FunctionsDir = "/root/supabase_spnexuspro/docker/volumes/functions",
+  [string]$Service = "supabase_spnexuspro_supabase_spnexuspro_functions",
   [string[]]$Functions = @("check-product-links", "magento-sync", "magento-pdv", "whatsapp-send", "whatsapp-webhook", "whatsapp-suggest-reply", "analyze-credit-score")
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $src = Join-Path $root "supabase/functions"
-$remoteFns = "$DeployPath/volumes/functions"
+$remoteFns = $FunctionsDir
 
 ssh $DeployHost "mkdir -p '$remoteFns'"
 
@@ -30,7 +31,7 @@ foreach ($fn in $Functions) {
   scp -r $dir "${DeployHost}:$remoteFns/"
 }
 
-Write-Host "==> Reiniciando o edge-runtime" -ForegroundColor Cyan
-ssh $DeployHost "cd '$DeployPath' && if docker info --format '{{.Swarm.LocalNodeState}}' 2>/dev/null | grep -q active; then docker service update --force --detach=false edge-runtime; else docker compose restart edge-runtime; fi"
+Write-Host "==> Reiniciando o servico de funcoes ($Service)" -ForegroundColor Cyan
+ssh $DeployHost "docker service update --force --detach=false $Service"
 
 Write-Host "Pronto. Confira com .\scripts\testar-funcoes.ps1" -ForegroundColor Green
