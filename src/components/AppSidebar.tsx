@@ -91,6 +91,7 @@ const navGroups: NavGroup[] = [
     items: [
       { icon: BarChart3, label: "Relatórios de Vendas", path: "/relatorios" },
       { icon: ShoppingCart, label: "PDV Assistido", path: "/operacoes?tab=catalogo&sub=pdv" },
+      { icon: Sparkles, label: "Inteligência de Vendas", path: "/vendas?tab=inteligencia" },
       { icon: Send, label: "Propostas PDV", path: "/vendas?tab=propostas" },
       { icon: ShoppingCart, label: "Carrinhos Abandonados", path: "/vendas?tab=carrinhos" },
       { icon: Target, label: "Metas", path: "/vendas?tab=metas" },

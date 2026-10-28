@@ -8,7 +8,7 @@
 param(
   [Parameter(Mandatory = $true)][string]$DeployHost,
   [string]$DeployPath = "/opt/supabase",
-  [string[]]$Functions = @("check-product-links", "magento-sync", "magento-pdv", "whatsapp-send", "whatsapp-webhook")
+  [string[]]$Functions = @("check-product-links", "magento-sync", "magento-pdv", "whatsapp-send", "whatsapp-webhook", "whatsapp-suggest-reply")
 )
 
 $ErrorActionPreference = "Stop"

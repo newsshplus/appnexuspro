@@ -14,9 +14,10 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  MessageSquare, Send, Paperclip, Mic, MicOff, Search, CheckCheck, Clock, Loader2, ImageIcon, Inbox as InboxIcon
+  Sparkles, MessageSquare, Send, Paperclip, Mic, MicOff, Search, CheckCheck, Clock, Loader2, ImageIcon, Inbox as InboxIcon
 } from "lucide-react";
 import { toast } from "sonner";
+import { edgeErrorMessage } from "@/lib/edgeError";
 
 interface Inbox {
   id: string;
@@ -66,6 +67,8 @@ export default function WhatsappInbox() {
   const [sending, setSending] = useState(false);
   const [newMessage, setNewMessage] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
+  const [suggestions, setSuggestions] = useState<{ tone: string; text: string }[]>([]);
+  const [suggesting, setSuggesting] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   // O canal realtime é criado uma vez por caixa; sem ref ele enxergava sempre a conversa aberta no momento da criação.
   const selectedConversationRef = useRef<Conversation | null>(null);
@@ -220,6 +223,7 @@ export default function WhatsappInbox() {
 
   const handleSelectConversation = (conversation: Conversation) => {
     setSelectedConversation(conversation);
+    setSuggestions([]);
     loadMessages(conversation.id);
     if (conversation.unread_count > 0) {
       (supabase as any).from("whatsapp_conversations").update({ unread_count: 0 }).eq("id", conversation.id);
@@ -247,6 +251,19 @@ export default function WhatsappInbox() {
     } finally {
       setSending(false);
     }
+  };
+
+  const suggestReply = async () => {
+    if (!selectedConversation) return;
+    setSuggesting(true); setSuggestions([]);
+    try {
+      const { data, error } = await supabase.functions.invoke("whatsapp-suggest-reply", { body: { conversation_id: selectedConversation.id } });
+      if (error) throw new Error(await edgeErrorMessage(error));
+      if (data?.error) throw new Error(data.error);
+      if (!data?.suggestions?.length) { toast.info(data?.note || "Sem sugestões para esta conversa."); return; }
+      setSuggestions(data.suggestions);
+    } catch (e: any) { toast.error("Não foi possível sugerir: " + e.message); }
+    finally { setSuggesting(false); }
   };
 
   const scrollToBottom = () => {
@@ -499,7 +516,21 @@ export default function WhatsappInbox() {
               </ScrollArea>
 
               <div className="p-3 border-t border-border bg-card">
+                {suggestions.length > 0 && (
+                  <div className="max-w-2xl mx-auto w-full mb-2 grid gap-1.5">
+                    {suggestions.map((sg, i) => (
+                      <button key={i} type="button" onClick={() => { setNewMessage(sg.text); setSuggestions([]); }}
+                        className="text-left text-xs rounded-lg border border-primary/30 bg-primary/5 hover:bg-primary/10 p-2 transition-colors">
+                        <span className="text-[9px] font-bold uppercase tracking-widest text-primary">{sg.tone}</span>
+                        <span className="block whitespace-pre-wrap">{sg.text}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="flex items-center gap-2 max-w-2xl mx-auto w-full">
+                  <Button variant="outline" size="icon" className="h-9 w-9 shrink-0" onClick={suggestReply} disabled={suggesting || sending} aria-label="Sugerir resposta com IA" title="Sugerir resposta com IA">
+                    {suggesting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4 text-primary" />}
+                  </Button>
                   <div className="relative flex-1">
                     <Button
                       variant="ghost"
