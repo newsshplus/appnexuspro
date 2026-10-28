@@ -2,13 +2,13 @@
 # O servidor lê as funções de <DeployPath>/volumes/functions/<nome>/ e a pasta _shared também precisa ir.
 #
 # Uso:
-#   .\scripts\deploy-functions.ps1 -DeployHost usuario@IP_DO_SERVIDOR
+#   .\scripts\deploy-functions.ps1                      (usa root@vps.nextsolutions.pt)
 #   .\scripts\deploy-functions.ps1 -DeployHost usuario@IP -DeployPath /opt/supabase
 # Requer ssh/scp (já vêm no Windows 10/11) e acesso por chave ou senha ao servidor.
 param(
-  [Parameter(Mandatory = $true)][string]$DeployHost,
+  [string]$DeployHost = "root@vps.nextsolutions.pt",
   [string]$DeployPath = "/opt/supabase",
-  [string[]]$Functions = @("check-product-links", "magento-sync", "magento-pdv", "whatsapp-send", "whatsapp-webhook", "whatsapp-suggest-reply")
+  [string[]]$Functions = @("check-product-links", "magento-sync", "magento-pdv", "whatsapp-send", "whatsapp-webhook", "whatsapp-suggest-reply", "analyze-credit-score")
 )
 
 $ErrorActionPreference = "Stop"

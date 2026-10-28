@@ -1,7 +1,7 @@
 # Diagnóstico: mostra o status REAL das funções (o painel só exibe "non-2xx").
 # Uso:  .\scripts\testar-funcoes.ps1 -Url https://sbnexuspro.nextsolutions.pt -AnonKey SUA_ANON_KEY
 param(
-  [Parameter(Mandatory = $true)][string]$Url,
+  [string]$Url = "https://sbnexuspro.nextsolutions.pt",
   [Parameter(Mandatory = $true)][string]$AnonKey
 )
 
