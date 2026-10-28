@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { edgeErrorMessage } from "@/lib/edgeError";
 import { supabase } from "@/integrations/supabase/client";
 import { useSync } from "@/contexts/SyncContext";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -145,7 +146,7 @@ const EcommerceHealth = ({ initialMonth, initialYear }: { initialMonth?: number;
           headers: { Authorization: `Bearer ${session?.access_token}` },
         });
 
-        if (resp.error) throw new Error(resp.error.message);
+        if (resp.error) throw new Error(await edgeErrorMessage(resp.error));
         if (resp.data?.error) throw new Error(resp.data.error);
         return resp.data;
       };

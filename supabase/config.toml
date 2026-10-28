@@ -43,3 +43,10 @@ verify_jwt = false
 # A própria função valida o token do usuário e a permissão na caixa.
 [functions.whatsapp-send]
 verify_jwt = false
+
+# Chamadas pela tela de E-commerce; as funções validam o token do usuário internamente.
+[functions.check-product-links]
+verify_jwt = false
+
+[functions.magento-sync]
+verify_jwt = false

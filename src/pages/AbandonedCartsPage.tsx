@@ -42,6 +42,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { loadSendableInboxes } from "@/lib/whatsappInboxes";
+import { edgeErrorMessage } from "@/lib/edgeError";
 import { useAbandonedCartsPeriod } from "@/hooks/useAbandonedCartsPeriod";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -206,7 +207,7 @@ const AbandonedCartsPage = () => {
       const { data, error } = await supabase.functions.invoke("magento-sync", {
         body: { startDate: start, endDate: end, syncOrders: true, syncQuotes: true }
       });
-      if (error) throw error;
+      if (error) throw new Error(await edgeErrorMessage(error));
       
       if (data.skipped) {
         setSyncConfig(data.config_present || null);
