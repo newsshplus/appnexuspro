@@ -1,4 +1,5 @@
 import { AnimatedCard } from "./AnimatedComponents";
+import { isCountableSale, saleValue } from "@/lib/salesRules";
 import { Progress } from "@/components/ui/progress";
 import { CheckCircle, TrendingUp, Clock } from "lucide-react";
 
@@ -68,11 +69,11 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
 
   if (Array.isArray(data)) {
     data.forEach((row: any) => {
-      if (row.status && ["Cancelada", "Devolvida", "Dev. Integ.", "Dev. Parc."].includes(row.status)) return;
+      if (!isCountableSale(row)) return;
       const seller = row.representante || row.vendedora;
       if (!seller) return;
 
-      const val = row.valorSemFrete ?? row.valorItens ?? row.valor_sem_frete ?? row.valor_total ?? 0;
+      const val = saleValue(row);
       const dia = String(row.data || row.data_pedido || "").slice(0, 10);
 
       if (!stats[seller]) {

@@ -7,6 +7,8 @@ import {
 } from "recharts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { startOfDay, endOfDay, subDays, startOfMonth } from "date-fns";
+import { useCommercialKpis } from "@/hooks/useCommercialKpis";
+import { isCountableSale, saleValue } from "@/lib/salesRules";
 
 const tooltipStyle = {
   backgroundColor: "hsl(var(--card))",
@@ -30,9 +32,12 @@ interface SalesDashboardProps {
   data: any[];
   hideFilters?: boolean;
   goals?: any[];
+  /** Período (yyyy-MM-dd) usado pelos indicadores comerciais; sem ele, usa as datas dos próprios dados. */
+  dateFrom?: string;
+  dateTo?: string;
 }
 
-const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboardProps) => {
+const SalesDashboard = ({ data, hideFilters = false, goals = [], dateFrom, dateTo }: SalesDashboardProps) => {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [period, setPeriod] = useState<string>("30d");
   const [channel, setChannel] = useState<string>("all");
@@ -98,8 +103,8 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboar
     }
 
     chartData.forEach((row: any) => {
-      if (row.status && ["Cancelada", "Devolvida", "Dev. Integ.", "Dev. Parc."].includes(row.status)) return;
-      const val = row.valorSemFrete ?? row.valorItens ?? row.valor_sem_frete ?? row.valor_total ?? 0;
+      if (!isCountableSale(row)) return;
+      const val = saleValue(row);
       const day = (row.data || row.data_pedido)?.slice(0, 10) || "Sem data";
       byDay[day] = (byDay[day] || 0) + val;
     });
@@ -109,20 +114,18 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboar
       .map(([day, value]) => ({ day, dayLabel: day.slice(5), value }));
   }, [data, period, channel, hideFilters]);
 
-  const { monthlySales, paymentDist, sellerRanking, originDist, totalRevenue, validSalesCount, pdvStats } = useMemo(() => {
+  const { monthlySales, paymentDist, sellerRanking, originDist, totalRevenue, validSalesCount } = useMemo(() => {
     const byMonth: Record<string, number> = {};
     const byPayment: Record<string, number> = {};
     const bySeller: Record<string, number> = {};
     const byOrigin: Record<string, number> = {};
     let total = 0;
     let count = 0;
-    let pdvSales = 0;
-    let pdvDiscount = 0;
 
     filteredData.forEach((row: any) => {
-      if (row.status && ["Cancelada", "Devolvida", "Dev. Integ.", "Dev. Parc."].includes(row.status)) return;
-      
-      const val = row.valorSemFrete ?? row.valorItens ?? row.valor_sem_frete ?? row.valor_total ?? 0;
+      if (!isCountableSale(row)) return;
+
+      const val = saleValue(row);
       total += val;
       count++;
 
@@ -137,11 +140,6 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboar
 
       const origin = row.canal || row.categoria || (String(row.numero_pedido || row.nota || "").startsWith("SHEET-") ? "Planilha / Sheets" : "Magento / Site");
       byOrigin[origin] = (byOrigin[origin] || 0) + val;
-      
-      if (origin.toUpperCase().includes("PDV")) {
-        pdvSales++;
-        pdvDiscount += (val * 0.05);
-      }
     });
 
     const monthlySales = Object.entries(byMonth)
@@ -180,7 +178,6 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboar
       originDist, 
       totalRevenue: total,
       validSalesCount: count,
-      pdvStats: { sales: pdvSales, discount: pdvDiscount }
     };
   }, [filteredData]);
 
@@ -189,6 +186,17 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboar
     const clickedDay = chartData.activePayload[0].payload.day;
     setSelectedDay((prev) => (prev === clickedDay ? null : clickedDay));
   }, []);
+
+  // Período dos indicadores comerciais: o informado pela página; senão o menor/maior dia dos dados; senão últimos 30 dias.
+  const kpiRange = useMemo(() => {
+    if (dateFrom && dateTo) return { from: dateFrom, to: dateTo };
+    const days = filteredData.map((r: any) => String(r.data || r.data_pedido || "").slice(0, 10)).filter(Boolean).sort();
+    if (days.length) return { from: days[0], to: days[days.length - 1] };
+    const now = new Date();
+    return { from: subDays(now, 30).toISOString().slice(0, 10), to: now.toISOString().slice(0, 10) };
+  }, [dateFrom, dateTo, filteredData]);
+  const { kpis, loading: kpiLoading, error: kpiError } = useCommercialKpis(kpiRange.from, kpiRange.to);
+  const dash = (v: any) => (kpiLoading || !kpis ? "—" : v);
 
   const formatCurrency = (val: number, full = false) => {
     if (full) {
@@ -254,30 +262,31 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [] }: SalesDashboar
         </AnimatedCard>
       </div>
 
+      {kpiError && <p className="text-xs text-destructive">Não foi possível carregar os indicadores comerciais: {kpiError}</p>}
       {/* New KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <AnimatedCard delay={0.2} className="rounded-lg border border-border bg-card p-5">
           <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Carrinhos Abandonados</p>
           <div className="mt-3 space-y-1.5">
-            <p className="text-sm flex justify-between">Abertos: <span className="font-bold">{Math.round(filteredData.length * 0.15)}</span></p>
-            <p className="text-sm flex justify-between">Potencial: <span className="font-bold text-accent">{formatCurrency(totalRevenue * 0.12, true)}</span></p>
-            <p className="text-sm flex justify-between">Conversão CRM: <span className="font-bold text-primary">18.4%</span></p>
+            <p className="text-sm flex justify-between">Abertos: <span className="font-bold">{dash(kpis?.carts.open)}</span></p>
+            <p className="text-sm flex justify-between">Potencial: <span className="font-bold text-accent">{dash(kpis ? formatCurrency(kpis.carts.openValue, true) : null)}</span></p>
+            <p className="text-sm flex justify-between">Recuperados: <span className="font-bold text-primary">{dash(kpis ? `${kpis.carts.recovered} (${kpis.carts.conversionPct == null ? "—" : kpis.carts.conversionPct.toFixed(1) + "%"})` : null)}</span></p>
           </div>
         </AnimatedCard>
         <AnimatedCard delay={0.25} className="rounded-lg border border-border bg-card p-5">
           <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Vendas PDV & Descontos</p>
           <div className="mt-3 space-y-1.5">
-            <p className="text-sm flex justify-between">Vendas PDV: <span className="font-bold">{pdvStats.sales || 42}</span></p>
-            <p className="text-sm flex justify-between">Descontos: <span className="font-bold text-destructive">{formatCurrency(pdvStats.discount || 1250, true)}</span></p>
-            <p className="text-sm flex justify-between">Liberações Admin: <span className="font-bold">5</span></p>
+            <p className="text-sm flex justify-between">Propostas PDV: <span className="font-bold">{dash(kpis ? `${kpis.pdv.proposals} (${kpis.pdv.paid} pagas)` : null)}</span></p>
+            <p className="text-sm flex justify-between">Descontos: <span className="font-bold text-destructive">{dash(kpis ? formatCurrency(kpis.pdv.discountValue, true) : null)}</span></p>
+            <p className="text-sm flex justify-between">Liberações Admin: <span className="font-bold">{dash(kpis ? `${kpis.approvals.approved} de ${kpis.approvals.requested}` : null)}</span></p>
           </div>
         </AnimatedCard>
         <AnimatedCard delay={0.3} className="rounded-lg border border-border bg-card p-5">
           <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Atendimentos WhatsApp</p>
           <div className="mt-3 space-y-1.5">
-            <p className="text-sm flex justify-between">Propostas Enviadas: <span className="font-bold">{Math.round(filteredData.length * 0.8)}</span></p>
-            <p className="text-sm flex justify-between">Convertidas: <span className="font-bold text-accent">{Math.round(filteredData.length * 0.17)}</span></p>
-            <p className="text-sm flex justify-between">Taxa Conversão: <span className="font-bold">21.8%</span></p>
+            <p className="text-sm flex justify-between">Propostas Enviadas: <span className="font-bold">{dash(kpis?.whatsapp.sent)}</span></p>
+            <p className="text-sm flex justify-between">Convertidas: <span className="font-bold text-accent">{dash(kpis?.whatsapp.converted)}</span></p>
+            <p className="text-sm flex justify-between">Taxa Conversão: <span className="font-bold">{dash(kpis?.whatsapp.conversionPct == null ? null : `${kpis!.whatsapp.conversionPct!.toFixed(1)}%`)}</span></p>
           </div>
         </AnimatedCard>
       </div>

@@ -647,7 +647,7 @@ const RelatoriosPage = () => {
           </div>
 
           <div className="mb-8">
-            <SalesDashboard data={filtered} hideFilters={true} goals={sellerGoals} />
+            <SalesDashboard data={filtered} hideFilters={true} goals={sellerGoals} dateFrom={dateFromStr} dateTo={dateToStr} />
           </div>
 
           <div className="mt-8">
