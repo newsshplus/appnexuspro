@@ -228,6 +228,21 @@ export function PDVTab({
   const [customerStats, setCustomerStats] = usePersist<{ orders_count: number; total_spent: number; last_order_at: string | null } | null>("cstats", null);
   const [customerAddrData, setCustomerAddrData] = usePersist<any | null>("caddrdata", null);
   const [customerRegistered, setCustomerRegistered] = usePersist("creg", true);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [diagSteps, setDiagSteps] = useState<{ name: string; ok: boolean; message: string }[] | null>(null);
+  const runDiagnose = async () => {
+    setDiagSteps([{ name: "Executando...", ok: true, message: "" }]);
+    try {
+      const { data, error } = await supabase.functions.invoke("magento-pdv", { body: { action: "diagnose", email: customerEmail } });
+      if (error) {
+        let detail = error.message;
+        try { const b = await (error as any).context?.json?.(); if (b?.error) detail = b.error; } catch { /* sem corpo */ }
+        setDiagSteps([{ name: "Função magento-pdv", ok: false, message: String(detail).includes("desconhecida") ? "Versão antiga publicada no servidor: publique a função magento-pdv atualizada." : detail }]);
+        return;
+      }
+      setDiagSteps(data?.steps || []);
+    } catch (e: any) { setDiagSteps([{ name: "Função magento-pdv", ok: false, message: e.message }]); }
+  };
   const [loadingHistory, setLoadingHistory] = useState(false);
   const loadCustomerHistory = async (email: string, id?: number | null) => {
     setLoadingHistory(true);
@@ -255,6 +270,7 @@ export function PDVTab({
     }
 
     setLoadingCustomerSearch(true);
+    setLookupError(null);
     try {
       const { data, error } = await supabase.functions.invoke("magento-pdv", {
         body: { action: "search_customer_by_email", email },
@@ -315,6 +331,7 @@ export function PDVTab({
         setCustomerFound(false);
         setCustomerAddress(null);
         setCustomerId(null);
+        setLookupError("Nenhum cadastro nem pedido encontrado para este e-mail. Se o cliente existe, confira a digitação ou rode o diagnóstico.");
         // Remove o desconto automático de 2% se estava aplicado
         setCart(prev => prev.map(item => ({ ...item, discountPct: item.discountPct === 2 ? 0 : item.discountPct })));
         toast({
@@ -328,6 +345,7 @@ export function PDVTab({
       setCustomerAddress(null);
       setCustomerId(null);
       console.error("[PDV] busca de cliente por e-mail falhou:", e);
+      setLookupError(e.message);
       toast({ title: "Erro na busca", description: e.message, variant: "destructive" });
     } finally {
       setLoadingCustomerSearch(false);
@@ -775,6 +793,19 @@ export function PDVTab({
                     {loadingCustomerSearch ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserCheck className="w-4 h-4" />}
                   </Button>
                 </div>
+                {lookupError && (
+                  <div className="text-[10px] rounded border border-destructive/40 bg-destructive/5 p-1.5 text-destructive space-y-1">
+                    <p>{lookupError}</p>
+                    <Button type="button" size="sm" variant="outline" className="h-6 text-[10px]" onClick={runDiagnose}>Diagnosticar integração</Button>
+                  </div>
+                )}
+                {diagSteps && (
+                  <div className="text-[10px] rounded border bg-muted/40 p-1.5 space-y-0.5">
+                    {diagSteps.map((st, i) => (
+                      <p key={i} className={st.ok ? "text-emerald-600" : "text-destructive"}>{st.ok ? "✓" : "✗"} <b>{st.name}</b>{st.message ? `: ${st.message}` : ""}</p>
+                    ))}
+                  </div>
+                )}
                 {customerFound && (
                   <div className="text-[10px] text-emerald-600 space-y-0.5">
                     <p className="flex items-center gap-1">

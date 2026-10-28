@@ -20,7 +20,7 @@ const sb = createClient(supabaseUrl, serviceRoleKey);
 // assinatura HMAC), então ele sempre devolvia 401. Nenhuma tela cadastra
 // `magento_access_token_secret`, então o ramo também era inalcançável.
 async function getMagentoAuth(cfg: any) {
-  const url = cfg.magento_url.trim().replace(/\/+$/, "") + "/rest";
+  const url = cfg.magento_url.trim().replace(/\/+$/, "").replace(/\/rest(\/V1)?$/i, "") + "/rest";
   const headers: Record<string, string> = { "Content-Type": "application/json", "User-Agent": MAGENTO_USER_AGENT };
 
   if (cfg.magento_access_token) {
@@ -425,6 +425,33 @@ const summarizeOrders = (orders: any[]) => {
   };
 };
 
+/** Diagnóstico passo a passo da integração (credenciais, cadastro, pedidos) para achar a causa real. */
+async function diagnose(body: any) {
+  const steps: { name: string; ok: boolean; message: string }[] = [];
+  const push = (name: string, ok: boolean, message = "") => steps.push({ name, ok, message });
+  let cfg: any, auth: any;
+  try { cfg = await getConfig(); push("URL da loja", true, cfg.magento_url); }
+  catch (e) { push("URL da loja", false, (e as Error).message); return { ok: false, steps }; }
+  try { auth = await getMagentoAuth(cfg); push("Autenticação", true, auth.mode); }
+  catch (e) { push("Autenticação", false, (e as Error).message); return { ok: false, steps }; }
+  const email = String(body.email || "").trim().toLowerCase();
+  const sc = new URLSearchParams({
+    "searchCriteria[filterGroups][0][filters][0][field]": "email",
+    "searchCriteria[filterGroups][0][filters][0][value]": email || "x@x.x",
+    "searchCriteria[filterGroups][0][filters][0][conditionType]": "eq",
+    "searchCriteria[pageSize]": "1",
+  });
+  try {
+    const d = await magentoGet(cfg, auth.url, auth.headers, `/V1/customers/search?${sc}`, "o cadastro do cliente");
+    push("Buscar cliente", true, d?.items?.length ? `Encontrado (id ${d.items[0].id})` : "Chamada OK, nenhum cliente com esse e-mail");
+  } catch (e) { push("Buscar cliente", false, (e as Error).message); }
+  try {
+    const o = await fetchOrdersByEmail(cfg, auth.url, auth.headers, email || "x@x.x", 1);
+    push("Buscar pedidos", true, `${o.length} pedido(s) retornado(s)`);
+  } catch (e) { push("Buscar pedidos", false, (e as Error).message); }
+  return { ok: steps.every((s) => s.ok), steps };
+}
+
 async function searchCustomerByEmail(body: any) {
   const { email } = body;
   if (!email || typeof email !== "string" || !email.trim()) throw new Error("E-mail obrigatório");
@@ -628,6 +655,8 @@ serve(async (req) => {
         return new Response(JSON.stringify(await customerHistory(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       case "related_products":
         return new Response(JSON.stringify(await relatedProducts(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      case "diagnose":
+        return new Response(JSON.stringify(await diagnose(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       case "search_customer_by_email":
         return new Response(JSON.stringify(await searchCustomerByEmail(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       default:
