@@ -1,6 +1,14 @@
 -- PDV: propostas/pedidos assistidos persistidos (antes o insert falhava em silêncio
 -- porque a tabela pdv_orders nunca foi criada) + melhorias do canal WhatsApp.
 
+-- Função própria para checar admin (o has_role do projeto tem assinaturas diferentes entre ambientes).
+CREATE OR REPLACE FUNCTION public.pdv_is_admin(_uid UUID)
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _uid AND role::text = 'admin');
+$$;
+GRANT EXECUTE ON FUNCTION public.pdv_is_admin(UUID) TO authenticated;
+
+
 CREATE TABLE IF NOT EXISTS public.pdv_orders (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID,
@@ -39,7 +47,7 @@ ALTER TABLE public.pdv_orders ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "pdv_orders_select" ON public.pdv_orders;
 CREATE POLICY "pdv_orders_select" ON public.pdv_orders FOR SELECT TO authenticated
-  USING (seller_id = auth.uid() OR public.has_role(auth.uid(), 'admin'));
+  USING (seller_id = auth.uid() OR public.pdv_is_admin(auth.uid()));
 
 DROP POLICY IF EXISTS "pdv_orders_insert" ON public.pdv_orders;
 CREATE POLICY "pdv_orders_insert" ON public.pdv_orders FOR INSERT TO authenticated
@@ -47,7 +55,7 @@ CREATE POLICY "pdv_orders_insert" ON public.pdv_orders FOR INSERT TO authenticat
 
 DROP POLICY IF EXISTS "pdv_orders_update" ON public.pdv_orders;
 CREATE POLICY "pdv_orders_update" ON public.pdv_orders FOR UPDATE TO authenticated
-  USING (seller_id = auth.uid() OR public.has_role(auth.uid(), 'admin'));
+  USING (seller_id = auth.uid() OR public.pdv_is_admin(auth.uid()));
 
 -- Relatório de funil por vendedor (propostas -> enviadas no WhatsApp -> pagas).
 CREATE OR REPLACE VIEW public.vw_pdv_orders_funnel AS
@@ -63,7 +71,7 @@ SELECT
   count(*) FILTER (WHERE source = 'abandoned_cart') AS from_abandoned
 FROM public.pdv_orders
 GROUP BY 1, 2;
-ALTER VIEW public.vw_pdv_orders_funnel SET (security_invoker = true);
+DO $$ BEGIN ALTER VIEW public.vw_pdv_orders_funnel SET (security_invoker = true); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 
 -- WhatsApp: índices para o inbox e vínculo mensagem -> usuário.
 CREATE INDEX IF NOT EXISTS idx_whatsapp_messages_conv_created

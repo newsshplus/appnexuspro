@@ -35,7 +35,7 @@ serve(async (req) => {
     const { data: inbox } = await supabase.from("whatsapp_inboxes").select("*").eq("id", inbox_id).single();
     if (!inbox) return json({ error: "Inbox não encontrada" }, 404);
 
-    const { data: isAdmin } = await supabase.rpc("has_role", { _user_id: user.id, _role: "admin" });
+    const { data: isAdmin } = await supabase.from("user_roles").select("user_id").eq("user_id", user.id).eq("role", "admin").maybeSingle();
     if (!isAdmin) {
       const { data: perm } = await supabase
         .from("whatsapp_inbox_permissions").select("inbox_id, can_send").eq("inbox_id", inbox_id).eq("user_id", user.id).maybeSingle();

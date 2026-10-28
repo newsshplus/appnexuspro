@@ -1,11 +1,19 @@
 -- ==============================================================
 -- Cole TUDO no Supabase > SQL Editor e clique em Run.
--- É seguro rodar mais de uma vez (idempotente).
+-- Seguro rodar mais de uma vez (idempotente). Não depende de has_role.
 -- ==============================================================
 
 -- >>> supabase/migrations/20261028_pdv_orders_whatsapp_improvements.sql
 -- PDV: propostas/pedidos assistidos persistidos (antes o insert falhava em silêncio
 -- porque a tabela pdv_orders nunca foi criada) + melhorias do canal WhatsApp.
+
+-- Função própria para checar admin (o has_role do projeto tem assinaturas diferentes entre ambientes).
+CREATE OR REPLACE FUNCTION public.pdv_is_admin(_uid UUID)
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _uid AND role::text = 'admin');
+$$;
+GRANT EXECUTE ON FUNCTION public.pdv_is_admin(UUID) TO authenticated;
+
 
 CREATE TABLE IF NOT EXISTS public.pdv_orders (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -45,7 +53,7 @@ ALTER TABLE public.pdv_orders ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "pdv_orders_select" ON public.pdv_orders;
 CREATE POLICY "pdv_orders_select" ON public.pdv_orders FOR SELECT TO authenticated
-  USING (seller_id = auth.uid() OR public.has_role(auth.uid(), 'admin'));
+  USING (seller_id = auth.uid() OR public.pdv_is_admin(auth.uid()));
 
 DROP POLICY IF EXISTS "pdv_orders_insert" ON public.pdv_orders;
 CREATE POLICY "pdv_orders_insert" ON public.pdv_orders FOR INSERT TO authenticated
@@ -53,7 +61,7 @@ CREATE POLICY "pdv_orders_insert" ON public.pdv_orders FOR INSERT TO authenticat
 
 DROP POLICY IF EXISTS "pdv_orders_update" ON public.pdv_orders;
 CREATE POLICY "pdv_orders_update" ON public.pdv_orders FOR UPDATE TO authenticated
-  USING (seller_id = auth.uid() OR public.has_role(auth.uid(), 'admin'));
+  USING (seller_id = auth.uid() OR public.pdv_is_admin(auth.uid()));
 
 -- Relatório de funil por vendedor (propostas -> enviadas no WhatsApp -> pagas).
 CREATE OR REPLACE VIEW public.vw_pdv_orders_funnel AS
@@ -69,7 +77,7 @@ SELECT
   count(*) FILTER (WHERE source = 'abandoned_cart') AS from_abandoned
 FROM public.pdv_orders
 GROUP BY 1, 2;
-ALTER VIEW public.vw_pdv_orders_funnel SET (security_invoker = true);
+DO $$ BEGIN ALTER VIEW public.vw_pdv_orders_funnel SET (security_invoker = true); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 
 -- WhatsApp: índices para o inbox e vínculo mensagem -> usuário.
 CREATE INDEX IF NOT EXISTS idx_whatsapp_messages_conv_created
@@ -96,6 +104,14 @@ END $$;
 
 -- >>> supabase/migrations/20261029_pdv_discount_requests.sql
 -- Fluxo de aprovação de desconto do PDV: vendedor solicita, admin libera pelo sistema.
+
+-- Função própria para checar admin (o has_role do projeto tem assinaturas diferentes entre ambientes).
+CREATE OR REPLACE FUNCTION public.pdv_is_admin(_uid UUID)
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _uid AND role::text = 'admin');
+$$;
+GRANT EXECUTE ON FUNCTION public.pdv_is_admin(UUID) TO authenticated;
+
 
 CREATE TABLE IF NOT EXISTS public.pdv_discount_requests (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -125,7 +141,7 @@ ALTER TABLE public.pdv_discount_requests ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "pdv_disc_req_select" ON public.pdv_discount_requests;
 CREATE POLICY "pdv_disc_req_select" ON public.pdv_discount_requests FOR SELECT TO authenticated
-  USING (requested_by = auth.uid() OR public.has_role(auth.uid(), 'admin'));
+  USING (requested_by = auth.uid() OR public.pdv_is_admin(auth.uid()));
 
 DROP POLICY IF EXISTS "pdv_disc_req_insert" ON public.pdv_discount_requests;
 CREATE POLICY "pdv_disc_req_insert" ON public.pdv_discount_requests FOR INSERT TO authenticated
@@ -139,8 +155,8 @@ CREATE POLICY "pdv_disc_req_seller_cancel" ON public.pdv_discount_requests FOR U
 
 DROP POLICY IF EXISTS "pdv_disc_req_admin_update" ON public.pdv_discount_requests;
 CREATE POLICY "pdv_disc_req_admin_update" ON public.pdv_discount_requests FOR UPDATE TO authenticated
-  USING (public.has_role(auth.uid(), 'admin'))
-  WITH CHECK (public.has_role(auth.uid(), 'admin'));
+  USING (public.pdv_is_admin(auth.uid()))
+  WITH CHECK (public.pdv_is_admin(auth.uid()));
 
 GRANT SELECT, INSERT, UPDATE ON public.pdv_discount_requests TO authenticated;
 
@@ -166,7 +182,7 @@ GRANT EXECUTE ON FUNCTION public.get_pdv_max_discount() TO authenticated;
 CREATE OR REPLACE FUNCTION public.set_pdv_max_discount(_pct NUMERIC)
 RETURNS NUMERIC LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-  IF NOT public.has_role(auth.uid(), 'admin') THEN RAISE EXCEPTION 'Apenas administradores podem alterar o teto de desconto'; END IF;
+  IF NOT public.pdv_is_admin(auth.uid()) THEN RAISE EXCEPTION 'Apenas administradores podem alterar o teto de desconto'; END IF;
   IF _pct < 0 OR _pct > 100 THEN RAISE EXCEPTION 'Percentual inválido'; END IF;
   INSERT INTO public.system_settings (key, value, updated_at) VALUES ('pdv_max_discount_percent', _pct::text, now())
   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now();
@@ -184,3 +200,46 @@ BEGIN
   BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE public.whatsapp_conversations;
   EXCEPTION WHEN duplicate_object OR undefined_object THEN NULL; END;
 END $$;
+
+-- >>> supabase/migrations/20261031_cart_recovery_log.sql
+-- Registro de cada contato de recuperação de carrinho (base da atribuição de receita recuperada).
+
+-- Função própria para checar admin (o has_role do projeto tem assinaturas diferentes entre ambientes).
+CREATE OR REPLACE FUNCTION public.pdv_is_admin(_uid UUID)
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _uid AND role::text = 'admin');
+$$;
+GRANT EXECUTE ON FUNCTION public.pdv_is_admin(UUID) TO authenticated;
+
+CREATE TABLE IF NOT EXISTS public.cart_recovery_log (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  cart_id UUID,
+  magento_quote_id TEXT,
+  user_id UUID NOT NULL,
+  seller_name TEXT,
+  customer_name TEXT,
+  customer_email TEXT,
+  phone TEXT,
+  cart_value NUMERIC(12,2) DEFAULT 0,
+  priority_score INTEGER,
+  message TEXT,
+  channel TEXT NOT NULL DEFAULT 'whatsapp',
+  conversation_id UUID,
+  inbox_id UUID,
+  sent_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_cart_recovery_cart ON public.cart_recovery_log(cart_id, sent_at DESC);
+CREATE INDEX IF NOT EXISTS idx_cart_recovery_user ON public.cart_recovery_log(user_id, sent_at DESC);
+
+ALTER TABLE public.cart_recovery_log ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "cart_recovery_select" ON public.cart_recovery_log;
+CREATE POLICY "cart_recovery_select" ON public.cart_recovery_log FOR SELECT TO authenticated
+  USING (user_id = auth.uid() OR public.pdv_is_admin(auth.uid()));
+
+DROP POLICY IF EXISTS "cart_recovery_insert" ON public.cart_recovery_log;
+CREATE POLICY "cart_recovery_insert" ON public.cart_recovery_log FOR INSERT TO authenticated
+  WITH CHECK (user_id = auth.uid());
+
+GRANT SELECT, INSERT ON public.cart_recovery_log TO authenticated;

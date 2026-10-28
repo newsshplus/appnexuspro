@@ -75,8 +75,8 @@ async function assertDiscountsAllowed(body: any) {
   const sellerId = body.seller_id;
   if (!sellerId) throw new Error("Vendedor não identificado para validar o desconto.");
 
-  const { data: isAdmin } = await sb.rpc("has_role", { _user_id: sellerId, _role: "admin" });
-  if (isAdmin) return;
+  const { data: adminRow } = await sb.from("user_roles").select("user_id").eq("user_id", sellerId).eq("role", "admin").maybeSingle();
+  if (adminRow) return;
 
   const { data: set } = await sb.from("system_settings").select("value").eq("key", "pdv_max_discount_percent").maybeSingle();
   const max = Number(set?.value ?? 2);
