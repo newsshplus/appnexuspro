@@ -223,6 +223,13 @@ serve(async (req) => {
     console.log(`Found ${quotes.length} quotes and ${orders.length} orders in Magento.`);
 
     
+    // Orçamento de tempo: pedidos/carrinhos demais estouravam o limite do servidor (resposta 504/546 sem corpo,
+    // que a tela mostrava como "non-2xx"). Ao esgotar, devolve o que já sincronizou e avisa.
+    const startedAt = Date.now()
+    const BUDGET_MS = 40000
+    let partial = false
+    const outOfTime = () => { if (Date.now() - startedAt > BUDGET_MS) { partial = true; return true } return false }
+
     const { data: sellers } = await supabase.from('user_roles').select('user_id').eq('role', 'user')
     const syncedResults: any[] = []
 
@@ -239,7 +246,8 @@ serve(async (req) => {
     }
 
     // Process Quotes
-    await runPool(quotes || [], 6, async (quote: any) => {
+    await runPool(quotes || [], 8, async (quote: any) => {
+      if (outOfTime()) return
       {
         const customerId = quote.customer_id || null;
         let customerEmail = quote.customer_email;
@@ -304,7 +312,8 @@ serve(async (req) => {
     })
 
     // Process Orders
-    await runPool(orders || [], 6, async (order: any) => {
+    await runPool(orders || [], 8, async (order: any) => {
+      if (outOfTime()) return
       {
         const isPending = order.status === 'pending' || order.status === 'pending_payment';
         const isCanceled = order.status === 'canceled';
@@ -353,7 +362,11 @@ serve(async (req) => {
       message: 'Sincronização concluída.', 
       ordersCount: orders.length, 
       quotesCount: quotes.length,
-      warning: quotesWarning 
+      synced: syncedResults.length,
+      partial,
+      warning: partial
+        ? `Tempo limite atingido: ${syncedResults.length} registros sincronizados. Rode de novo ou escolha um período menor.${quotesWarning ? ' ' + quotesWarning : ''}`
+        : quotesWarning
     }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);

@@ -189,7 +189,7 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
 
       toast({ 
         title: "Sincronização concluída", 
-        description: `${totalSynced} pedidos e ${data.quotesCount || 0} carrinhos atualizados para o período selecionado.` 
+        description: `${totalSynced} pedidos e ${data.quotesCount || 0} carrinhos atualizados para o período selecionado.${data.warning ? ` Aviso: ${data.warning}` : ""}` 
       });
       
       fetchDashboardData();

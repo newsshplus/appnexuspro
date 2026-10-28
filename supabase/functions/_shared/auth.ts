@@ -16,6 +16,8 @@ export function withUserAgent(): void {
   globalThis.fetch = (input: any, init: any = {}) => {
     const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
     if (!headers.has("User-Agent")) headers.set("User-Agent", MAGENTO_USER_AGENT);
-    return original(input, { ...init, headers });
+    // Uma chamada lenta do Magento não pode segurar a função inteira até estourar o limite do servidor.
+    const signal = init?.signal ?? AbortSignal.timeout(15000);
+    return original(input, { ...init, headers, signal });
   };
 }
