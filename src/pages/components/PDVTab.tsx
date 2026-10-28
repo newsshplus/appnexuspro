@@ -225,6 +225,9 @@ export function PDVTab({
   const [customerAddress, setCustomerAddress] = usePersist<string | null>("caddr", null);
   const [customerId, setCustomerId] = usePersist<number | null>("cid", null);
   const [customerOrders, setCustomerOrders] = usePersist<any[]>("corders", []);
+  const [customerStats, setCustomerStats] = usePersist<{ orders_count: number; total_spent: number; last_order_at: string | null } | null>("cstats", null);
+  const [customerAddrData, setCustomerAddrData] = usePersist<any | null>("caddrdata", null);
+  const [customerRegistered, setCustomerRegistered] = usePersist("creg", true);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const loadCustomerHistory = async (email: string, id?: number | null) => {
     setLoadingHistory(true);
@@ -275,13 +278,18 @@ export function PDVTab({
         const c = data.customer;
         const fullName = `${c.firstname || ""} ${c.lastname || ""}`.trim();
         if (fullName) setCustomerName(fullName);
+        setCustomerRegistered(data.registered !== false);
+        setCustomerStats(data.stats || null);
+        // A busca já devolve os pedidos; não precisa de nova chamada.
+        setCustomerOrders(Array.isArray(data.orders) ? data.orders : []);
 
         setCustomerEmail(c.email || email);
         if (c.telephone) setCustomerPhone(c.telephone);
-        setCustomerId(typeof c.id === "number" ? c.id : null);
+        setCustomerId(c.id != null && Number.isFinite(Number(c.id)) ? Number(c.id) : null);
 
         // Endereço do Magento alimenta o checkout; guardamos para exibir.
         const addr = c.billing_address || c.shipping_address;
+        setCustomerAddrData(addr || null);
         setCustomerAddress(
           addr
             ? [
@@ -295,12 +303,12 @@ export function PDVTab({
         );
 
         setCustomerFound(true);
-        loadCustomerHistory(c.email || email, typeof c.id === "number" ? c.id : null);
+        if (!Array.isArray(data.orders)) loadCustomerHistory(c.email || email, c.id != null ? Number(c.id) : null);
         // Aplica 2% de desconto automático em todos os items do carrinho quando cliente está cadastrado
         setCart(prev => prev.map(item => ({ ...item, discountPct: item.discountPct > 2 ? item.discountPct : 2 })));
         toast({
           title: "Cliente encontrado",
-          description: `Dados preenchidos do Magento 2${addr ? ", com endereço" : ""}. Desconto de 2% aplicado.`,
+          description: `${data.registered === false ? "Sem cadastro no site — dados do último pedido" : "Cadastro do Magento 2"}${addr ? ", com endereço" : ", sem endereço"}${data.stats?.orders_count ? ` · ${data.stats.orders_count} pedido(s)` : ""}. Desconto de 2% aplicado.`,
         });
       } else {
         setCustomerFound(false);
@@ -537,6 +545,7 @@ export function PDVTab({
             phone: customerPhone,
             customer_id: customerId,
             address: customerAddress,
+            address_data: customerAddrData,
           },
           seller_id: user?.id,
           seller_name: sellerLabel,
@@ -745,7 +754,7 @@ export function PDVTab({
                   <Input
                     placeholder="E-mail"
                     value={customerEmail}
-                    onChange={(e) => { setCustomerEmail(e.target.value); if (customerFound) { setCustomerFound(false); setCustomerAddress(null); setCustomerOrders([]); } }}
+                    onChange={(e) => { setCustomerEmail(e.target.value); if (customerFound) { setCustomerFound(false); setCustomerAddress(null); setCustomerOrders([]); setCustomerStats(null); setCustomerId(null); } }}
                     className="h-8 text-xs flex-1"
                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (!loadingCustomerSearch) searchCustomerByEmail(e.currentTarget.value); } }}
                   />
@@ -767,8 +776,14 @@ export function PDVTab({
                 {customerFound && (
                   <div className="text-[10px] text-emerald-600 space-y-0.5">
                     <p className="flex items-center gap-1">
-                      <UserCheck className="w-3 h-3" /> Cliente encontrado no Magento 2 — dados preenchidos automaticamente
+                      <UserCheck className="w-3 h-3" /> {customerRegistered ? "Cliente cadastrado no Magento 2" : "Cliente sem cadastro (comprou como convidado)"} — dados preenchidos automaticamente
                     </p>
+                    {customerStats && customerStats.orders_count > 0 && (
+                      <p className="text-foreground rounded border bg-muted/40 p-1.5 font-mono">
+                        {customerStats.orders_count} pedido(s) · total R$ {customerStats.total_spent.toFixed(2)}
+                        {customerStats.last_order_at ? ` · última compra ${new Date(customerStats.last_order_at).toLocaleDateString("pt-BR")}` : ""}
+                      </p>
+                    )}
                     <p className="text-foreground flex items-start gap-1 rounded border bg-muted/40 p-1.5">
                       <Truck className="w-3 h-3 mt-0.5 shrink-0" /> {customerAddress || "Cliente sem endereço cadastrado no Magento"}
                     </p>
@@ -776,9 +791,14 @@ export function PDVTab({
                       <p className="font-bold mb-1">Histórico de pedidos {loadingHistory ? "(carregando...)" : `(${customerOrders.length})`}</p>
                       {!loadingHistory && customerOrders.length === 0 && <p className="text-muted-foreground">Nenhum pedido encontrado.</p>}
                       {customerOrders.slice(0, 8).map((o) => (
-                        <div key={o.id} className="flex justify-between font-mono">
-                          <span>#{o.increment_id || o.id} · {o.created_at ? new Date(o.created_at).toLocaleDateString("pt-BR") : "—"}</span>
-                          <span>{o.status} · R$ {Number(o.total || 0).toFixed(2)}</span>
+                        <div key={o.id} className="font-mono border-b border-border/40 last:border-0 py-0.5">
+                          <div className="flex justify-between">
+                            <span>#{o.increment_id || o.id} · {o.created_at ? new Date(o.created_at).toLocaleDateString("pt-BR") : "—"}</span>
+                            <span>{o.status} · R$ {Number(o.total || 0).toFixed(2)}</span>
+                          </div>
+                          {Array.isArray(o.items) && o.items.length > 0 && (
+                            <div className="text-muted-foreground truncate">{o.items.map((i: any) => `${i.qty}x ${i.name}`).join(", ")}</div>
+                          )}
                         </div>
                       ))}
                     </div>

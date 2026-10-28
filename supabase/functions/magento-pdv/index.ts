@@ -107,6 +107,31 @@ async function createCheckoutLink(body: any) {
     if (!cRes.ok) warnings.push(`Cupom ${sellerCoupon}: ${(await cRes.text()).slice(0, 150)}`);
   }
 
+  // 3b. Pré-preenche cobrança no carrinho (e-mail, nome, telefone e endereço) para o cliente
+  // não redigitar no checkout. Melhor esforço: falha aqui não derruba a proposta.
+  try {
+    const ad = customer.address_data || {};
+    const [first, ...rest] = String(customer.name || "").split(" ");
+    const billing: Record<string, unknown> = {
+      email: customer.email || undefined,
+      firstname: ad.firstname || first || "Cliente",
+      lastname: ad.lastname || rest.join(" ") || "-",
+      telephone: ad.telephone || customer.phone || undefined,
+      street: String(ad.street || "").split(",").map((x: string) => x.trim()).filter(Boolean),
+      city: ad.city || undefined,
+      postcode: ad.postcode || undefined,
+      region: ad.region || ad.region_code || undefined,
+      region_code: ad.region_code || undefined,
+      country_id: ad.country_id || "BR",
+    };
+    if (customer.email || billing.postcode) {
+      const bRes = await fetch(`${url}/V1/guest-carts/${maskedId}/billing-address`, {
+        method: "POST", headers, body: JSON.stringify({ address: billing, useForShipping: true }),
+      });
+      if (!bRes.ok) warnings.push(`Endereço no carrinho: ${(await bRes.text()).slice(0, 120)}`);
+    }
+  } catch (e) { warnings.push(`Endereço no carrinho: ${e instanceof Error ? e.message : e}`); }
+
   // 4. Totais
   const totalsResp = await fetch(`${url}/V1/guest-carts/${maskedId}/totals`, { headers });
   const totals = totalsResp.ok ? await totalsResp.json() : { grand_total: body?.totals?.grand_total || 0 };
@@ -339,18 +364,53 @@ async function riskScore(body: any) {
 // ──────────────────────────────────────────────────────────────
 // 6. BUSCA DE CLIENTE POR EMAIL NO MAGENTO 2
 // ──────────────────────────────────────────────────────────────
+// Pedidos mais recentes de um e-mail (mais novo primeiro). Serve de histórico e de
+// fonte de dados para clientes que compraram como convidado (sem cadastro).
+async function fetchOrdersByEmail(url: string, headers: Record<string, string>, email: string, pageSize = 20) {
+  const qs = new URLSearchParams({
+    "searchCriteria[filterGroups][0][filters][0][field]": "customer_email",
+    "searchCriteria[filterGroups][0][filters][0][value]": email,
+    "searchCriteria[filterGroups][0][filters][0][conditionType]": "eq",
+    "searchCriteria[sortOrders][0][field]": "created_at",
+    "searchCriteria[sortOrders][0][direction]": "DESC",
+    "searchCriteria[pageSize]": String(pageSize),
+  });
+  const res = await fetch(`${url}/V1/orders?${qs}`, { headers });
+  if (!res.ok) {
+    console.warn("[magento-pdv] pedidos do cliente indisponíveis:", res.status);
+    return [] as any[];
+  }
+  const data = await res.json();
+  return (data.items || []) as any[];
+}
+
+const summarizeOrders = (orders: any[]) => {
+  const valid = orders.filter((o) => !["canceled", "closed"].includes(String(o.status)));
+  return {
+    orders: orders.map((o: any) => ({
+      id: o.entity_id,
+      increment_id: o.increment_id,
+      status: o.status,
+      total: o.base_grand_total ?? o.grand_total,
+      created_at: o.created_at,
+      items: (o.items || []).filter((i: any) => !i.parent_item_id).map((i: any) => ({ sku: i.sku, name: i.name, qty: i.qty_ordered })),
+    })),
+    stats: {
+      orders_count: orders.length,
+      total_spent: valid.reduce((acc, o) => acc + (Number(o.base_grand_total ?? o.grand_total) || 0), 0),
+      last_order_at: orders[0]?.created_at || null,
+    },
+  };
+};
+
 async function searchCustomerByEmail(body: any) {
   const { email } = body;
   if (!email || typeof email !== "string" || !email.trim()) throw new Error("E-mail obrigatório");
 
   const cfg = await getConfig();
   const { url, headers } = await getMagentoAuth(cfg);
-
   const cleanEmail = email.trim().toLowerCase();
 
-  // O search do Magento NAO devolve `addresses` por padrao. Sem pedir o campo
-  // explicitamente, telefone e endereco vem vazios mesmo com o cliente
-  // cadastrado. Por isso o GET /customers/search e seguido do detalhe por id.
   const searchParams = new URLSearchParams({
     "searchCriteria[filterGroups][0][filters][0][field]": "email",
     "searchCriteria[filterGroups][0][filters][0][value]": cleanEmail,
@@ -358,7 +418,11 @@ async function searchCustomerByEmail(body: any) {
     "searchCriteria[pageSize]": "1",
   });
 
-  const res = await fetch(`${url}/V1/customers/search?${searchParams}`, { headers });
+  // Cadastro e pedidos em paralelo.
+  const [res, rawOrders] = await Promise.all([
+    fetch(`${url}/V1/customers/search?${searchParams}`, { headers }),
+    fetchOrdersByEmail(url, headers, cleanEmail),
+  ]);
   if (!res.ok) {
     const err = await res.text();
     console.error("[magento-pdv] busca de cliente falhou:", res.status, err.slice(0, 300));
@@ -367,75 +431,85 @@ async function searchCustomerByEmail(body: any) {
 
   const data = await res.json();
   let customer = data.items?.[0] || null;
+  // No REST do Magento o identificador do cliente é `id` (não existe `entity_id`).
+  const customerId = customer ? (customer.id ?? customer.entity_id ?? null) : null;
 
-  if (!customer) {
-    return { ok: true, found: false, customer: null };
+  if (customer && customerId && !customer.addresses?.length) {
+    const detailRes = await fetch(`${url}/V1/customers/${customerId}`, { headers });
+    if (detailRes.ok) customer = { ...customer, ...(await detailRes.json()) };
+    else console.warn(`[magento-pdv] detalhe do cliente ${customerId} indisponivel (${detailRes.status})`);
   }
 
-  // Busca o detalhe, que traz os enderecos (e telefone) de forma confiavel.
-  if (!customer.addresses?.length) {
-    const detailRes = await fetch(`${url}/V1/customers/${customer.entity_id}`, { headers });
-    if (detailRes.ok) {
-      const detail = await detailRes.json();
-      customer = { ...customer, ...detail };
-    } else {
-      console.warn(
-        `[magento-pdv] detalhe do cliente ${customer.entity_id} indisponivel (${detailRes.status})`
-      );
-    }
-  }
+  const { orders, stats } = summarizeOrders(rawOrders);
 
-  const addresses: any[] = Array.isArray(customer.addresses) ? customer.addresses : [];
-  const defaultBilling = addresses.find((a: any) => a.default_billing) || addresses[0];
-  const defaultShipping = addresses.find((a: any) => a.default_shipping) || addresses[0];
+  // Sem cadastro e sem pedidos: realmente não existe.
+  if (!customer && rawOrders.length === 0) return { ok: true, found: false, customer: null, orders: [], stats };
 
-  // `region` vem como objeto no REST do Magento ({region, region_code, region_id}).
+  // Cliente que comprou como convidado: usa o último pedido como fonte do cadastro.
+  const lastOrder = rawOrders[0];
+  const orderBilling = lastOrder?.billing_address || null;
+  const orderShipping = lastOrder?.extension_attributes?.shipping_assignments?.[0]?.shipping?.address || null;
+
+  const addresses: any[] = Array.isArray(customer?.addresses) ? customer.addresses : [];
+  const defaultBilling = addresses.find((a: any) => a.default_billing) || addresses[0] || orderBilling;
+  const defaultShipping = addresses.find((a: any) => a.default_shipping) || addresses[0] || orderShipping || orderBilling;
+
   const regionName = (r: any): string | null => {
     if (!r) return null;
     if (typeof r === "string") return r;
     return r.region || r.region_code || null;
   };
-
   const mapAddress = (a: any) => (a ? {
     firstname: a.firstname || "",
     lastname: a.lastname || "",
     street: Array.isArray(a.street) ? a.street.join(", ") : (a.street || ""),
     city: a.city || "",
     region: regionName(a.region),
-    region_code: typeof a.region === "object" ? (a.region?.region_code ?? null) : null,
+    region_code: typeof a.region === "object" ? (a.region?.region_code ?? null) : (a.region_code ?? null),
     postcode: a.postcode || "",
     country_id: a.country_id || "",
     telephone: a.telephone || "",
   } : null);
 
   const telephone =
-    customer.telephone
+    customer?.telephone
     || defaultBilling?.telephone
     || defaultShipping?.telephone
     || addresses.find((a: any) => a.telephone)?.telephone
+    || orderBilling?.telephone
     || "";
 
+  const firstname = customer?.firstname || orderBilling?.firstname || lastOrder?.customer_firstname || "";
+  const lastname = customer?.lastname || orderBilling?.lastname || lastOrder?.customer_lastname || "";
+  const taxvat = customer?.taxvat || lastOrder?.customer_taxvat || null;
+
   console.log(
-    `[magento-pdv] cliente ${customer.entity_id} encontrado: ${customer.email}, `
-    + `${addresses.length} endereco(s), telefone=${telephone || "vazio"}`
+    `[magento-pdv] cliente ${customerId ?? "convidado"} ${cleanEmail}: ${addresses.length} endereco(s), `
+    + `${rawOrders.length} pedido(s), telefone=${telephone || "vazio"}`
   );
 
   return {
     ok: true,
     found: true,
+    registered: !!customer,
+    source: customer ? "customer" : "orders",
     customer: {
-      id: customer.entity_id,
-      email: customer.email || cleanEmail,
-      firstname: customer.firstname || "",
-      lastname: customer.lastname || "",
+      id: customerId,
+      email: customer?.email || cleanEmail,
+      firstname,
+      lastname,
+      taxvat,
       telephone,
+      created_at: customer?.created_at || null,
       billing_address: mapAddress(defaultBilling),
       shipping_address: mapAddress(defaultShipping),
-      addresses: addresses.map(mapAddress).filter(Boolean),
+      addresses: (addresses.length ? addresses : [orderBilling].filter(Boolean)).map(mapAddress).filter(Boolean),
     },
+    orders,
+    stats,
   };
 }
-// ──────────────────────────────────────────────────────────────
+
 async function customerHistory(body: any) {
   const { customer_email, customer_id } = body;
   if (!customer_email && !customer_id) throw new Error("customer_email ou customer_id obrigatório");
@@ -443,40 +517,32 @@ async function customerHistory(body: any) {
   const cfg = await getConfig();
   const { url, headers } = await getMagentoAuth(cfg);
 
-  let customer = null;
+  let email = customer_email ? String(customer_email).trim().toLowerCase() : "";
+  let customer: any = null;
   if (customer_id) {
     const res = await fetch(`${url}/V1/customers/${customer_id}`, { headers });
-    if (res.ok) customer = await res.json();
-  } else {
-    const res = await fetch(`${url}/V1/customers/search?searchCriteria[filterGroups][0][filters][0][field]=email&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(customer_email)}`, { headers });
-    const data = await res.json();
-    customer = data.items?.[0] || null;
+    if (res.ok) { customer = await res.json(); email = email || customer.email; }
   }
-  if (!customer) return { ok: true, customer: null, orders: [], top_products: [] };
+  if (!email) return { ok: true, customer: null, orders: [], top_products: [] };
 
-  // Pedidos do cliente
-  const ordersRes = await fetch(`${url}/V1/orders?searchCriteria[filterGroups][0][filters][0][field]=customer_email&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(customer.email)}&searchCriteria[pageSize]=50`, { headers });
-  const ordersData = await ordersRes.json();
-  const orders = ordersData.items || [];
+  const rawOrders = await fetchOrdersByEmail(url, headers, email, 50);
+  const { orders, stats } = summarizeOrders(rawOrders);
 
-  // Top produtos
+  // Top produtos a partir dos itens que já vêm no pedido (sem N chamadas extras).
   const productCount: Record<string, { sku: string; name: string; count: number }> = {};
   for (const order of orders) {
-    const itemsRes = await fetch(`${url}/V1/orders/${order.entity_id}/items`, { headers });
-    const items = await itemsRes.json();
-    for (const item of items) {
-      const key = item.sku;
-      if (!productCount[key]) productCount[key] = { sku: item.sku, name: item.name, count: 0 };
-      productCount[key].count += item.qty_ordered;
+    for (const item of order.items) {
+      if (!productCount[item.sku]) productCount[item.sku] = { sku: item.sku, name: item.name, count: 0 };
+      productCount[item.sku].count += Number(item.qty) || 0;
     }
   }
-
   const topProducts = Object.values(productCount).sort((a, b) => b.count - a.count).slice(0, 10);
 
   return {
     ok: true,
-    customer: { id: customer.entity_id, email: customer.email, firstname: customer.firstname, lastname: customer.lastname },
-    orders: orders.map((o: any) => ({ id: o.entity_id, increment_id: o.increment_id, status: o.status, total: o.base_grand_total, created_at: o.created_at })),
+    customer: customer ? { id: customer.id, email: customer.email, firstname: customer.firstname, lastname: customer.lastname } : { email },
+    orders,
+    stats,
     top_products: topProducts,
   };
 }
