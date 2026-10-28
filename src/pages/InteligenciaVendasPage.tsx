@@ -4,9 +4,11 @@ import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
 import { Loading } from "@/pages/intelligence/shared";
 
 const ForecastTab = lazy(() => import("@/pages/intelligence/ForecastTab"));
+const DemandStockTab = lazy(() => import("@/pages/intelligence/DemandStockTab"));
 
 const TABS = [
   { value: "previsao", label: "Previsão da meta", render: () => <ForecastTab /> },
+  { value: "demanda", label: "Demanda × estoque", render: () => <DemandStockTab /> },
 ];
 
 /** Central de inteligência comercial: previsão, demanda × estoque, briefing, carrinhos, funil, descontos. */
