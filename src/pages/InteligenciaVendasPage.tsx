@@ -6,6 +6,8 @@ import { Loading } from "@/pages/intelligence/shared";
 const BriefingTab = lazy(() => import("@/pages/intelligence/BriefingTab"));
 const ForecastTab = lazy(() => import("@/pages/intelligence/ForecastTab"));
 const CartsPriorityTab = lazy(() => import("@/pages/intelligence/CartsPriorityTab"));
+const FunnelTab = lazy(() => import("@/pages/intelligence/FunnelTab"));
+const DiscountTab = lazy(() => import("@/pages/intelligence/DiscountTab"));
 const DemandStockTab = lazy(() => import("@/pages/intelligence/DemandStockTab"));
 
 const TABS = [
@@ -13,6 +15,8 @@ const TABS = [
   { value: "previsao", label: "Previsão da meta", render: () => <ForecastTab /> },
   { value: "demanda", label: "Demanda × estoque", render: () => <DemandStockTab /> },
   { value: "carrinhos", label: "Carrinhos prioritários", render: () => <CartsPriorityTab /> },
+  { value: "funil", label: "Funil e respostas", render: () => <FunnelTab /> },
+  { value: "descontos", label: "Descontos", render: () => <DiscountTab /> },
 ];
 
 /** Central de inteligência comercial: previsão, demanda × estoque, briefing, carrinhos, funil, descontos. */

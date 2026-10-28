@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
+import { conversionByBucket, discountPct, type DiscOrder } from "@/lib/intelligence/discounts";
 
 interface Item { sku: string; name: string; quantity: number; unit_price: number; discount_pct: number; margin_pct: number | null; reason: "desconto" | "margem" }
 interface Request {
@@ -34,6 +35,7 @@ export default function PdvAprovacoesPage() {
   const [caps, setCaps] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const [history, setHistory] = useState<(DiscOrder & { seller_id: string | null })[]>([]);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from("pdv_discount_requests" as any).select("*").order("created_at", { ascending: false }).limit(100);
@@ -44,6 +46,7 @@ export default function PdvAprovacoesPage() {
 
   useEffect(() => {
     load();
+    (supabase as any).from("pdv_orders").select("seller_id, seller_name, subtotal, discount_value, total_value, status, items").gte("created_at", new Date(Date.now() - 180 * 86400000).toISOString()).limit(5000).then(({ data }: any) => setHistory(data || []));
     supabase.rpc("get_pdv_max_discount" as any).then(({ data }) => { if (data != null) setMaxPct(String(data)); });
     const ch = supabase.channel("pdv-disc-admin-page")
       .on("postgres_changes", { event: "*", schema: "public", table: "pdv_discount_requests" }, () => load())
@@ -131,6 +134,18 @@ export default function PdvAprovacoesPage() {
             ))}
           </div>
           {r.reason && <p className="text-xs italic text-muted-foreground">“{r.reason}”</p>}
+          {(() => {
+            const mine = history.filter((h) => h.seller_id === r.requested_by);
+            const paid = mine.filter((h) => h.status === "paid");
+            const avgPaid = paid.length ? paid.reduce((a, h) => a + discountPct(h), 0) / paid.length : null;
+            const bk = conversionByBucket(history).find((b) => b.label === (r.requested_pct > 10 ? "acima de 10%" : r.requested_pct > 5 ? "5–10%" : r.requested_pct > 2 ? "2–5%" : "até 2%"));
+            return (
+              <p className="text-[11px] text-muted-foreground rounded bg-muted/50 p-1.5">
+                📊 Contexto: {mine.length} propostas do vendedor em 6 meses{avgPaid != null ? `, desconto médio nas pagas ${avgPaid.toFixed(1)}%` : ""}.
+                {bk && bk.orders >= 3 ? ` Propostas nessa faixa de desconto convertem ${bk.rate.toFixed(0)}% (${bk.paid}/${bk.orders}) na empresa.` : " Pouco histórico nessa faixa."}
+              </p>
+            );
+          })()}
           <div className="flex flex-wrap items-center gap-2">
             <Input placeholder="Observação (opcional)" value={notes[r.id] || ""} onChange={(e) => setNotes({ ...notes, [r.id]: e.target.value })} className="h-8 text-xs flex-1 min-w-[160px]" />
             <Input placeholder={`Limitar a % (pedido ${r.requested_pct})`} value={caps[r.id] || ""} onChange={(e) => setCaps({ ...caps, [r.id]: e.target.value })} className="h-8 text-xs w-40" inputMode="decimal" />
