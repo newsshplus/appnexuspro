@@ -62,68 +62,80 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
   const wRem = getRemainingBiz(wEnd);
   const wExpectedPct = wTotalBiz > 0 ? (wTotalBiz - wRem) / wTotalBiz : 1;
 
-  const weekStartStr = formatYMD(wStart);
-  const weekEndStr = formatYMD(wEnd);
 
-  const stats: Record<string, { faturadoMes: number; faturadoSemana: number; pedidos: number }> = {};
+  // Mesmo critério do Ranking de Vendas da War Room: um card por vendedor + canal da meta, só pedidos Faturada,
+  // valor sem frete, e uma linha "sem meta" para o faturado que nenhuma meta cobre (assim tudo fecha com o total).
+  const norm = (v: any) => String(v ?? "").trim().toLowerCase();
+  const weekStartStr = formatYMD(wStart < mStart ? mStart : wStart);
+  const weekEndRaw = new Date(wStart);
+  weekEndRaw.setDate(wStart.getDate() + 5); // segunda a sábado
+  const weekEndStr = formatYMD(weekEndRaw > mEnd ? mEnd : weekEndRaw);
 
-  if (Array.isArray(data)) {
-    data.forEach((row: any) => {
-      if (!isCountableSale(row)) return;
-      const seller = row.representante || row.vendedora;
-      if (!seller) return;
+  const sales = (Array.isArray(data) ? data : []).filter((row: any) => isCountableSale(row) && (row.representante || row.vendedora));
+  const sellerOf = (row: any) => String(row.representante || row.vendedora);
 
+  // Metas únicas por vendedor+canal (mantém a maior quando há duplicidade) e só com valor.
+  const goalByKey = new Map<string, any>();
+  (Array.isArray(goals) ? goals : [])
+    .filter((g: any) => Number(g.meta_valor) > 0)
+    .forEach((g: any) => {
+      const key = `${g.vendedor}::${norm(g.canal)}`;
+      const cur = goalByKey.get(key);
+      if (!cur || Number(g.meta_valor) > Number(cur.meta_valor)) goalByKey.set(key, g);
+    });
+  const allGoals = Array.from(goalByKey.values());
+  const sellersWithChannel = new Set(allGoals.filter((g) => norm(g.canal) !== "").map((g) => g.vendedor));
+  const activeGoals = allGoals.filter((g) => norm(g.canal) !== "" || !sellersWithChannel.has(g.vendedor));
+
+  const matchesGoal = (row: any, g: any) =>
+    sellerOf(row) === g.vendedor && (!norm(g.canal) || norm(row.categoria) === norm(g.canal) || norm(row.canal) === norm(g.canal));
+
+  type Stat = { name: string; canal: string; semMeta: boolean; pedidos: number; faturadoMes: number; faturadoSemana: number; metaMes: number; metaSem: number };
+  const build = (rows: any[]) => {
+    const orders = new Set<string>();
+    let mes = 0, sem = 0;
+    rows.forEach((row) => {
       const val = saleValue(row);
       const dia = String(row.data || row.data_pedido || "").slice(0, 10);
-
-      if (!stats[seller]) {
-        stats[seller] = { faturadoMes: 0, faturadoSemana: 0, pedidos: 0 };
-      }
-
-      // O painel já recebe os dados do mês atual filtrados pela página pai.
-      stats[seller].faturadoMes += val;
-      stats[seller].pedidos += 1;
-
-      if (dia && dia >= weekStartStr && dia <= weekEndStr) {
-        stats[seller].faturadoSemana += val;
-      }
+      mes += val;
+      orders.add(String(row.numero_pedido || row.nota || row.id || Math.random()));
+      if (dia && dia >= weekStartStr && dia <= weekEndStr) sem += val;
     });
-  }
+    return { pedidos: orders.size, faturadoMes: mes, faturadoSemana: sem };
+  };
 
-  const goalsMap = new Map<string, { meta: number; semanal: number }>();
-  if (Array.isArray(goals)) {
-    goals.forEach(g => {
-      const cur = goalsMap.get(g.vendedor) || { meta: 0, semanal: 0 };
-      cur.meta += Number(g.meta_valor) || 0;
-      cur.semanal += Number(g.meta_semanal) || 0;
-      goalsMap.set(g.vendedor, cur);
-    });
-  }
-
-  const sellerStats = Object.entries(stats).map(([name, s]) => {
-    const goal = goalsMap.get(name);
-    const metaMes = goal?.meta || 0;
-    const metaSem = goal?.semanal || (metaMes > 0 ? metaMes / 4 : 0);
-
-    const pctMes = metaMes > 0 ? (s.faturadoMes / metaMes) * 100 : 0;
-    const faltaMes = Math.max(0, metaMes - s.faturadoMes);
-
-    const pctSem = metaSem > 0 ? (s.faturadoSemana / metaSem) * 100 : 0;
-    const faltaSem = Math.max(0, metaSem - s.faturadoSemana);
-
+  const goalCards: Stat[] = activeGoals.map((g: any) => {
+    const metaMes = Number(g.meta_valor) || 0;
     return {
-      name,
-      pedidos: s.pedidos,
-      faturadoMes: s.faturadoMes,
+      name: g.vendedor, canal: String(g.canal || "").trim() || "Geral", semMeta: false,
+      ...build(sales.filter((row: any) => matchesGoal(row, g))),
       metaMes,
-      pctMes,
-      faltaMes,
-      faturadoSemana: s.faturadoSemana,
-      metaSem,
-      pctSem,
-      faltaSem,
+      metaSem: Number(g.meta_semanal) || (metaMes > 0 ? metaMes / 4 : 0),
     };
-  }).sort((a, b) => b.faturadoMes - a.faturadoMes);
+  });
+
+  const orphanMap = new Map<string, any[]>();
+  sales.forEach((row: any) => {
+    if (activeGoals.some((g: any) => matchesGoal(row, g))) return;
+    const canal = String(row.canal || row.categoria || "Sem canal").trim();
+    const k = `${sellerOf(row)}::${canal.toLowerCase()}`;
+    orphanMap.set(k, [...(orphanMap.get(k) || []), row]);
+  });
+  const orphanCards: Stat[] = Array.from(orphanMap.entries()).map(([k, rows]) => ({
+    name: k.split("::")[0],
+    canal: String(rows[0].canal || rows[0].categoria || "Sem canal").trim(),
+    semMeta: true, ...build(rows), metaMes: 0, metaSem: 0,
+  }));
+
+  const sellerStats = [...goalCards, ...orphanCards].map((c) => {
+    const pctMes = c.metaMes > 0 ? (c.faturadoMes / c.metaMes) * 100 : 0;
+    const pctSem = c.metaSem > 0 ? (c.faturadoSemana / c.metaSem) * 100 : 0;
+    return {
+      ...c, pctMes, pctSem,
+      faltaMes: Math.max(0, c.metaMes - c.faturadoMes),
+      faltaSem: Math.max(0, c.metaSem - c.faturadoSemana),
+    };
+  }).sort((a, b) => (a.semMeta === b.semMeta ? b.faturadoMes - a.faturadoMes : a.semMeta ? 1 : -1));
 
   if (sellerStats.length === 0) return null;
 
@@ -141,12 +153,12 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
         const MainIcon = mColor.icon;
 
         return (
-          <AnimatedCard key={s.name} delay={i * 0.05} className="rounded-xl border border-border bg-card p-5 relative overflow-hidden group">
+          <AnimatedCard key={`${s.name}::${s.canal}`} delay={i * 0.05} className="rounded-xl border border-border bg-card p-5 relative overflow-hidden group">
             <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 bg-gradient-to-br from-primary/5 to-transparent pointer-events-none" />
             
             <div className="flex justify-between items-start mb-5 relative z-10">
               <div>
-                <h3 className="text-sm font-bold text-foreground">{s.name}</h3>
+                <h3 className="text-sm font-bold text-foreground">{s.name} <span className="font-normal text-muted-foreground">· {s.canal}{s.semMeta ? " (sem meta)" : ""}</span></h3>
                 <p className="text-[11px] text-muted-foreground mt-0.5">{s.pedidos} pedidos faturados no período</p>
               </div>
               <div className={`p-1.5 rounded-full bg-secondary ${mColor.text}`} title={mColor.title}>
