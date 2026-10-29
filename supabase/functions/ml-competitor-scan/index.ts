@@ -1,10 +1,12 @@
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 // Free Mercado Livre competitor scan — uses the public API (no key, no SerpAPI).
 // Endpoint: https://api.mercadolibre.com/sites/MLB/search?q={termo}
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
@@ -49,7 +51,7 @@ async function searchML(term: string, limit = 10): Promise<any[]> {
   return Array.isArray(j?.results) ? j.results : [];
 }
 
-serve(async (req) => {
+serve(withAuth("user", async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
@@ -154,4 +156,4 @@ serve(async (req) => {
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   }
-});
+}));

@@ -1,3 +1,5 @@
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 // Verificação semanal da TIPI oficial (Receita Federal).
 // Fonte oficial (dados públicos, XLSX aberto):
 // https://www.gov.br/receitafederal/pt-br/acesso-a-informacao/legislacao/documentos-e-arquivos/tipi.xlsx
@@ -12,7 +14,7 @@ import * as XLSX from "https://esm.sh/xlsx@0.18.5";
 import { sendWhatsAppMessage } from "../_shared/whatsapp.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type",
 };
@@ -84,7 +86,7 @@ async function downloadTipi(): Promise<Map<string, { aliquota: string; ex: strin
   return map;
 }
 
-serve(async (req) => {
+serve(withAuth("user", async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -201,4 +203,4 @@ serve(async (req) => {
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   }
-});
+}));

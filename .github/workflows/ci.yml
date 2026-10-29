@@ -29,6 +29,9 @@ jobs:
       - name: Verificar tipos
         run: npx tsc --noEmit
 
+      - name: Edge Functions protegidas (CORS restrito + autenticação)
+        run: python3 scripts/harden-functions.py --check
+
       - name: Lint
         run: npm run lint
 

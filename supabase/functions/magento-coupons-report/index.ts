@@ -1,3 +1,6 @@
+import { applyEnvSecrets } from "../_shared/secrets.ts";
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -9,7 +12,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 // performance de cupons permanentemente em erro.
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
@@ -30,6 +33,7 @@ async function getConfig() {
 
   const cfg: Record<string, string> = {};
   settings?.forEach((s: any) => { cfg[s.key] = s.value; });
+  applyEnvSecrets(cfg);
   if (!cfg.magento_url) throw new Error("URL do Magento não configurada em Conta > Integração E-commerce.");
   return cfg;
 }
@@ -63,7 +67,7 @@ const num = (v: any) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-serve(async (req: Request) => {
+serve(withAuth("user", async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
@@ -222,4 +226,4 @@ serve(async (req: Request) => {
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }
-});
+}));

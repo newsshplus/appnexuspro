@@ -1,3 +1,6 @@
+import { applyEnvSecrets } from "../_shared/secrets.ts";
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 // ============================================
 // catalog-ai: PIM + SEO com IA
 // Actions: list | generate | preview | bulk-update
@@ -6,7 +9,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
@@ -127,7 +130,7 @@ Responda APENAS em JSON válido com as seguintes chaves exatas:
   return JSON.parse(content);
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withAuth("user", async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
@@ -158,6 +161,7 @@ Deno.serve(async (req: Request) => {
       ]);
     const cfg: Record<string, string> = {};
     settings?.forEach((s: any) => { cfg[s.key] = s.value; });
+    applyEnvSecrets(cfg);
     if (!cfg.magento_url) throw new Error("Magento URL não configurada");
 
     const { url, headers } = await getMagentoAuth(cfg);
@@ -370,4 +374,4 @@ Deno.serve(async (req: Request) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
-});
+}));

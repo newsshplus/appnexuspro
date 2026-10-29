@@ -1,3 +1,4 @@
+import { applyEnvSecrets } from "./secrets.ts";
 // Shared Evolution API WhatsApp sender — reused by any alert function.
 // The legacy send-whatsapp-cambio keeps its own inline copy untouched.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -34,6 +35,7 @@ export async function sendWhatsAppMessage(
   (settings || []).forEach((s: any) => {
     cfg[s.key] = s.value;
   });
+  applyEnvSecrets(cfg);
 
   if (cfg.evolution_whatsapp_enabled !== "true") {
     return { ok: true, sent: 0, failed: 0, disabled: true, reason: "WhatsApp disabled globally" };

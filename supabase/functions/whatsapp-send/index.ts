@@ -1,19 +1,22 @@
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 // Envio de mensagens WhatsApp via Evolution API.
 // Aceita (inbox_id + conversation_id) OU (inbox_id + contact_phone): neste caso a
 // conversa é criada/reutilizada — usado pelo PDV, carrinhos abandonados e modal de envio.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { normalizeBrPhone, digitsOnly } from "../_shared/phone.ts";
+import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
-serve(async (req) => {
+serve(withAuth("user", async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
@@ -74,7 +77,8 @@ serve(async (req) => {
     }
 
     const base = String(inbox.evolution_api_url).replace(/\/+$/, "");
-    const headers = { "Content-Type": "application/json", apikey: inbox.evolution_api_key };
+    const secrets = await getInboxSecrets(supabase, inbox);
+    const headers = { "Content-Type": "application/json", apikey: secrets.evolutionApiKey };
     // Conversa existente: usa o número exatamente como o WhatsApp o entregou (qualquer país).
     const number = digitsOnly(conversation.contact_phone);
 
@@ -126,4 +130,4 @@ serve(async (req) => {
     console.error("Send error:", e);
     return json({ error: e instanceof Error ? e.message : String(e) }, 500);
   }
-});
+}));

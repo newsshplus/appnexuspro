@@ -1,9 +1,12 @@
+import { applyEnvSecrets } from "../_shared/secrets.ts";
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
@@ -20,6 +23,7 @@ async function loadSystemSettings(supabase: any) {
   (data || []).forEach((item: { key: string; value: string }) => {
     settings[item.key] = item.value;
   });
+  applyEnvSecrets(settings);
 
   return settings;
 }
@@ -36,7 +40,7 @@ function extractJson(raw: string): any {
   return JSON.parse(cleaned);
 }
 
-serve(async (req) => {
+serve(withAuth("user", async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
@@ -164,4 +168,4 @@ serve(async (req) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
-});
+}));

@@ -1,8 +1,11 @@
+import { applyEnvSecrets } from "../_shared/secrets.ts";
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { resolveAiRoute, type AiRouteConfig } from "../_shared/ai-route.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
@@ -627,7 +630,7 @@ async function executeLLMTask(
 }
 
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withAuth("user", async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -666,6 +669,7 @@ Deno.serve(async (req: Request) => {
     const { data: settingsData } = await supabase.from("system_settings").select("key, value").in("key", ["ai_model", "score_ai_model", "groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key", "ninerouter_key", "ninerouter_url"]);
     const s: Record<string, string> = {};
     (settingsData || []).forEach((r: any) => { s[r.key] = r.value; });
+    applyEnvSecrets(s);
 
     if (body.test_mode === "vision") {
       return await runVisionSelfTest(s, body);
@@ -1079,4 +1083,4 @@ const receivedImageCount = Array.isArray(images) ? images.length : 0;
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
-});
+}));

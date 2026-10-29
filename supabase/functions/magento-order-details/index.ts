@@ -1,9 +1,12 @@
+import { applyEnvSecrets } from "../_shared/secrets.ts";
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 declare const Deno: any;
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
@@ -136,7 +139,7 @@ async function getAdminToken(cfg: any, baseUrl: string): Promise<string | null> 
   } catch (_) { return null; }
 }
 
-Deno.serve(async (req: any) => {
+Deno.serve(withAuth("user", async (req: any) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
@@ -166,6 +169,7 @@ Deno.serve(async (req: any) => {
         ]);
       const cfg: Record<string, string> = {};
       settings?.forEach((s: any) => { cfg[s.key] = s.value; });
+      applyEnvSecrets(cfg);
       if (!cfg.magento_url) throw new Error("Magento URL não configurada");
 
       // Idempotência: bloquear push duplo do mesmo pedido
@@ -269,6 +273,7 @@ Deno.serve(async (req: any) => {
       ]);
     const cfg: Record<string, string> = {};
     settings?.forEach((s: any) => { cfg[s.key] = s.value; });
+    applyEnvSecrets(cfg);
     if (!cfg.magento_url) throw new Error("Magento URL não configurada");
 
     // Nova autenticação unificada
@@ -545,4 +550,4 @@ Deno.serve(async (req: any) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
-});
+}));

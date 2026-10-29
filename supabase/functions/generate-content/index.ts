@@ -1,9 +1,12 @@
+import { applyEnvSecrets } from "../_shared/secrets.ts";
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
@@ -59,6 +62,7 @@ async function loadSystemSettings() {
   (data || []).forEach((item: { key: string; value: string }) => {
     settings[item.key] = item.value;
   });
+  applyEnvSecrets(settings);
 
   return settings;
 }
@@ -95,6 +99,7 @@ async function executeLLMTask(
   const { data: settings } = await sb.from("system_settings").select("key, value").in("key", ["ai_model", "content_ai_model", "groq_api_key", "grok_api_key"]);
   const s: Record<string, string> = {};
   (settings || []).forEach((r: any) => { s[r.key] = r.value; });
+  applyEnvSecrets(s);
 
   const { data: registryModels } = await sb
     .from('ai_model_registry')
@@ -186,7 +191,7 @@ async function requestStructuredJson({
 }
 
 
-serve(async (req) => {
+serve(withAuth("user", async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -484,4 +489,4 @@ Responda em JSON válido:
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
-});
+}));

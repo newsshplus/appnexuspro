@@ -1,8 +1,10 @@
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 /* global Deno */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
@@ -13,7 +15,7 @@ const extractAttr = (attrs: any[], code: string) => attrs?.find((a: any) => a.at
 const chunkArray = (arr: any[], size: number) => 
   Array.from({ length: Math.ceil(arr.length / size) }, (v, i) => arr.slice(i * size, i * size + size));
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withAuth("user", async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
@@ -249,4 +251,4 @@ Retorne APENAS um JSON válido no exato formato abaixo (sem markdown adicional, 
   } catch (error: any) {
     return new Response(JSON.stringify({ error: error.message, products: [] }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   }
-});
+}));

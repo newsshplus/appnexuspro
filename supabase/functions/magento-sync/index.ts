@@ -1,8 +1,11 @@
+import { applyEnvSecrets } from "../_shared/secrets.ts";
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.4"
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
@@ -10,7 +13,7 @@ import { getRequestUser, withUserAgent } from "../_shared/auth.ts"
 
 withUserAgent()
 
-serve(async (req) => {
+serve(withAuth("user", async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
@@ -32,6 +35,7 @@ serve(async (req) => {
     const config: any = {}
     settings?.forEach(s => config[s.key] = s.value)
 
+    applyEnvSecrets(config);
     const hasAdminCreds = Boolean(config.magento_username && config.magento_password);
     const hasIntegrationToken = Boolean(config.magento_access_token);
 
@@ -372,4 +376,4 @@ serve(async (req) => {
     const msg = error instanceof Error ? error.message : String(error);
     return new Response(JSON.stringify({ error: msg }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   }
-})
+}));

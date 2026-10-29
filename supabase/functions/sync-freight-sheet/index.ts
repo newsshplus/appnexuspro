@@ -1,3 +1,5 @@
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 // Sync transportadora/magento-nr from Google Sheets → freight_records.
 // Reads sheets_url + sheets_gid + column_mapping from system_settings and updates
 // existing freight_records rows so o botão "Atualizar Tudo" e o cron horário
@@ -6,7 +8,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
@@ -52,7 +54,7 @@ function sheetUrlToCsv(url: string, gid: string): string | null {
   return `https://docs.google.com/spreadsheets/d/${m[1]}/gviz/tq?tqx=out:csv&gid=${gid || "0"}`;
 }
 
-Deno.serve(async (req) => {
+Deno.serve(withAuth("user", async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const supabase = createClient(
@@ -203,4 +205,4 @@ Deno.serve(async (req) => {
   }
 
   return json({ success: true, started: true, background: true, message: "Sync de transportadoras iniciado em background." });
-});
+}));

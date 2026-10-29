@@ -1,3 +1,6 @@
+import { applyEnvSecrets } from "../_shared/secrets.ts";
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
@@ -15,6 +18,7 @@ async function executeLLMTask(
   const { data: settings } = await sb.from("system_settings").select("key, value").in("key", ["ai_model", "groq_api_key", "grok_api_key", "openai_api_key", "gemini_api_key"]);
   const s: Record<string, string> = {};
   (settings || []).forEach((r: any) => { s[r.key] = r.value; });
+  applyEnvSecrets(s);
 
   const { data: registryModels } = await sb
     .from('ai_model_registry')
@@ -66,7 +70,7 @@ async function executeLLMTask(
 
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
@@ -95,7 +99,7 @@ function extractJson(raw: string): any {
   }
 }
 
-serve(async (req) => {
+serve(withAuth("user", async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
@@ -250,4 +254,4 @@ Analise se o NCM atual está correto. Se existir um NCM alternativo com menor IP
       risco_detalhe: "Erro interno no processamento.",
     }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   }
-});
+}));

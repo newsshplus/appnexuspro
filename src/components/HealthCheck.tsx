@@ -92,6 +92,7 @@ export function HealthCheck() {
     }
 
     // 2. Check Edge Functions
+    const accessToken = (await supabase.auth.getSession()).data.session?.access_token;
     for (const fn of CRITICAL_FUNCTIONS) {
       const start = Date.now();
       try {
@@ -102,7 +103,8 @@ export function HealthCheck() {
           edgeFunctionUrl(fn),
           {
             method: "POST",
-            headers: edgeAuthHeaders({ "Content-Type": "application/json" }),
+            // Com a autenticação obrigatória nas funções, a sonda precisa do token do usuário logado.
+            headers: { ...edgeAuthHeaders({ "Content-Type": "application/json" }), ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
             body: JSON.stringify({}),
             signal: controller.signal,
           }

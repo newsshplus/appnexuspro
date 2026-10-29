@@ -18,54 +18,36 @@ export function PDVDiscountAuthDialog({ open, onOpenChange, cart, totalValue, on
   const [pin, setPin] = useState("");
   const [loading, setLoading] = useState(false);
 
+  // O PIN é validado no servidor (função validate-admin-pin). O navegador nunca lê nem compara o PIN:
+  // recebe apenas um token temporário de liberação, que o servidor confere ao gerar a proposta.
   const handleAuth = async () => {
     if (!pin.trim()) {
       toast.error("Informe o PIN do administrador.");
       return;
     }
-    
+
     setLoading(true);
     try {
-      const { data: setting, error: settingErr } = await supabase
-        .from('system_settings')
-        .select('value')
-        .eq('key', 'pdv_admin_pin')
-        .maybeSingle();
-        
-      if (settingErr) throw settingErr;
+      const { data, error } = await supabase.functions.invoke("validate-admin-pin", {
+        body: {
+          pin,
+          skus: cart.map((item) => item.product.product_id),
+          total_value: totalValue,
+        },
+      });
 
-      // Sem PIN configurado a liberação fica bloqueada (antes caía num PIN padrão público).
-      const validPin = setting?.value;
-      if (!validPin) {
-        toast.error("PIN de administrador não configurado. Defina 'pdv_admin_pin' em Configurações.");
-        setLoading(false);
+      if (error || !data?.ok) {
+        let detail: string | undefined = data?.error;
+        if (!detail && error) {
+          try { detail = (await (error as any).context?.json?.())?.error; } catch { /* corpo ilegível */ }
+        }
+        toast.error(detail || error?.message || "PIN inválido.");
         return;
       }
 
-      if (pin !== validPin) {
-        toast.error("PIN inválido ou incorreto.");
-        setLoading(false);
-        return;
-      }
-
-      const { data: user } = await supabase.auth.getUser();
-      const skus = cart.map(item => item.product.product_id).join(", ");
-
-      const { data: authRow, error: authErr } = await supabase.from('pdv_discount_authorizations').insert({
-        requested_by: user.user?.id,
-        authorized_by: user.user?.id,
-        original_price: totalValue,
-        discounted_price: totalValue,
-        status: 'approved',
-        sku: skus,
-        authorized_at: new Date().toISOString()
-      }).select('id').single();
-
-      if (authErr) throw authErr;
-
-      toast.success("Desconto liberado com sucesso pelo administrador!");
+      toast.success("Desconto liberado pelo administrador!");
       setPin("");
-      onSuccess(authRow?.id);
+      onSuccess(data.token);
       onOpenChange(false);
     } catch (e: any) {
       toast.error("Erro na liberação: " + e.message);

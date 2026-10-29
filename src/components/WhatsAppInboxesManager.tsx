@@ -16,7 +16,6 @@ interface Inbox {
   id: string;
   name: string;
   evolution_api_url: string;
-  evolution_api_key: string;
   instance_name: string;
   webhook_secret: string;
   status: string;
@@ -44,13 +43,16 @@ export default function WhatsAppInboxesManager() {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [inboxRes, userRes, permRes] = await Promise.all([
-        (supabase as any).from("whatsapp_inboxes").select("*").order("created_at"),
+      const [inboxRes, userRes, permRes, hookRes] = await Promise.all([
+        (supabase as any).from("whatsapp_inboxes").select("id, name, instance_name, evolution_api_url, status, phone_number, created_at").order("created_at"),
         (supabase as any).from("users").select("id, email, full_name"),
         (supabase as any).from("whatsapp_inbox_permissions").select("*"),
+        // Segredos do webhook: RPC restrita a administradores (a tabela de segredos não é legível pelo navegador).
+        (supabase as any).rpc("list_whatsapp_inbox_webhooks"),
       ]);
 
-      setInboxes(inboxRes.data || []);
+      const secrets = new Map<string, string>((hookRes?.data || []).map((h: any) => [h.inbox_id, h.webhook_secret]));
+      setInboxes((inboxRes.data || []).map((i: any) => ({ ...i, webhook_secret: secrets.get(i.id) || "" })));
       setUsers(userRes.data || []);
       setPermissions(permRes.data || []);
     } catch (e: any) {
@@ -68,15 +70,12 @@ export default function WhatsAppInboxesManager() {
 
     setCreating(true);
     try {
-      const secret = Math.random().toString(36).substring(2, 15);
-      const { error } = await (supabase as any).from("whatsapp_inboxes").insert({
-        organization_id: "00000000-0000-0000-0000-000000000000",
-        name: newName,
-        evolution_api_url: newUrl.replace(/\/+$/, ""),
-        evolution_api_key: newKey,
-        instance_name: newInstance,
-        webhook_secret: secret,
-        status: "disconnected",
+      // Cria a caixa e gera o segredo do webhook no servidor (aleatório criptográfico).
+      const { error } = await (supabase as any).rpc("create_whatsapp_inbox", {
+        _name: newName,
+        _url: newUrl,
+        _key: newKey,
+        _instance: newInstance,
       });
 
       if (error) throw error;
@@ -202,9 +201,19 @@ export default function WhatsAppInboxesManager() {
                   </div>
                   <div className="bg-secondary/50 p-2 rounded mt-2">
                     <p className="font-semibold text-foreground mb-1">Webhook URL:</p>
-                    <code className="text-[9px] block bg-background p-1 rounded border select-all">
+                    <code className="text-[9px] block bg-background p-1 rounded border select-all break-all">
                       {`${SUPABASE_URL}/functions/v1/whatsapp-webhook?inbox=${inbox.id}&secret=${inbox.webhook_secret}`}
                     </code>
+                    <Button
+                      type="button" variant="outline" size="sm" className="h-6 text-[10px] mt-1"
+                      onClick={async () => {
+                        if (!confirm("Gerar um novo segredo? A URL do webhook mudará e precisa ser atualizada na Evolution API.")) return;
+                        const { error } = await (supabase as any).rpc("rotate_whatsapp_webhook_secret", { _inbox: inbox.id });
+                        if (error) toast.error(error.message); else { toast.success("Novo segredo gerado. Atualize a URL na Evolution API."); loadAll(); }
+                      }}
+                    >
+                      Regenerar segredo
+                    </Button>
                     <p className="text-[9px] text-muted-foreground mt-1">Na Evolution API ative os eventos: MESSAGES_UPSERT, MESSAGES_UPDATE, CONNECTION_UPDATE e QRCODE_UPDATED.</p>
                   </div>
                 </div>

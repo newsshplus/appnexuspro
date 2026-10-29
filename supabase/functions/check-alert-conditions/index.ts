@@ -1,3 +1,5 @@
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 // Central de alertas — verifica cada tipo ativo em `alert_rules` e dispara WhatsApp.
 // NÃO reimplementa o alerta de câmbio (monitor-cambio continua responsável por ele).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -5,7 +7,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendWhatsAppMessage } from "../_shared/whatsapp.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type",
 };
@@ -185,7 +187,7 @@ function formatMessage(title: string, body: string) {
   return `🔔 *${title}*\n\n${body}\n\n📅 ${ts}`;
 }
 
-serve(async (req) => {
+serve(withAuth("user", async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   const sb = createClient(SUPABASE_URL, SERVICE_KEY);
@@ -274,4 +276,4 @@ serve(async (req) => {
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   }
-});
+}));

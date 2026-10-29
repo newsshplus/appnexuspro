@@ -1,14 +1,17 @@
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 // Webhook para receber mensagens do WhatsApp via Evolution API
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { digitsOnly } from "../_shared/phone.ts";
+import { inboxMatchesSecret } from "../_shared/inbox-secrets.ts";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-serve(async (req) => {
+serve(withAuth("public", async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
@@ -28,13 +31,8 @@ serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
     );
 
-    // Valida inbox e secret
-    const { data: inbox } = await supabase
-      .from("whatsapp_inboxes")
-      .select("*")
-      .eq("id", inboxId)
-      .eq("webhook_secret", secret)
-      .single();
+    // Valida inbox e secret (segredos ficam em whatsapp_inbox_secrets; colunas antigas só como reserva)
+    const inbox = await inboxMatchesSecret(supabase, inboxId, secret);
 
     if (!inbox) {
       return new Response(JSON.stringify({ error: "inbox inválido" }), {
@@ -159,4 +157,4 @@ serve(async (req) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
-});
+}));

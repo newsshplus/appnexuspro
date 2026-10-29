@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
+import { edgeErrorMessage } from "@/lib/edgeError";
 import { supabase } from "@/integrations/supabase/client";
 import { AnimatedPage } from "@/components/AnimatedComponents";
 import {
@@ -160,17 +161,11 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
   });
 
   const magentoDirectFetch = async (endpoint: string, params: string) => {
-    const { data: settings } = await supabase.from("system_settings").select("key, value").in("key", ["magento_url", "magento_access_token"]);
-    const magentoUrl = settings?.find((s: any) => s.key === "magento_url")?.value?.replace(/\/$/, "");
-    const token = settings?.find((s: any) => s.key === "magento_access_token")?.value;
-    
-    if (!magentoUrl || !token) throw new Error("Credenciais do Magento 2 ausentes.");
-    
-    const res = await fetch(`${magentoUrl}${endpoint}?${params}`, {
-      headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" }
-    });
-    if (!res.ok) throw new Error(`Erro na API do Magento: ${res.statusText}`);
-    return res.json();
+    // O token do Magento fica só no servidor: a consulta passa pelo proxy somente-leitura (função magento-proxy).
+    const { data, error } = await supabase.functions.invoke("magento-proxy", { body: { path: endpoint, query: params } });
+    if (error) throw new Error(await edgeErrorMessage(error));
+    if (data?.error) throw new Error(data.error);
+    return data;
   };
 
   const fetchAuditoria = useCallback(async () => {

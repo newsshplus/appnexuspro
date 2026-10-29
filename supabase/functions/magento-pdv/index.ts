@@ -1,8 +1,11 @@
+import { applyEnvSecrets } from "../_shared/secrets.ts";
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
@@ -59,6 +62,7 @@ async function getConfig() {
     ]);
   const cfg: Record<string, string> = {};
   settings?.forEach((s: any) => { cfg[s.key] = s.value; });
+  applyEnvSecrets(cfg);
   if (!cfg.magento_url) throw new Error("Magento URL não configurada");
   return cfg;
 }
@@ -98,10 +102,10 @@ async function assertDiscountsAllowed(body: any) {
     }
     throw new Error("A liberação de desconto expirou ou não é válida. Solicite uma nova ao administrador.");
   }
-  // 2) Liberação presencial por PIN (registrada em pdv_discount_authorizations, válida por 60 min).
+  // 2) Liberação presencial por PIN: token emitido pela função validate-admin-pin (60 min, vinculado ao vendedor).
   if (body.pin_authorization_id) {
-    const { data: a } = await sb.from("pdv_discount_authorizations").select("requested_by, status, authorized_at").eq("id", body.pin_authorization_id).maybeSingle();
-    if (a && a.requested_by === sellerId && a.status === "approved" && a.authorized_at && now.getTime() - new Date(a.authorized_at).getTime() < 60 * 60000) return;
+    const { data: tk } = await sb.from("pdv_release_tokens").select("requested_by, expires_at, revoked_at").eq("id", body.pin_authorization_id).maybeSingle();
+    if (tk && tk.requested_by === sellerId && !tk.revoked_at && new Date(tk.expires_at) > now) return;
   }
   throw new Error(`Desconto acima do teto de ${cap}% exige liberação do administrador.`);
 }
@@ -689,7 +693,7 @@ async function relatedProducts(body: any) {
 // ──────────────────────────────────────────────────────────────
 // ROUTER
 // ──────────────────────────────────────────────────────────────
-serve(async (req) => {
+serve(withAuth("user", async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
@@ -730,4 +734,4 @@ serve(async (req) => {
     console.error("[magento-pdv]", err);
     return new Response(JSON.stringify({ error: err.message }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   }
-});
+}));

@@ -32,6 +32,9 @@ export default function PdvAprovacoesPage() {
   const [loading, setLoading] = useState(true);
   const [maxPct, setMaxPct] = useState("");
   const [savingMax, setSavingMax] = useState(false);
+  const [pinStatus, setPinStatus] = useState<{ configured: boolean; updated_at?: string } | null>(null);
+  const [newPin, setNewPin] = useState("");
+  const [savingPin, setSavingPin] = useState(false);
   const [caps, setCaps] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -47,6 +50,7 @@ export default function PdvAprovacoesPage() {
   useEffect(() => {
     load();
     (supabase as any).from("pdv_orders").select("seller_id, seller_name, subtotal, discount_value, total_value, status, items").gte("created_at", new Date(Date.now() - 180 * 86400000).toISOString()).limit(5000).then(({ data }: any) => setDiscHistory(data || []));
+    (supabase as any).rpc("pdv_admin_pin_status").then(({ data }: any) => { if (data) setPinStatus(data); });
     supabase.rpc("get_pdv_max_discount" as any).then(({ data }) => { if (data != null) setMaxPct(String(data)); });
     const ch = supabase.channel("pdv-disc-admin-page")
       .on("postgres_changes", { event: "*", schema: "public", table: "pdv_discount_requests" }, () => load())
@@ -62,6 +66,17 @@ export default function PdvAprovacoesPage() {
     setSavingMax(false);
     if (error) return toast.error(error.message);
     toast.success(`Teto de desconto do vendedor: ${v}%`);
+  };
+
+  const savePin = async () => {
+    if (newPin.trim().length < 6) return toast.error("O PIN precisa ter pelo menos 6 caracteres.");
+    setSavingPin(true);
+    const { error } = await (supabase as any).rpc("set_pdv_admin_pin", { _pin: newPin.trim() });
+    setSavingPin(false);
+    if (error) return toast.error(error.message);
+    setNewPin("");
+    setPinStatus({ configured: true, updated_at: new Date().toISOString() });
+    toast.success("PIN de liberação atualizado. Liberações anteriores por PIN foram invalidadas.");
   };
 
   const decide = async (r: Request, approve: boolean) => {
@@ -111,6 +126,15 @@ export default function PdvAprovacoesPage() {
         <span className="text-xs">%</span>
         <Button size="sm" className="h-8" onClick={saveMax} disabled={savingMax}>{savingMax ? "Salvando..." : "Salvar"}</Button>
         <span className="text-[11px] text-muted-foreground">Acima disso o vendedor precisa de liberação. Cliente cadastrado mantém os 2% automáticos.</span>
+      </Card>
+
+      <Card className="p-3 flex flex-wrap items-center gap-3">
+        <span className="text-xs font-bold uppercase tracking-widest">PIN de liberação presencial</span>
+        <Input type="password" autoComplete="new-password" value={newPin} onChange={(e) => setNewPin(e.target.value)} placeholder="Novo PIN (mín. 6)" className="h-8 w-44 text-xs" />
+        <Button size="sm" className="h-8" onClick={savePin} disabled={savingPin || !newPin}>{savingPin ? "Salvando..." : pinStatus?.configured ? "Trocar PIN" : "Definir PIN"}</Button>
+        <span className="text-[11px] text-muted-foreground">
+          {pinStatus?.configured ? `Definido em ${pinStatus.updated_at ? new Date(pinStatus.updated_at).toLocaleString("pt-BR") : "—"}.` : "Ainda não definido: a liberação por PIN fica bloqueada."} O PIN é guardado com hash e validado no servidor; nunca é exibido.
+        </span>
       </Card>
 
       <h2 className="text-sm font-black">Pendentes ({pending.length})</h2>

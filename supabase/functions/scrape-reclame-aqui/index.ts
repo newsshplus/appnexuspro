@@ -1,3 +1,5 @@
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 // Edge Function: scrape-reclame-aqui
 // Sources: "direct" | "scraperapi" | "groq" | "ai"
 // "direct"  → API JSON interna do RA + fallback HTML scraping
@@ -8,7 +10,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
@@ -403,7 +405,7 @@ Gere entre 8 e 15 reclamações variadas. NÃO use markdown, apenas JSON.`;
   };
 }
 
-Deno.serve(async (req) => {
+Deno.serve(withAuth("user", async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const body = await req.json();
@@ -480,4 +482,4 @@ Deno.serve(async (req) => {
       status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
-});
+}));

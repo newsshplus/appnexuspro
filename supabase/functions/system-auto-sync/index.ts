@@ -1,8 +1,10 @@
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
@@ -180,7 +182,7 @@ const runCurrentStep = async (supabase: any, step: StepName) => {
   return { data, hasMore: false };
 };
 
-serve(async (req) => {
+serve(withAuth("user", async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
@@ -299,4 +301,4 @@ serve(async (req) => {
     console.error("system-auto-sync error:", error?.message || error);
     return json({ error: error?.message || "Erro na sincronização automática." }, 500);
   }
-});
+}));

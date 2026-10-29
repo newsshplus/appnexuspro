@@ -1,8 +1,11 @@
+import { applyEnvSecrets } from "../_shared/secrets.ts";
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 // SerpAPI Google Shopping monitor with AI spec extraction + 90% strict similarity filtering.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
@@ -415,7 +418,7 @@ async function searchShopping(query: string) {
     .filter((r) => r.price > 0 && r.title);
 }
 
-Deno.serve(async (req) => {
+Deno.serve(withAuth("user", async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
     const body = await req.json().catch(() => ({}));
@@ -435,6 +438,7 @@ Deno.serve(async (req) => {
       .in("key", ["monitor_ai_model", "groq_api_key", "magento_url", "google_feed_url"]);
     const settings: Record<string, string> = {};
     (settingsRows || []).forEach((s: any) => { settings[s.key] = s.value || ""; });
+    applyEnvSecrets(settings);
     const rawModel = settings.monitor_ai_model || "google/gemini-2.5-flash";
     const isGroq = rawModel.startsWith("groq/");
     const aiCfg = {
@@ -517,4 +521,4 @@ Deno.serve(async (req) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
-});
+}));

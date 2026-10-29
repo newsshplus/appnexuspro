@@ -1,3 +1,4 @@
+import { applyEnvSecrets } from "./secrets.ts";
 /**
  * Resolucao de rota de IA por caso de uso.
  *
@@ -172,6 +173,7 @@ export async function resolveAiRoute(
     (data || []).forEach((r: any) => {
       s[r.key] = r.value ?? "";
     });
+    applyEnvSecrets(s as Record<string, any>);
   } catch (err) {
     console.error(`[ai-route] falha ao ler system_settings para "${task}":`, err);
   }
