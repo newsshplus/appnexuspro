@@ -41,7 +41,7 @@ export default function ForecastTab() {
           (supabase as any).from("seller_goals").select("vendedor, meta_valor").eq("mes", month).eq("ano", year).then((r: any) => { if (r.error) throw r.error; return r.data || []; }),
           fetchAll((from, to) => (supabase as any).from("sales_orders")
             .select("vendedora, data_pedido, categoria, valor_sem_frete, valor_total")
-            .eq("status", "Faturada").gte("data_pedido", start).lte("data_pedido", end).range(from, to)),
+            .eq("is_faturavel", true).gte("data_pedido", start).lte("data_pedido", end).range(from, to)),
         ]);
         const map = new Map<string, Row>();
         const ensure = (name: string) => {

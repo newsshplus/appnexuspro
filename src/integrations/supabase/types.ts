@@ -2663,6 +2663,11 @@ export type Database = {
       }
       sales_orders: {
         Row: {
+          canal_norm: string | null
+          categoria_norm: string | null
+          is_faturavel: boolean | null
+          status_class: string | null
+          valor_faturavel: number | null
           canal: string | null
           categoria: string | null
           cidade: string | null

@@ -36,7 +36,7 @@ export default function DemandStockTab() {
         const [carts, proposals, sales, inv, prods] = await Promise.all([
           fetchAll((a, b) => (supabase as any).from("abandoned_carts").select("items, recovered_at").gte("updated_at", since).is("recovered_at", null).range(a, b), 5000),
           (supabase as any).from("pdv_orders").select("items, status").gte("created_at", since).neq("status", "paid").neq("status", "canceled").limit(2000).then((r: any) => r.data || []),
-          fetchAll((a, b) => (supabase as any).from("sales_orders").select("sku, quantidade").eq("status", "Faturada").gte("data_pedido", sinceDay).range(a, b), 20000),
+          fetchAll((a, b) => (supabase as any).from("sales_orders").select("sku, quantidade").eq("is_faturavel", true).gte("data_pedido", sinceDay).range(a, b), 20000),
           fetchAll((a, b) => (supabase as any).from("magento_inventory").select("sku, qty, product_name, is_in_stock").range(a, b), 20000).catch(() => []),
           fetchAll((a, b) => (supabase as any).from("products").select("sku, name, stock_qty, stock_available").range(a, b), 20000).catch(() => []),
         ]);

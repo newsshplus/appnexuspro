@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { saleValue } from "@/lib/salesRules";
+import { saleValue, isCountableSale } from "@/lib/salesRules";
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
 import { format, startOfMonth, endOfMonth } from "date-fns";
@@ -521,7 +521,7 @@ const RelatoriosPage = () => {
     toast({ title: "Pedido validado ✅", description: `Por ${name}` });
   }, [user]);
 
-  const totalFaturada = filtered.filter(d => d.status === "Faturada").reduce((s, d) => s + saleValue(d), 0);
+  const totalFaturada = filtered.filter(d => isCountableSale(d)).reduce((s, d) => s + saleValue(d), 0);
   const totalCancelada = filtered.filter(d => d.status === "Cancelada").reduce((s, d) => s + saleValue(d), 0);
   const totalDevolvida = filtered.filter(d => ["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status)).reduce((s, d) => s + saleValue(d), 0);
   const numClientes = new Set(filtered.map(d => d.numero_pedido).filter(Boolean)).size;

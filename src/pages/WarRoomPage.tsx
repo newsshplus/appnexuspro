@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { saleValue } from "@/lib/salesRules";
+import { saleValue, statusClass } from "@/lib/salesRules";
 import { useCachedData } from "@/hooks/useCachedData";
 import { format, startOfMonth, endOfMonth, getDaysInMonth, getDate, startOfWeek, addDays, parseISO } from "date-fns";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
@@ -496,7 +496,7 @@ const WarRoomPage = () => {
       const date = d.data_pedido?.substring(0, 10);
       if (!date || date < rankingDateFromStr || date > rankingDateToStr) return false;
       if (d.categoria === "Interna") return false;
-      return d.status === "Faturada";
+      return statusClass(d) === "faturada";
     });
     if (selectedSeller !== "__all__") result = result.filter((d) => d.vendedora === selectedSeller);
     return result;
@@ -835,13 +835,13 @@ const WarRoomPage = () => {
   }, [sellerGoals, selectedSeller]);
 
   const getValor = (d: SalesOrder) => saleValue(d);
-  const totalFaturada = filtered.filter(d => d.status === "Faturada").reduce((s, d) => s + getValor(d), 0);
-  const totalCancelada = filtered.filter(d => d.status === "Cancelada").reduce((s, d) => s + getValor(d), 0);
-  const totalDevolvida = filtered.filter(d => ["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status)).reduce((s, d) => s + getValor(d), 0);
+  const totalFaturada = filtered.filter(d => statusClass(d) === "faturada").reduce((s, d) => s + getValor(d), 0);
+  const totalCancelada = filtered.filter(d => statusClass(d) === "cancelada").reduce((s, d) => s + getValor(d), 0);
+  const totalDevolvida = filtered.filter(d => statusClass(d) === "devolvida").reduce((s, d) => s + getValor(d), 0);
   const totalCalculada = filtered.filter(d => d.status === "Calculada").reduce((s, d) => s + getValor(d), 0);
   const totalGeral = totalFaturada + totalCancelada + totalDevolvida + totalCalculada;
   const totalVendas = totalFaturada;
-  const faturadas = filtered.filter(d => d.status === "Faturada");
+  const faturadas = filtered.filter(d => statusClass(d) === "faturada");
   const numPedidos = new Set(faturadas.map(d => d.numero_pedido).filter(Boolean)).size;
   const numClientes = new Set(faturadas.map(d => d.cliente).filter(Boolean)).size;
   const ticketMedio = numPedidos > 0 ? totalVendas / numPedidos : 0;
@@ -851,12 +851,12 @@ const WarRoomPage = () => {
 
   const todayStr = todayViewDate;
   const vendaHoje = allData
-    .filter(d => d.data_pedido?.substring(0, 10) === todayStr && d.status === "Faturada" && d.categoria !== "Interna")
+    .filter(d => d.data_pedido?.substring(0, 10) === todayStr && statusClass(d) === "faturada" && d.categoria !== "Interna")
     .reduce((s, d) => s + getValor(d), 0);
-  const pedidosHoje = new Set(allData.filter(d => d.data_pedido?.substring(0, 10) === todayStr && d.status === "Faturada" && d.categoria !== "Interna").map(d => d.numero_pedido)).size;
+  const pedidosHoje = new Set(allData.filter(d => d.data_pedido?.substring(0, 10) === todayStr && statusClass(d) === "faturada" && d.categoria !== "Interna").map(d => d.numero_pedido)).size;
 
   const todayBreakdown = useMemo(() => {
-    const todaySales = allData.filter(d => d.data_pedido?.substring(0, 10) === todayStr && d.status === "Faturada" && d.categoria !== "Interna");
+    const todaySales = allData.filter(d => d.data_pedido?.substring(0, 10) === todayStr && statusClass(d) === "faturada" && d.categoria !== "Interna");
     const map: Record<string, Record<string, number>> = {};
     todaySales.forEach(d => {
       const seller = d.vendedora || "N/A";
@@ -871,11 +871,11 @@ const WarRoomPage = () => {
     return { rows, allSetores };
   }, [allData, todayStr]);
 
-  const vendasFiltered = filtered.filter(d => d.status === "Faturada");
+  const vendasFiltered = filtered.filter(d => statusClass(d) === "faturada");
 
   const cancelamentosBreakdown = useMemo(() => {
-    const canceladas = filtered.filter(d => d.status === "Cancelada");
-    const devInteg = filtered.filter(d => d.status === "Dev. Integ." || d.status === "Devolvida");
+    const canceladas = filtered.filter(d => statusClass(d) === "cancelada");
+    const devInteg = filtered.filter(d => (statusClass(d) === "devolvida" && d.status !== "Dev. Parc."));
     const devParc = filtered.filter(d => d.status === "Dev. Parc.");
     const allNeg = [...canceladas, ...devInteg, ...devParc];
 
@@ -889,8 +889,8 @@ const WarRoomPage = () => {
       const v = d.vendedora || "N/A";
       if (!byVendedor[v]) byVendedor[v] = { cancelada: 0, devInteg: 0, devParc: 0, total: 0, nfs: [] };
       const val = getValor(d);
-      if (d.status === "Cancelada") byVendedor[v].cancelada += val;
-      else if (d.status === "Dev. Integ." || d.status === "Devolvida") byVendedor[v].devInteg += val;
+      if (statusClass(d) === "cancelada") byVendedor[v].cancelada += val;
+      else if ((statusClass(d) === "devolvida" && d.status !== "Dev. Parc.")) byVendedor[v].devInteg += val;
       else if (d.status === "Dev. Parc.") byVendedor[v].devParc += val;
       byVendedor[v].total += val;
       if (d.numero_pedido && !byVendedor[v].nfs.includes(d.numero_pedido)) byVendedor[v].nfs.push(d.numero_pedido);
@@ -910,7 +910,7 @@ const WarRoomPage = () => {
       const date = d.data_pedido?.substring(0, 10);
       if (!date || date < prevDateFrom || date > prevDateTo) return false;
       if (d.categoria === "Interna") return false;
-      if (["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status)) return false;
+      if (statusClass(d) === "devolvida") return false;
       return true;
     });
   }, [allData, dateFromStr, dateToStr]);
@@ -930,10 +930,10 @@ const WarRoomPage = () => {
       if (day === 0) return;
       if (!map[day]) map[day] = { faturada: 0, cancelada: 0, devInteg: 0, devParc: 0 };
       const val = getValor(d);
-      if (d.status === "Cancelada") map[day].cancelada += val;
-      else if (d.status === "Dev. Integ." || d.status === "Devolvida") map[day].devInteg += val;
+      if (statusClass(d) === "cancelada") map[day].cancelada += val;
+      else if ((statusClass(d) === "devolvida" && d.status !== "Dev. Parc.")) map[day].devInteg += val;
       else if (d.status === "Dev. Parc.") map[day].devParc += val;
-      else if (d.status === "Faturada") map[day].faturada += val;
+      else if (statusClass(d) === "faturada") map[day].faturada += val;
     });
     return Object.entries(map)
       .sort((a, b) => Number(a[0]) - Number(b[0]))
@@ -969,7 +969,7 @@ const WarRoomPage = () => {
 
       const sellers = filteredRankingGoals.map(goal => {
         const vendedorSales = rankingVendasFiltered.filter(d =>
-          d.status === "Faturada" &&
+          statusClass(d) === "faturada" &&
           d.vendedora === goal.vendedor &&
           (!goal.canal || goal.canal === "" || d.categoria === goal.canal)
         );
@@ -1045,7 +1045,7 @@ const WarRoomPage = () => {
       const prevPeriodLabel = `${MONTHS[rankingMonth]} ${prevYear}`;
       const prevPeriodSales = allData.filter(d => {
         const date = d.data_pedido?.substring(0, 10);
-        return date && date >= prevDateFrom && date <= prevDateTo && d.status === "Faturada" && d.categoria !== "Interna";
+        return date && date >= prevDateFrom && date <= prevDateTo && statusClass(d) === "faturada" && d.categoria !== "Interna";
       });
 
       const getValorSemFrete = (d: SalesOrder) => d.valor_sem_frete ?? 0;
@@ -1078,7 +1078,7 @@ const WarRoomPage = () => {
         .map((goal) => {
           const normalizedCanal = normalizeText(goal.canal);
           const vendedorSales = rankingVendasFiltered.filter((d) =>
-            d.status === "Faturada" &&
+            statusClass(d) === "faturada" &&
             d.vendedora === goal.vendedor &&
             d.categoria !== "Interna",
           );
@@ -1179,7 +1179,7 @@ const WarRoomPage = () => {
 
   const vendedorByCanalData = useMemo(() => {
     const map: Record<string, Record<string, number>> = {};
-    const f = vendasFiltered.filter(d => d.status === "Faturada" && d.categoria && d.categoria.trim() !== "" && d.categoria !== "Interna");
+    const f = vendasFiltered.filter(d => statusClass(d) === "faturada" && d.categoria && d.categoria.trim() !== "" && d.categoria !== "Interna");
     f.forEach(d => {
       const vend = d.vendedora || "N/A";
       const canal = d.categoria!;
@@ -1222,12 +1222,12 @@ const WarRoomPage = () => {
         if (d.categoria === "Interna") return false;
         return true;
       });
-      const prevFaturada = prevFiltered.filter(d => d.status === "Faturada").reduce((s, d) => s + getValor(d), 0);
-      const prevCancelada = prevFiltered.filter(d => d.status === "Cancelada").reduce((s, d) => s + getValor(d), 0);
-      const prevDevolvida = prevFiltered.filter(d => ["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status)).reduce((s, d) => s + getValor(d), 0);
+      const prevFaturada = prevFiltered.filter(d => statusClass(d) === "faturada").reduce((s, d) => s + getValor(d), 0);
+      const prevCancelada = prevFiltered.filter(d => statusClass(d) === "cancelada").reduce((s, d) => s + getValor(d), 0);
+      const prevDevolvida = prevFiltered.filter(d => statusClass(d) === "devolvida").reduce((s, d) => s + getValor(d), 0);
       const prevVendas = prevFaturada + prevCancelada;
       const prevPedidos = new Set(prevFiltered.map(d => d.numero_pedido).filter(Boolean)).size;
-      const prevVendasF = prevFiltered.filter(d => !["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status));
+      const prevVendasF = prevFiltered.filter(d => !statusClass(d) === "devolvida");
       const prevByVendedor = Object.entries(
         prevVendasF.reduce((acc, d) => { const k = d.vendedora || "N/A"; acc[k] = (acc[k] || 0) + getValor(d); return acc; }, {} as Record<string, number>)
       ).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([name, value]) => ({ name, value }));
@@ -1320,7 +1320,7 @@ const WarRoomPage = () => {
           : vendedorSales;
 
         const faturado = canalSales
-          .filter((sale) => sale.status === "Faturada")
+          .filter((sale) => statusClass(sale) === "faturada")
           .reduce((sum, sale) => sum + getValor(sale), 0);
         const realizado = faturado;
 
@@ -1336,7 +1336,7 @@ const WarRoomPage = () => {
         const weekSales = canalSales.filter((sale) => {
           const date = sale.data_pedido?.substring(0, 10);
           if (!date) return false;
-          return date >= currentWeekStartStr && date <= currentWeekEndStr && sale.status === "Faturada";
+          return date >= currentWeekStartStr && date <= currentWeekEndStr && statusClass(sale) === "faturada";
         });
         const weekReal = weekSales.reduce((sum, sale) => sum + getValor(sale), 0);
         const weekMeta = goal.meta_semanal || 0;

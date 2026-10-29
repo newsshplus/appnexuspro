@@ -252,216 +252,131 @@ serve(withAuth("user", async (req) => {
       return { qty: 0, isInStock: false };
     };
 
-    // 2b'. Estoque em massa. O estoque embutido no produto vem vazio neste catálogo (source_items=0) e o
-    // fallback por SKU é pulado acima de 100 itens, então tudo aparecia como "sem estoque".
-    // /V1/stockItems/lowStock lista qty/is_in_stock de todos os itens (com o limite alto), poucas chamadas.
-    const bulkStock = new Map<string, { qty: number; isInStock: boolean }>();
-    const wantsBulk = !(Boolean(searchTerm) && !fetchAll);
-    if (wantsBulk) {
+    // 2b'. ESTOQUE (leitura definitiva). O estoque embutido no produto vem vazio neste catálogo (MSI) e a API
+    // de busca limita o lote a ~100 itens. Estratégia, nesta ordem, só para o que ainda não tem qty:
+    //   1) /V1/stockItems/lowStock paginado (1000 por página, product_id -> sku): cobre o catálogo todo em poucas chamadas;
+    //   2) /V1/stockItems/{sku} em LOTES com concorrência fixa e orçamento de tempo (sem teto de 100 candidatos);
+    //      o que não couber no orçamento fica "não resolvido" e é priorizado (mais antigo primeiro) na próxima execução.
+    // Regra de ouro: leitura que FALHOU nunca vira 0 em magento_inventory — o último valor conhecido é preservado.
+    const isInteractiveSearch = Boolean(searchTerm) && !fetchAll;
+    const resolved = new Map<string, { qty: number; isInStock: boolean; source: "produto" | "massa" | "sku" }>();
+
+    for (const p of allProducts) {
+      const embedded = extractStockFromProduct(p);
+      const stockItem = p.extension_attributes?.stock_item;
+      const hasEmbedded = stockItem?.qty != null || embedded.qty > 0.001;
+      if (hasEmbedded) resolved.set(p.sku, { qty: embedded.qty, isInStock: embedded.isInStock, source: "produto" });
+    }
+
+    if (!isInteractiveSearch) {
       const idToSku = new Map<string, string>();
       for (const p of allProducts) if (p.id != null) idToSku.set(String(p.id), p.sku);
+      const PAGE = 1000;
+      let bulkApplied = 0;
       try {
-        for (let page = 1; page <= 40; page++) {
+        for (let page = 1; page <= 60; page++) {
           const resp = await fetch(
-            `${magentoUrl}/V1/stockItems/lowStock?scopeId=0&qty=1000000000&pageSize=1000&currentPage=${page}`,
+            `${magentoUrl}/V1/stockItems/lowStock?scopeId=0&qty=1000000000&pageSize=${PAGE}&currentPage=${page}`,
             { headers },
           );
-          if (!resp.ok) { console.warn(`Estoque em massa indisponível (HTTP ${resp.status}); mantendo estoque por produto.`); break; }
+          if (!resp.ok) { console.warn(`Estoque em massa indisponível (HTTP ${resp.status}) na página ${page}.`); break; }
           const data = await resp.json();
           const items: any[] = Array.isArray(data?.items) ? data.items : [];
           for (const it of items) {
             const sku = idToSku.get(String(it.product_id));
             const q = parseFloat(it.qty);
-            if (sku && !Number.isNaN(q)) bulkStock.set(sku, { qty: q, isInStock: it.is_in_stock === true || it.is_in_stock === 1 });
+            if (!sku || Number.isNaN(q) || resolved.has(sku)) continue;
+            resolved.set(sku, { qty: q, isInStock: it.is_in_stock === true || it.is_in_stock === 1, source: "massa" });
+            bulkApplied++;
           }
-          if (items.length < 1000) break;
+          if (items.length < PAGE) break;
         }
       } catch (e) {
         console.warn("Estoque em massa falhou:", e instanceof Error ? e.message : e);
       }
-      console.log(`Estoque em massa aplicado a ${bulkStock.size} de ${allProducts.length} produtos.`);
+      console.log(`Estoque em massa aplicado a ${bulkApplied} de ${allProducts.length} produtos.`);
     }
-
-    const inventoryRows: any[] = [];
-    const nowIso = new Date().toISOString();
-    for (const p of allProducts) {
-      let { qty, isInStock } = extractStockFromProduct(p);
-      const bulk = bulkStock.get(p.sku);
-      if (bulk && qty <= 0.001) { qty = bulk.qty; isInStock = bulk.isInStock; }
-      stockMap[p.sku] = qty;
-      stockStatusMap[p.sku] = isInStock;
-      inventoryRows.push({
-        sku: p.sku,
-        qty,
-        product_name: p.name,
-        is_in_stock: isInStock,
-        updated_at: nowIso,
-      });
-    }
-
-    // A busca do PDV é interativa (dispara a cada tecla). Rodar o fallback
-    // por SKU e gravar o estoque nela adiciona dezenas de chamadas, deixa a
-    // resposta lenta e ainda estoura o tempo da edge function. Só sincroniza
-    // catálogo completo.
-    const skipStockFallback = Boolean(searchTerm) && !fetchAll;
-
-    // Persistência em lotes (evita milhares de requests => WORKER_RESOURCE_LIMIT)
-    if (skipStockFallback) {
-      console.log(`magento_inventory não gravado (busca pontual por "${searchTerm}").`);
-    } else {
-      const CHUNK = 500;
-      for (let i = 0; i < inventoryRows.length; i += CHUNK) {
-        const chunk = inventoryRows.slice(i, i + CHUNK);
-        const { error: invError } = await supabase
-          .from("magento_inventory")
-          .upsert(chunk, { onConflict: "sku" });
-        if (invError) {
-          console.error(`Erro ao salvar estoque (lote ${i / CHUNK + 1}):`, invError.message);
-        }
-      }
-      console.log(`Inventory persisted: ${inventoryRows.length} SKUs em lotes de ${CHUNK}`);
-    }
-
-    const sourceItemsApplied = 0;
-    console.log("MSI source-items ignorado neste catálogo; usando consulta direta por SKU.");
-
-    // 2d. Per-SKU fallback for unresolved products
-    const fallbackCandidates = allProducts.filter((p: any) => (stockMap[p.sku] ?? 0) <= 0.001);
-    const stockFallbackStartedAt = Date.now();
-    const maxFallbackMs = 100000;
-    let fallbackUpdated = 0;
-    let fallbackSkipped = 0;
-
-    // 2d. Per-SKU fallback for unresolved products
 
     const fetchStockBySku = async (sku: string, timeoutMs: number) => {
-      const encodedSku = encodeURIComponent(sku);
       const controller = new AbortController();
       const abortTimeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
       try {
-        const stockResp = await fetch(`${magentoUrl}/V1/stockItems/${encodedSku}`, {
-          headers,
-          signal: controller.signal,
-        });
-
-        if (!stockResp.ok) {
-          const errorText = await stockResp.text();
-          return { ok: false as const, reason: `http_${stockResp.status}`, detail: errorText.slice(0, 160) };
-        }
-
-        const stockData = await stockResp.json();
-        const qty = parseFloat(stockData?.qty);
-
-        if (Number.isNaN(qty)) {
-          return { ok: false as const, reason: "invalid_qty", detail: "qty ausente ou inválido" };
-        }
-
-        return {
-          ok: true as const,
-          qty,
-          isInStock: stockData?.is_in_stock !== undefined ? !!stockData.is_in_stock : qty > 0,
-        };
+        const r = await fetch(`${magentoUrl}/V1/stockItems/${encodeURIComponent(sku)}`, { headers, signal: controller.signal });
+        if (!r.ok) { await r.text().catch(() => ""); return { ok: false as const, reason: `http_${r.status}` }; }
+        const d = await r.json();
+        const qty = parseFloat(d?.qty);
+        if (Number.isNaN(qty)) return { ok: false as const, reason: "invalid_qty" };
+        return { ok: true as const, qty, isInStock: d?.is_in_stock !== undefined ? !!d.is_in_stock : qty > 0 };
       } catch (err: any) {
-        return {
-          ok: false as const,
-          reason: err?.name === "AbortError" ? "timeout" : "fetch_error",
-          detail: err?.message || String(err),
-        };
+        return { ok: false as const, reason: err?.name === "AbortError" ? "timeout" : "fetch_error" };
       } finally {
         clearTimeout(abortTimeoutId);
       }
     };
 
-    const runFallbackPass = async (
-      candidates: any[],
-      concurrency: number,
-      timeoutMs: number,
-      label: string,
-    ) => {
-      if (candidates.length === 0) {
-        return { updated: 0, unresolvedSkus: [] as string[] };
+    // Lotes por SKU para o que a leitura em massa não cobriu.
+    let pending = allProducts.filter((p: any) => !resolved.has(p.sku));
+    const failureReasons: Record<string, number> = {};
+    let skuResolved = 0;
+    if (!isInteractiveSearch && pending.length > 0) {
+      // Prioriza os SKUs com leitura mais antiga (ou nunca lida) para que execuções seguidas completem o catálogo.
+      const ages = new Map<string, string>();
+      for (let from = 0; from < 20000; from += 1000) {
+        const { data: ageRows, error: ageErr } = await supabase.from("magento_inventory").select("sku, updated_at").range(from, from + 999);
+        if (ageErr || !ageRows || ageRows.length === 0) break;
+        for (const r of ageRows as any[]) ages.set(r.sku, r.updated_at);
+        if (ageRows.length < 1000) break;
       }
+      pending = pending.sort((x: any, y: any) => (ages.get(x.sku) ?? "").localeCompare(ages.get(y.sku) ?? ""));
 
-      const unresolvedSkus: string[] = [];
-      const failureReasons: Record<string, number> = {};
-      const state = { index: 0, updated: 0 };
-      const workerCount = Math.min(concurrency, candidates.length);
-
-      const worker = async () => {
-        while (true) {
-    if (skipStockFallback) {
-      fallbackSkipped = fallbackCandidates.length;
-      console.log(
-        `Fallback de estoque pulado (busca pontual por "${searchTerm}"): `
-        + `${fallbackCandidates.length} produto(s) com estoque não resolvido`
-      );
-    }
-
-    if (Date.now() - stockFallbackStartedAt > maxFallbackMs) {
-
-            return;
+      const BUDGET_MS = 90000;
+      const BATCH = 200;
+      const CONCURRENCY = 16;
+      const startedAt = Date.now();
+      for (let i = 0; i < pending.length && Date.now() - startedAt < BUDGET_MS; i += BATCH) {
+        const batch = pending.slice(i, i + BATCH);
+        let cursor = 0;
+        const worker = async () => {
+          while (cursor < batch.length && Date.now() - startedAt < BUDGET_MS) {
+            const product = batch[cursor++];
+            const r = await fetchStockBySku(product.sku, 6000);
+            if (r.ok) {
+              resolved.set(product.sku, { qty: Math.round(r.qty * 100) / 100, isInStock: r.isInStock, source: "sku" });
+              skuResolved++;
+            } else {
+              failureReasons[r.reason] = (failureReasons[r.reason] ?? 0) + 1;
+            }
           }
-
-          const currentIndex = state.index;
-          state.index += 1;
-
-          if (currentIndex >= candidates.length) {
-            return;
-          }
-
-          const product = candidates[currentIndex];
-          const stockResult = await fetchStockBySku(product.sku, timeoutMs);
-
-          if (stockResult.ok) {
-            stockMap[product.sku] = Math.round(stockResult.qty * 100) / 100;
-            stockStatusMap[product.sku] = stockResult.isInStock;
-            state.updated += 1;
-          } else {
-            unresolvedSkus.push(product.sku);
-            failureReasons[stockResult.reason] = (failureReasons[stockResult.reason] ?? 0) + 1;
-          }
-        }
-      };
-
-      await Promise.all(Array.from({ length: workerCount }, () => worker()));
-
-      const unclaimedSkus = candidates.slice(Math.min(state.index, candidates.length)).map((p: any) => p.sku);
-      if (unclaimedSkus.length > 0) {
-        unresolvedSkus.push(...unclaimedSkus);
-        failureReasons.time_budget = (failureReasons.time_budget ?? 0) + unclaimedSkus.length;
+        };
+        await Promise.all(Array.from({ length: Math.min(CONCURRENCY, batch.length) }, worker));
       }
-
-      console.log(
-        `Fallback ${label}: updated=${state.updated}, unresolved=${unresolvedSkus.length}, concurrency=${workerCount}, timeout_ms=${timeoutMs}, reasons=${JSON.stringify(failureReasons)}`,
-      );
-
-      return { updated: state.updated, unresolvedSkus };
-    };
-
-    // Only run fallback for a small number of products or if explicitly requested
-    // This prevents "CPU Time exceeded" for large catalogs
-    const maxFallbackCandidates = fetchAll ? 100 : 500;
-    
-    if (!skipStockFallback && fallbackCandidates.length > 0 && fallbackCandidates.length <= maxFallbackCandidates) {
-      const firstPass = await runFallbackPass(fallbackCandidates, 24, 4500, "pass_1");
-      fallbackUpdated += firstPass.updated;
-
-      const unresolvedSkuSet = new Set(firstPass.unresolvedSkus);
-      const secondPassCandidates = fallbackCandidates.filter((p: any) => unresolvedSkuSet.has(p.sku));
-      const secondPass = await runFallbackPass(secondPassCandidates, 8, 9000, "pass_2");
-      fallbackUpdated += secondPass.updated;
-      fallbackSkipped = secondPass.unresolvedSkus.length;
-    } else if (!skipStockFallback && fallbackCandidates.length > maxFallbackCandidates) {
-      console.log(`Skipping stock fallback: too many candidates (${fallbackCandidates.length} > ${maxFallbackCandidates})`);
-      fallbackSkipped = fallbackCandidates.length;
     }
 
-    if (Date.now() - stockFallbackStartedAt > maxFallbackMs) {
-      console.log(`Fallback interrompido por limite de tempo após ${fallbackUpdated} atualizações`);
+    for (const p of allProducts) {
+      const r = resolved.get(p.sku);
+      stockMap[p.sku] = r?.qty ?? 0;
+      stockStatusMap[p.sku] = r?.isInStock ?? false;
+    }
+    const unresolvedCount = allProducts.length - resolved.size;
+
+    // Persistência: só SKUs com leitura confirmada, em lotes de 500 (nunca zera o que não foi lido).
+    if (isInteractiveSearch) {
+      console.log(`magento_inventory não gravado (busca pontual por "${searchTerm}").`);
+    } else {
+      const nowIso = new Date().toISOString();
+      const rows = allProducts.filter((p: any) => resolved.has(p.sku)).map((p: any) => {
+        const r = resolved.get(p.sku)!;
+        return { sku: p.sku, qty: r.qty, product_name: p.name, is_in_stock: r.isInStock, updated_at: nowIso };
+      });
+      const CHUNK = 500;
+      for (let i = 0; i < rows.length; i += CHUNK) {
+        const { error: invError } = await supabase.from("magento_inventory").upsert(rows.slice(i, i + CHUNK), { onConflict: "sku" });
+        if (invError) console.error(`Erro ao salvar estoque (lote ${i / CHUNK + 1}):`, invError.message);
+      }
+      console.log(`Inventory persisted: ${rows.length} SKUs lidos de ${allProducts.length} (não lidos preservados: ${unresolvedCount}).`);
     }
 
-    console.log(`Stock resolved: source_items=${sourceItemsApplied}, fallback_updated=${fallbackUpdated}, fallback_skipped=${fallbackSkipped}, fallback_candidates=${fallbackCandidates.length}, total=${allProducts.length}`);
+    console.log(`Stock resolved: produto=${[...resolved.values()].filter(v => v.source === "produto").length}, massa=${[...resolved.values()].filter(v => v.source === "massa").length}, sku=${skuResolved}, nao_lidos=${unresolvedCount}, falhas=${JSON.stringify(failureReasons)}, total=${allProducts.length}`);
 
     // 3. Analyze products
     const analyzed = allProducts.map((p: any) => {

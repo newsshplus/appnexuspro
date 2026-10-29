@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { saleValue } from "@/lib/salesRules";
+import { saleValue, statusClass } from "@/lib/salesRules";
 import { cn } from "@/lib/utils";
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
@@ -297,7 +297,7 @@ const MetasPage = () => {
       const date = d.data_pedido?.substring(0, 10);
       if (!date || date < start || date > end) return false;
       if (d.categoria === "Interna") return false;
-      return d.status === "Faturada" || d.status === "Cancelada" || d.status.includes("Devol");
+      return statusClass(d) === "faturada" || statusClass(d) === "cancelada" || statusClass(d) === "devolvida";
     });
     const map: Record<string, { total: number; cancellations: number }> = {};
     goals.forEach(g => {
@@ -305,8 +305,8 @@ const MetasPage = () => {
       const vendSales = monthSales.filter(s => s.vendedora === g.vendedor);
       const canalSales = g.canal ? vendSales.filter(s => s.categoria === g.canal) : vendSales;
       
-      const pos = canalSales.filter(s => s.status === "Faturada").reduce((s, d) => s + saleValue(d), 0);
-      const neg = canalSales.filter(s => s.status === "Cancelada" || s.status.includes("Devol")).reduce((s, d) => s + saleValue(d), 0);
+      const pos = canalSales.filter(s => statusClass(s) === "faturada").reduce((s, d) => s + saleValue(d), 0);
+      const neg = canalSales.filter(s => statusClass(s) === "cancelada" || statusClass(s) === "devolvida").reduce((s, d) => s + saleValue(d), 0);
       
       map[key] = { total: pos - neg, cancellations: neg };
     });
@@ -321,7 +321,7 @@ const MetasPage = () => {
     allSalesData.forEach(d => {
       const date = d.data_pedido?.substring(0, 10);
       if (!date || date < start || date > end) return;
-      if (d.status !== "Faturada") return;
+      if (statusClass(d) !== "faturada") return;
       if (d.categoria === "Interna") return;
       if (!d.vendedora) return;
       const val = saleValue(d);
@@ -353,7 +353,7 @@ const MetasPage = () => {
       const date = d.data_pedido?.substring(0, 10);
       if (!date || date < wStart || date > wEnd) return false;
       if (d.categoria === "Interna") return false;
-      return d.status === "Faturada" || d.status === "Cancelada" || d.status.includes("Devol");
+      return statusClass(d) === "faturada" || statusClass(d) === "cancelada" || statusClass(d) === "devolvida";
     });
     const map: Record<string, number> = {};
     goals.forEach(g => {
@@ -361,8 +361,8 @@ const MetasPage = () => {
       const vendSales = weekSales.filter(s => s.vendedora === g.vendedor);
       const canalSales = g.canal ? vendSales.filter(s => s.categoria === g.canal) : vendSales;
       
-      const pos = canalSales.filter(s => s.status === "Faturada").reduce((s, d) => s + saleValue(d), 0);
-      const neg = canalSales.filter(s => s.status === "Cancelada" || s.status.includes("Devol")).reduce((s, d) => s + saleValue(d), 0);
+      const pos = canalSales.filter(s => statusClass(s) === "faturada").reduce((s, d) => s + saleValue(d), 0);
+      const neg = canalSales.filter(s => statusClass(s) === "cancelada" || statusClass(s) === "devolvida").reduce((s, d) => s + saleValue(d), 0);
       
       map[key] = pos - neg;
     });
@@ -691,7 +691,7 @@ const MetasPage = () => {
       const date = d.data_pedido?.substring(0, 10);
       if (!date || date < rankingDateFromStr || date > rankingDateToStr) return false;
       if (d.categoria === "Interna") return false;
-      return d.status === "Faturada";
+      return statusClass(d) === "faturada";
     });
     return result;
   }, [allSalesData, rankingDateFromStr, rankingDateToStr]);
@@ -741,7 +741,7 @@ const MetasPage = () => {
           : vendedorSales;
 
         const faturado = canalSales
-          .filter((sale) => sale.status === "Faturada")
+          .filter((sale) => statusClass(sale) === "faturada")
           .reduce((sum, sale) => sum + (sale.valor_sem_frete || 0), 0);
         const realizado = faturado;
 
@@ -757,7 +757,7 @@ const MetasPage = () => {
         const weekSales = canalSales.filter((sale) => {
           const date = sale.data_pedido?.substring(0, 10);
           if (!date) return false;
-          return date >= currentWeekStartStr && date <= currentWeekEndStr && sale.status === "Faturada";
+          return date >= currentWeekStartStr && date <= currentWeekEndStr && statusClass(sale) === "faturada";
         });
         const weekReal = weekSales.reduce((sum, sale) => sum + (sale.valor_sem_frete || 0), 0);
         const weekMeta = goal.meta_semanal || 0;

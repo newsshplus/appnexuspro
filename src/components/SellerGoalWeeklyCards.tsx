@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { saleValue } from "@/lib/salesRules";
+import { saleValue, isCountableSale } from "@/lib/salesRules";
 import { AnimatedCard } from "./AnimatedComponents";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
@@ -110,7 +110,7 @@ export default function SellerGoalWeeklyCards({
         return d.vendedora === goal.vendedor;
       });
 
-      const faturadas = allVendedorSales.filter(d => d.status === "Faturada");
+      const faturadas = allVendedorSales.filter(d => isCountableSale(d));
       const devolvidas = allVendedorSales.filter(d =>
         ["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status)
       );

@@ -83,7 +83,7 @@ export default function BusinessHealthCard() {
               .select("vendedora, valor_sem_frete, status, data_pedido, categoria")
               .gte("data_pedido", mStart)
               .lte("data_pedido", mEnd)
-              .eq("status", "Faturada")
+              .eq("is_faturavel", true)
           ),
           supabase.from("seller_goals").select("vendedor, meta_valor").eq("mes", month).eq("ano", year),
         ]);

@@ -48,7 +48,7 @@ export default function BriefingTab() {
           .gt("unread_count", 0).eq("status", "open").order("last_message_at", { ascending: true }).limit(200).then((r: any) => r.data || []),
         fetchAll((a, b) => (supabase as any).from("sales_orders")
           .select("cliente, nome_cliente, customer_email, customer_phone, data_pedido, valor_sem_frete, valor_total, vendedora, categoria")
-          .eq("status", "Faturada").gte("data_pedido", since365).range(a, b), 20000).catch(() => []),
+          .eq("is_faturavel", true).gte("data_pedido", since365).range(a, b), 20000).catch(() => []),
       ]);
 
       // 1) Carrinhos quentes

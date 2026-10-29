@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { saleValue, isCountableSale, isReturnSale } from "@/lib/salesRules";
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
 import { format, startOfMonth, endOfMonth, startOfWeek, addDays, getDate, getDaysInMonth } from "date-fns";
@@ -95,7 +96,7 @@ function dedupByKey<T extends { numero_pedido?: any; status?: any; valor_sem_fre
   const seen = new Map<string, T>();
   for (const d of arr) {
     const nf = String(d.numero_pedido ?? "").trim();
-    const val = d.valor_sem_frete || d.valor_total || 0;
+    const val = saleValue(d);
     const key = nf && !nf.startsWith("SHEET-")
       ? `${d.status}|${nf}`
       : `${d.status}|${d.cliente ?? ""}|${val}|${d.data_pedido?.substring(0, 10) ?? ""}`;
@@ -125,7 +126,7 @@ function computeEarnedWeekBonus(
     for (const week of weeks) {
       const weekReal = canalSales
         .filter(s => { const d = s.data_pedido?.substring(0, 10); return !!d && d >= week.start && d <= week.end; })
-        .reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
+        .reduce((a, b) => a + saleValue(b), 0);
       if (weekReal >= goal.meta_semanal) total += goal.bonus_semanal;
     }
   });
@@ -264,11 +265,11 @@ const RelatorioPagamentoPage = () => {
       const vendedorComms = commissions.filter(c => c.vendedor === vendedor);
 
       // Sales by status
-      const faturadas = vendedorSales.filter(d => d.status === "Faturada");
-      const devolvidas = dedupByKey(vendedorSales.filter(d => ["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status)));
+      const faturadas = vendedorSales.filter(d => isCountableSale(d));
+      const devolvidas = dedupByKey(vendedorSales.filter(d => isReturnSale(d)));
 
-      const totalFaturado = faturadas.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
-      const totalDevolvido = devolvidas.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
+      const totalFaturado = faturadas.reduce((a, b) => a + saleValue(b), 0);
+      const totalDevolvido = devolvidas.reduce((a, b) => a + saleValue(b), 0);
       const totalLiquido = totalFaturado - totalDevolvido;
       
       const totalMeta = vendedorGoals.reduce((a, b) => a + (b.meta_valor || 0), 0);
@@ -284,8 +285,8 @@ const RelatorioPagamentoPage = () => {
       vendedorComms.forEach(c => {
         const canalSales = faturadas.filter(s => s.canal === c.canal || s.categoria === c.canal);
         const canalDev = devolvidas.filter(s => s.canal === c.canal || s.categoria === c.canal);
-        const canalLiq = canalSales.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0) -
-                         canalDev.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
+        const canalLiq = canalSales.reduce((a, b) => a + saleValue(b), 0) -
+                         canalDev.reduce((a, b) => a + saleValue(b), 0);
 
         // Percentual de atingimento específico deste canal
         const canalGoal = vendedorGoals.find(g => g.canal === c.canal);
@@ -355,11 +356,11 @@ const RelatorioPagamentoPage = () => {
         const vendedorSales = mData.filter(d => d.vendedora === vendedor);
         const vendedorComms = commissions.filter(c => c.vendedor === vendedor);
 
-        const faturadas = vendedorSales.filter(d => d.status === "Faturada");
-        const devolvidas = dedupByKey(vendedorSales.filter(d => ["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status)));
+        const faturadas = vendedorSales.filter(d => isCountableSale(d));
+        const devolvidas = dedupByKey(vendedorSales.filter(d => isReturnSale(d)));
 
-        const totalFaturado = faturadas.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
-        const totalDevolvido = devolvidas.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
+        const totalFaturado = faturadas.reduce((a, b) => a + saleValue(b), 0);
+        const totalDevolvido = devolvidas.reduce((a, b) => a + saleValue(b), 0);
         const totalLiquido = totalFaturado - totalDevolvido;
         const tMeta = vendedorGoals.reduce((a, b) => a + (b.meta_valor || 0), 0);
         const pctAtingido = tMeta > 0 ? (totalLiquido / tMeta) * 100 : 0;
@@ -368,8 +369,8 @@ const RelatorioPagamentoPage = () => {
         vendedorComms.forEach(c => {
           const canalSales = faturadas.filter(s => s.canal === c.canal || s.categoria === c.canal);
           const canalDev = devolvidas.filter(s => s.canal === c.canal || s.categoria === c.canal);
-          const canalLiq = canalSales.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0) -
-                          canalDev.reduce((a, b) => a + (b.valor_sem_frete || b.valor_total || 0), 0);
+          const canalLiq = canalSales.reduce((a, b) => a + saleValue(b), 0) -
+                          canalDev.reduce((a, b) => a + saleValue(b), 0);
 
           const canalGoal = vendedorGoals.find(g => g.canal === c.canal);
           const canalMeta = canalGoal?.meta_valor || 0;
