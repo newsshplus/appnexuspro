@@ -42,28 +42,32 @@ serve(withAuth("public", async (req) => {
     }
 
     const body = await req.json();
-    const event = body.event || body.type;
+    // Normaliza o nome do evento (MESSAGES_UPSERT / messages.upsert) e aceita o segredo também por cabeçalho.
+    const event = String(body.event || body.type || "").toLowerCase().replace(/_/g, ".");
 
-    // Evento de atualização de status da conexão
+    // Evento de atualização de status da conexão / QR Code
     if (event === "connection.update" || event === "qrcode.updated") {
-      if (event === "connection.update" && body.data?.state === "open") {
-        await supabase
-          .from("whatsapp_inboxes")
-          .update({ status: "connected", qr_code: null, phone_number: body.data?.user?.id?.split("@")[0] })
-          .eq("id", inboxId);
-      } else if (event === "qrcode.updated" && body.data?.qrcode) {
-        await supabase
-          .from("whatsapp_inboxes")
-          .update({ status: "connecting", qr_code: body.data.qrcode })
-          .eq("id", inboxId);
+      const d = body.data || {};
+      if (event === "connection.update") {
+        const state = d.state || d.connection;
+        if (state === "open") {
+          const jid = d.wuid || d.user?.id || d.me?.id || "";
+          await supabase.from("whatsapp_inboxes")
+            .update({ status: "connected", qr_code: null, ...(jid ? { phone_number: String(jid).split(/[@:]/)[0] } : {}) }).eq("id", inboxId);
+        } else if (state === "close") {
+          await supabase.from("whatsapp_inboxes").update({ status: "disconnected" }).eq("id", inboxId);
+        } else if (state === "connecting") {
+          await supabase.from("whatsapp_inboxes").update({ status: "connecting" }).eq("id", inboxId);
+        }
+      } else {
+        const qr = typeof d.qrcode === "string" ? d.qrcode : (d.qrcode?.base64 || d.base64 || null);
+        if (qr) await supabase.from("whatsapp_inboxes").update({ status: "connecting", qr_code: qr }).eq("id", inboxId);
       }
-      return new Response(JSON.stringify({ ok: true }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
     // Atualização de status de mensagens enviadas (entregue / lida).
-    if (event === "messages.update" || event === "MESSAGES_UPDATE") {
+    if (event === "messages.update") {
       const updates = Array.isArray(body.data) ? body.data : [body.data];
       const rank: Record<string, number> = { failed: 0, sent: 1, delivered: 2, read: 3 };
       for (const u of updates) {
@@ -82,7 +86,7 @@ serve(withAuth("public", async (req) => {
     }
 
     // Evento de mensagem (recebida ou enviada pelo celular do dono da caixa)
-    if (event === "messages.upsert" || event === "MESSAGES_UPSERT") {
+    if (event === "messages.upsert") {
       const messages = body.data?.messages || (Array.isArray(body.data) ? body.data : [body.data]);
 
       for (const msg of messages) {

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { fetchFaturamentoDiaVendedor } from "@/lib/faturamentoApi";
 import { saleValue } from "@/lib/salesRules";
 import { Target, TrendingUp, CalendarDays, Gauge } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -39,9 +40,7 @@ export default function ForecastTab() {
         const end = `${year}-${String(month).padStart(2, "0")}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`;
         const [goals, sales] = await Promise.all([
           (supabase as any).from("seller_goals").select("vendedor, meta_valor").eq("mes", month).eq("ano", year).then((r: any) => { if (r.error) throw r.error; return r.data || []; }),
-          fetchAll((from, to) => (supabase as any).from("sales_orders")
-            .select("vendedora, data_pedido, categoria, valor_sem_frete, valor_total")
-            .eq("is_faturavel", true).gte("data_pedido", start).lte("data_pedido", end).range(from, to)),
+          fetchFaturamentoDiaVendedor(start, end),
         ]);
         const map = new Map<string, Row>();
         const ensure = (name: string) => {
@@ -50,10 +49,7 @@ export default function ForecastTab() {
           return map.get(k)!;
         };
         goals.forEach((g: any) => { ensure(g.vendedor).goal += Number(g.meta_valor || 0); });
-        sales.forEach((s: any) => {
-          if (s.categoria === "Interna" || !String(s.vendedora || "").trim()) return;
-          ensure(s.vendedora).sales.push({ date: String(s.data_pedido).slice(0, 10), value: saleValue(s) });
-        });
+        sales.forEach((s) => { ensure(s.vendedor).sales.push({ date: s.dia, value: s.faturado }); });
         if (alive) setRows([...map.values()]);
       } catch (e: any) { toast.error("Erro ao carregar previsão: " + (e?.message || e)); }
       finally { if (alive) setLoading(false); }

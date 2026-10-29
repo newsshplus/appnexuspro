@@ -20,3 +20,34 @@ export const fetchFaturamentoResumo = async (from: string, to: string, vendedor?
 export const fetchFaturamentoVendedorCanal = (ano: number, mes: number) => rpc<FaturamentoVendedorCanal>("fn_faturamento_vendedor_canal", { p_ano: ano, p_mes: mes });
 export const fetchFaturamentoSemanal = (ano: number, mes: number) => rpc<FaturamentoSemanal>("fn_faturamento_semanal", { p_ano: ano, p_mes: mes });
 export const fetchRelatorioPagamento = (ano: number, mes: number) => rpc<RelatorioPagamentoLinha>("fn_relatorio_pagamento", { p_ano: ano, p_mes: mes });
+
+// ---- Relatórios pesados: agregação e paginação no PostgreSQL (20261103_relatorios_server_side.sql) ----
+const num = (v: any) => (v == null ? 0 : Number(v));
+const call = async (fn: string, args: Record<string, unknown>) => {
+  const { data, error } = await (supabase as any).rpc(fn, args);
+  if (error) throw error;
+  return data;
+};
+
+export const fetchFaturamentoDiaVendedor = async (from: string, to: string): Promise<{ vendedor: string; dia: string; faturado: number }[]> =>
+  ((await call("fn_faturamento_dia_vendedor", { p_from: from, p_to: to })) || []).map((r: any) => ({ ...r, faturado: num(r.faturado) }));
+
+export const fetchDemandaSku = async (from: string): Promise<{ sku: string; quantidade: number; pedidos: number }[]> =>
+  ((await call("fn_demanda_sku", { p_from: from })) || []).map((r: any) => ({ sku: r.sku, quantidade: num(r.quantidade), pedidos: num(r.pedidos) }));
+
+export interface ClienteRecompra { chave: string; nome: string; telefone: string | null; vendedor: string; dias: string[]; total: number }
+export const fetchClientesRecompra = async (from: string): Promise<ClienteRecompra[]> =>
+  ((await call("fn_clientes_recompra", { p_from: from })) || []).map((r: any) => ({ ...r, total: num(r.total) }));
+
+export interface VendasPaginadoParams { from: string; to: string; vendedor?: string | null; statusClass?: string | null; busca?: string; ordem?: "data_desc" | "valor_desc"; page?: number; pageSize?: number }
+export async function fetchVendasPaginado(p: VendasPaginadoParams) {
+  const pageSize = p.pageSize ?? 50, page = p.page ?? 0;
+  const rows: any[] = (await call("fn_vendas_paginado", {
+    p_from: p.from, p_to: p.to, p_vendedor: p.vendedor ?? null, p_status_class: p.statusClass ?? null,
+    p_busca: p.busca ?? null, p_ordem: p.ordem ?? "data_desc", p_limit: pageSize, p_offset: page * pageSize,
+  })) || [];
+  return { total: rows.length ? Number(rows[0].total) : 0, rows, page, pageSize };
+}
+
+export const fetchPainelVendas = (from: string, to: string, vendedor?: string | null) =>
+  call("fn_painel_vendas", { p_from: from, p_to: to, p_vendedor: vendedor ?? null });

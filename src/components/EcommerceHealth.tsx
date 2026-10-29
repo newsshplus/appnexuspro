@@ -239,7 +239,7 @@ const EcommerceHealth = ({ initialMonth, initialYear }: { initialMonth?: number;
     setLinkProgress({ done: 0, total: urls.length });
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      const batchSize = 50;
+      const batchSize = 30;
       const newStatus: Record<string, { status: number; ok: boolean }> = { ...linkStatus };
 
       for (let i = 0; i < urls.length; i += batchSize) {
@@ -248,7 +248,7 @@ const EcommerceHealth = ({ initialMonth, initialYear }: { initialMonth?: number;
           body: { urls: batch },
           headers: { Authorization: `Bearer ${session?.access_token}` },
         });
-        if (resp.error) throw new Error(resp.error.message);
+        if (resp.error) throw new Error(await edgeErrorMessage(resp.error));
         const results = resp.data?.results || [];
         results.forEach((r: { url: string; status: number; ok: boolean }) => {
           newStatus[r.url] = { status: r.status, ok: r.ok };

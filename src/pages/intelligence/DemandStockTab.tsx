@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { fetchDemandaSku } from "@/lib/faturamentoApi";
 import { AlertTriangle, PackageX, ShoppingCart, Timer } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -36,7 +37,7 @@ export default function DemandStockTab() {
         const [carts, proposals, sales, inv, prods] = await Promise.all([
           fetchAll((a, b) => (supabase as any).from("abandoned_carts").select("items, recovered_at").gte("updated_at", since).is("recovered_at", null).range(a, b), 5000),
           (supabase as any).from("pdv_orders").select("items, status").gte("created_at", since).neq("status", "paid").neq("status", "canceled").limit(2000).then((r: any) => r.data || []),
-          fetchAll((a, b) => (supabase as any).from("sales_orders").select("sku, quantidade").eq("is_faturavel", true).gte("data_pedido", sinceDay).range(a, b), 20000),
+          fetchDemandaSku(sinceDay),
           fetchAll((a, b) => (supabase as any).from("magento_inventory").select("sku, qty, product_name, is_in_stock").range(a, b), 20000).catch(() => []),
           fetchAll((a, b) => (supabase as any).from("products").select("sku, name, stock_qty, stock_available").range(a, b), 20000).catch(() => []),
         ]);
@@ -56,7 +57,7 @@ export default function DemandStockTab() {
           if (!i?.sku) return; const r = get(i.sku, i.name);
           r.proposalQty += num(i.quantity) || 1; r.cartValue += num(i.unit_price) * (num(i.quantity) || 1); r.proposals++;
         }));
-        sales.forEach((s: any) => { if (s.sku) get(s.sku).sold30 += num(s.quantidade); });
+        sales.forEach((s) => { if (s.sku) get(s.sku).sold30 += s.quantidade; });
 
         // Estoque: prioriza magento_inventory; products.stock_qty é reserva.
         const stockBySku = new Map<string, number>();

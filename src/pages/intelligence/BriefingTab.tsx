@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { fetchClientesRecompra } from "@/lib/faturamentoApi";
 import { BellRing, Clock, Flame, MessageSquareWarning, Repeat, FileClock, RefreshCw, MessageCircle } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -46,9 +47,7 @@ export default function BriefingTab() {
           .in("status", ["awaiting_payment", "sent"]).gte("created_at", since7d).limit(500), "seller_id").then((r: any) => r.data || []),
         (supabase as any).from("whatsapp_conversations").select("id, contact_name, contact_phone, unread_count, last_message_at, last_message_preview, status")
           .gt("unread_count", 0).eq("status", "open").order("last_message_at", { ascending: true }).limit(200).then((r: any) => r.data || []),
-        fetchAll((a, b) => (supabase as any).from("sales_orders")
-          .select("cliente, nome_cliente, customer_email, customer_phone, data_pedido, valor_sem_frete, valor_total, vendedora, categoria")
-          .eq("is_faturavel", true).gte("data_pedido", since365).range(a, b), 20000).catch(() => []),
+        fetchClientesRecompra(since365).catch(() => []),
       ]);
 
       // 1) Carrinhos quentes
@@ -87,15 +86,7 @@ export default function BriefingTab() {
 
       // 4) Hora de recomprar: passou do ciclo médio do cliente (mín. 2 compras)
       const byCustomer = new Map<string, { name: string; phone: string | null; dates: string[]; total: number; seller: string }>();
-      sales.forEach((s: any) => {
-        if (s.categoria === "Interna") return;
-        const key = (s.customer_email || s.nome_cliente || s.cliente || "").toString().trim().toLowerCase();
-        if (!key) return;
-        const cur = byCustomer.get(key) || { name: s.nome_cliente || s.cliente, phone: s.customer_phone, dates: [], total: 0, seller: s.vendedora };
-        cur.dates.push(String(s.data_pedido).slice(0, 10)); cur.total += Number(s.valor_sem_frete || s.valor_total || 0);
-        if (s.customer_phone) cur.phone = s.customer_phone;
-        byCustomer.set(key, cur);
-      });
+      sales.forEach((c) => byCustomer.set(c.chave, { name: c.nome, phone: c.telefone, dates: c.dias, total: c.total, seller: c.vendedor }));
       const repurchase: Action[] = [...byCustomer.values()]
         .filter((c) => scope.isAdmin || !scope.sellerName || normalizeName(c.seller) === normalizeName(scope.sellerName))
         .map((c) => {

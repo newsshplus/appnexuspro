@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { edgeErrorMessage } from "@/lib/edgeError";
 import { saleValue, statusClass } from "@/lib/salesRules";
 import { useCachedData } from "@/hooks/useCachedData";
 import { format, startOfMonth, endOfMonth, getDaysInMonth, getDate, startOfWeek, addDays, parseISO } from "date-fns";
@@ -380,13 +381,22 @@ const WarRoomPage = () => {
     
     startSync(`Sincronizando pedidos Magento (${start} até ${end})`);
     try {
-      const { data, error } = await supabase.functions.invoke("magento-sync-orders", {
-        body: { startDate: start, endDate: end }
-      });
-      if (error) throw error;
-      toast({ 
-        title: "Sincronização Magento concluída", 
-        description: `${data.count} pedidos atualizados para o período selecionado.` 
+      // A função processa um lote por chamada; continua enquanto houver mais páginas (com trava de segurança).
+      let page = 1, total = 0, guard = 0;
+      while (guard++ < 60) {
+        const { data, error } = await supabase.functions.invoke("magento-sync-orders", {
+          body: { startDate: start, endDate: end, currentPage: page }
+        });
+        if (error) throw new Error(await edgeErrorMessage(error));
+        if (data?.skipped) throw new Error(data.message || "Integração Magento não configurada.");
+        total += Number(data?.count || 0);
+        if (typeof updateProgress === "function") updateProgress(Math.min(90, guard * 10));
+        if (!data?.hasMore || !data?.nextPage) break;
+        page = data.nextPage;
+      }
+      toast({
+        title: "Sincronização Magento concluída",
+        description: `${total} pedidos atualizados para o período selecionado.`
       });
       await loadData(true);
     } catch (err: any) {

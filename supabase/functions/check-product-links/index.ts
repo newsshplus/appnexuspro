@@ -31,9 +31,22 @@ Deno.serve(withAuth("user", async (req) => {
     }
 
     // Limit batch size to avoid timeouts
-    const limited = urls.slice(0, 50);
+    const limited = urls.slice(0, 30);
+
+    // Só http(s) público: bloqueia localhost, redes privadas e metadados de nuvem (SSRF).
+    const isPublicHttp = (raw: string) => {
+      try {
+        const u = new URL(raw);
+        if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+        const h = u.hostname.toLowerCase();
+        if (h === "localhost" || h.endsWith(".local") || h.endsWith(".internal") || h === "metadata.google.internal") return false;
+        if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h) || h === "::1" || h.startsWith("[")) return false;
+        return true;
+      } catch { return false; }
+    };
 
     const checkOne = async (url: string) => {
+      if (typeof url !== "string" || !isPublicHttp(url)) return { url, status: 0, ok: false, error: "url_invalida" };
       try {
         const ctrl = new AbortController();
         const timeout = setTimeout(() => ctrl.abort(), 8000);
@@ -48,6 +61,7 @@ Deno.serve(withAuth("user", async (req) => {
           },
         });
         clearTimeout(timeout);
+        try { await resp.body?.cancel(); } catch { /* corpo não é necessário */ }
         return { url, status: resp.status, ok: resp.ok };
       } catch (e: any) {
         return { url, status: 0, ok: false, error: e?.message || "fetch_error" };

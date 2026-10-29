@@ -1,0 +1,89 @@
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
+// Reconfigura o webhook da Evolution API de uma caixa de WhatsApp apontando para a Edge Function receptora.
+// Só administradores. Body: { inbox_id, action?: "configure" | "status" }  (padrão: configure)
+//   configure -> POST /webhook/set/{instance} (formato v2; cai para o formato v1 se a API recusar) e confere com /webhook/find
+//   status    -> GET  /instance/connectionState/{instance} e atualiza o status da caixa
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+
+const EVENTS = ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "CONNECTION_UPDATE", "QRCODE_UPDATED"];
+
+// URL pública que a Evolution (em outro servidor) consegue alcançar. PUBLIC_FUNCTIONS_URL tem prioridade.
+function webhookBase(): string {
+  const explicit = Deno.env.get("PUBLIC_FUNCTIONS_URL") || Deno.env.get("SUPABASE_PUBLIC_URL") || Deno.env.get("API_EXTERNAL_URL");
+  const base = (explicit || Deno.env.get("SUPABASE_URL") || "").replace(/\/+$/, "");
+  return /\/functions\/v1$/.test(base) ? base : `${base}/functions/v1`;
+}
+
+async function evo(method: string, url: string, key: string, body?: unknown) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const r = await fetch(url, { method, headers: { "Content-Type": "application/json", apikey: key }, body: body ? JSON.stringify(body) : undefined, signal: ctrl.signal });
+    const text = await r.text();
+    let data: any = null; try { data = JSON.parse(text); } catch { data = text; }
+    return { ok: r.ok, status: r.status, data };
+  } catch (e: any) {
+    return { ok: false, status: 0, data: e?.name === "AbortError" ? "tempo esgotado" : (e?.message || "falha de rede") };
+  } finally { clearTimeout(t); }
+}
+
+serve(withAuth("admin", async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  try {
+    const { inbox_id, action = "configure" } = await req.json().catch(() => ({}));
+    if (!inbox_id) return json({ error: "inbox_id é obrigatório" }, 400);
+
+    const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const { data: inbox } = await sb.from("whatsapp_inboxes").select("*").eq("id", inbox_id).maybeSingle();
+    if (!inbox) return json({ error: "Caixa não encontrada" }, 404);
+
+    const secrets = await getInboxSecrets(sb, inbox);
+    if (!secrets.evolutionApiKey) return json({ error: "Caixa sem chave da Evolution API." }, 400);
+    if (!secrets.webhookSecret) return json({ error: "Caixa sem segredo de webhook. Recrie a caixa." }, 400);
+
+    const base = String(inbox.evolution_api_url).replace(/\/+$/, "");
+    const inst = encodeURIComponent(inbox.instance_name);
+
+    if (action === "status") {
+      const r = await evo("GET", `${base}/instance/connectionState/${inst}`, secrets.evolutionApiKey);
+      const state = r.data?.instance?.state || r.data?.state || null;
+      if (r.ok && state) await sb.from("whatsapp_inboxes").update({ status: state === "open" ? "connected" : state === "connecting" ? "connecting" : "disconnected" }).eq("id", inbox_id);
+      return json({ ok: r.ok, state, http: r.status, detail: r.ok ? undefined : r.data });
+    }
+
+    const url = `${webhookBase()}/whatsapp-webhook?inbox=${inbox_id}&secret=${encodeURIComponent(secrets.webhookSecret)}`;
+    // Formato v2 (webhook aninhado) e, se recusar, v1 (campos na raiz).
+    let r = await evo("POST", `${base}/webhook/set/${inst}`, secrets.evolutionApiKey, {
+      webhook: { enabled: true, url, webhookByEvents: false, webhookBase64: false, events: EVENTS },
+    });
+    let formato = "v2";
+    if (!r.ok && (r.status === 400 || r.status === 422)) {
+      r = await evo("POST", `${base}/webhook/set/${inst}`, secrets.evolutionApiKey, { enabled: true, url, webhook_by_events: false, webhook_base64: false, events: EVENTS });
+      formato = "v1";
+    }
+    if (!r.ok) return json({ ok: false, error: `A Evolution API recusou a configuração (HTTP ${r.status}).`, detail: r.data }, 502);
+
+    // Confere o que ficou gravado (sem devolver o segredo).
+    const check = await evo("GET", `${base}/webhook/find/${inst}`, secrets.evolutionApiKey);
+    const cfg = check.data?.webhook || check.data || {};
+    const savedUrl: string = cfg.url || "";
+    const verified = check.ok && savedUrl.includes(`/whatsapp-webhook?inbox=${inbox_id}`) && (cfg.enabled !== false);
+    return json({
+      ok: true, formato, verified,
+      url: url.replace(secrets.webhookSecret, "***"),
+      events: cfg.events || EVENTS,
+      aviso: verified ? undefined : "A Evolution aceitou, mas não confirmou a URL ao consultar. Verifique no painel da Evolution.",
+    });
+  } catch (e) {
+    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+  }
+}));

@@ -61,7 +61,7 @@ serve(withAuth("user", async (req) => {
     // 2. Auth with Magento
     let token = "";
     if (cfg.magento_access_token) {
-      token = cfg.magento_access_token;
+      token = String(cfg.magento_access_token).trim().replace(/^"+|"+$/g, "");
       console.log("Using stored Magento integration token.");
     } else {
       console.log("Fetching new Magento admin token...");
@@ -76,67 +76,47 @@ serve(withAuth("user", async (req) => {
         throw new Error(`Erro na autenticação Magento (${tokenResp.status}): ${errorText}`);
       }
       
-      token = await tokenResp.json();
+      token = String(await tokenResp.json()).trim();
     }
     
     if (typeof token !== 'string') throw new Error("Token do Magento inválido recebido.");
 
     const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
     const today = new Date().toISOString().split('T')[0];
+    // Orçamento de tempo: a função devolve o que conseguiu e indica a próxima página (o painel continua sozinho).
+    const DEADLINE = Date.now() + 100000;
+    const firstRun = !payload.currentPage || Number(payload.currentPage) <= 1;
+    const fetchT = (url: string, ms = 30000) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return fetch(url, { headers, signal: c.signal }).finally(() => clearTimeout(t)); };
 
-    // --- SYNC SEARCH TERMS ---
-    try {
-      const searchTermsResp = await fetch(`${cfg.magento_url}/V1/searchTerms?searchCriteria[pageSize]=100&searchCriteria[sortOrders][0][field]=popularity&searchCriteria[sortOrders][0][direction]=DESC`, { headers });
-      if (searchTermsResp.ok) {
-        const searchTermsData = await searchTermsResp.json();
-        if (searchTermsData.items) {
-          for (const item of searchTermsData.items) {
-            await supabase.from("magento_search_terms").upsert({
-              term: item.query_text,
-              results_count: item.num_results,
-              uses_count: item.popularity,
-              report_date: today,
-              updated_at: new Date().toISOString()
-            }, { onConflict: 'term, report_date' });
-          }
-        }
-      } else {
-        console.error(`Falha ao buscar termos de busca: ${searchTermsResp.status}`);
-      }
-    } catch (e) {
-      console.error("Erro sincronizando termos de busca:", e);
-    }
+    // --- TERMOS DE BUSCA E CARRINHOS (só na primeira execução; em lote, falha aqui não derruba os pedidos) ---
+    if (firstRun) {
+      try {
+        const r = await fetchT(`${cfg.magento_url}/V1/searchTerms?searchCriteria[pageSize]=100&searchCriteria[sortOrders][0][field]=popularity&searchCriteria[sortOrders][0][direction]=DESC`, 15000);
+        if (r.ok) {
+          const d = await r.json();
+          const rows = (d.items || []).map((i: any) => ({ term: i.query_text, results_count: i.num_results, uses_count: i.popularity, report_date: today, updated_at: new Date().toISOString() }));
+          if (rows.length) await supabase.from("magento_search_terms").upsert(rows, { onConflict: 'term, report_date' });
+        } else console.error(`Falha ao buscar termos de busca: ${r.status}`);
+      } catch (e) { console.error("Erro sincronizando termos de busca:", e); }
 
-    // --- SYNC ABANDONED CARTS ---
-    try {
-      console.log("Syncing abandoned carts (quotes) from Magento...");
-      const cartsResp = await fetch(`${cfg.magento_url}/V1/carts/search?searchCriteria[filterGroups][0][filters][0][field]=is_active&searchCriteria[filterGroups][0][filters][0][value]=1&searchCriteria[pageSize]=200&searchCriteria[sortOrders][0][field]=updated_at&searchCriteria[sortOrders][0][direction]=DESC`, { headers });
-      if (cartsResp.ok) {
-
-        const cartsData = await cartsResp.json();
-        if (cartsData.items) {
-          for (const cart of cartsData.items) {
-            if (!cart.items || cart.items.length === 0) continue;
+      try {
+        const r = await fetchT(`${cfg.magento_url}/V1/carts/search?searchCriteria[filterGroups][0][filters][0][field]=is_active&searchCriteria[filterGroups][0][filters][0][value]=1&searchCriteria[pageSize]=200&searchCriteria[sortOrders][0][field]=updated_at&searchCriteria[sortOrders][0][direction]=DESC`, 20000);
+        if (r.ok) {
+          const d = await r.json();
+          const rows = (d.items || []).filter((c: any) => c.items && c.items.length).map((cart: any) => {
             let step = 'cart';
             if (cart.billing_address && cart.billing_address.city) step = 'shipping';
             if (cart.extension_attributes?.payment_methods || (cart.payment && cart.payment.method)) step = 'payment';
-            
-            await supabase.from("magento_abandoned_carts").upsert({
+            return {
               quote_id: String(cart.id),
               customer_name: cart.customer_firstname ? `${cart.customer_firstname} ${cart.customer_lastname}` : "Visitante",
-              customer_email: cart.customer_email || null,
-              items: cart.items,
-              total_value: cart.grand_total || 0,
-              checkout_step: step,
-              updated_at: cart.updated_at
-            }, { onConflict: 'quote_id' });
-          }
-        }
-      } else {
-        console.error(`Falha ao buscar carrinhos abandonados: ${cartsResp.status}`);
-      }
-    } catch (e) {
-      console.error("Erro sincronizando carrinhos abandonados:", e);
+              customer_email: cart.customer_email || null, items: cart.items, total_value: cart.grand_total || 0,
+              checkout_step: step, updated_at: cart.updated_at,
+            };
+          });
+          if (rows.length) await supabase.from("magento_abandoned_carts").upsert(rows, { onConflict: 'quote_id' });
+        } else console.error(`Falha ao buscar carrinhos abandonados: ${r.status}`);
+      } catch (e) { console.error("Erro sincronizando carrinhos abandonados:", e); }
     }
 
     // --- SYNC ORDERS (LIGHTWEIGHT) ---
@@ -157,16 +137,18 @@ serve(withAuth("user", async (req) => {
       ? Math.min(5, Math.max(1, Math.floor(requestedMaxPages)))
       : 5; // Batch processing to avoid 150s timeout
     let lastPageItemsCount = 0;
+    let timedOut = false;
 
 
 
     const startPage = currentPage;
     while (currentPage < startPage + MAX_PAGES_PER_RUN) {
 
-      const ordersResp = await fetch(`${cfg.magento_url}/V1/orders?${dateFilter}&searchCriteria[pageSize]=${pageSize}&searchCriteria[currentPage]=${currentPage}&searchCriteria[sortOrders][0][field]=created_at&searchCriteria[sortOrders][0][direction]=DESC`, { headers });
+      if (Date.now() > DEADLINE) { timedOut = true; break; }
+      const ordersResp = await fetchT(`${cfg.magento_url}/V1/orders?${dateFilter}&searchCriteria[pageSize]=${pageSize}&searchCriteria[currentPage]=${currentPage}&searchCriteria[sortOrders][0][field]=created_at&searchCriteria[sortOrders][0][direction]=DESC`, 40000);
       if (!ordersResp.ok) {
-        console.error(`Erro ao buscar pedidos (página ${currentPage}): ${ordersResp.status}`);
-        break;
+        const detail = (await ordersResp.text().catch(() => "")).slice(0, 200);
+        throw new Error(`Magento recusou a consulta de pedidos (HTTP ${ordersResp.status}). ${ordersResp.status === 401 ? "Token/usuário sem permissão — revise a credencial em Admin > E-commerce." : detail}`);
       }
       
       const ordersData = await ordersResp.json();
@@ -176,6 +158,7 @@ serve(withAuth("user", async (req) => {
 
 
       for (const order of items) {
+        if (Date.now() > DEADLINE) { timedOut = true; break; }
         try {
           const orderDate = order.created_at.split(' ')[0];
           
@@ -222,7 +205,7 @@ serve(withAuth("user", async (req) => {
             }));
             await supabase.from("magento_order_items").upsert(orderItems, { onConflict: 'magento_item_id' });
             
-            for (const item of orderItems) {
+            await Promise.all(orderItems.map(async (item: any) => {
               try {
                 const { data: agg } = await supabase.rpc('get_product_sales_agg', { p_sku: item.sku, p_date: orderDate });
                 const stats = Array.isArray(agg) ? agg[0] : agg;
@@ -242,7 +225,7 @@ serve(withAuth("user", async (req) => {
               } catch (e) {
                 console.warn(`Erro ao gerar relatório para produto ${item.sku}:`, e);
               }
-            }
+            }));
           }
 
           if (order.coupon_code) {
@@ -264,17 +247,19 @@ serve(withAuth("user", async (req) => {
           console.error(`Erro processando pedido ${order.increment_id}:`, orderError);
         }
       }
+      if (timedOut) break; // página incompleta: será refeita (upserts são idempotentes)
       totalSynced += items.length;
       if (items.length < pageSize) break;
       currentPage++;
     }
 
-    const hasMore = lastPageItemsCount === pageSize;
+    const hasMore = timedOut || lastPageItemsCount === pageSize;
     return new Response(JSON.stringify({ 
       success: true, 
       count: totalSynced, 
       nextPage: hasMore ? currentPage : null,
-      hasMore 
+      hasMore,
+      timedOut,
     }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
