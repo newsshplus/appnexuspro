@@ -53,6 +53,7 @@ const MENU_ITEMS = [
   { key: "/audit-tools", label: "Audit Tools" },
   { key: "/configuracoes", label: "Configurações" },
   { key: "can_upload", label: "📤 Upload/Importação" },
+  { key: "can_audit_orders", label: "🔎 Auditoria de pedidos (cancelamentos e pedidos do site)" },
 ];
 
 

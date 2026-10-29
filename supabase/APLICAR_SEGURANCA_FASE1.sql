@@ -33,6 +33,14 @@ RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
                   WHERE user_id = _uid AND menu_key = 'can_upload' AND allowed IS TRUE);
 $$;
 
+-- Auditoria de pedidos (cancelamentos, pedidos do site com vendedor): admin ou usuário com a permissão "can_audit_orders".
+CREATE OR REPLACE FUNCTION public.app_can_audit(_uid UUID)
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _uid AND role::text = 'admin')
+      OR EXISTS (SELECT 1 FROM public.user_menu_permissions WHERE user_id = _uid AND menu_key = 'can_audit_orders' AND allowed IS TRUE);
+$$;
+GRANT EXECUTE ON FUNCTION public.app_can_audit(UUID) TO authenticated, service_role;
+
 -- Configurações que são segredos: só admin lê/escreve (ver Parte C).
 CREATE OR REPLACE FUNCTION public.app_is_sensitive_setting(_key TEXT)
 RETURNS BOOLEAN LANGUAGE sql IMMUTABLE AS $$
@@ -283,7 +291,7 @@ BEGIN
     ('sales_orders',             'auth',            'upload'),
     ('sales',                    'auth',            'upload'),
     ('purchases',                'auth',            'upload'),
-    ('sales_validations',        'auth',            'upload'),
+    ('sales_validations',        'auth',            'audit'),
     ('fiscal_items',             'auth',            'upload'),
     ('google_feed_products',     'auth',            'upload'),
     ('import_cost_snapshots',    'auth',            'upload'),
@@ -340,6 +348,8 @@ BEGIN
       w_cond := 'public.app_is_admin(auth.uid())';
     ELSIF t.w = 'upload' THEN
       w_cond := 'public.app_can_upload(auth.uid())';
+    ELSIF t.w = 'audit' THEN
+      w_cond := 'public.app_can_audit(auth.uid())';
     ELSIF t.w = 'auth' THEN
       w_cond := 'true';
     ELSE  -- own:<coluna>
@@ -441,3 +451,4 @@ END $$;
 --    SELECT table_name, string_agg(privilege_type, ',') FROM information_schema.role_table_grants
 --     WHERE grantee = 'anon' AND table_schema = 'public' GROUP BY 1 ORDER BY 1;
 -- ============================================================================
+

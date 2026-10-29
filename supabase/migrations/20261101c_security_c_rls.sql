@@ -42,7 +42,7 @@ BEGIN
     ('sales_orders',             'auth',            'upload'),
     ('sales',                    'auth',            'upload'),
     ('purchases',                'auth',            'upload'),
-    ('sales_validations',        'auth',            'upload'),
+    ('sales_validations',        'auth',            'audit'),
     ('fiscal_items',             'auth',            'upload'),
     ('google_feed_products',     'auth',            'upload'),
     ('import_cost_snapshots',    'auth',            'upload'),
@@ -99,6 +99,8 @@ BEGIN
       w_cond := 'public.app_is_admin(auth.uid())';
     ELSIF t.w = 'upload' THEN
       w_cond := 'public.app_can_upload(auth.uid())';
+    ELSIF t.w = 'audit' THEN
+      w_cond := 'public.app_can_audit(auth.uid())';
     ELSIF t.w = 'auth' THEN
       w_cond := 'true';
     ELSE  -- own:<coluna>

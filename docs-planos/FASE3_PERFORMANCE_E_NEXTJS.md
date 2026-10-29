@@ -23,3 +23,9 @@ Esforço estimado: A+B ≈ 3 semanas; C ≈ 1 semana por página crítica; D ≈
 - `check-product-links`: só URLs http(s) públicas (anti-SSRF), 30 por lote, corpo descartado; painel mostra o erro real.
 - WhatsApp: nova função `whatsapp-configure-webhook` (admin) — `POST /webhook/set/{instância}` (v2, com reserva v1), eventos MESSAGES_UPSERT/UPDATE, CONNECTION_UPDATE, QRCODE_UPDATED, confere com `/webhook/find` e atualiza o status. Botão “Reconfigurar webhook” em Admin > Caixas de WhatsApp. Variável opcional `PUBLIC_FUNCTIONS_URL` define a URL que a Evolution alcança. O receptor aceita eventos em maiúsculas/minúsculas, QR em base64 (v2) e marca `disconnected` em `close`.
 Deploy: `scripts/deploy-functions.ps1 -Only magento-sync-orders,check-product-links,whatsapp-webhook,whatsapp-configure-webhook`.
+
+## 4. Auditoria de pedidos (fase 4)
+`supabase/APLICAR_FASE4.sql`: `app_can_audit`, `fn_auditoria_cancelamentos`, `fn_alertas_pedidos_site` e política que só deixa auditor validar pedido.
+Quem audita: admin ou usuário com a permissão "🔎 Auditoria de pedidos" (Admin > Usuários > permissões). Não-auditores não veem os alertas, o detalhe por vendedor nem o botão Validar (veem "Aguardando admin").
+War Room: clicar no vendedor em "Cancelamentos & Devoluções" abre NFs canceladas/devolvidas com itens e os pedidos do mesmo cliente feitos depois (até 60 dias), com alertas: recriado, vendedor diferente, site com vendedor.
+Relatórios: pedido de site/Magento com vendedor diferente de HF aparece com "Verificar" e entra em "Pendentes de Validação" (só para auditor).

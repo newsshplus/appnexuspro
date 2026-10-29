@@ -25,6 +25,14 @@ RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
                   WHERE user_id = _uid AND menu_key = 'can_upload' AND allowed IS TRUE);
 $$;
 
+-- Auditoria de pedidos (cancelamentos, pedidos do site com vendedor): admin ou usuário com a permissão "can_audit_orders".
+CREATE OR REPLACE FUNCTION public.app_can_audit(_uid UUID)
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _uid AND role::text = 'admin')
+      OR EXISTS (SELECT 1 FROM public.user_menu_permissions WHERE user_id = _uid AND menu_key = 'can_audit_orders' AND allowed IS TRUE);
+$$;
+GRANT EXECUTE ON FUNCTION public.app_can_audit(UUID) TO authenticated, service_role;
+
 -- Configurações que são segredos: só admin lê/escreve (ver Parte C).
 CREATE OR REPLACE FUNCTION public.app_is_sensitive_setting(_key TEXT)
 RETURNS BOOLEAN LANGUAGE sql IMMUTABLE AS $$

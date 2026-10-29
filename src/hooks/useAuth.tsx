@@ -17,11 +17,12 @@ interface AuthContextType {
   sellerAssignment: SellerAssignment | null;
   menuPermissions: Record<string, boolean>;
   canUpload: boolean;
+  canAudit: boolean;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({
-  user: null, session: null, loading: true, accessReady: false, isAdmin: false, isFinanceiro: false, sellerAssignment: null, menuPermissions: {}, canUpload: false, signOut: async () => {},
+  user: null, session: null, loading: true, accessReady: false, isAdmin: false, isFinanceiro: false, sellerAssignment: null, menuPermissions: {}, canUpload: false, canAudit: false, signOut: async () => {},
 });
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
@@ -159,7 +160,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, accessReady, isAdmin, isFinanceiro, sellerAssignment, menuPermissions, canUpload: isAdmin || (menuPermissions["can_upload"] === true), signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, accessReady, isAdmin, isFinanceiro, sellerAssignment, menuPermissions, canUpload: isAdmin || (menuPermissions["can_upload"] === true), canAudit: isAdmin || (menuPermissions["can_audit_orders"] === true), signOut }}>
       {children}
     </AuthContext.Provider>
   );

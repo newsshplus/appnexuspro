@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import CancelamentosAuditDialog from "@/components/audit/CancelamentosAuditDialog";
 import { edgeErrorMessage } from "@/lib/edgeError";
 import { saleValue, statusClass } from "@/lib/salesRules";
 import { useCachedData } from "@/hooks/useCachedData";
@@ -126,6 +127,8 @@ const SHEETS_GID_KEY = "relatorios_sheets_gid";
 const WarRoomPage = () => {
   const { filterSales, canSeeAll, allowedSellers, filterReady } = useSalesFilter();
   const { startSync, updateProgress, endSync } = useSync();
+  const { canAudit } = useAuth();
+  const [auditVendedor, setAuditVendedor] = useState<string | null>(null);
   const { sellerAssignment } = useAuth();
   const { logAction } = useActivityLog();
   const { consumeToken, hasTokens, tokensRemaining, refreshTokens } = useAiTokens();
@@ -1663,8 +1666,8 @@ const WarRoomPage = () => {
                     </thead>
                     <tbody>
                       {cancelamentosBreakdown.rows.map((row) => (
-                        <tr key={row.vendedor} className="border-b hover:bg-muted/20 transition-colors">
-                          <td className="p-2 font-semibold">{row.vendedor}</td>
+                        <tr key={row.vendedor} className={`border-b hover:bg-muted/20 transition-colors ${canAudit ? "cursor-pointer" : ""}`} onClick={canAudit ? () => setAuditVendedor(row.vendedor) : undefined}>
+                          <td className="p-2 font-semibold">{row.vendedor}{canAudit && <span className="ml-2 text-[10px] font-normal text-primary underline">ver pedidos</span>}</td>
                           <td className="p-2 text-right text-destructive font-mono">
                             {row.cancelada > 0 ? formatCurrency(row.cancelada) : <span className="text-muted-foreground">—</span>}
                           </td>
@@ -1683,6 +1686,9 @@ const WarRoomPage = () => {
                 </div>
               )}
             </AnimatedCard>
+            {canAudit && (
+              <CancelamentosAuditDialog open={!!auditVendedor} onOpenChange={(v) => { if (!v) setAuditVendedor(null); }} vendedor={auditVendedor} from={dateFromStr} to={dateToStr} />
+            )}
           </TabsContent>
 
           <TabsContent value="vendedores" className="space-y-6">

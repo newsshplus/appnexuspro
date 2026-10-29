@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { isSiteOrderWithSeller } from "@/lib/auditApi";
 import { saleValue, isCountableSale } from "@/lib/salesRules";
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
@@ -15,7 +16,7 @@ import { useActivityLog } from "@/hooks/useActivityLog";
 import {
   FileText, Upload, RefreshCw, Printer, Search, Users, DollarSign,
   TrendingUp, XCircle, RotateCcw, MapPin, Building2, ShoppingCart, BarChart3,
-  Link2, FileSpreadsheet, Loader2, CheckCircle, CalendarIcon, Sparkles, Download, Target, Percent, Brain
+  Link2, FileSpreadsheet, Loader2, CheckCircle, CalendarIcon, Sparkles, Download, Target, Percent, Brain, AlertTriangle
 } from "lucide-react";
 import {
   Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid,
@@ -108,7 +109,7 @@ const CACHE_MAX_AGE = 12 * 60 * 60 * 1000;
 const REL_SALES_SELECT = "id,numero_pedido,data_pedido,vendedora,cliente,nome_cliente,sku,descricao,quantidade,valor_unitario,valor_total,status,empresa,canal,cidade,estado,tipo_cliente,valor_frete,valor_sem_frete,icms_uf_destino,forma_pagto,categoria,matriz_filial,requisicao_parceiro,observacoes,tipo_frete,transportadora";
 
 const RelatoriosPage = () => {
-  const { canUpload, user, accessReady } = useAuth();
+  const { canUpload, canAudit, user, accessReady } = useAuth();
   const { logAction } = useActivityLog();
   const { consumeToken, hasTokens, tokensRemaining, refreshTokens } = useAiTokens();
   const { filterSales, canSeeAll, allowedSellers } = useSalesFilter();
@@ -549,7 +550,8 @@ const RelatoriosPage = () => {
         const hasVendedor = !!o.vendedora && o.vendedora.trim() !== "" && o.vendedora.trim().toUpperCase() !== "HF";
         // show for validation: TeleVendas + Magento ref (with or without vendedor) or has coupon/note
         const pulledFromMagento = isTeleVendas && !!reqParc;
-        const highlight = (pulledFromMagento && (hasVendedor || !o.vendedora || o.vendedora.trim() === "")) || hasCoupon || hasNote;
+        const highlight = (pulledFromMagento && (hasVendedor || !o.vendedora || o.vendedora.trim() === "")) || hasCoupon || hasNote
+          || (canAudit && isSiteOrderWithSeller(o)); // pedido do site em nome de vendedor (não HF): admin precisa validar
         return highlight && !isValidated;
       });
     }
@@ -712,7 +714,8 @@ const RelatoriosPage = () => {
                       const hasCoupon = isTeleVendas && !!mInfo?.coupon_code;
                       const hasNote = isTeleVendas && !!mInfo?.customer_note;
                       
-                      const needsValidation = pulledFromMagento || hasCoupon || hasNote;
+                      const siteSeller = canAudit && isSiteOrderWithSeller(row);
+                      const needsValidation = pulledFromMagento || hasCoupon || hasNote || siteSeller;
                       const key = (row.numero_pedido ?? "").toString().trim();
                       const validation = key ? validations.get(key) : undefined;
                       const isValidated = !!validation;
@@ -737,9 +740,14 @@ const RelatoriosPage = () => {
                             )}
                           </td>
                           <td className="px-4 py-2">
-                            <span className={cn(pulledFromMagento && "text-yellow-600 dark:text-yellow-400 font-bold")}>
+                            <span className={cn((pulledFromMagento || siteSeller) && "text-yellow-600 dark:text-yellow-400 font-bold")}>
                               {row.vendedora || "—"}
                             </span>
+                            {siteSeller && !isValidated && (
+                              <span className="ml-1.5 inline-flex items-center gap-0.5 rounded bg-destructive/10 px-1.5 py-0.5 text-[9px] font-semibold text-destructive" title="Pedido do site em nome de vendedor: confira se não foi puxado indevidamente">
+                                <AlertTriangle className="w-3 h-3" /> Verificar
+                              </span>
+                            )}
                           </td>
                           <td className="px-4 py-2 truncate max-w-[200px]" title={row.nome_cliente || row.cliente}>
                             {row.nome_cliente || row.cliente || "—"}
@@ -758,6 +766,8 @@ const RelatoriosPage = () => {
                                   {validation.by_name?.split(" ")[0] || "Validado"}
                                 </span>
                               </div>
+                            ) : needsValidation && !canAudit ? (
+                              <span className="text-[10px] text-yellow-600" title="Aguardando validação do administrador">Aguardando admin</span>
                             ) : needsValidation ? (
                               <Button 
                                 variant="outline" 
