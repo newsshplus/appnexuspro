@@ -82,11 +82,31 @@ serve(withAuth("user", async (req) => {
     if (typeof token !== 'string') throw new Error("Token do Magento inválido recebido.");
 
     const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+    // Token de integração costuma não ter permissão para Pedidos/Carrinhos (ACL Magento_Sales). Nesse caso (401/403)
+    // usa o usuário/senha de admin, igual ao magento-products, e segue com o token de admin nas demais chamadas.
+    let adminFallbackTried = false;
+    const useAdminToken = async (): Promise<boolean> => {
+      if (adminFallbackTried || !cfg.magento_username || !cfg.magento_password) return false;
+      adminFallbackTried = true;
+      const r = await fetch(`${cfg.magento_url}/V1/integration/admin/token`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: cfg.magento_username, password: cfg.magento_password }),
+      });
+      if (!r.ok) { console.error("Fallback admin token falhou:", r.status); return false; }
+      headers.Authorization = `Bearer ${String(await r.json()).trim()}`;
+      console.log("Token de integração sem permissão: usando token de admin.");
+      return true;
+    };
     const today = new Date().toISOString().split('T')[0];
     // Orçamento de tempo: a função devolve o que conseguiu e indica a próxima página (o painel continua sozinho).
     const DEADLINE = Date.now() + 100000;
     const firstRun = !payload.currentPage || Number(payload.currentPage) <= 1;
-    const fetchT = (url: string, ms = 30000) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return fetch(url, { headers, signal: c.signal }).finally(() => clearTimeout(t)); };
+    const fetchOnce = (url: string, ms: number) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return fetch(url, { headers, signal: c.signal }).finally(() => clearTimeout(t)); };
+    const fetchT = async (url: string, ms = 30000) => {
+      let r = await fetchOnce(url, ms);
+      if ((r.status === 401 || r.status === 403) && (await useAdminToken())) r = await fetchOnce(url, ms);
+      return r;
+    };
 
     // --- TERMOS DE BUSCA E CARRINHOS (só na primeira execução; em lote, falha aqui não derruba os pedidos) ---
     if (firstRun) {
@@ -148,7 +168,7 @@ serve(withAuth("user", async (req) => {
       const ordersResp = await fetchT(`${cfg.magento_url}/V1/orders?${dateFilter}&searchCriteria[pageSize]=${pageSize}&searchCriteria[currentPage]=${currentPage}&searchCriteria[sortOrders][0][field]=created_at&searchCriteria[sortOrders][0][direction]=DESC`, 40000);
       if (!ordersResp.ok) {
         const detail = (await ordersResp.text().catch(() => "")).slice(0, 200);
-        throw new Error(`Magento recusou a consulta de pedidos (HTTP ${ordersResp.status}). ${ordersResp.status === 401 ? "Token/usuário sem permissão — revise a credencial em Admin > E-commerce." : detail}`);
+        throw new Error(`Magento recusou a consulta de pedidos (HTTP ${ordersResp.status}).${ordersResp.status === 401 || ordersResp.status === 403 ? " O token de integração não tem permissão de Pedidos e o login de admin (usuário/senha) também falhou ou não está cadastrado em Admin > E-commerce." : ""} Resposta do Magento: ${detail}`);
       }
       
       const ordersData = await ordersResp.json();
