@@ -6,6 +6,13 @@
 -- Idempotente; não remove nada que políticas antigas ainda referenciem.
 -- ============================================================================
 
+-- Autossuficiente: cria o helper de papéis caso a Fase 1 de segurança ainda não tenha sido aplicada (idempotente).
+CREATE OR REPLACE FUNCTION public.app_has_role(_uid UUID, _role TEXT)
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _uid AND role::text = _role);
+$$;
+GRANT EXECUTE ON FUNCTION public.app_has_role(UUID, TEXT) TO authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.has_role(role_name TEXT)
 RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT public.app_has_role(auth.uid(), role_name);
