@@ -155,6 +155,64 @@ END $$;
 REVOKE ALL ON FUNCTION public.fn_pedidos_refeitos(DATE, DATE) FROM anon, PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fn_pedidos_refeitos(DATE, DATE) TO authenticated, service_role;
 
+-- Ficha completa de uma NF (itens, cliente, pagamento, frete, observações, dados do pedido no Magento e validação).
+CREATE OR REPLACE FUNCTION public.fn_nf_json(p_numero TEXT)
+RETURNS JSONB LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public AS $$
+  SELECT jsonb_build_object(
+    'numero_pedido', btrim(p_numero), 'data', min(left(o.data_pedido::text, 10)), 'status', max(o.status), 'status_class', max(o.status_class),
+    'vendedor', max(o.vendedora), 'cliente', max(o.cliente), 'nome_cliente', max(o.nome_cliente), 'email', max(o.customer_email), 'telefone', max(o.customer_phone),
+    'cidade', max(o.cidade), 'estado', max(o.estado), 'empresa', max(o.empresa), 'canal', max(o.canal), 'categoria', max(o.categoria), 'tipo_cliente', max(o.tipo_cliente),
+    'forma_pagto', max(o.forma_pagto), 'payment_method', max(o.payment_method), 'transportadora', max(o.transportadora), 'tipo_frete', max(o.tipo_frete),
+    'valor_sem_frete', sum(o.valor_faturavel), 'valor_frete', max(o.valor_frete), 'valor_total', sum(o.valor_total), 'desconto', max(o.discount_applied),
+    'observacoes', max(o.observacoes), 'requisicao_parceiro', max(o.requisicao_parceiro), 'importado_em', min(o.created_at),
+    'itens', jsonb_agg(jsonb_build_object('sku', o.sku, 'descricao', o.descricao, 'qtd', o.quantidade, 'valor_unitario', o.valor_unitario, 'valor', o.valor_faturavel) ORDER BY o.sku),
+    'magento', (SELECT jsonb_build_object('increment_id', m.increment_id, 'status', m.status, 'data', m.order_date, 'cliente', m.customer_name,
+                       'email', m.customer_email, 'total', m.total_amount, 'frete', m.shipping_amount, 'desconto', m.discount_amount, 'cupom', m.coupon_code,
+                       'observacao_cliente', m.customer_note, 'pagamento', m.payment_method, 'plataforma', m.source_platform,
+                       'itens', COALESCE((SELECT jsonb_agg(jsonb_build_object('sku', i.sku, 'descricao', i.name, 'qtd', i.qty_ordered, 'valor', i.row_total) ORDER BY i.sku)
+                                            FROM public.magento_order_items i WHERE i.order_id = m.id), '[]'::jsonb))
+                  FROM public.magento_orders m
+                 WHERE btrim(COALESCE(max(o.requisicao_parceiro), '')) <> '' AND (m.increment_id = max(o.requisicao_parceiro) OR m.magento_order_id = max(o.requisicao_parceiro)) LIMIT 1),
+    'validacao', (SELECT jsonb_build_object('por', COALESCE(v.validated_by_name, v.validated_by_email), 'em', v.validated_at, 'obs', v.note)
+                    FROM public.sales_validations v WHERE btrim(v.numero_pedido) = btrim(p_numero) LIMIT 1)
+  )
+  FROM public.sales_orders o WHERE btrim(o.numero_pedido) = btrim(p_numero);
+$$;
+
+-- NF + NFs canceladas/devolvidas do mesmo cliente nos 60 dias anteriores (origens) + pedidos do cliente nos 60 dias seguintes.
+CREATE OR REPLACE FUNCTION public.fn_auditoria_pedido(p_numero TEXT)
+RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = public AS $$
+DECLARE v_dia DATE; v_ckey TEXT; v_origens TEXT[]; v_depois TEXT[];
+BEGIN
+  IF NOT public.app_can_audit(auth.uid()) THEN RETURN NULL; END IF;
+  SELECT min(left(s.data_pedido::text, 10))::date,
+         max(COALESCE(NULLIF(lower(btrim(s.customer_email)), ''),
+                      NULLIF(regexp_replace(COALESCE(s.customer_phone, ''), '\D', '', 'g'), ''),
+                      NULLIF(public.sales_norm(COALESCE(s.nome_cliente, s.cliente)), '')))
+    INTO v_dia, v_ckey FROM public.sales_orders s WHERE btrim(s.numero_pedido) = btrim(p_numero);
+  IF v_dia IS NULL THEN RETURN NULL; END IF;
+
+  WITH o AS (
+    SELECT s.numero_pedido, left(s.data_pedido::text, 10)::date AS dia, s.status_class,
+           COALESCE(NULLIF(lower(btrim(s.customer_email)), ''),
+                    NULLIF(regexp_replace(COALESCE(s.customer_phone, ''), '\D', '', 'g'), ''),
+                    NULLIF(public.sales_norm(COALESCE(s.nome_cliente, s.cliente)), '')) AS ckey
+      FROM public.sales_orders s
+     WHERE left(s.data_pedido::text, 10)::date BETWEEN v_dia - 60 AND v_dia + 60 AND btrim(s.numero_pedido) <> btrim(p_numero)
+  ), p AS (SELECT numero_pedido, min(dia) AS dia, max(status_class) AS sc, max(ckey) AS ckey FROM o GROUP BY numero_pedido)
+  SELECT array_agg(numero_pedido ORDER BY dia) FILTER (WHERE dia <= v_dia AND sc IN ('cancelada', 'devolvida')),
+         array_agg(numero_pedido ORDER BY dia) FILTER (WHERE dia >= v_dia AND sc <> 'cancelada')
+    INTO v_origens, v_depois
+    FROM p WHERE v_ckey IS NOT NULL AND ckey = v_ckey;
+
+  RETURN jsonb_build_object(
+    'atual', public.fn_nf_json(p_numero),
+    'origens', COALESCE((SELECT jsonb_agg(public.fn_nf_json(n)) FROM unnest(v_origens) n), '[]'::jsonb),
+    'depois', COALESCE((SELECT jsonb_agg(public.fn_nf_json(n)) FROM unnest(v_depois) n), '[]'::jsonb));
+END $$;
+REVOKE ALL ON FUNCTION public.fn_nf_json(TEXT), public.fn_auditoria_pedido(TEXT) FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_nf_json(TEXT), public.fn_auditoria_pedido(TEXT) TO authenticated, service_role;
+
 REVOKE ALL ON FUNCTION public.fn_auditoria_cancelamentos(DATE, DATE, TEXT), public.fn_alertas_pedidos_site(DATE, DATE) FROM anon, PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fn_auditoria_cancelamentos(DATE, DATE, TEXT), public.fn_alertas_pedidos_site(DATE, DATE) TO authenticated, service_role;
 NOTIFY pgrst, 'reload schema';

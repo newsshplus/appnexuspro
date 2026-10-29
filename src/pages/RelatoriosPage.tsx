@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import PedidoAuditDialog from "@/components/audit/PedidoAuditDialog";
 import { isSiteOrderWithSeller, NEUTRAL_SELLERS, fetchPedidosRefeitos, type PedidoRefeito } from "@/lib/auditApi";
 import { saleValue, isCountableSale } from "@/lib/salesRules";
 import { useCachedData } from "@/hooks/useCachedData";
@@ -476,6 +477,7 @@ const RelatoriosPage = () => {
   }, [allData]);
 
   // NFs refeitas em nome de vendedor após cancelamento de pedido do site (só auditor): exigem validação e mostram a NF cancelada.
+  const [auditNf, setAuditNf] = useState<string | null>(null);
   const [refeitos, setRefeitos] = useState<Map<string, PedidoRefeito>>(new Map());
   useEffect(() => {
     if (!canAudit || !accessReady) { setRefeitos(new Map()); return; }
@@ -755,7 +757,7 @@ const RelatoriosPage = () => {
                               {row.vendedora || "—"}
                             </span>
                             {refeito && (
-                              <div className="mt-1 rounded bg-destructive/10 px-1.5 py-1 text-[9px] leading-tight text-destructive">
+                              <div className="mt-1.5 rounded bg-destructive/10 px-2 py-1.5 text-xs leading-snug text-destructive">
                                 <b>Refeita após cancelamento do site:</b>
                                 {refeito.cancelados.map((c) => (
                                   <div key={c.numero_pedido}>NF {c.numero_pedido} {c.status} · {c.data.split("-").reverse().join("/")} · {c.vendedor || "—"}{c.requisicao_parceiro ? ` · Magento ${c.requisicao_parceiro}` : ""} · {formatCurrencyShort(c.valor)}</div>
@@ -763,7 +765,7 @@ const RelatoriosPage = () => {
                               </div>
                             )}
                             {siteSeller && !refeito && !isValidated && (
-                              <span className="ml-1.5 inline-flex items-center gap-0.5 rounded bg-destructive/10 px-1.5 py-0.5 text-[9px] font-semibold text-destructive" title="Pedido do site em nome de vendedor: confira se não foi puxado indevidamente">
+                              <span className="ml-1.5 inline-flex items-center gap-1 rounded bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive" title="Pedido do site em nome de vendedor: confira se não foi puxado indevidamente">
                                 <AlertTriangle className="w-3 h-3" /> Verificar
                               </span>
                             )}
@@ -801,9 +803,12 @@ const RelatoriosPage = () => {
                             )}
                           </td>
                           <td className="px-4 py-2 text-center">
-                            <Button variant="ghost" size="sm" onClick={() => setSaleDetail(row)}>
+                            <Button variant="ghost" size="sm" onClick={() => (refeito ? setAuditNf((row.numero_pedido ?? "").toString().trim()) : setSaleDetail(row))}>
                               Detalhes
                             </Button>
+                            {refeito && (
+                              <button className="block mx-auto mt-0.5 text-[11px] underline text-muted-foreground" onClick={() => setSaleDetail(row)}>detalhe padrão</button>
+                            )}
                           </td>
                         </tr>
                       );
@@ -841,6 +846,7 @@ const RelatoriosPage = () => {
           </div>
 
           <SaleDetailDialog sale={saleDetail} onClose={() => setSaleDetail(null)} />
+          {canAudit && <PedidoAuditDialog open={!!auditNf} onOpenChange={(v) => { if (!v) setAuditNf(null); }} numero={auditNf} />}
         </AnimatedPage>
       </main>
     </div>

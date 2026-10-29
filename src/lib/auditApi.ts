@@ -64,3 +64,25 @@ export function isSiteOrderWithSeller(row: any): boolean {
   if (cat === "tele vendas") return String(row?.requisicao_parceiro ?? "").trim() !== "";
   return false;
 }
+
+// ---- Ficha completa de NF (fn_auditoria_pedido) ----
+export interface NfItem { sku: string | null; descricao: string | null; qtd: number; valor: number; valor_unitario?: number }
+export interface NfFull {
+  numero_pedido: string; data: string; status: string; status_class: string; vendedor: string; cliente: string; nome_cliente: string | null;
+  email: string | null; telefone: string | null; cidade: string | null; estado: string | null; empresa: string | null; canal: string | null;
+  categoria: string | null; tipo_cliente: string | null; forma_pagto: string | null; payment_method: string | null; transportadora: string | null;
+  tipo_frete: string | null; valor_sem_frete: number; valor_frete: number | null; valor_total: number; desconto: number | null;
+  observacoes: string | null; requisicao_parceiro: string | null; importado_em: string | null; itens: NfItem[];
+  magento: null | {
+    increment_id: string; status: string; data: string; cliente: string | null; email: string | null; total: number; frete: number | null;
+    desconto: number | null; cupom: string | null; observacao_cliente: string | null; pagamento: string | null; plataforma: string | null; itens: NfItem[];
+  };
+  validacao: null | { por: string | null; em: string | null; obs: string | null };
+}
+export interface AuditoriaPedido { atual: NfFull | null; origens: NfFull[]; depois: NfFull[] }
+
+export async function fetchAuditoriaPedido(numero: string): Promise<AuditoriaPedido | null> {
+  const { data, error } = await (supabase as any).rpc("fn_auditoria_pedido", { p_numero: numero });
+  if (error) throw error;
+  return (data || null) as AuditoriaPedido | null;
+}
