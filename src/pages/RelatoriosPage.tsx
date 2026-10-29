@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { isSiteOrderWithSeller, NEUTRAL_SELLERS } from "@/lib/auditApi";
+import { isSiteOrderWithSeller, NEUTRAL_SELLERS, fetchPedidosRefeitos, type PedidoRefeito } from "@/lib/auditApi";
 import { saleValue, isCountableSale } from "@/lib/salesRules";
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
@@ -475,6 +475,17 @@ const RelatoriosPage = () => {
     return () => { cancel = true; };
   }, [allData]);
 
+  // NFs refeitas em nome de vendedor após cancelamento de pedido do site (só auditor): exigem validação e mostram a NF cancelada.
+  const [refeitos, setRefeitos] = useState<Map<string, PedidoRefeito>>(new Map());
+  useEffect(() => {
+    if (!canAudit || !accessReady) { setRefeitos(new Map()); return; }
+    let alive = true;
+    fetchPedidosRefeitos(dateFromStr, dateToStr)
+      .then((r) => { if (alive) setRefeitos(new Map(r.map((x) => [String(x.numero_pedido).trim(), x]))); })
+      .catch((e) => console.warn("[refeitos]", e));
+    return () => { alive = false; };
+  }, [canAudit, accessReady, dateFromStr, dateToStr]);
+
   type ValidationInfo = { by_name: string | null; by_email: string | null; at: string };
   type SalesValidationRow = { numero_pedido: string; validated_by_email: string | null; validated_by_name: string | null; validated_at: string };
   const [validations, setValidations] = useState<Map<string, ValidationInfo>>(new Map());
@@ -549,7 +560,7 @@ const RelatoriosPage = () => {
         const hasCoupon = isTeleVendas && !neutral && !!mInfo?.coupon_code;
         const hasNote = isTeleVendas && !neutral && !!mInfo?.customer_note;
         // Só Site / Tele Vendas do Magento, e nunca HF ou Horus. Mercado Livre, Amazon etc. não entram.
-        const ruleHit = isSiteOrderWithSeller(o) && (canAudit || isTeleVendas);
+        const ruleHit = (isSiteOrderWithSeller(o) && (canAudit || isTeleVendas)) || (canAudit && refeitos.has(key));
         const highlight = ruleHit || hasCoupon || hasNote;
         return highlight && !isValidated;
       });
@@ -712,7 +723,8 @@ const RelatoriosPage = () => {
                       const neutral = NEUTRAL_SELLERS.includes((row.vendedora || "").toString().trim().toLowerCase());
                       const hasCoupon = isTeleVendas && !neutral && !!mInfo?.coupon_code;
                       const hasNote = isTeleVendas && !neutral && !!mInfo?.customer_note;
-                      const siteSeller = isSiteOrderWithSeller(row) && (canAudit || isTeleVendas);
+                      const refeito = canAudit ? refeitos.get((row.numero_pedido ?? "").toString().trim()) : undefined;
+                      const siteSeller = (isSiteOrderWithSeller(row) && (canAudit || isTeleVendas)) || !!refeito;
                       const pulledFromMagento = siteSeller;
                       const needsValidation = siteSeller || hasCoupon || hasNote;
                       const key = (row.numero_pedido ?? "").toString().trim();
@@ -742,7 +754,15 @@ const RelatoriosPage = () => {
                             <span className={cn((pulledFromMagento || siteSeller) && "text-yellow-600 dark:text-yellow-400 font-bold")}>
                               {row.vendedora || "—"}
                             </span>
-                            {siteSeller && !isValidated && (
+                            {refeito && (
+                              <div className="mt-1 rounded bg-destructive/10 px-1.5 py-1 text-[9px] leading-tight text-destructive">
+                                <b>Refeita após cancelamento do site:</b>
+                                {refeito.cancelados.map((c) => (
+                                  <div key={c.numero_pedido}>NF {c.numero_pedido} {c.status} · {c.data.split("-").reverse().join("/")} · {c.vendedor || "—"}{c.requisicao_parceiro ? ` · Magento ${c.requisicao_parceiro}` : ""} · {formatCurrencyShort(c.valor)}</div>
+                                ))}
+                              </div>
+                            )}
+                            {siteSeller && !refeito && !isValidated && (
                               <span className="ml-1.5 inline-flex items-center gap-0.5 rounded bg-destructive/10 px-1.5 py-0.5 text-[9px] font-semibold text-destructive" title="Pedido do site em nome de vendedor: confira se não foi puxado indevidamente">
                                 <AlertTriangle className="w-3 h-3" /> Verificar
                               </span>

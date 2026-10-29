@@ -20,6 +20,16 @@ export interface SiteOrderAlert {
   requisicao_parceiro: string | null; valor: number; validado: boolean; validado_por: string | null;
 }
 
+export interface PedidoRefeito {
+  numero_pedido: string; data: string; vendedor: string;
+  cancelados: { numero_pedido: string; data: string; status: string; vendedor: string; valor: number; canal: string | null; requisicao_parceiro: string | null }[];
+}
+export async function fetchPedidosRefeitos(from: string, to: string): Promise<PedidoRefeito[]> {
+  const { data, error } = await (supabase as any).rpc("fn_pedidos_refeitos", { p_from: from, p_to: to });
+  if (error) throw error;
+  return (data || []) as PedidoRefeito[];
+}
+
 export const ALERT_LABEL: Record<AuditAlert, string> = {
   recriado: "Cliente fez novo pedido depois do cancelamento",
   vendedor_diferente: "Novo pedido com OUTRO vendedor",

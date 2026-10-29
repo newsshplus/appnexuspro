@@ -115,6 +115,46 @@ BEGIN
   ), '[]'::jsonb);
 END $$;
 
+-- NFs emitidas em nome de vendedor para um cliente que teve pedido do SITE cancelado antes (até 60 dias).
+-- Mesmo sem referência do Magento, a NF nova entra na validação do admin e mostra a NF cancelada de origem.
+CREATE OR REPLACE FUNCTION public.fn_pedidos_refeitos(p_from DATE, p_to DATE)
+RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = public AS $$
+BEGIN
+  IF NOT public.app_can_audit(auth.uid()) THEN RETURN '[]'::jsonb; END IF;
+  RETURN COALESCE((
+    WITH o AS (
+      SELECT s.*, left(s.data_pedido::text, 10)::date AS dia,
+             COALESCE(NULLIF(lower(btrim(s.customer_email)), ''),
+                      NULLIF(regexp_replace(COALESCE(s.customer_phone, ''), '\D', '', 'g'), ''),
+                      NULLIF(public.sales_norm(COALESCE(s.nome_cliente, s.cliente)), '')) AS ckey
+        FROM public.sales_orders s
+       WHERE s.categoria_norm <> 'interna'
+         AND left(s.data_pedido::text, 10)::date BETWEEN p_from - 60 AND p_to
+    ), ped AS (
+      SELECT numero_pedido, min(dia) AS dia, max(status) AS status, max(status_class) AS status_class, max(vendedora) AS vendedor,
+             max(cliente) AS cliente, max(ckey) AS ckey, max(requisicao_parceiro) AS req, max(categoria_norm) AS cat,
+             max(COALESCE(NULLIF(categoria, ''), canal)) AS canal, sum(valor_faturavel) AS valor
+        FROM o GROUP BY numero_pedido
+    )
+    SELECT jsonb_agg(x.j ORDER BY x.dia DESC) FROM (
+      SELECT n.dia, jsonb_build_object(
+               'numero_pedido', n.numero_pedido, 'data', n.dia, 'vendedor', n.vendedor,
+               'cancelados', jsonb_agg(jsonb_build_object('numero_pedido', c.numero_pedido, 'data', c.dia, 'status', c.status,
+                              'vendedor', c.vendedor, 'valor', c.valor, 'canal', c.canal, 'requisicao_parceiro', c.req) ORDER BY c.dia)) AS j
+        FROM ped n
+        JOIN ped c ON c.ckey = n.ckey AND c.ckey IS NOT NULL AND c.numero_pedido <> n.numero_pedido
+                  AND c.status_class IN ('cancelada', 'devolvida')
+                  AND (c.cat = 'site' OR btrim(COALESCE(c.req, '')) <> '')
+                  AND c.dia <= n.dia AND c.dia >= n.dia - 60
+       WHERE n.dia BETWEEN p_from AND p_to AND n.status_class <> 'cancelada'
+         AND public.sales_norm(n.vendedor) NOT IN ('', 'hf', 'horus')
+       GROUP BY n.numero_pedido, n.dia, n.vendedor
+    ) x
+  ), '[]'::jsonb);
+END $$;
+REVOKE ALL ON FUNCTION public.fn_pedidos_refeitos(DATE, DATE) FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_pedidos_refeitos(DATE, DATE) TO authenticated, service_role;
+
 REVOKE ALL ON FUNCTION public.fn_auditoria_cancelamentos(DATE, DATE, TEXT), public.fn_alertas_pedidos_site(DATE, DATE) FROM anon, PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fn_auditoria_cancelamentos(DATE, DATE, TEXT), public.fn_alertas_pedidos_site(DATE, DATE) TO authenticated, service_role;
 NOTIFY pgrst, 'reload schema';
