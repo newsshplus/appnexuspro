@@ -7,13 +7,37 @@ import { fetchAuditoriaCancelamentos, ALERT_LABEL, type AuditCancelled, type Aud
 const brl = (v: number) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dia = (d: string) => (d ? d.split("-").reverse().join("/") : "—");
 
-function Itens({ itens }: { itens: AuditItem[] }) {
+/** Origem do pedido: veio do Magento (site)? e já foi validado por um auditor? */
+function Origem({ req, noMagento, magentoStatus, validado, validadoPor, validadoEm }: {
+  req: string | null; noMagento: boolean; magentoStatus: string | null; validado: boolean; validadoPor: string | null; validadoEm: string | null;
+}) {
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+      {noMagento ? (
+        <span className="rounded bg-blue-500/10 px-1.5 py-0.5 font-semibold text-blue-600">Pedido do Magento (site) {req}{magentoStatus ? ` · status Magento: ${magentoStatus}` : ""}</span>
+      ) : req ? (
+        <span className="rounded bg-amber-500/10 px-1.5 py-0.5 font-semibold text-amber-600">Referência Magento {req} (pedido não encontrado na base do Magento)</span>
+      ) : (
+        <span className="rounded bg-secondary px-1.5 py-0.5 text-muted-foreground">Sem pedido do Magento (NF manual / outro canal)</span>
+      )}
+      {validado ? (
+        <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 font-semibold text-emerald-600">✔ Validado por {validadoPor || "auditor"}{validadoEm ? ` em ${new Date(validadoEm).toLocaleDateString("pt-BR")}` : ""}</span>
+      ) : (
+        <span className="rounded bg-destructive/10 px-1.5 py-0.5 font-semibold text-destructive">Não validado</span>
+      )}
+    </div>
+  );
+}
+
+function Itens({ itens, fallback }: { itens: AuditItem[]; fallback?: AuditItem[] }) {
+  const usaMagento = (!itens?.length || itens.every((i) => !i.sku && !i.descricao)) && !!fallback?.length;
+  if (usaMagento) itens = fallback!;
   if (!itens?.length) return <span className="text-muted-foreground">sem itens</span>;
   return (
     <ul className="space-y-0.5">
       {itens.map((i, k) => (
         <li key={k} className="font-mono text-[11px]">
-          <span className="font-bold">{i.sku}</span> · {i.descricao || "—"} · {Number(i.qtd || 0)}× · {brl(i.valor)}
+          <span className="font-bold">{i.sku || "sem SKU"}</span> · {i.descricao || "sem descrição"} · {Number(i.qtd || 0)}× · {brl(i.valor)}
         </li>
       ))}
     </ul>
@@ -73,7 +97,8 @@ export default function CancelamentosAuditDialog({ open, onOpenChange, vendedor,
                     <span className="ml-auto font-mono font-bold">{brl(r.valor)}</span>
                   </div>
                   <div className="text-xs mt-1">Cliente: <b>{r.cliente || "—"}</b></div>
-                  <div className="mt-1"><Itens itens={r.itens} /></div>
+                  <div className="mt-1"><Itens itens={r.itens} fallback={r.itens_magento} /></div>
+                  <Origem req={r.requisicao_parceiro} noMagento={r.no_magento} magentoStatus={r.magento_status} validado={r.validado} validadoPor={r.validado_por} validadoEm={r.validado_em} />
 
                   {r.alertas.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
@@ -98,7 +123,9 @@ export default function CancelamentosAuditDialog({ open, onOpenChange, vendedor,
                             <span>· Canal: {s.canal || "—"}{s.requisicao_parceiro ? ` · Magento ${s.requisicao_parceiro}` : ""}</span>
                             <span className="ml-auto font-mono font-bold">{brl(s.valor)}</span>
                           </div>
-                          <div className="mt-0.5"><Itens itens={s.itens} /></div>
+                          <div className="mt-0.5"><Itens itens={s.itens} fallback={s.itens_magento} /></div>
+                          <Origem req={s.requisicao_parceiro} noMagento={s.no_magento} magentoStatus={s.magento_status} validado={s.validado} validadoPor={s.validado_por} validadoEm={s.validado_em} />
+                          {s.mesmo_magento && <div className="mt-1 text-[10px] font-semibold text-destructive">⚠ Mesmo pedido do Magento da NF cancelada acima</div>}
                         </div>
                       ))}
                     </div>

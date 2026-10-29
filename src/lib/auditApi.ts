@@ -1,15 +1,19 @@
 import { supabase } from "@/integrations/supabase/client";
 
 /** Auditoria de pedidos (20261104_auditoria_pedidos.sql). O servidor devolve lista vazia para quem não é auditor. */
-export type AuditAlert = "recriado" | "vendedor_diferente" | "site_com_vendedor";
+export type AuditAlert = "recriado" | "vendedor_diferente" | "mesmo_magento" | "site_com_vendedor";
 export interface AuditItem { sku: string; descricao: string | null; qtd: number; valor: number }
 export interface AuditReplacement {
   numero_pedido: string; data: string; status: string; vendedor: string; cliente: string; valor: number; canal: string | null;
   requisicao_parceiro: string | null; itens: AuditItem[]; dias_depois: number; vendedor_diferente: boolean;
+  mesmo_magento: boolean; no_magento: boolean; magento_status: string | null; itens_magento: AuditItem[];
+  validado: boolean; validado_por: string | null; validado_em: string | null;
 }
 export interface AuditCancelled {
   numero_pedido: string; data: string; status: string; vendedor: string; cliente: string; valor: number; canal: string | null;
   requisicao_parceiro: string | null; origem_site: boolean; itens: AuditItem[]; substitutos: AuditReplacement[]; alertas: AuditAlert[];
+  no_magento: boolean; magento_status: string | null; itens_magento: AuditItem[];
+  validado: boolean; validado_por: string | null; validado_em: string | null;
 }
 export interface SiteOrderAlert {
   numero_pedido: string; data: string; status: string; vendedor: string; cliente: string; canal: string | null;
@@ -19,6 +23,7 @@ export interface SiteOrderAlert {
 export const ALERT_LABEL: Record<AuditAlert, string> = {
   recriado: "Cliente fez novo pedido depois do cancelamento",
   vendedor_diferente: "Novo pedido com OUTRO vendedor",
+  mesmo_magento: "NF refeita com o MESMO pedido do Magento (possível NF manual para esconder o pedido do site)",
   site_com_vendedor: "Pedido do site com vendedor (verificar)",
 };
 

@@ -18,7 +18,7 @@ CREATE POLICY "Auditors can insert validations" ON public.sales_validations FOR 
   WITH CHECK (auth.uid() = validated_by AND public.app_can_audit(auth.uid()));
 
 -- Cancelamentos/devoluções do período com os pedidos que o MESMO cliente fez depois (até 60 dias) e alertas.
--- Alertas: recriado | vendedor_diferente | site_com_vendedor
+-- Alertas: recriado | vendedor_diferente | mesmo_magento (NF manual reaproveitando o pedido do Magento cancelado) | site_com_vendedor
 -- Regra de origem: só categoria Site, ou Tele Vendas puxada do Magento; Mercado Livre, Amazon e demais canais NÃO entram; vendedores HF e Horus ficam de fora.
 CREATE OR REPLACE FUNCTION public.fn_auditoria_cancelamentos(p_from DATE, p_to DATE, p_vendedor TEXT DEFAULT NULL)
 RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = public AS $$
@@ -35,12 +35,23 @@ BEGIN
         FROM public.sales_orders s
        WHERE s.categoria_norm <> 'interna'
          AND left(s.data_pedido::text, 10)::date BETWEEN p_from AND p_to + 60
-    ), ped AS (
+    ), ped0 AS (
       SELECT numero_pedido, min(dia) AS dia, max(status) AS status, max(status_class) AS status_class,
              max(vendedora) AS vendedor, max(cliente) AS cliente, max(ckey) AS ckey, bool_or(origem_site) AS origem_site,
              max(requisicao_parceiro) AS req, max(COALESCE(NULLIF(categoria, ''), canal)) AS canal, sum(valor_faturavel) AS valor,
              jsonb_agg(jsonb_build_object('sku', sku, 'descricao', descricao, 'qtd', quantidade, 'valor', valor_faturavel) ORDER BY sku) AS itens
         FROM o GROUP BY numero_pedido
+    ), ped AS (
+      -- Enriquecimento: o pedido existe no Magento? (status e produtos reais) e já foi validado por um auditor?
+      SELECT p0.*,
+             mo.status AS magento_status, (mo.id IS NOT NULL) AS no_magento,
+             (SELECT jsonb_agg(jsonb_build_object('sku', i.sku, 'descricao', i.name, 'qtd', i.qty_ordered, 'valor', i.row_total) ORDER BY i.sku)
+                FROM public.magento_order_items i WHERE i.order_id = mo.id) AS magento_itens,
+             (v.numero_pedido IS NOT NULL) AS validado, COALESCE(v.validated_by_name, v.validated_by_email) AS validado_por, v.validated_at AS validado_em
+        FROM ped0 p0
+        LEFT JOIN LATERAL (SELECT m.id, m.status FROM public.magento_orders m
+                            WHERE btrim(COALESCE(p0.req, '')) <> '' AND (m.increment_id = p0.req OR m.magento_order_id = p0.req) LIMIT 1) mo ON TRUE
+        LEFT JOIN public.sales_validations v ON btrim(v.numero_pedido) = btrim(p0.numero_pedido)
     ), base AS (
       SELECT * FROM ped
        WHERE status_class IN ('cancelada', 'devolvida') AND dia BETWEEN p_from AND p_to
@@ -50,8 +61,13 @@ BEGIN
              jsonb_agg(jsonb_build_object('numero_pedido', r.numero_pedido, 'data', r.dia, 'status', r.status, 'vendedor', r.vendedor,
                        'cliente', r.cliente, 'valor', r.valor, 'canal', r.canal, 'requisicao_parceiro', r.req, 'itens', r.itens,
                        'dias_depois', (r.dia - b.dia),
-                       'vendedor_diferente', public.sales_norm(r.vendedor) <> public.sales_norm(b.vendedor)) ORDER BY r.dia, r.numero_pedido) AS lista,
-             bool_or(public.sales_norm(r.vendedor) <> public.sales_norm(b.vendedor)) AS dif
+                       'vendedor_diferente', public.sales_norm(r.vendedor) <> public.sales_norm(b.vendedor),
+                       'mesmo_magento', btrim(COALESCE(b.req, '')) <> '' AND btrim(COALESCE(r.req, '')) = btrim(b.req),
+                       'no_magento', r.no_magento, 'magento_status', r.magento_status,
+                       'itens_magento', COALESCE(r.magento_itens, '[]'::jsonb),
+                       'validado', r.validado, 'validado_por', r.validado_por, 'validado_em', r.validado_em) ORDER BY r.dia, r.numero_pedido) AS lista,
+             bool_or(public.sales_norm(r.vendedor) <> public.sales_norm(b.vendedor)) AS dif,
+             bool_or(btrim(COALESCE(b.req, '')) <> '' AND btrim(COALESCE(r.req, '')) = btrim(b.req)) AS mesmo
         FROM base b
         JOIN ped r ON r.ckey = b.ckey AND r.numero_pedido <> b.numero_pedido AND r.dia >= b.dia AND r.dia <= b.dia + 60 AND r.status_class <> 'cancelada'
        WHERE b.ckey IS NOT NULL
@@ -60,10 +76,13 @@ BEGIN
     SELECT jsonb_agg(jsonb_build_object(
              'numero_pedido', b.numero_pedido, 'data', b.dia, 'status', b.status, 'vendedor', b.vendedor, 'cliente', b.cliente,
              'valor', b.valor, 'canal', b.canal, 'requisicao_parceiro', b.req, 'origem_site', b.origem_site, 'itens', b.itens,
+             'no_magento', b.no_magento, 'magento_status', b.magento_status, 'itens_magento', COALESCE(b.magento_itens, '[]'::jsonb),
+             'validado', b.validado, 'validado_por', b.validado_por, 'validado_em', b.validado_em,
              'substitutos', COALESCE(s.lista, '[]'::jsonb),
              'alertas', to_jsonb(array_remove(ARRAY[
                 CASE WHEN s.lista IS NOT NULL THEN 'recriado' END,
                 CASE WHEN COALESCE(s.dif, FALSE) THEN 'vendedor_diferente' END,
+                CASE WHEN COALESCE(s.mesmo, FALSE) THEN 'mesmo_magento' END,
                 CASE WHEN b.origem_site AND public.sales_norm(b.vendedor) NOT IN ('', 'hf', 'horus') THEN 'site_com_vendedor' END
              ], NULL))) ORDER BY b.dia DESC, b.numero_pedido)
       FROM base b LEFT JOIN subs s ON s.orig = b.numero_pedido
