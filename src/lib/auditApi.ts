@@ -34,10 +34,18 @@ export async function fetchAlertasPedidosSite(from: string, to: string): Promise
   return (data || []) as SiteOrderAlert[];
 }
 
-/** Regra do pedido do site: origem site/Magento com vendedor diferente da conta da loja (HF). Mesma regra do SQL. */
+/**
+ * Regra de validação (espelho do SQL): só categoria Site, ou Tele Vendas puxada do Magento (requisição do parceiro).
+ * Mercado Livre, Amazon e demais canais nunca pedem validação; vendedores HF e Horus ficam de fora.
+ */
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+export const NEUTRAL_SELLERS = ["hf", "horus"];
+
 export function isSiteOrderWithSeller(row: any): boolean {
-  const site = ["site", "e-commerce", "ecommerce", "magento", "loja virtual"].includes(norm(row?.categoria)) || String(row?.requisicao_parceiro ?? "").trim() !== "";
+  const cat = norm(row?.categoria);
   const v = norm(row?.vendedora);
-  return site && v !== "" && v !== "hf" && norm(row?.categoria) !== "interna";
+  if (NEUTRAL_SELLERS.includes(v)) return false;
+  if (cat === "site") return v !== "";
+  if (cat === "tele vendas") return String(row?.requisicao_parceiro ?? "").trim() !== "";
+  return false;
 }

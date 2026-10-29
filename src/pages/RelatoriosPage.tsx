@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { isSiteOrderWithSeller } from "@/lib/auditApi";
+import { isSiteOrderWithSeller, NEUTRAL_SELLERS } from "@/lib/auditApi";
 import { saleValue, isCountableSale } from "@/lib/salesRules";
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
@@ -545,13 +545,12 @@ const RelatoriosPage = () => {
         const reqParc = ((o as any).requisicao_parceiro || "").toString().trim();
         const mInfo = reqParc ? magentoInfo.get(reqParc) : undefined;
         const isTeleVendas = ((o as any).categoria || "").toString().trim().toLowerCase() === "tele vendas";
-        const hasCoupon = isTeleVendas && !!mInfo?.coupon_code;
-        const hasNote = isTeleVendas && !!mInfo?.customer_note;
-        const hasVendedor = !!o.vendedora && o.vendedora.trim() !== "" && o.vendedora.trim().toUpperCase() !== "HF";
-        // show for validation: TeleVendas + Magento ref (with or without vendedor) or has coupon/note
-        const pulledFromMagento = isTeleVendas && !!reqParc;
-        const highlight = (pulledFromMagento && (hasVendedor || !o.vendedora || o.vendedora.trim() === "")) || hasCoupon || hasNote
-          || (canAudit && isSiteOrderWithSeller(o)); // pedido do site em nome de vendedor (não HF): admin precisa validar
+        const neutral = NEUTRAL_SELLERS.includes((o.vendedora || "").toString().trim().toLowerCase());
+        const hasCoupon = isTeleVendas && !neutral && !!mInfo?.coupon_code;
+        const hasNote = isTeleVendas && !neutral && !!mInfo?.customer_note;
+        // Só Site / Tele Vendas do Magento, e nunca HF ou Horus. Mercado Livre, Amazon etc. não entram.
+        const ruleHit = isSiteOrderWithSeller(o) && (canAudit || isTeleVendas);
+        const highlight = ruleHit || hasCoupon || hasNote;
         return highlight && !isValidated;
       });
     }
@@ -710,12 +709,12 @@ const RelatoriosPage = () => {
                       const reqParc = (row.requisicao_parceiro || "").toString().trim();
                       const mInfo = reqParc ? magentoInfo.get(reqParc) : undefined;
                       const isTeleVendas = (row.categoria || "").toString().trim().toLowerCase() === "tele vendas";
-                      const pulledFromMagento = isTeleVendas && !!reqParc;
-                      const hasCoupon = isTeleVendas && !!mInfo?.coupon_code;
-                      const hasNote = isTeleVendas && !!mInfo?.customer_note;
-                      
-                      const siteSeller = canAudit && isSiteOrderWithSeller(row);
-                      const needsValidation = pulledFromMagento || hasCoupon || hasNote || siteSeller;
+                      const neutral = NEUTRAL_SELLERS.includes((row.vendedora || "").toString().trim().toLowerCase());
+                      const hasCoupon = isTeleVendas && !neutral && !!mInfo?.coupon_code;
+                      const hasNote = isTeleVendas && !neutral && !!mInfo?.customer_note;
+                      const siteSeller = isSiteOrderWithSeller(row) && (canAudit || isTeleVendas);
+                      const pulledFromMagento = siteSeller;
+                      const needsValidation = siteSeller || hasCoupon || hasNote;
                       const key = (row.numero_pedido ?? "").toString().trim();
                       const validation = key ? validations.get(key) : undefined;
                       const isValidated = !!validation;

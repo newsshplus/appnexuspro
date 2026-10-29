@@ -19,6 +19,7 @@ CREATE POLICY "Auditors can insert validations" ON public.sales_validations FOR 
 
 -- Cancelamentos/devoluções do período com os pedidos que o MESMO cliente fez depois (até 60 dias) e alertas.
 -- Alertas: recriado | vendedor_diferente | site_com_vendedor
+-- Regra de origem: só categoria Site, ou Tele Vendas puxada do Magento; Mercado Livre, Amazon e demais canais NÃO entram; vendedores HF e Horus ficam de fora.
 CREATE OR REPLACE FUNCTION public.fn_auditoria_cancelamentos(p_from DATE, p_to DATE, p_vendedor TEXT DEFAULT NULL)
 RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = public AS $$
 BEGIN
@@ -29,8 +30,8 @@ BEGIN
              COALESCE(NULLIF(lower(btrim(s.customer_email)), ''),
                       NULLIF(regexp_replace(COALESCE(s.customer_phone, ''), '\D', '', 'g'), ''),
                       NULLIF(public.sales_norm(COALESCE(s.nome_cliente, s.cliente)), '')) AS ckey,
-             (s.categoria_norm IN ('site', 'e-commerce', 'ecommerce', 'magento', 'loja virtual')
-              OR btrim(COALESCE(s.requisicao_parceiro, '')) <> '') AS origem_site
+             (s.categoria_norm = 'site'
+              OR (s.categoria_norm = 'tele vendas' AND btrim(COALESCE(s.requisicao_parceiro, '')) <> '')) AS origem_site
         FROM public.sales_orders s
        WHERE s.categoria_norm <> 'interna'
          AND left(s.data_pedido::text, 10)::date BETWEEN p_from AND p_to + 60
@@ -63,13 +64,13 @@ BEGIN
              'alertas', to_jsonb(array_remove(ARRAY[
                 CASE WHEN s.lista IS NOT NULL THEN 'recriado' END,
                 CASE WHEN COALESCE(s.dif, FALSE) THEN 'vendedor_diferente' END,
-                CASE WHEN b.origem_site AND public.sales_norm(b.vendedor) NOT IN ('', 'hf') THEN 'site_com_vendedor' END
+                CASE WHEN b.origem_site AND public.sales_norm(b.vendedor) NOT IN ('', 'hf', 'horus') THEN 'site_com_vendedor' END
              ], NULL))) ORDER BY b.dia DESC, b.numero_pedido)
       FROM base b LEFT JOIN subs s ON s.orig = b.numero_pedido
   ), '[]'::jsonb);
 END $$;
 
--- Pedidos do site/Magento atribuídos a vendedor que não é a conta da loja (HF): precisam de validação do admin.
+-- Pedidos de Site (ou Tele Vendas puxada do Magento) atribuídos a vendedor que não é HF nem Horus: precisam de validação do admin.
 CREATE OR REPLACE FUNCTION public.fn_alertas_pedidos_site(p_from DATE, p_to DATE)
 RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = public AS $$
 BEGIN
@@ -80,8 +81,9 @@ BEGIN
         FROM public.sales_orders s
        WHERE s.categoria_norm <> 'interna'
          AND left(s.data_pedido::text, 10)::date BETWEEN p_from AND p_to
-         AND public.sales_norm(s.vendedora) NOT IN ('', 'hf')
-         AND (s.categoria_norm IN ('site', 'e-commerce', 'ecommerce', 'magento', 'loja virtual') OR btrim(COALESCE(s.requisicao_parceiro, '')) <> '')
+         AND public.sales_norm(s.vendedora) NOT IN ('hf', 'horus')
+         AND (s.categoria_norm = 'site' AND btrim(COALESCE(s.vendedora, '')) <> ''
+              OR (s.categoria_norm = 'tele vendas' AND btrim(COALESCE(s.requisicao_parceiro, '')) <> ''))
     ), ped AS (
       SELECT numero_pedido, min(dia) AS dia, max(status) AS status, max(vendedora) AS vendedor, max(cliente) AS cliente,
              max(COALESCE(NULLIF(categoria, ''), canal)) AS canal, max(requisicao_parceiro) AS req, sum(valor_faturavel) AS valor
