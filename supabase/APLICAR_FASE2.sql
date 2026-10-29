@@ -157,7 +157,7 @@ RETURNS TABLE (vendedor TEXT, canal TEXT, semana_ini DATE, semana_fim DATE, fatu
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public AS $$
   WITH ini AS (SELECT make_date(p_ano, p_mes, 1) AS d), fim AS (SELECT (make_date(p_ano, p_mes, 1) + interval '1 month - 1 day')::date AS d),
   semanas AS (
-    SELECT greatest(w::date, (SELECT d FROM ini)) AS si, least((w + 5)::date, (SELECT d FROM fim)) AS sf
+    SELECT greatest(w::date, (SELECT d FROM ini)) AS si, least((w::date + 5), (SELECT d FROM fim)) AS sf
       FROM generate_series(date_trunc('week', (SELECT d FROM ini))::date, (SELECT d FROM fim), interval '7 days') w
   ), g AS (
     SELECT vendedor, btrim(canal) AS canal, public.sales_norm(canal) AS cn,
