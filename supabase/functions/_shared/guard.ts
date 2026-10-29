@@ -61,7 +61,7 @@ export function withAuth(policy: Policy, handler: (req: Request) => Response | P
       return withCors(new Response(null, {
         status: 204,
         headers: {
-          "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
+          "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-health-check, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
           "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
         },
       }));
@@ -70,6 +70,12 @@ export function withAuth(policy: Policy, handler: (req: Request) => Response | P
     if (policy !== "public" && ENFORCE) {
       const denied = await authenticate(req, policy);
       if (denied) return withCors(denied);
+    }
+
+    // Sonda do Diagnóstico: confirma que a função está implantada e que a autenticação passa, SEM executar a rotina
+    // (antes a sonda disparava sincronizações reais e estourava o tempo / erro 500).
+    if (req.headers.get("x-health-check") === "1") {
+      return withCors(new Response(JSON.stringify({ ok: true, ping: true }), { headers: { "Content-Type": "application/json" } }));
     }
 
     try {

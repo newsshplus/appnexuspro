@@ -104,7 +104,7 @@ export function HealthCheck() {
           {
             method: "POST",
             // Com a autenticação obrigatória nas funções, a sonda precisa do token do usuário logado.
-            headers: { ...edgeAuthHeaders({ "Content-Type": "application/json" }), ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+            headers: { ...edgeAuthHeaders({ "Content-Type": "application/json", "x-health-check": "1" }), ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
             body: JSON.stringify({}),
             signal: controller.signal,
           }
