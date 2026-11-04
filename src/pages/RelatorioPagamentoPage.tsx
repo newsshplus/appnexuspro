@@ -94,6 +94,15 @@ function getWeeksInMonth(year: number, month: number /* 0-indexed */) {
   return weeks;
 }
 
+/**
+ * A venda só conta para o vendedor quando pertence a um canal de uma meta dele (categoria OU canal, sem acento/caixa).
+ * Meta sem canal cobre tudo. O que não casa com nenhuma meta aparece como "fora de meta" e NÃO entra em faturado/líquido/% meta
+ * (mesmo critério do Ranking e dos cards de desempenho).
+ */
+const normCh = (v: unknown) => String(v ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+const matchesAnyGoal = (goals: { canal?: string | null }[], row: any) =>
+  goals.some(g => { const nc = normCh(g.canal); return !nc || normCh(row.categoria) === nc || normCh(row.canal) === nc; });
+
 function dedupByKey<T extends { numero_pedido?: any; status?: any; valor_sem_frete?: any; valor_total?: any; cliente?: any; data_pedido?: any }>(arr: T[]): T[] {
   const seen = new Map<string, T>();
   for (const d of arr) {
@@ -307,8 +316,10 @@ const RelatorioPagamentoPage = () => {
       const vendedorComms = commissions.filter(c => c.vendedor === vendedor);
 
       // Sales by status
-      const faturadas = vendedorSales.filter(d => isCountableSale(d));
-      const devolvidas = dedupByKey(vendedorSales.filter(d => isReturnSale(d)));
+      const faturadasAll = vendedorSales.filter(d => isCountableSale(d));
+      const faturadas = faturadasAll.filter(d => matchesAnyGoal(vendedorGoals, d));
+      const foraMetaValor = faturadasAll.filter(d => !matchesAnyGoal(vendedorGoals, d)).reduce((a, b) => a + saleValue(b), 0);
+      const devolvidas = dedupByKey(vendedorSales.filter(d => isReturnSale(d))).filter(d => matchesAnyGoal(vendedorGoals, d));
 
       const totalDevolvido = devolvidas.reduce((a, b) => a + saleValue(b), 0);
       const totalMeta = vendedorGoals.reduce((a, b) => a + (b.meta_valor || 0), 0);
@@ -378,6 +389,7 @@ const RelatorioPagamentoPage = () => {
         semPend,
         pendentesValor,
         pendentesNfs,
+        foraMetaValor,
       };
     }).sort((a, b) => b.totalLiquido - a.totalLiquido);
   }, [goals, monthData, commissions, selectedYear, selectedMonth, pendingNfs]);
@@ -417,8 +429,8 @@ const RelatorioPagamentoPage = () => {
         const vendedorSales = mData.filter(d => d.vendedora === vendedor);
         const vendedorComms = commissions.filter(c => c.vendedor === vendedor);
 
-        const faturadas = vendedorSales.filter(d => isCountableSale(d));
-        const devolvidas = dedupByKey(vendedorSales.filter(d => isReturnSale(d)));
+        const faturadas = vendedorSales.filter(d => isCountableSale(d) && matchesAnyGoal(vendedorGoals, d));
+        const devolvidas = dedupByKey(vendedorSales.filter(d => isReturnSale(d))).filter(d => matchesAnyGoal(vendedorGoals, d));
 
         const totalFaturado = faturadas.reduce((a, b) => a + saleValue(b), 0);
         const totalDevolvido = devolvidas.reduce((a, b) => a + saleValue(b), 0);
@@ -504,6 +516,7 @@ const RelatorioPagamentoPage = () => {
         <td style="text-align:right">${fmt(r.comissaoValor)}</td>
         <td style="text-align:right">${fmt(r.bonusSemanas)}</td>
         <td style="text-align:right;font-weight:700;color:#1d4ed8">${fmt(r.totalReceber)}</td>
+        <td style="text-align:right;color:#6b7280">${r.foraMetaValor > 0 ? fmt(r.foraMetaValor) : "—"}</td>
         <td style="text-align:right;color:#b45309">${r.pendentesValor > 0 ? fmt(r.pendentesValor) + " (" + r.pendentesNfs.length + " NF)" : "—"}</td>
         <td style="text-align:right;font-weight:600">${fmt(r.semPend.totalLiquido)}</td>
         <td style="text-align:right;font-weight:700">${r.semPend.pctAtingido.toFixed(1)}% ${r.semPend.pctAtingido >= 100 ? "✔ bate" : "✖ não bate"}</td>
@@ -552,7 +565,7 @@ const RelatorioPagamentoPage = () => {
         <th style="text-align:right">Líquido</th><th style="text-align:right">Meta</th>
         <th style="text-align:right">% Meta</th><th style="text-align:right">Comissão</th>
         <th style="text-align:right">Bônus Sem.</th><th style="text-align:right">TOTAL</th>
-        <th style="text-align:right;color:#b45309">Pendente validação</th><th style="text-align:right;color:#b45309">Líquido s/ pend.</th>
+        <th style="text-align:right;color:#6b7280">Fora de meta (não conta)</th><th style="text-align:right;color:#b45309">Pendente validação</th><th style="text-align:right;color:#b45309">Líquido s/ pend.</th>
         <th style="text-align:right;color:#b45309">% Meta s/ pend.</th><th style="text-align:right;color:#b45309">TOTAL s/ pend.</th>
       </tr></thead>
       <tbody>${rows}</tbody>
@@ -561,7 +574,7 @@ const RelatorioPagamentoPage = () => {
         <td style="text-align:right">${fmt(totalComissao)}</td>
         <td style="text-align:right">${fmt(totalBonus)}</td>
         <td style="text-align:right">${fmt(totalGeral)}</td>
-        <td style="text-align:right">${fmt(totalPend)}</td><td></td><td></td>
+        <td></td><td style="text-align:right">${fmt(totalPend)}</td><td></td><td></td>
         <td style="text-align:right">${fmt(totalSemPend)}</td>
       </tr></tfoot>
     </table>
@@ -808,6 +821,7 @@ const RelatorioPagamentoPage = () => {
                         <th className="p-3 text-right">Comissão</th>
                         <th className="p-3 text-right">Bônus</th>
                         <th className="p-3 text-right font-bold">Total</th>
+                        <th className="p-3 text-right text-muted-foreground" title="Faturado em canal sem meta: não entra no cálculo">Fora de meta</th>
                         <th className="p-3 text-right text-amber-700">Pendente</th>
                         <th className="p-3 text-right text-amber-700">Total s/ pend.</th>
                       </tr>
@@ -832,6 +846,7 @@ const RelatorioPagamentoPage = () => {
                           <td className="p-3 text-right">{fmt(row.comissaoValor)}</td>
                           <td className="p-3 text-right">{fmt(row.bonusSemanas)}</td>
                           <td className="p-3 text-right font-bold text-primary">{fmt(row.totalReceber)}</td>
+                          <td className="p-3 text-right text-muted-foreground">{row.foraMetaValor > 0 ? fmt(row.foraMetaValor) : "—"}</td>
                           <td className="p-3 text-right text-amber-700">{fmt(row.pendentesValor)}</td>
                           <td className="p-3 text-right font-bold">{fmt(row.semPend.totalReceber)}</td>
                         </tr>
