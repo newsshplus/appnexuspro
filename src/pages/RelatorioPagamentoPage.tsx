@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useAuth } from "@/hooks/useAuth";
+import { isSiteOrderWithSeller, fetchPedidosRefeitos } from "@/lib/auditApi";
 import { saleValue, isCountableSale, isReturnSale } from "@/lib/salesRules";
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
@@ -254,6 +256,46 @@ const RelatorioPagamentoPage = () => {
     }),
   [allData, dateFrom, dateTo]);
 
+  // NFs que exigem validação do administrador (Site / Tele Vendas do Magento em nome de vendedor, ou refeitas após cancelamento)
+  // e ainda não foram validadas: entram na linha "atual" e saem da linha "sem pendentes".
+  const { canAudit, accessReady } = useAuth();
+  const [validatedNfs, setValidatedNfs] = useState<Set<string>>(new Set());
+  const [refeitosNfs, setRefeitosNfs] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!canAudit || !accessReady) { setRefeitosNfs(new Set()); return; }
+    let alive = true;
+    fetchPedidosRefeitos(dateFrom, dateTo)
+      .then((r) => { if (alive) setRefeitosNfs(new Set(r.map((x) => String(x.numero_pedido).trim()))); })
+      .catch((e) => console.warn("[pagamento/refeitos]", e));
+    return () => { alive = false; };
+  }, [canAudit, accessReady, dateFrom, dateTo]);
+
+  const candidateNfs = useMemo(() => {
+    const set = new Set<string>();
+    monthData.forEach(d => {
+      const nf = String(d.numero_pedido ?? "").trim();
+      if (nf && isCountableSale(d) && (isSiteOrderWithSeller(d) || refeitosNfs.has(nf))) set.add(nf);
+    });
+    return set;
+  }, [monthData, refeitosNfs]);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const nfs = [...candidateNfs];
+      const done = new Set<string>();
+      for (let i = 0; i < nfs.length; i += 200) {
+        const { data } = await supabase.from("sales_validations" as any).select("numero_pedido").in("numero_pedido", nfs.slice(i, i + 200));
+        ((data || []) as any[]).forEach((r) => done.add(String(r.numero_pedido).trim()));
+      }
+      if (alive) setValidatedNfs(done);
+    })().catch((e) => console.warn("[pagamento/validações]", e));
+    return () => { alive = false; };
+  }, [candidateNfs]);
+
+  const pendingNfs = useMemo(() => new Set([...candidateNfs].filter(nf => !validatedNfs.has(nf))), [candidateNfs, validatedNfs]);
+
   // Build report per seller
   const reportData = useMemo(() => {
     const vendedores = [...new Set(goals.map(g => g.vendedor))];
@@ -268,58 +310,77 @@ const RelatorioPagamentoPage = () => {
       const faturadas = vendedorSales.filter(d => isCountableSale(d));
       const devolvidas = dedupByKey(vendedorSales.filter(d => isReturnSale(d)));
 
-      const totalFaturado = faturadas.reduce((a, b) => a + saleValue(b), 0);
       const totalDevolvido = devolvidas.reduce((a, b) => a + saleValue(b), 0);
-      const totalLiquido = totalFaturado - totalDevolvido;
-      
       const totalMeta = vendedorGoals.reduce((a, b) => a + (b.meta_valor || 0), 0);
-      const pctAtingido = totalMeta > 0 ? (totalLiquido / totalMeta) * 100 : 0;
 
-      const bonusSemanas = computeEarnedWeekBonus(vendedorGoals, faturadas, selectedYear, selectedMonth);
+      // Calcula faturado/líquido/meta/comissão para um conjunto de faturadas. Rodado duas vezes:
+      // com tudo (atual) e sem as NFs que ainda aguardam validação do administrador.
+      const calc = (fats: typeof faturadas) => {
+        const totalFaturado = fats.reduce((a, b) => a + saleValue(b), 0);
+        const totalLiquido = totalFaturado - totalDevolvido;
+        const pctAtingido = totalMeta > 0 ? (totalLiquido / totalMeta) * 100 : 0;
+        const bonusSemanas = computeEarnedWeekBonus(vendedorGoals, fats, selectedYear, selectedMonth);
 
-      // Comissão calculada POR CANAL: cada canal tem sua própria meta e faixa.
-      // O percentual de atingimento usado no hitLevel é o do canal específico,
-      // não a soma de todos os canais, para evitar que canais com meta baixa
-      // "puxem" a faixa de comissão de canais com meta alta.
-      let comissaoValor = 0;
-      vendedorComms.forEach(c => {
-        const canalSales = faturadas.filter(s => s.canal === c.canal || s.categoria === c.canal);
-        const canalDev = devolvidas.filter(s => s.canal === c.canal || s.categoria === c.canal);
-        const canalLiq = canalSales.reduce((a, b) => a + saleValue(b), 0) -
-                         canalDev.reduce((a, b) => a + saleValue(b), 0);
+        // Comissão calculada POR CANAL: cada canal tem sua própria meta e faixa.
+        // O percentual de atingimento usado no hitLevel é o do canal específico,
+        // não a soma de todos os canais, para evitar que canais com meta baixa
+        // "puxem" a faixa de comissão de canais com meta alta.
+        let comissaoValor = 0;
+        const faixas: string[] = [];
+        vendedorComms.forEach(c => {
+          const canalSales = fats.filter(s => s.canal === c.canal || s.categoria === c.canal);
+          const canalDev = devolvidas.filter(s => s.canal === c.canal || s.categoria === c.canal);
+          const canalLiq = canalSales.reduce((a, b) => a + saleValue(b), 0) -
+                           canalDev.reduce((a, b) => a + saleValue(b), 0);
 
-        // Percentual de atingimento específico deste canal
-        const canalGoal = vendedorGoals.find(g => g.canal === c.canal);
-        const canalMeta = canalGoal?.meta_valor || 0;
-        const canalPct = canalMeta > 0 ? (canalLiq / canalMeta) * 100 : pctAtingido;
+          const canalGoal = vendedorGoals.find(g => g.canal === c.canal);
+          const canalMeta = canalGoal?.meta_valor || 0;
+          const canalPct = canalMeta > 0 ? (canalLiq / canalMeta) * 100 : pctAtingido;
 
-        let rate = c.percentual || 0;
-        let tierHit = false;
-        if (hitLevel(c, "bonus", canalPct, canalLiq)) { rate = c.pct_bonus; tierHit = true; }
-        else if (hitLevel(c, "top", canalPct, canalLiq)) { rate = c.pct_top; tierHit = true; }
-        else if (hitLevel(c, "media", canalPct, canalLiq)) { rate = c.pct_media; tierHit = true; }
-        else if (hitLevel(c, "start", canalPct, canalLiq)) { rate = c.pct_start; tierHit = true; }
+          let rate = c.percentual || 0;
+          let tierHit = false;
+          let faixa = "";
+          if (hitLevel(c, "bonus", canalPct, canalLiq)) { rate = c.pct_bonus; tierHit = true; faixa = "Bônus"; }
+          else if (hitLevel(c, "top", canalPct, canalLiq)) { rate = c.pct_top; tierHit = true; faixa = "Top"; }
+          else if (hitLevel(c, "media", canalPct, canalLiq)) { rate = c.pct_media; tierHit = true; faixa = "Média"; }
+          else if (hitLevel(c, "start", canalPct, canalLiq)) { rate = c.pct_start; tierHit = true; faixa = "Start"; }
+          faixas.push(`${c.canal || "Geral"}: ${tierHit ? faixa : "sem faixa"}`);
 
-        // Só aplica comissão se alguma faixa foi atingida (tierHit).
-        // Quando tier_mode === "valor", pct_* guarda valor fixo em R$.
-        if (tierHit) {
-          comissaoValor += c.tier_mode === "valor" ? rate : canalLiq * (rate / 100);
-        }
-      });
+          // Só aplica comissão se alguma faixa foi atingida (tierHit).
+          // Quando tier_mode === "valor", pct_* guarda valor fixo em R$.
+          if (tierHit) {
+            comissaoValor += c.tier_mode === "valor" ? rate : canalLiq * (rate / 100);
+          }
+        });
+        return { totalFaturado, totalLiquido, pctAtingido, bonusSemanas, comissaoValor, totalReceber: comissaoValor + bonusSemanas, faixas };
+      };
+
+      const atual = calc(faturadas);
+      // NFs faturadas pendentes de validação deste vendedor
+      const pendRows = faturadas.filter(d => pendingNfs.has(String(d.numero_pedido ?? "").trim()));
+      const semPend = pendRows.length > 0
+        ? calc(faturadas.filter(d => !pendingNfs.has(String(d.numero_pedido ?? "").trim())))
+        : atual;
+      const pendentesValor = pendRows.reduce((a, b) => a + saleValue(b), 0);
+      const pendentesNfs = [...new Set(pendRows.map(d => String(d.numero_pedido ?? "").trim()))];
 
       return {
         vendedor,
-        totalFaturado,
+        totalFaturado: atual.totalFaturado,
         totalDevolvido,
-        totalLiquido,
+        totalLiquido: atual.totalLiquido,
         totalMeta,
-        pctAtingido,
-        comissaoValor,
-        bonusSemanas,
-        totalReceber: comissaoValor + bonusSemanas
+        pctAtingido: atual.pctAtingido,
+        comissaoValor: atual.comissaoValor,
+        bonusSemanas: atual.bonusSemanas,
+        totalReceber: atual.totalReceber,
+        faixas: atual.faixas,
+        semPend,
+        pendentesValor,
+        pendentesNfs,
       };
     }).sort((a, b) => b.totalLiquido - a.totalLiquido);
-  }, [goals, monthData, commissions, selectedYear, selectedMonth]);
+  }, [goals, monthData, commissions, selectedYear, selectedMonth, pendingNfs]);
 
   // Histórico de referência: totais por mês/ano em que existam metas cadastradas.
   const historyData = useMemo(() => {
@@ -662,7 +723,61 @@ const RelatorioPagamentoPage = () => {
                 allData={monthData}
                 year={selectedYear}
                 month={selectedMonth}
+                pendingNfs={pendingNfs}
               />
+
+              {/* Pagamento: valor atual (com NFs pendentes de validação) × sem os pendentes */}
+              <AnimatedCard>
+                <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-1 flex items-center gap-2">
+                  <Calculator className="w-4 h-4 text-primary" /> Pagamento por vendedor — atual × sem pendentes de validação
+                </h3>
+                <p className="text-sm text-muted-foreground mb-4">
+                  "Atual" soma todas as NFs faturadas. "Sem pendentes" desconta as NFs de Site/Tele Vendas do Magento em nome de vendedor (e refeitas após cancelamento) que o administrador ainda não validou.
+                </p>
+                {(() => {
+                  const tot = (f: (r: typeof reportData[number]) => number) => reportData.reduce((a, r) => a + f(r), 0);
+                  const pend = tot(r => r.pendentesValor);
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+                      <div className="rounded-lg border p-3"><div className="text-xs uppercase text-muted-foreground">Total a pagar — atual</div><div className="text-xl font-bold font-mono text-primary">{fmt(tot(r => r.totalReceber))}</div></div>
+                      <div className="rounded-lg border-2 border-amber-500/50 bg-amber-500/10 p-3"><div className="text-xs uppercase text-amber-700 dark:text-amber-400">Total a pagar — sem pendentes</div><div className="text-xl font-bold font-mono">{fmt(tot(r => r.semPend.totalReceber))}</div></div>
+                      <div className="rounded-lg border p-3"><div className="text-xs uppercase text-muted-foreground">Em vendas pendentes de validação</div><div className="text-xl font-bold font-mono text-destructive">{fmt(pend)}</div></div>
+                    </div>
+                  );
+                })()}
+                <div className="space-y-3">
+                  {reportData.map((r) => {
+                    const mudaFaixa = r.pendentesNfs.length > 0 && r.faixas.join("|") !== r.semPend.faixas.join("|");
+                    return (
+                      <div key={r.vendedor} className="rounded-lg border p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-base font-bold">{r.vendedor}</span>
+                          {r.pendentesNfs.length > 0
+                            ? <span className="text-sm font-semibold text-amber-700 dark:text-amber-400">{r.pendentesNfs.length} NF(s) pendente(s): {fmt(r.pendentesValor)}</span>
+                            : <span className="text-sm text-emerald-600 font-semibold">Sem NFs pendentes</span>}
+                        </div>
+                        <div className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
+                          <div className="rounded-md bg-secondary/40 p-3">
+                            <div className="text-xs font-bold uppercase text-muted-foreground mb-1">Atual (com pendentes)</div>
+                            <div className="font-mono">Líquido <b>{fmt(r.totalLiquido)}</b> · Meta {fmt(r.totalMeta)} · <b>{r.pctAtingido.toFixed(1)}%</b></div>
+                            <div className="mt-1">{r.pctAtingido >= 100 ? <span className="font-bold text-emerald-600">Bate a meta ✓</span> : <span className="font-bold text-destructive">Não bate a meta</span>} · {r.faixas.join(" · ") || "sem faixa"}</div>
+                            <div className="mt-1 font-mono">Comissão {fmt(r.comissaoValor)} + bônus {fmt(r.bonusSemanas)} = <b className="text-primary">{fmt(r.totalReceber)}</b></div>
+                          </div>
+                          <div className="rounded-md border-2 border-amber-500/50 bg-amber-500/10 p-3">
+                            <div className="text-xs font-bold uppercase text-amber-700 dark:text-amber-400 mb-1">Sem pendentes</div>
+                            <div className="font-mono">Líquido <b>{fmt(r.semPend.totalLiquido)}</b> · Meta {fmt(r.totalMeta)} · <b>{r.semPend.pctAtingido.toFixed(1)}%</b></div>
+                            <div className="mt-1">{r.semPend.pctAtingido >= 100 ? <span className="font-bold text-emerald-600">Bate a meta ✓</span> : <span className="font-bold text-destructive">Não bate a meta</span>} · {r.semPend.faixas.join(" · ") || "sem faixa"}</div>
+                            <div className="mt-1 font-mono">Comissão {fmt(r.semPend.comissaoValor)} + bônus {fmt(r.semPend.bonusSemanas)} = <b>{fmt(r.semPend.totalReceber)}</b></div>
+                          </div>
+                        </div>
+                        {mudaFaixa && (
+                          <div className="mt-2 text-sm font-semibold text-destructive">⚠ A comissão depende da validação das NFs: {r.pendentesNfs.slice(0, 8).join(", ")}{r.pendentesNfs.length > 8 ? "…" : ""}</div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </AnimatedCard>
 
               <AnimatedCard>
                 <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4 flex items-center gap-2">
@@ -681,6 +796,8 @@ const RelatorioPagamentoPage = () => {
                         <th className="p-3 text-right">Comissão</th>
                         <th className="p-3 text-right">Bônus</th>
                         <th className="p-3 text-right font-bold">Total</th>
+                        <th className="p-3 text-right text-amber-700">Pendente</th>
+                        <th className="p-3 text-right text-amber-700">Total s/ pend.</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -703,6 +820,8 @@ const RelatorioPagamentoPage = () => {
                           <td className="p-3 text-right">{fmt(row.comissaoValor)}</td>
                           <td className="p-3 text-right">{fmt(row.bonusSemanas)}</td>
                           <td className="p-3 text-right font-bold text-primary">{fmt(row.totalReceber)}</td>
+                          <td className="p-3 text-right text-amber-700">{fmt(row.pendentesValor)}</td>
+                          <td className="p-3 text-right font-bold">{fmt(row.semPend.totalReceber)}</td>
                         </tr>
                       ))}
                     </tbody>

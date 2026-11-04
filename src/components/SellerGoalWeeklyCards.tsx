@@ -14,6 +14,7 @@ interface SalesOrderMin {
   valor_sem_frete: number;
   valor_total: number;
   status: string;
+  numero_pedido?: string;
 }
 
 interface SellerGoal {
@@ -47,6 +48,8 @@ interface SellerGoalWeeklyCardsProps {
   allData: SalesOrderMin[];
   year: number;
   month: number; // 0-indexed
+  /** NFs faturadas que ainda aguardam validação do administrador (viram a linha "sem pendentes"). */
+  pendingNfs?: Set<string>;
 }
 
 const fmt = (val: number) =>
@@ -82,6 +85,7 @@ export default function SellerGoalWeeklyCards({
   allData,
   year,
   month,
+  pendingNfs,
 }: SellerGoalWeeklyCardsProps) {
   const summaries = useMemo(() => {
     const monthStart = format(startOfMonth(new Date(year, month, 1)), "yyyy-MM-dd");
@@ -124,41 +128,10 @@ export default function SellerGoalWeeklyCards({
             })
           : arr;
 
-      // Para as metas semanais ainda usamos só faturadas (sem deduzir devolução semanal)
-      const canalSales = filterCanal(faturadas);
-
-      const canalDevolvidas = filterCanal(devolvidas);
-
-      const realizadoBruto = canalSales.reduce((sum, d) => sum + saleValue(d), 0);
-      const totalDevolvido = canalDevolvidas.reduce((sum, d) => sum + saleValue(d), 0);
-      const realizado = realizadoBruto - totalDevolvido;
-      const meta = goal.meta_valor || 0;
-      const pct = meta > 0 ? Math.round((realizado / meta) * 100) : 0;
-
       const weekMeta = goal.meta_semanal || 0;
       const weekBonus = goal.bonus_semanal || 0;
-      let totalWeekBonus = 0;
-
+      const meta = goal.meta_valor || 0;
       const todayStr = format(new Date(), "yyyy-MM-dd");
-
-      const weekBreakdown = weeks.map(week => {
-        const weekSales = canalSales.filter(d => {
-          const date = d.data_pedido?.substring(0, 10);
-          return !!date && date >= week.start && date <= week.end;
-        });
-        const weekReal = weekSales.reduce(
-          (sum, d) => sum + saleValue(d),
-          0
-        );
-        const hit = weekMeta > 0 && weekReal >= weekMeta;
-        const pct = weekMeta > 0 ? Math.round((weekReal / weekMeta) * 100) : 0;
-        const falta = Math.max(0, weekMeta - weekReal);
-        const isCurrent = todayStr >= week.start && todayStr <= week.end;
-        const isFuture = todayStr < week.start;
-        if (hit) totalWeekBonus += weekBonus;
-        return { ...week, weekReal, hit, pct, falta, isCurrent, isFuture };
-      });
-      const weeksAchieved = weekBreakdown.filter(w => w.hit).length;
 
       const commMatch = commissionRates.find(
         c => c.vendedor === goal.vendedor && (c.canal || "").trim().toLowerCase() === normalizedCanal
@@ -168,58 +141,93 @@ export default function SellerGoalWeeklyCards({
       );
       const comm = commMatch || commDefault || null;
 
-      const thrOf = (key: "start" | "media" | "top" | "bonus") => {
-        const raw = comm ? comm[`thr_${key}` as keyof CommissionRate] : undefined;
-        const num = raw == null ? NaN : Number(raw);
-        return Number.isFinite(num) && num > 0 ? num : DEFAULT_THR[key];
-      };
-      const hitLevel = (key: "start" | "media" | "top" | "bonus") => {
-        const level = thrOf(key);
-        return comm?.thr_mode === "valor" ? realizado >= level : pct >= level;
-      };
+      // Calcula meta, semanas e comissão para um conjunto de faturadas (com ou sem as NFs pendentes de validação).
+      const calc = (fats: typeof faturadas) => {
+        // Para as metas semanais ainda usamos só faturadas (sem deduzir devolução semanal)
+        const canalSales = filterCanal(fats);
+        const canalDevolvidas = filterCanal(devolvidas);
 
-      let commissionPct = 0;
-      let tierLabel = "Abaixo da meta";
-      if (comm) {
-        if (comm.pct_bonus > 0 && hitLevel("bonus")) {
-          commissionPct = comm.pct_bonus;
-          tierLabel = "🚀 Bônus";
-        } else if (comm.pct_top > 0 && hitLevel("top")) {
-          commissionPct = comm.pct_top;
-          tierLabel = "🏆 Top";
-        } else if (comm.pct_media > 0 && hitLevel("media")) {
-          commissionPct = comm.pct_media;
-          tierLabel = "⚡ Média";
-        } else if (comm.pct_start > 0 && hitLevel("start")) {
-          commissionPct = comm.pct_start;
-          tierLabel = "🔥 Start";
+        const realizadoBruto = canalSales.reduce((sum, d) => sum + saleValue(d), 0);
+        const totalDevolvido = canalDevolvidas.reduce((sum, d) => sum + saleValue(d), 0);
+        const realizado = realizadoBruto - totalDevolvido;
+        const pct = meta > 0 ? Math.round((realizado / meta) * 100) : 0;
+
+        let totalWeekBonus = 0;
+        const weekBreakdown = weeks.map(week => {
+          const weekSales = canalSales.filter(d => {
+            const date = d.data_pedido?.substring(0, 10);
+            return !!date && date >= week.start && date <= week.end;
+          });
+          const weekReal = weekSales.reduce((sum, d) => sum + saleValue(d), 0);
+          const hit = weekMeta > 0 && weekReal >= weekMeta;
+          const wpct = weekMeta > 0 ? Math.round((weekReal / weekMeta) * 100) : 0;
+          const falta = Math.max(0, weekMeta - weekReal);
+          const isCurrent = todayStr >= week.start && todayStr <= week.end;
+          const isFuture = todayStr < week.start;
+          if (hit) totalWeekBonus += weekBonus;
+          return { ...week, weekReal, hit, pct: wpct, falta, isCurrent, isFuture };
+        });
+        const weeksAchieved = weekBreakdown.filter(w => w.hit).length;
+
+        const thrOf = (key: "start" | "media" | "top" | "bonus") => {
+          const raw = comm ? comm[`thr_${key}` as keyof CommissionRate] : undefined;
+          const num = raw == null ? NaN : Number(raw);
+          return Number.isFinite(num) && num > 0 ? num : DEFAULT_THR[key];
+        };
+        const hitLevel = (key: "start" | "media" | "top" | "bonus") => {
+          const level = thrOf(key);
+          return comm?.thr_mode === "valor" ? realizado >= level : pct >= level;
+        };
+
+        let commissionPct = 0;
+        let tierLabel = "Abaixo da meta";
+        if (comm) {
+          if (comm.pct_bonus > 0 && hitLevel("bonus")) { commissionPct = comm.pct_bonus; tierLabel = "🚀 Bônus"; }
+          else if (comm.pct_top > 0 && hitLevel("top")) { commissionPct = comm.pct_top; tierLabel = "🏆 Top"; }
+          else if (comm.pct_media > 0 && hitLevel("media")) { commissionPct = comm.pct_media; tierLabel = "⚡ Média"; }
+          else if (comm.pct_start > 0 && hitLevel("start")) { commissionPct = comm.pct_start; tierLabel = "🔥 Start"; }
         }
-      }
 
-      const isValorMode = comm?.tier_mode === "valor";
-      const commissionValue = isValorMode ? commissionPct : (realizado * commissionPct) / 100;
-      const totalGanho = commissionValue + totalWeekBonus;
+        const isValorMode = comm?.tier_mode === "valor";
+        const commissionValue = isValorMode ? commissionPct : (realizado * commissionPct) / 100;
+        const totalGanho = commissionValue + totalWeekBonus;
+        return { realizado, realizadoBruto, pct, weeksAchieved, totalWeekBonus, weekBreakdown, commissionPct, commissionValue, isValorMode, tierLabel, totalGanho };
+      };
+
+      const cur = calc(faturadas);
+      // Visão "sem pendentes": desconsidera as NFs que ainda aguardam validação do administrador.
+      const pendList = pendingNfs && pendingNfs.size > 0
+        ? filterCanal(faturadas).filter(d => pendingNfs.has(String(d.numero_pedido ?? "").trim()))
+        : [];
+      const sem = pendList.length > 0
+        ? calc(faturadas.filter(d => !pendingNfs!.has(String(d.numero_pedido ?? "").trim())))
+        : null;
+      const pendValor = pendList.reduce((sum, d) => sum + saleValue(d), 0);
+      const pendNfs = [...new Set(pendList.map(d => String(d.numero_pedido ?? "").trim()))];
 
       return {
         vendedor: goal.vendedor,
         canal: goal.canal || "Geral",
-        realizado,
+        realizado: cur.realizado,
         meta,
-        pct,
-        weeksAchieved,
-        totalWeeks: weekBreakdown.length,
+        pct: cur.pct,
+        weeksAchieved: cur.weeksAchieved,
+        totalWeeks: cur.weekBreakdown.length,
         weekMeta,
         weekBonus,
-        totalWeekBonus,
-        weekBreakdown,
-        commissionPct,
-        commissionValue,
-        isValorMode,
-        tierLabel,
-        totalGanho,
+        totalWeekBonus: cur.totalWeekBonus,
+        weekBreakdown: cur.weekBreakdown,
+        commissionPct: cur.commissionPct,
+        commissionValue: cur.commissionValue,
+        isValorMode: cur.isValorMode,
+        tierLabel: cur.tierLabel,
+        totalGanho: cur.totalGanho,
+        sem,
+        pendValor,
+        pendNfs,
       };
     }).sort((a, b) => b.realizado - a.realizado);
-  }, [sellerGoals, commissionRates, allData, year, month]);
+  }, [sellerGoals, commissionRates, allData, year, month, pendingNfs]);
 
   if (summaries.length === 0) return null;
 
@@ -281,6 +289,37 @@ export default function SellerGoalWeeklyCards({
                   </div>
                   <Progress value={Math.min(s.pct, 100)} className={`h-2 ${color.bg}`} />
                 </div>
+
+                {/* Visão sem as NFs pendentes de validação: bate a meta? chega na comissão? */}
+                {s.sem && (
+                  <div className="rounded-lg border-2 border-amber-500/50 bg-amber-500/10 p-3.5 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-widest text-amber-700 dark:text-amber-400">Sem os pendentes</span>
+                      <span className="text-xs font-mono font-bold text-amber-700 dark:text-amber-400">
+                        − {fmt(s.pendValor)} em {s.pendNfs.length} NF{s.pendNfs.length !== 1 ? "s" : ""}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-sm font-mono">
+                      <span className="font-bold">{fmt(s.sem.realizado)} <span className="opacity-60 font-normal">/ {fmt(s.meta)}</span></span>
+                      <span className="font-bold">{s.sem.pct}%</span>
+                    </div>
+                    <Progress value={Math.min(s.sem.pct, 100)} className="h-2 [&>div]:!bg-amber-500" />
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className={`rounded px-2 py-0.5 font-bold ${s.sem.pct >= 100 ? "bg-emerald-500/15 text-emerald-600" : "bg-destructive/10 text-destructive"}`}>
+                        {s.sem.pct >= 100 ? "Bate a meta ✓" : "Não bate a meta"}
+                      </span>
+                      <span className={`rounded px-2 py-0.5 font-bold ${s.sem.commissionPct > 0 ? "bg-emerald-500/15 text-emerald-600" : "bg-destructive/10 text-destructive"}`}>
+                        {s.sem.commissionPct > 0 ? `Comissão: ${s.sem.tierLabel}` : "Sem comissão"}
+                      </span>
+                      <span className="ml-auto font-mono font-bold">A receber: {fmt(s.sem.totalGanho)}</span>
+                    </div>
+                    {s.tierLabel !== s.sem.tierLabel && (
+                      <div className="text-xs font-semibold text-destructive">
+                        ⚠ A faixa depende da validação: {s.tierLabel} → {s.sem.tierLabel}. NFs: {s.pendNfs.slice(0, 6).join(", ")}{s.pendNfs.length > 6 ? "…" : ""}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Metas semanais */}
                 {s.weekMeta > 0 && (
