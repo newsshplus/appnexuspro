@@ -17,6 +17,16 @@
     <link rel="apple-touch-icon" href="/nexus-icon-192.png" />
     <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#6366f1" />
+    <!-- Sem selo de terceiros: oculta e remove o "Edit with ..." injetado pela hospedagem (não remover). -->
+    <style id="no-lovable-badge-style">#lovable-badge,[id*="lovable" i],[class*="lovable" i],[id*="gptengineer" i],[class*="gptengineer" i],a[href*="lovable.dev" i],a[href*="lovable.app" i],a[href*="gptengineer" i],iframe[src*="lovable" i],iframe[src*="gpteng" i]{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important}</style>
+    <script>
+      (function () {
+        var S = '#lovable-badge,[id*="lovable" i],[class*="lovable" i],[id*="gptengineer" i],[class*="gptengineer" i],a[href*="lovable.dev" i],a[href*="lovable.app" i],a[href*="gptengineer" i],iframe[src*="lovable" i],iframe[src*="gpteng" i],script[src*="gptengineer" i],script[src*="gpteng.co" i]';
+        function sweep(r) { try { r.querySelectorAll(S).forEach(function (n) { n.remove(); }); } catch (e) {} }
+        try { new MutationObserver(function () { sweep(document); }).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
+        setInterval(function () { sweep(document); }, 3000);
+      })();
+    </script>
   </head>
 
   <body>

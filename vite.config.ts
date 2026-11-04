@@ -39,6 +39,15 @@ const legacyChunkRecoveryPlugin = (): Plugin => ({
   },
 });
 
+// Remove do HTML qualquer script/link do selo "Edit with ..." (ex.: gptengineer.js), mesmo que a plataforma o reinsira no index.html.
+const stripThirdPartyBadgePlugin = (): Plugin => ({
+  name: "nexus-strip-third-party-badge",
+  enforce: "pre",
+  transformIndexHtml(html) {
+    return html.replace(/<script[^>]*(gptengineer|gpteng\.co|lovable)[^>]*>\s*<\/script>\s*/gi, "").replace(/<link[^>]*(gptengineer|gpteng\.co|lovable)[^>]*>\s*/gi, "");
+  },
+});
+
 // https://vitejs.dev/config/
 export default defineConfig(() => ({
   server: {
@@ -52,7 +61,7 @@ export default defineConfig(() => ({
       "Content-Security-Policy": "frame-ancestors *",
     },
   },
-  plugins: [react(), legacyChunkRecoveryPlugin()].filter(Boolean),
+  plugins: [react(), legacyChunkRecoveryPlugin(), stripThirdPartyBadgePlugin()].filter(Boolean),
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
