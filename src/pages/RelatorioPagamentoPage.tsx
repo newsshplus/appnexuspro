@@ -489,6 +489,8 @@ const RelatorioPagamentoPage = () => {
     const totalComissao = reportData.reduce((s, r) => s + r.comissaoValor, 0);
     const totalBonus = reportData.reduce((s, r) => s + r.bonusSemanas, 0);
     const totalGeral = reportData.reduce((s, r) => s + r.totalReceber, 0);
+    const totalPend = reportData.reduce((s, r) => s + r.pendentesValor, 0);
+    const totalSemPend = reportData.reduce((s, r) => s + r.semPend.totalReceber, 0);
     const geradoEm = format(new Date(), "dd/MM/yyyy 'às' HH:mm");
 
     const rows = reportData.map(r => `
@@ -502,6 +504,10 @@ const RelatorioPagamentoPage = () => {
         <td style="text-align:right">${fmt(r.comissaoValor)}</td>
         <td style="text-align:right">${fmt(r.bonusSemanas)}</td>
         <td style="text-align:right;font-weight:700;color:#1d4ed8">${fmt(r.totalReceber)}</td>
+        <td style="text-align:right;color:#b45309">${r.pendentesValor > 0 ? fmt(r.pendentesValor) + " (" + r.pendentesNfs.length + " NF)" : "—"}</td>
+        <td style="text-align:right;font-weight:600">${fmt(r.semPend.totalLiquido)}</td>
+        <td style="text-align:right;font-weight:700">${r.semPend.pctAtingido.toFixed(1)}% ${r.semPend.pctAtingido >= 100 ? "✔ bate" : "✖ não bate"}</td>
+        <td style="text-align:right;font-weight:700;color:#b45309">${fmt(r.semPend.totalReceber)}</td>
       </tr>`).join("");
 
     const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">
@@ -536,7 +542,9 @@ const RelatorioPagamentoPage = () => {
       <div class="summary-box"><div class="label">Vendedores</div><div class="value">${reportData.length}</div></div>
       <div class="summary-box"><div class="label">Total Comissões</div><div class="value">${fmt(totalComissao)}</div></div>
       <div class="summary-box"><div class="label">Total Bônus Semanais</div><div class="value">${fmt(totalBonus)}</div></div>
-      <div class="summary-box"><div class="label" style="color:#1d4ed8">TOTAL A PAGAR</div><div class="value" style="font-size:18px">${fmt(totalGeral)}</div></div>
+      <div class="summary-box"><div class="label" style="color:#1d4ed8">TOTAL A PAGAR (atual)</div><div class="value" style="font-size:18px">${fmt(totalGeral)}</div></div>
+      <div class="summary-box"><div class="label" style="color:#b45309">TOTAL A PAGAR sem pendentes</div><div class="value" style="font-size:18px;color:#b45309">${fmt(totalSemPend)}</div></div>
+      <div class="summary-box"><div class="label" style="color:#b45309">Em vendas pendentes de validação</div><div class="value" style="color:#b45309">${fmt(totalPend)}</div></div>
     </div>
     <table>
       <thead><tr>
@@ -544,6 +552,8 @@ const RelatorioPagamentoPage = () => {
         <th style="text-align:right">Líquido</th><th style="text-align:right">Meta</th>
         <th style="text-align:right">% Meta</th><th style="text-align:right">Comissão</th>
         <th style="text-align:right">Bônus Sem.</th><th style="text-align:right">TOTAL</th>
+        <th style="text-align:right;color:#b45309">Pendente validação</th><th style="text-align:right;color:#b45309">Líquido s/ pend.</th>
+        <th style="text-align:right;color:#b45309">% Meta s/ pend.</th><th style="text-align:right;color:#b45309">TOTAL s/ pend.</th>
       </tr></thead>
       <tbody>${rows}</tbody>
       <tfoot><tr class="total-row">
@@ -551,6 +561,8 @@ const RelatorioPagamentoPage = () => {
         <td style="text-align:right">${fmt(totalComissao)}</td>
         <td style="text-align:right">${fmt(totalBonus)}</td>
         <td style="text-align:right">${fmt(totalGeral)}</td>
+        <td style="text-align:right">${fmt(totalPend)}</td><td></td><td></td>
+        <td style="text-align:right">${fmt(totalSemPend)}</td>
       </tr></tfoot>
     </table>
     <div class="approval">

@@ -1,7 +1,10 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { usePendingNfs } from "@/hooks/usePendingNfs";
+import { useCommissionRates } from "@/hooks/useCommissionRates";
+import { findCommission, tierFor, returnsTotal } from "@/lib/payout";
 import CancelamentosAuditDialog from "@/components/audit/CancelamentosAuditDialog";
 import { edgeErrorMessage } from "@/lib/edgeError";
-import { saleValue, statusClass } from "@/lib/salesRules";
+import { saleValue, statusClass, isReturnSale } from "@/lib/salesRules";
 import { useCachedData } from "@/hooks/useCachedData";
 import { format, startOfMonth, endOfMonth, getDaysInMonth, getDate, startOfWeek, addDays, parseISO } from "date-fns";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
@@ -78,6 +81,7 @@ interface SalesOrder {
   matriz_filial: string;
   tipo_cliente: string;
   icms_uf_destino: number;
+  requisicao_parceiro?: string;
 }
 
 const MONTHS = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
@@ -120,7 +124,7 @@ type FilterMode = "month" | "custom";
 const CACHE_KEY = "warroom_sales_cache_v2";
 const CACHE_TS_KEY = "warroom_sales_cache_v2_ts";
 const CACHE_MAX_AGE = 12 * 60 * 60 * 1000;
-const SALES_SELECT_FIELDS = "id,numero_pedido,data_pedido,vendedora,cliente,valor_total,valor_sem_frete,valor_frete,status,empresa,canal,estado,cidade,forma_pagto,categoria,matriz_filial,tipo_cliente,icms_uf_destino";
+const SALES_SELECT_FIELDS = "id,numero_pedido,data_pedido,vendedora,cliente,valor_total,valor_sem_frete,valor_frete,status,empresa,canal,estado,cidade,forma_pagto,categoria,matriz_filial,tipo_cliente,icms_uf_destino,requisicao_parceiro";
 const SHEETS_URL_KEY = "relatorios_sheets_url";
 const SHEETS_GID_KEY = "relatorios_sheets_gid";
 
@@ -1290,6 +1294,10 @@ const WarRoomPage = () => {
     }
   }, [allData, periodLabel, compareFrom, compareTo, totalFaturada, totalCancelada, totalDevolvida, totalVendas, numPedidos, numClientes, ticketMedio, byVendedora, byEmpresa, byCanal, byTipoCliente]);
 
+  // Atual × sem pendentes de validação (por vendedor + canal): meta, faixa de comissão e valor a receber.
+  const pendingNfs = usePendingNfs(rankingVendasFiltered);
+  const commissionRates = useCommissionRates();
+
   const rankingByChannel = useMemo(() => {
     const periodStart = new Date(rankingYear, rankingMonth, 1);
     const periodEnd = endOfMonth(periodStart);
@@ -1414,6 +1422,32 @@ const WarRoomPage = () => {
 
     return [...goalRows, ...orphanRows].sort((a, b) => (a.semMeta === b.semMeta ? b.pct - a.pct || b.faturado - a.faturado : a.semMeta ? 1 : -1));
   }, [filteredRankingGoals, rankingVendasFiltered, rankingYear, rankingMonth]);
+
+  const rankingExtra = useMemo(() => {
+    const map = new Map<string, { pend: number; nfs: number; liqAtual: number; liqSem: number; atual: ReturnType<typeof tierFor>; sem: ReturnType<typeof tierFor> }>();
+    rankingByChannel.forEach((row: any) => {
+      if (row.semMeta) return;
+      const nc = String(row.canal === "Geral" ? "" : row.canal || "").trim().toLowerCase();
+      const match = (sale: any) =>
+        sale.vendedora === row.vendedor &&
+        (!nc || String(sale.categoria || "").trim().toLowerCase() === nc || String(sale.canal || "").trim().toLowerCase() === nc);
+      const rows = rankingVendasFiltered.filter(match);
+      const pendRows = rows.filter((r) => pendingNfs.has(String(r.numero_pedido ?? "").trim()));
+      const pend = pendRows.reduce((sum, r) => sum + getValor(r), 0);
+      const devs = returnsTotal(allData.filter((d) => {
+        const date = d.data_pedido?.substring(0, 10);
+        return !!date && date >= rankingDateFromStr && date <= rankingDateToStr && isReturnSale(d) && match(d);
+      }));
+      const comm = findCommission(commissionRates, row.vendedor, row.canal === "Geral" ? "" : row.canal);
+      const liqAtual = row.faturado - devs;
+      const liqSem = row.faturado - pend - devs;
+      map.set(`${row.vendedor}::${row.canal}`, {
+        pend, nfs: new Set(pendRows.map((r) => r.numero_pedido)).size, liqAtual, liqSem,
+        atual: tierFor(comm, liqAtual, row.meta), sem: tierFor(comm, liqSem, row.meta),
+      });
+    });
+    return map;
+  }, [rankingByChannel, rankingVendasFiltered, pendingNfs, commissionRates, allData, rankingDateFromStr, rankingDateToStr]);
 
   return (
     <div className="p-3 sm:p-6 lg:p-8 overflow-auto">
@@ -1706,10 +1740,15 @@ const WarRoomPage = () => {
                     <TableHead className="text-right">Meta</TableHead>
                     <TableHead className="text-right">% Atingimento</TableHead>
                     <TableHead className="text-center">Status</TableHead>
+                    <TableHead className="text-right">A receber (atual)</TableHead>
+                    <TableHead className="text-right text-amber-700">Pendente de validação</TableHead>
+                    <TableHead className="text-right text-amber-700">Sem pendentes</TableHead>
+                    <TableHead className="text-center text-amber-700">Bate a meta?</TableHead>
+                    <TableHead className="text-right text-amber-700">A receber s/ pend.</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {rankingByChannel.map((row, idx) => (
+                  {rankingByChannel.map((row, idx) => { const ex = rankingExtra.get(`${row.vendedor}::${row.canal}`); return (
                     <TableRow key={`${row.vendedor}-${row.canal}`}>
                       <TableCell className="font-bold flex items-center gap-2">
                         <span className="text-xs text-muted-foreground w-4">{idx + 1}º</span>
@@ -1724,11 +1763,16 @@ const WarRoomPage = () => {
                           {row.semMeta ? "Sem meta" : row.pct >= 100 ? "Meta Batida" : row.vaiBater ? "No Ritmo" : "Abaixo"}
                         </Badge>
                       </TableCell>
+                      <TableCell className="text-right font-mono">{ex ? <>{formatCurrency(ex.atual.valor)}<div className="text-[11px] text-muted-foreground">{ex.atual.label}</div></> : "—"}</TableCell>
+                      <TableCell className="text-right font-mono text-amber-700">{ex && ex.pend > 0 ? <>− {formatCurrency(ex.pend)}<div className="text-[11px]">{ex.nfs} NF{ex.nfs !== 1 ? "s" : ""}</div></> : "—"}</TableCell>
+                      <TableCell className="text-right font-mono">{ex ? <>{formatCurrency(row.faturado - ex.pend)}<div className="text-[11px] text-muted-foreground">{ex.sem.pctMeta.toFixed(1)}% da meta</div></> : "—"}</TableCell>
+                      <TableCell className="text-center">{ex ? <span className={`rounded px-2 py-0.5 text-xs font-bold ${ex.sem.bateMeta ? "bg-emerald-500/15 text-emerald-600" : "bg-destructive/10 text-destructive"}`}>{ex.sem.bateMeta ? "Bate ✓" : "Não bate"}</span> : "—"}</TableCell>
+                      <TableCell className="text-right font-mono font-bold">{ex ? <>{formatCurrency(ex.sem.valor)}<div className={`text-[11px] font-normal ${ex.sem.label !== ex.atual.label ? "text-destructive" : "text-muted-foreground"}`}>{ex.sem.atingiu ? ex.sem.label : "Sem comissão"}</div></> : "—"}</TableCell>
                     </TableRow>
-                  ))}
+                  ); })}
                   {rankingByChannel.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={6} className="text-center py-6 text-muted-foreground">Nenhum dado para o período.</TableCell>
+                      <TableCell colSpan={11} className="text-center py-6 text-muted-foreground">Nenhum dado para o período.</TableCell>
                     </TableRow>
                   )}
                 </TableBody>
