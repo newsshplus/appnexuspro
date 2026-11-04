@@ -751,7 +751,11 @@ const RelatoriosPage = () => {
                           <td className="px-4 py-2 font-mono text-muted-foreground whitespace-nowrap">
                             {row.data_pedido ? format(new Date(row.data_pedido), "dd/MM/yyyy") : "—"}
                           </td>
-                          <td className="px-4 py-2 font-mono text-primary font-bold">{row.numero_pedido || "—"}</td>
+                          <td className="px-4 py-2 font-mono text-primary font-bold">
+                            {String(row.numero_pedido || "").startsWith("SHEET-") ? (
+                              <span className="text-muted-foreground font-semibold" title={`Linha da planilha sem número de NF (identificador interno: ${row.numero_pedido})`}>Sem NF</span>
+                            ) : (row.numero_pedido || "—")}
+                          </td>
                           <td className="px-4 py-2 font-mono text-accent">
                             {row.requisicao_parceiro || "—"}
                             {mInfo?.coupon_code && (
