@@ -85,7 +85,7 @@ interface SalesOrder {
 }
 
 const MONTHS = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
-const YEARS = [2024, 2025, 2026];
+const YEARS = Array.from({ length: new Date().getFullYear() + 4 - 2024 + 1 }, (_, i) => 2024 + i); // 2024 até 4 anos à frente
 const PIE_COLORS = [
   "hsl(var(--primary))", "hsl(var(--accent))", "hsl(var(--destructive))",
   "hsl(45 80% 55%)", "hsl(280 60% 55%)", "hsl(200 70% 50%)",
@@ -428,22 +428,16 @@ const WarRoomPage = () => {
       currentCacheKeyRef.current = null;
       void loadData(false);
     };
-    const requestSalesSync = () => {
-      void syncFromSheet(true);
-    };
-    const systemSyncCompleted = () => {
-      requestSalesSync();
-    };
+    // A planilha é sincronizada pelo "Atualizar Tudo" (global); aqui só recarrega os dados do banco ao terminar.
+    const systemSyncCompleted = () => { void loadData(true); };
 
     window.addEventListener("nexus:sales-cache-updated", hydrateLatestCache);
-    window.addEventListener("nexus:request-sales-sync", requestSalesSync);
     window.addEventListener("nexus:system-sync-completed", systemSyncCompleted);
     return () => {
       window.removeEventListener("nexus:sales-cache-updated", hydrateLatestCache);
-      window.removeEventListener("nexus:request-sales-sync", requestSalesSync);
       window.removeEventListener("nexus:system-sync-completed", systemSyncCompleted);
     };
-  }, [loadData, syncFromSheet]);
+  }, [loadData]);
 
   const [aiAnalysis, setAiAnalysis] = useState("");
   const [aiLoading, setAiLoading] = useState(false);

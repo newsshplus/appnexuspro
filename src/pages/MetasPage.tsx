@@ -18,7 +18,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { getJsonCache, removeCacheKey, setCacheString, setJsonCache } from "@/lib/persistent-cache";
 
 const MONTHS = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
-const YEARS = [2024, 2025, 2026];
+const YEARS = Array.from({ length: new Date().getFullYear() + 4 - 2024 + 1 }, (_, i) => 2024 + i); // 2024 até 4 anos à frente
 
 interface SellerGoal {
   id?: string;
@@ -863,7 +863,7 @@ const MetasPage = () => {
                           <Copy className="w-4 h-4" /> Clonar para outros meses
                         </Button>
                       </DialogTrigger>
-                      <DialogContent className="max-w-lg">
+                      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
                         <DialogHeader>
                           <DialogTitle className="font-mono">Clonar Metas & Comissões</DialogTitle>
                         </DialogHeader>

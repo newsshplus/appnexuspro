@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 import SellerGoalWeeklyCards from "@/components/SellerGoalWeeklyCards";
 
 const MONTHS = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
-const YEARS = [2024, 2025, 2026];
+const YEARS = Array.from({ length: new Date().getFullYear() + 4 - 2024 + 1 }, (_, i) => 2024 + i); // 2024 até 4 anos à frente
 
 const fmt = (val: number) =>
   `R$ ${val.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -166,6 +166,7 @@ const RelatorioPagamentoPage = () => {
   const [allData, setAllData] = useState<SalesOrder[]>([]);
   const [goals, setGoals] = useState<SellerGoal[]>([]);
   const [commissions, setCommissions] = useState<CommissionRate[]>([]);
+  const [semValoresVendas, setSemValoresVendas] = useState(false); // impressão para o CEO só com metas (valores de vendas zerados)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewPages, setPreviewPages] = useState<string[]>([]);
 
@@ -502,6 +503,10 @@ const RelatorioPagamentoPage = () => {
   };
 
   const handlePrintCEOApproval = () => {
+    // Opção "sem valores de vendas": o CEO recebe só as metas; tudo que é vendido/pago sai zerado.
+    const zero = semValoresVendas;
+    const fv = (n: number) => fmt(zero ? 0 : n); // valor de venda/pagamento (zerado quando a opção está ligada); metas usam fmt
+    const pf = (n: number) => (zero ? 0 : n).toFixed(1);
     const mes = MONTHS[selectedMonth];
     const ano = selectedYear;
     const totalComissao = reportData.reduce((s, r) => s + r.comissaoValor, 0);
@@ -514,19 +519,19 @@ const RelatorioPagamentoPage = () => {
     const rows = reportData.map(r => `
       <tr>
         <td>${r.vendedor}</td>
-        <td style="text-align:right">${fmt(r.totalFaturado)}</td>
-        <td style="text-align:right;color:#dc2626">${fmt(r.totalDevolvido)}</td>
-        <td style="text-align:right;font-weight:600">${fmt(r.totalLiquido)}</td>
+        <td style="text-align:right">${fv(r.totalFaturado)}</td>
+        <td style="text-align:right;color:#dc2626">${fv(r.totalDevolvido)}</td>
+        <td style="text-align:right;font-weight:600">${fv(r.totalLiquido)}</td>
         <td style="text-align:right">${fmt(r.totalMeta)}</td>
-        <td style="text-align:right;font-weight:700">${r.pctAtingido.toFixed(1)}%</td>
-        <td style="text-align:right">${fmt(r.comissaoValor)}</td>
-        <td style="text-align:right">${fmt(r.bonusSemanas)}</td>
-        <td style="text-align:right;font-weight:700;color:#1d4ed8">${fmt(r.totalReceber)}</td>
-        <td style="text-align:right;color:#6b7280">${r.foraMetaValor > 0 ? fmt(r.foraMetaValor) : "—"}</td>
-        <td style="text-align:right;color:#b45309">${r.pendentesValor > 0 ? fmt(r.pendentesValor) + " (" + r.pendentesNfs.length + " NF)" : "—"}</td>
-        <td style="text-align:right;font-weight:600">${fmt(r.semPend.totalLiquido)}</td>
-        <td style="text-align:right;font-weight:700">${r.semPend.pctAtingido.toFixed(1)}% ${r.semPend.pctAtingido >= 100 ? "✔ bate" : "✖ não bate"}</td>
-        <td style="text-align:right;font-weight:700;color:#b45309">${fmt(r.semPend.totalReceber)}</td>
+        <td style="text-align:right;font-weight:700">${pf(r.pctAtingido)}%</td>
+        <td style="text-align:right">${fv(r.comissaoValor)}</td>
+        <td style="text-align:right">${fv(r.bonusSemanas)}</td>
+        <td style="text-align:right;font-weight:700;color:#1d4ed8">${fv(r.totalReceber)}</td>
+        <td style="text-align:right;color:#6b7280">${zero || r.foraMetaValor <= 0 ? "—" : fv(r.foraMetaValor)}</td>
+        <td style="text-align:right;color:#b45309">${zero ? "—" : (r.pendentesValor > 0 ? fv(r.pendentesValor) + " (" + r.pendentesNfs.length + " NF)" : "—")}</td>
+        <td style="text-align:right;font-weight:600">${fv(r.semPend.totalLiquido)}</td>
+        <td style="text-align:right;font-weight:700">${pf(r.semPend.pctAtingido)}% ${zero ? "" : (r.semPend.pctAtingido >= 100 ? "✔ bate" : "✖ não bate")}</td>
+        <td style="text-align:right;font-weight:700;color:#b45309">${fv(r.semPend.totalReceber)}</td>
       </tr>`).join("");
 
     const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">
@@ -562,15 +567,15 @@ const RelatorioPagamentoPage = () => {
     </style></head><body>
     <div class="header">
       <div><h1>Relatório de Comissões — ${mes} / ${ano}</h1><h2>Para aprovação e assinatura da diretoria</h2></div>
-      <div class="badge">CONFIDENCIAL</div>
+      <div class="badge">${zero ? "SOMENTE METAS" : "CONFIDENCIAL"}</div>
     </div>
     <div class="summary">
       <div class="summary-box"><div class="label">Vendedores</div><div class="value">${reportData.length}</div></div>
-      <div class="summary-box"><div class="label">Total Comissões</div><div class="value">${fmt(totalComissao)}</div></div>
-      <div class="summary-box"><div class="label">Total Bônus Semanais</div><div class="value">${fmt(totalBonus)}</div></div>
-      <div class="summary-box"><div class="label" style="color:#1d4ed8">TOTAL A PAGAR (atual)</div><div class="value" style="font-size:18px">${fmt(totalGeral)}</div></div>
-      <div class="summary-box"><div class="label" style="color:#b45309">TOTAL A PAGAR sem pendentes</div><div class="value" style="font-size:18px;color:#b45309">${fmt(totalSemPend)}</div></div>
-      <div class="summary-box"><div class="label" style="color:#b45309">Em vendas pendentes de validação</div><div class="value" style="color:#b45309">${fmt(totalPend)}</div></div>
+      <div class="summary-box"><div class="label">Total Comissões</div><div class="value">${fv(totalComissao)}</div></div>
+      <div class="summary-box"><div class="label">Total Bônus Semanais</div><div class="value">${fv(totalBonus)}</div></div>
+      <div class="summary-box"><div class="label" style="color:#1d4ed8">TOTAL A PAGAR (atual)</div><div class="value" style="font-size:18px">${fv(totalGeral)}</div></div>
+      <div class="summary-box"><div class="label" style="color:#b45309">TOTAL A PAGAR sem pendentes</div><div class="value" style="font-size:18px;color:#b45309">${fv(totalSemPend)}</div></div>
+      <div class="summary-box"><div class="label" style="color:#b45309">Em vendas pendentes de validação</div><div class="value" style="color:#b45309">${fv(totalPend)}</div></div>
     </div>
     <table>
       <thead><tr>
@@ -584,32 +589,32 @@ const RelatorioPagamentoPage = () => {
       <tbody>${rows}</tbody>
       <tfoot><tr class="total-row">
         <td>TOTAL GERAL</td><td></td><td></td><td></td><td></td><td></td>
-        <td style="text-align:right">${fmt(totalComissao)}</td>
-        <td style="text-align:right">${fmt(totalBonus)}</td>
-        <td style="text-align:right">${fmt(totalGeral)}</td>
-        <td></td><td style="text-align:right">${fmt(totalPend)}</td><td></td><td></td>
-        <td style="text-align:right">${fmt(totalSemPend)}</td>
+        <td style="text-align:right">${fv(totalComissao)}</td>
+        <td style="text-align:right">${fv(totalBonus)}</td>
+        <td style="text-align:right">${fv(totalGeral)}</td>
+        <td></td><td style="text-align:right">${fv(totalPend)}</td><td></td><td></td>
+        <td style="text-align:right">${fv(totalSemPend)}</td>
       </tr></tfoot>
     </table>
-    ${(() => {
+    ${zero ? "" : (() => {
       const blocos = reportData.map(r => {
         const mudaFaixa = r.pendentesNfs.length > 0 && r.faixas.join("|") !== r.semPend.faixas.join("|");
         const pend = r.pendentesDetalhe.length > 0
-          ? `<table class="mini"><thead><tr><th>NF</th><th>Data</th><th>Cliente</th><th>Canal</th><th style="text-align:right">Valor</th></tr></thead><tbody>${r.pendentesDetalhe.map(n => `<tr><td>${n.nf}</td><td>${n.data.split("-").reverse().join("/")}</td><td>${n.cliente}</td><td>${n.canal}</td><td style="text-align:right">${fmt(n.valor)}</td></tr>`).join("")}</tbody></table>`
+          ? `<table class="mini"><thead><tr><th>NF</th><th>Data</th><th>Cliente</th><th>Canal</th><th style="text-align:right">Valor</th></tr></thead><tbody>${r.pendentesDetalhe.map(n => `<tr><td>${n.nf}</td><td>${n.data.split("-").reverse().join("/")}</td><td>${n.cliente}</td><td>${n.canal}</td><td style="text-align:right">${fv(n.valor)}</td></tr>`).join("")}</tbody></table>`
           : `<div style="color:#16a34a;font-weight:600;margin-top:4px">Sem NFs pendentes de validação.</div>`;
-        return `<div class="vend"><div class="vend-h"><b>${r.vendedor}</b><span>${r.pendentesNfs.length > 0 ? r.pendentesNfs.length + " NF(s) pendente(s): " + fmt(r.pendentesValor) : "Sem pendentes"}</span></div>
+        return `<div class="vend"><div class="vend-h"><b>${r.vendedor}</b><span>${r.pendentesNfs.length > 0 ? r.pendentesNfs.length + " NF(s) pendente(s): " + fv(r.pendentesValor) : "Sem pendentes"}</span></div>
           <div class="cols">
             <div class="col"><div class="col-t">ATUAL (com pendentes)</div>
-              <div>Líquido <b>${fmt(r.totalLiquido)}</b> · Meta ${fmt(r.totalMeta)} · <b>${r.pctAtingido.toFixed(1)}%</b></div>
+              <div>Líquido <b>${fv(r.totalLiquido)}</b> · Meta ${fmt(r.totalMeta)} · <b>${pf(r.pctAtingido)}%</b></div>
               <div><b style="color:${r.pctAtingido >= 100 ? "#16a34a" : "#dc2626"}">${r.pctAtingido >= 100 ? "Bate a meta" : "Não bate a meta"}</b> · ${r.faixas.join(" · ") || "sem faixa"}</div>
-              <div>Comissão ${fmt(r.comissaoValor)} + bônus ${fmt(r.bonusSemanas)} = <b>${fmt(r.totalReceber)}</b></div></div>
+              <div>Comissão ${fv(r.comissaoValor)} + bônus ${fv(r.bonusSemanas)} = <b>${fv(r.totalReceber)}</b></div></div>
             <div class="col warn"><div class="col-t">SEM PENDENTES</div>
-              <div>Líquido <b>${fmt(r.semPend.totalLiquido)}</b> · Meta ${fmt(r.totalMeta)} · <b>${r.semPend.pctAtingido.toFixed(1)}%</b></div>
+              <div>Líquido <b>${fv(r.semPend.totalLiquido)}</b> · Meta ${fmt(r.totalMeta)} · <b>${pf(r.semPend.pctAtingido)}%</b></div>
               <div><b style="color:${r.semPend.pctAtingido >= 100 ? "#16a34a" : "#dc2626"}">${r.semPend.pctAtingido >= 100 ? "Bate a meta" : "Não bate a meta"}</b> · ${r.semPend.faixas.join(" · ") || "sem faixa"}</div>
-              <div>Comissão ${fmt(r.semPend.comissaoValor)} + bônus ${fmt(r.semPend.bonusSemanas)} = <b>${fmt(r.semPend.totalReceber)}</b></div></div>
+              <div>Comissão ${fv(r.semPend.comissaoValor)} + bônus ${fv(r.semPend.bonusSemanas)} = <b>${fv(r.semPend.totalReceber)}</b></div></div>
           </div>
           ${mudaFaixa ? `<div style="color:#dc2626;font-weight:700;margin-top:4px">⚠ A comissão depende da validação das NFs pendentes.</div>` : ""}
-          ${r.foraMetaValor > 0 ? `<div style="color:#6b7280;margin-top:4px">Faturado fora de meta (não entra no cálculo): ${fmt(r.foraMetaValor)}</div>` : ""}
+          ${r.foraMetaValor > 0 ? `<div style="color:#6b7280;margin-top:4px">Faturado fora de meta (não entra no cálculo): ${fv(r.foraMetaValor)}</div>` : ""}
           ${pend}</div>`;
       }).join("");
       return `<h3 style="font-size:12px;text-transform:uppercase;margin:16px 0 8px;letter-spacing:1px">Detalhe por vendedor — atual × sem pendentes de validação</h3>
@@ -776,6 +781,10 @@ const RelatorioPagamentoPage = () => {
                   <Button onClick={handlePrintCEOApproval} variant="outline" className="gap-2 border-primary text-primary hover:bg-primary/10">
                     <Printer className="w-4 h-4" /> Imprimir Aprovação CEO
                   </Button>
+                  <label className="flex items-center gap-2 text-sm cursor-pointer select-none rounded-md border px-3 py-2" title="Quando marcado, o relatório impresso mostra as metas e deixa todos os valores de vendas, comissões e bônus zerados">
+                    <input type="checkbox" className="h-4 w-4" checked={semValoresVendas} onChange={e => setSemValoresVendas(e.target.checked)} />
+                    Imprimir sem valores de vendas (só metas)
+                  </label>
                 </div>
               </AnimatedCard>
 

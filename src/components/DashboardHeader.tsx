@@ -1,4 +1,5 @@
 import { Moon, Sun, RefreshCw, CheckCircle2, XCircle, Loader2 } from "lucide-react";
+import { syncSalesSheet } from "@/services/salesSheetSync";
 import { useState } from "react";
 import { useTheme } from "@/hooks/useTheme";
 import NotificationsPanel from "@/components/NotificationsPanel";
@@ -20,11 +21,49 @@ type SyncJob = {
   summarize?: (data: any) => string | undefined;
   // When true, any error (including non-2xx) is treated as a soft warning, not a blocking error.
   softError?: boolean;
+  // Tarefa executada no navegador (sem Edge Function), ex.: planilha de vendas.
+  run?: () => Promise<string>;
 };
 
 const MAX_ITERATIONS = 80;
 
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+// Período calculado no momento do clique (início do mês anterior até hoje): cobre virada de mês e pedidos que mudam de status.
+const withDates = (body: Record<string, unknown>) => {
+  const now = new Date();
+  return JSON.parse(JSON.stringify(body).replace(/@FROM/g, ymd(new Date(now.getFullYear(), now.getMonth() - 1, 1))).replace(/@TO/g, ymd(now)));
+};
+
 const SYNC_JOBS: SyncJob[] = [
+  {
+    label: "Planilha de vendas (Google Sheets)",
+    fn: "(navegador)",
+    run: async () => {
+      const r = await syncSalesSheet();
+      if (!r.ok) throw new Error(r.message);
+      return r.message;
+    },
+  },
+  {
+    label: "Magento — pedidos (mês anterior até hoje)",
+    fn: "magento-sync-orders",
+    body: { startDate: "@FROM", endDate: "@TO", currentPage: 1 },
+    paginate: (data, prev) => (data?.hasMore && data?.nextPage ? { ...prev, currentPage: data.nextPage } : null),
+    summarize: (data) => (data?.skipped ? data?.message : data?.count != null ? `${data.count} pedidos no último lote${data.hasMore ? " — continuando" : ""}` : undefined),
+  },
+  {
+    label: "Magento — pedidos, cotações e carrinhos",
+    fn: "magento-sync",
+    body: { startDate: "@FROM", endDate: "@TO", syncOrders: true, syncQuotes: true },
+    softError: true,
+    summarize: (data) => (data?.success === false ? data?.error || data?.message : `${data?.ordersCount ?? 0} pedidos, ${data?.quotesCount ?? 0} carrinhos`),
+  },
+  {
+    label: "Magento — catálogo e estoque",
+    fn: "magento-products",
+    body: { fetchAll: true, pageSize: 1000 },
+    softError: true,
+  },
   {
     label: "Sistema (atualização completa em lotes seguros)",
     fn: "system-auto-sync",
@@ -47,8 +86,17 @@ const SYNC_JOBS: SyncJob[] = [
 
 const runJob = async (job: SyncJob, onUpdate: (patch: Partial<JobLog>) => void) => {
   const started = Date.now();
-  let body = job.body ?? {};
+  let body = withDates(job.body ?? {});
   let lastData: any = null;
+  if (job.run) {
+    try {
+      const message = await job.run();
+      onUpdate({ status: "ok", message, ms: Date.now() - started });
+    } catch (err: any) {
+      onUpdate({ status: "error", message: err?.message || String(err), ms: Date.now() - started });
+    }
+    return;
+  }
   try {
     for (let i = 0; i < MAX_ITERATIONS; i++) {
       console.log(`[Sync] Invoking function: ${job.fn}`, { body });

@@ -184,7 +184,7 @@ const RelatoriosPage = () => {
   const [aiNicho, setAiNicho] = useState("");
   const [aiSiteUrl, setAiSiteUrl] = useState("");
 
-  const YEARS = [2024, 2025, 2026];
+  const YEARS = Array.from({ length: new Date().getFullYear() + 4 - 2024 + 1 }, (_, i) => 2024 + i); // 2024 até 4 anos à frente
   const defaultCompareFrom = new Date(new Date().getFullYear() - 1, new Date().getMonth(), 1);
   const defaultCompareTo = new Date(new Date().getFullYear() - 1, new Date().getMonth(), new Date().getDate());
   const [compareYear, setCompareYear] = useState(new Date().getFullYear() - 1);
@@ -410,14 +410,11 @@ const RelatoriosPage = () => {
   }, [sheetUrl, sheetGid, loadAllData]);
 
   useEffect(() => {
-    const handler = () => { void syncFromSheet(true); };
-    window.addEventListener("nexus:request-sales-sync", handler);
+    // A planilha é sincronizada pelo "Atualizar Tudo" (global); aqui só recarrega os dados do banco ao terminar.
+    const handler = () => { void loadAllData(true); };
     window.addEventListener("nexus:system-sync-completed", handler);
-    return () => {
-      window.removeEventListener("nexus:request-sales-sync", handler);
-      window.removeEventListener("nexus:system-sync-completed", handler);
-    };
-  }, [syncFromSheet]);
+    return () => { window.removeEventListener("nexus:system-sync-completed", handler); };
+  }, [loadAllData]);
 
   const dateFromStr = format(dateFrom, "yyyy-MM-dd");
   const dateToStr = format(dateTo, "yyyy-MM-dd");
