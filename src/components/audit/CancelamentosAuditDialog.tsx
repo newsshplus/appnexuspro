@@ -65,7 +65,9 @@ export default function CancelamentosAuditDialog({ open, onOpenChange, vendedor,
     return () => { alive = false; };
   }, [open, vendedor, from, to]);
 
-  const suspeitos = rows.filter((r) => r.alertas.length > 0).length;
+  // Críticos: mudança de vendedor, mesmo pedido do Magento com outro vendedor, site em nome de vendedor. "recriado" sozinho é informativo.
+  const critico = (r: AuditCancelled) => r.alertas.some((a) => a !== "recriado");
+  const suspeitos = rows.filter(critico).length;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -86,10 +88,10 @@ export default function CancelamentosAuditDialog({ open, onOpenChange, vendedor,
 
         {!loading && rows.length > 0 && (
           <>
-            <div className="text-sm text-muted-foreground">{rows.length} NF(s) · <b className={suspeitos ? "text-destructive" : ""}>{suspeitos} com alerta</b></div>
+            <div className="text-sm text-muted-foreground">{rows.length} NF(s) · <b className={suspeitos ? "text-destructive" : ""}>{suspeitos} com alerta crítico</b></div>
             <div className="space-y-3">
               {rows.map((r) => (
-                <div key={r.numero_pedido} className={`rounded-lg border p-3 ${r.alertas.length ? "border-destructive/50 bg-destructive/5" : "border-border"}`}>
+                <div key={r.numero_pedido} className={`rounded-lg border p-3 ${critico(r) ? "border-destructive/50 bg-destructive/5" : "border-border"}`}>
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     <span className="font-mono font-bold text-primary">NF {r.numero_pedido}</span>
                     <Badge variant="destructive" className="text-xs">{r.status}</Badge>
@@ -106,7 +108,7 @@ export default function CancelamentosAuditDialog({ open, onOpenChange, vendedor,
                   {r.alertas.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {r.alertas.map((a) => (
-                        <span key={a} className="inline-flex items-center gap-1 rounded bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">
+                        <span key={a} className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold ${a === "recriado" ? "bg-secondary text-muted-foreground" : "bg-destructive/10 text-destructive"}`}>
                           <AlertTriangle className="w-3 h-3" /> {ALERT_LABEL[a]}
                         </span>
                       ))}
@@ -129,7 +131,7 @@ export default function CancelamentosAuditDialog({ open, onOpenChange, vendedor,
                           </div>
                           <div className="mt-0.5"><Itens itens={s.itens} fallback={s.itens_magento} /></div>
                           <Origem req={s.requisicao_parceiro} noMagento={s.no_magento} magentoStatus={s.magento_status} validado={s.validado} validadoPor={s.validado_por} validadoEm={s.validado_em} />
-                          {s.mesmo_magento && <div className="mt-1 text-xs font-semibold text-destructive">⚠ Mesmo pedido do Magento da NF cancelada acima</div>}
+                          {s.mesmo_magento && <div className="mt-1 text-xs font-semibold text-destructive">⚠ Mesmo pedido do Magento da NF cancelada acima, com outro vendedor</div>}
                         </div>
                       ))}
                     </div>

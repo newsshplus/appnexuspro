@@ -25,7 +25,7 @@ CREATE POLICY "Auditors can delete validations" ON public.sales_validations FOR 
 GRANT DELETE ON public.sales_validations TO authenticated;
 
 -- Cancelamentos/devoluções do período com os pedidos que o MESMO cliente fez depois (até 60 dias) e alertas.
--- Alertas: recriado | vendedor_diferente | mesmo_magento (NF manual reaproveitando o pedido do Magento cancelado) | site_com_vendedor
+-- Alertas: recriado | vendedor_diferente | mesmo_magento (mesmo pedido do Magento refeito com OUTRO vendedor; com o mesmo vendedor é o fluxo normal e não alerta) | site_com_vendedor
 -- Regra de origem: só categoria Site, ou Tele Vendas puxada do Magento; Mercado Livre, Amazon e demais canais NÃO entram; vendedores HF e Horus ficam de fora.
 CREATE OR REPLACE FUNCTION public.fn_auditoria_cancelamentos(p_from DATE, p_to DATE, p_vendedor TEXT DEFAULT NULL)
 RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = public AS $$
@@ -69,12 +69,12 @@ BEGIN
                        'cliente', r.cliente, 'valor', r.valor, 'canal', r.canal, 'requisicao_parceiro', r.req, 'itens', r.itens,
                        'dias_depois', (r.dia - b.dia),
                        'vendedor_diferente', public.sales_norm(r.vendedor) <> public.sales_norm(b.vendedor),
-                       'mesmo_magento', btrim(COALESCE(b.req, '')) <> '' AND btrim(COALESCE(r.req, '')) = btrim(b.req),
+                       'mesmo_magento', btrim(COALESCE(b.req, '')) <> '' AND btrim(COALESCE(r.req, '')) = btrim(b.req) AND public.sales_norm(r.vendedor) <> public.sales_norm(b.vendedor),
                        'no_magento', r.no_magento, 'magento_status', r.magento_status,
                        'itens_magento', COALESCE(r.magento_itens, '[]'::jsonb),
                        'validado', r.validado, 'validado_por', r.validado_por, 'validado_em', r.validado_em) ORDER BY r.dia, r.numero_pedido) AS lista,
              bool_or(public.sales_norm(r.vendedor) <> public.sales_norm(b.vendedor)) AS dif,
-             bool_or(btrim(COALESCE(b.req, '')) <> '' AND btrim(COALESCE(r.req, '')) = btrim(b.req)) AS mesmo
+             bool_or(btrim(COALESCE(b.req, '')) <> '' AND btrim(COALESCE(r.req, '')) = btrim(b.req) AND public.sales_norm(r.vendedor) <> public.sales_norm(b.vendedor)) AS mesmo
         FROM base b
         JOIN ped r ON r.ckey = b.ckey AND r.numero_pedido <> b.numero_pedido AND r.dia >= b.dia AND r.dia <= b.dia + 60 AND r.status_class <> 'cancelada'
        WHERE b.ckey IS NOT NULL

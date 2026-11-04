@@ -33,7 +33,7 @@ export async function fetchPedidosRefeitos(from: string, to: string): Promise<Pe
 export const ALERT_LABEL: Record<AuditAlert, string> = {
   recriado: "Cliente fez novo pedido depois do cancelamento",
   vendedor_diferente: "Novo pedido com OUTRO vendedor",
-  mesmo_magento: "NF refeita com o MESMO pedido do Magento (possível NF manual para esconder o pedido do site)",
+  mesmo_magento: "NF refeita com o MESMO pedido do Magento por OUTRO vendedor (possível troca de vendedor para esconder o pedido do site)",
   site_com_vendedor: "Pedido do site com vendedor (verificar)",
 };
 
