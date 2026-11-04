@@ -122,7 +122,8 @@ BEGIN
   ), '[]'::jsonb);
 END $$;
 
--- NFs emitidas em nome de vendedor para um cliente que teve pedido do SITE cancelado antes (até 60 dias).
+-- NFs de Site/Tele Vendas em nome de vendedor para um cliente que teve pedido do SITE cancelado antes (até 60 dias).
+-- Cancelado e refeito na mesma plataforma sem validação (ex.: Mercado Livre) não entra: já é da plataforma existente.
 -- Mesmo sem referência do Magento, a NF nova entra na validação do admin e mostra a NF cancelada de origem.
 CREATE OR REPLACE FUNCTION public.fn_pedidos_refeitos(p_from DATE, p_to DATE)
 RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = public AS $$
@@ -151,9 +152,13 @@ BEGIN
         FROM ped n
         JOIN ped c ON c.ckey = n.ckey AND c.ckey IS NOT NULL AND c.numero_pedido <> n.numero_pedido
                   AND c.status_class IN ('cancelada', 'devolvida')
-                  AND (c.cat = 'site' OR btrim(COALESCE(c.req, '')) <> '')
+                  -- origem cancelada em plataforma que exige validação (Site, ou Tele Vendas puxada do Magento);
+                  -- Mercado Livre, Amazon e demais canais com referência do Magento NÃO contam como origem.
+                  AND (c.cat = 'site' OR (c.cat = 'tele vendas' AND btrim(COALESCE(c.req, '')) <> ''))
                   AND c.dia <= n.dia AND c.dia >= n.dia - 60
        WHERE n.dia BETWEEN p_from AND p_to AND n.status_class <> 'cancelada'
+         -- NF nova em plataforma sem validação (ML, Amazon…) vai direto; só Site/Tele Vendas entram na validação
+         AND n.cat IN ('site', 'tele vendas')
          AND public.sales_norm(n.vendedor) NOT IN ('', 'hf', 'horus')
        GROUP BY n.numero_pedido, n.dia, n.vendedor
     ) x
