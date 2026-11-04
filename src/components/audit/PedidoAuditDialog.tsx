@@ -3,6 +3,7 @@ import { ShieldAlert } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
+import { edgeErrorMessage } from "@/lib/edgeError";
 import { fetchAuditoriaPedido, type AuditoriaPedido, type NfFull, type NfItem } from "@/lib/auditApi";
 
 const brl = (v: number | null | undefined) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -136,11 +137,12 @@ export default function PedidoAuditDialog({ open, onOpenChange, numero }: Props)
   const [data, setData] = useState<AuditoriaPedido | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || !numero) return;
     let alive = true;
-    setLoading(true); setError(null); setData(null);
+    setLoading(true); setError(null); setData(null); setAviso(null);
     (async () => {
       let r = await fetchAuditoriaPedido(numero);
       // NF (ou NFs de origem/depois) com referência do Magento mas sem dados de envio: busca no Magento e recarrega a ficha.
@@ -148,7 +150,14 @@ export default function PedidoAuditDialog({ open, onOpenChange, numero }: Props)
         .filter((n): n is NonNullable<typeof n> => !!n && !!n.requisicao_parceiro && !(n.magento?.envio))
         .map((n) => n.requisicao_parceiro as string);
       if (falta.length > 0) {
-        await supabase.functions.invoke("magento-order-shipping", { body: { refs: falta } }).catch(() => null);
+        const resp = await supabase.functions.invoke("magento-order-shipping", { body: { refs: falta } });
+        if (resp.error) {
+          setAviso(`Não consegui buscar o envio no Magento: ${await edgeErrorMessage(resp.error)}`);
+        } else {
+          const problemas = ((resp.data?.results || []) as any[]).filter((x) => !x.found || x.gravado === false)
+            .map((x) => `${x.ref}: ${x.error || (x.found === false ? "pedido não encontrado no Magento" : "buscado, mas não gravado — aplique o SQL da Fase 4")}`);
+          if (problemas.length) setAviso(`Busca no Magento — ${problemas.join(" | ")}`);
+        }
         r = await fetchAuditoriaPedido(numero);
       }
       return r;
@@ -170,6 +179,7 @@ export default function PedidoAuditDialog({ open, onOpenChange, numero }: Props)
         </DialogHeader>
         {loading && <div className="py-8 text-center text-sm text-muted-foreground">Carregando…</div>}
         {error && <div className="text-sm text-destructive">{error}</div>}
+        {aviso && <div className="rounded border border-amber-500/50 bg-amber-500/10 p-2 text-sm text-amber-700 dark:text-amber-400">{aviso}</div>}
         {!loading && !error && !data?.atual && <div className="py-6 text-sm text-muted-foreground">Sem dados (ou você não tem permissão de auditoria).</div>}
         {data?.atual && (
           <div className="space-y-5">
