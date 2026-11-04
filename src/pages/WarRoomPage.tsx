@@ -453,7 +453,6 @@ const WarRoomPage = () => {
   const [ceoAnalysis, setCeoAnalysis] = useState("");
   const [ceoLoading, setCeoLoading] = useState(false);
   const [sellerGoals, setSellerGoals] = useState<Array<{ vendedor: string; meta_valor: number; meta_semanal: number; bonus_semanal: number; canal: string }>>([]);
-  const [commissionRates, setCommissionRates] = useState<Array<{ vendedor: string; canal: string; percentual: number; pct_start: number; pct_media: number; pct_top: number; pct_bonus: number }>>([]);
   const [freightProfit, setFreightProfit] = useState<{ receita: number; custo: number }>({ receita: 0, custo: 0 });
 
   const [rankingGoals, setRankingGoals] = useState<Array<{ vendedor: string; meta_valor: number; meta_semanal: number; bonus_semanal: number; canal: string }>>([]);
@@ -558,7 +557,6 @@ const WarRoomPage = () => {
         if (commRes.error) throw commRes.error;
 
         setSellerGoals((goalsRes.data as any[]) || []);
-        setCommissionRates((commRes.data as any[]) || []);
 
         const allFreight: any[] = [];
         let frFrom = 0;
@@ -1244,7 +1242,7 @@ const WarRoomPage = () => {
       const prevDevolvida = prevFiltered.filter(d => statusClass(d) === "devolvida").reduce((s, d) => s + getValor(d), 0);
       const prevVendas = prevFaturada + prevCancelada;
       const prevPedidos = new Set(prevFiltered.map(d => d.numero_pedido).filter(Boolean)).size;
-      const prevVendasF = prevFiltered.filter(d => !statusClass(d) === "devolvida");
+      const prevVendasF = prevFiltered.filter(d => statusClass(d) !== "devolvida");
       const prevByVendedor = Object.entries(
         prevVendasF.reduce((acc, d) => { const k = d.vendedora || "N/A"; acc[k] = (acc[k] || 0) + getValor(d); return acc; }, {} as Record<string, number>)
       ).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([name, value]) => ({ name, value }));
