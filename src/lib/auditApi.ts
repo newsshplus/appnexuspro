@@ -56,7 +56,23 @@ export async function fetchAlertasPedidosSite(from: string, to: string): Promise
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 export const NEUTRAL_SELLERS = ["hf", "horus"];
 
-export function isSiteOrderWithSeller(row: any): boolean {
+/** Plataforma real de um pedido do Magento (espelho de magento_platform no SQL): Mercado Livre, Amazon… ou "Site". */
+export function magentoPlatformOf(m: { shipping_description?: string | null; shipping_method?: string | null; payment_method?: string | null; source_platform?: string | null } | null | undefined): string | null {
+  if (!m) return null;
+  const t = `${m.shipping_description ?? ""} ${m.shipping_method ?? ""} ${m.payment_method ?? ""} ${m.source_platform ?? ""}`.toLowerCase();
+  if (/mercado ?livre|mercadolivre/.test(t)) return "Mercado Livre";
+  if (/amazon/.test(t)) return "Amazon";
+  if (/magalu|magazine/.test(t)) return "Magazine Luiza";
+  if (/shopee/.test(t)) return "Shopee";
+  if (/americanas|b2w/.test(t)) return "B2W";
+  if (/tiktok/.test(t)) return "TikTok Shop";
+  const src = String(m.source_platform ?? "").trim();
+  return src && src !== "Site" ? src : "Site";
+}
+
+export function isSiteOrderWithSeller(row: any, platform?: string | null): boolean {
+  // Pedido que o Magento identifica como de outra plataforma (ML, Amazon…) nunca pede validação.
+  if (platform && platform !== "Site") return false;
   const cat = norm(row?.categoria);
   const v = norm(row?.vendedora);
   if (NEUTRAL_SELLERS.includes(v)) return false;
@@ -76,6 +92,7 @@ export interface NfFull {
   magento: null | {
     increment_id: string; status: string; data: string; cliente: string | null; email: string | null; total: number; frete: number | null;
     desconto: number | null; cupom: string | null; observacao_cliente: string | null; pagamento: string | null; plataforma: string | null; itens: NfItem[];
+    envio?: string | null; entrega?: { nome: string | null; rua: string | null; cidade: string | null; uf: string | null; cep: string | null; telefone: string | null };
   };
   validacao: null | { por: string | null; em: string | null; obs: string | null };
 }

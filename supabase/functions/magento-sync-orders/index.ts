@@ -188,7 +188,7 @@ serve(withAuth("user", async (req) => {
           else if (order.extension_attributes?.ml_order_id) platform = 'Mercado Livre';
           else if (order.extension_attributes?.magalu_order_id) platform = 'Magazine Luiza';
           
-          const { data: savedOrder, error: orderUpsertError } = await supabase.from("magento_orders").upsert({
+          const baseRow: Record<string, unknown> = {
             magento_order_id: String(order.entity_id),
             increment_id: order.increment_id,
             customer_id: String(order.customer_id || ""),
@@ -205,7 +205,26 @@ serve(withAuth("user", async (req) => {
             customer_note: order.customer_note || order.extension_attributes?.customer_note || order.extension_attributes?.order_comment || null,
             payment_method: paymentMethod,
             source_platform: platform
-          }, { onConflict: 'magento_order_id' }).select().single();
+          };
+          // Entrega: serve para identificar a plataforma real (Mercado Livre, Amazon…) e conferir o endereço com a NF.
+          const shipping = order.extension_attributes?.shipping_assignments?.[0]?.shipping;
+          const addr = shipping?.address || {};
+          const shipRow: Record<string, unknown> = {
+            shipping_method: shipping?.method || null,
+            shipping_description: order.shipping_description || null,
+            ship_name: `${addr.firstname || ''} ${addr.lastname || ''}`.trim() || null,
+            ship_street: Array.isArray(addr.street) ? addr.street.join(", ") : (addr.street || null),
+            ship_city: addr.city || null,
+            ship_state: addr.region_code || addr.region || null,
+            ship_postcode: addr.postcode || null,
+            ship_phone: addr.telephone || null,
+          };
+          let up = await supabase.from("magento_orders").upsert({ ...baseRow, ...shipRow }, { onConflict: 'magento_order_id' }).select().single();
+          // Se o SQL das colunas de entrega ainda não foi aplicado, grava sem elas (não derruba a sincronização).
+          if (up.error && /shipping_|ship_|column/i.test(up.error.message || "")) {
+            up = await supabase.from("magento_orders").upsert(baseRow, { onConflict: 'magento_order_id' }).select().single();
+          }
+          const { data: savedOrder, error: orderUpsertError } = up;
 
           if (orderUpsertError) {
             console.error(`Erro ao salvar pedido ${order.increment_id}:`, orderUpsertError);

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { usePendingNfs } from "@/hooks/usePendingNfs";
 import { useAuth } from "@/hooks/useAuth";
 import { isSiteOrderWithSeller, fetchPedidosRefeitos } from "@/lib/auditApi";
 import { saleValue, isCountableSale, isReturnSale } from "@/lib/salesRules";
@@ -266,45 +267,9 @@ const RelatorioPagamentoPage = () => {
     }),
   [allData, dateFrom, dateTo]);
 
-  // NFs que exigem validação do administrador (Site / Tele Vendas do Magento em nome de vendedor, ou refeitas após cancelamento)
-  // e ainda não foram validadas: entram na linha "atual" e saem da linha "sem pendentes".
-  const { canAudit, accessReady } = useAuth();
-  const [validatedNfs, setValidatedNfs] = useState<Set<string>>(new Set());
-  const [refeitosNfs, setRefeitosNfs] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    if (!canAudit || !accessReady) { setRefeitosNfs(new Set()); return; }
-    let alive = true;
-    fetchPedidosRefeitos(dateFrom, dateTo)
-      .then((r) => { if (alive) setRefeitosNfs(new Set(r.map((x) => String(x.numero_pedido).trim()))); })
-      .catch((e) => console.warn("[pagamento/refeitos]", e));
-    return () => { alive = false; };
-  }, [canAudit, accessReady, dateFrom, dateTo]);
-
-  const candidateNfs = useMemo(() => {
-    const set = new Set<string>();
-    monthData.forEach(d => {
-      const nf = String(d.numero_pedido ?? "").trim();
-      if (nf && isCountableSale(d) && (isSiteOrderWithSeller(d) || refeitosNfs.has(nf))) set.add(nf);
-    });
-    return set;
-  }, [monthData, refeitosNfs]);
-
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      const nfs = [...candidateNfs];
-      const done = new Set<string>();
-      for (let i = 0; i < nfs.length; i += 200) {
-        const { data } = await supabase.from("sales_validations" as any).select("numero_pedido").in("numero_pedido", nfs.slice(i, i + 200));
-        ((data || []) as any[]).forEach((r) => done.add(String(r.numero_pedido).trim()));
-      }
-      if (alive) setValidatedNfs(done);
-    })().catch((e) => console.warn("[pagamento/validações]", e));
-    return () => { alive = false; };
-  }, [candidateNfs]);
-
-  const pendingNfs = useMemo(() => new Set([...candidateNfs].filter(nf => !validatedNfs.has(nf))), [candidateNfs, validatedNfs]);
+  // NFs que exigem validação do administrador e ainda não foram validadas (mesma regra de todo o sistema, com a plataforma
+  // real do Magento): entram na linha "atual" e saem da linha "sem pendentes".
+  const pendingNfs = usePendingNfs(monthData);
 
   // Build report per seller
   const reportData = useMemo(() => {

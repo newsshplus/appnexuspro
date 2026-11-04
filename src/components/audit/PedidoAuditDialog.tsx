@@ -81,6 +81,33 @@ export function NfFicha({ nf, destaque }: { nf: NfFull; destaque?: "cancelada" |
               <Campo k="Total / frete / desconto" v={`${brl(nf.magento.total)} / ${brl(nf.magento.frete)} / ${brl(nf.magento.desconto)}`} />
               <Campo k="Pagamento / cupom" v={[nf.magento.pagamento, nf.magento.cupom && `cupom ${nf.magento.cupom}`].filter(Boolean).join(" · ")} />
             </div>
+            {(() => {
+              // Só pedidos de plataforma (Mercado Livre, Magalu, Amazon…) têm entrega comparável; Site/loja própria apenas mostra os dados.
+              const e = nf.magento.entrega;
+              const plataforma = nf.magento.plataforma && nf.magento.plataforma !== "Site" ? nf.magento.plataforma : null;
+              const n = (v?: string | null) => String(v ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+              const temEntrega = !!(e && (e.cidade || e.uf));
+              const confere = plataforma && temEntrega && n(e!.cidade) === n(nf.cidade) && n(e!.uf) === n(nf.estado);
+              return (
+                <div className="mt-3 rounded border p-2 text-sm">
+                  <div className="text-xs font-bold uppercase text-muted-foreground mb-1">Entrega</div>
+                  <div><b>Envio no Magento:</b> {nf.magento.envio || "—"}</div>
+                  <div><b>Plataforma:</b> {plataforma ? `${plataforma} (identificada pelo envio)` : "Loja própria (Site) — sem vínculo com plataforma"}</div>
+                  {temEntrega && (
+                    <div><b>Endereço do pedido:</b> {[e!.nome, e!.rua, e!.cidade && `${e!.cidade}/${e!.uf || ""}`, e!.cep].filter(Boolean).join(" · ")}</div>
+                  )}
+                  {plataforma && (
+                    temEntrega ? (
+                      <div className={`mt-1 font-bold ${confere ? "text-emerald-600" : "text-destructive"}`}>
+                        {confere ? "✔ Entrega confere com a NF" : `✖ Entrega NÃO confere: NF ${nf.cidade || "—"}/${nf.estado || "—"} × plataforma ${e!.cidade || "—"}/${e!.uf || "—"}`}
+                      </div>
+                    ) : (
+                      <div className="mt-1 text-muted-foreground">Sem dados de entrega do pedido (rode Atualizar Tudo para trazê-los).</div>
+                    )
+                  )}
+                </div>
+              );
+            })()}
             {nf.magento.observacao_cliente && <div className="mt-2 rounded bg-secondary p-2 text-sm"><b>Observação do cliente:</b> {nf.magento.observacao_cliente}</div>}
             <Itens itens={nf.magento.itens} titulo="Itens do pedido no site" />
           </>

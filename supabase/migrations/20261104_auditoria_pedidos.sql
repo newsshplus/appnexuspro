@@ -4,6 +4,38 @@
 -- Autossuficiente: não depende da Fase 1 de segurança. Idempotente.
 -- ============================================================================
 
+-- ---------------------------------------------------------------------------
+-- Plataforma REAL do pedido do Magento (pela entrega/pagamento) e dados de entrega para conferência.
+-- Pedido de Mercado Livre, Amazon etc. entra no Magento por integrador; a categoria da planilha pode vir como "Site".
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.magento_orders
+  ADD COLUMN IF NOT EXISTS shipping_method TEXT, ADD COLUMN IF NOT EXISTS shipping_description TEXT,
+  ADD COLUMN IF NOT EXISTS ship_name TEXT, ADD COLUMN IF NOT EXISTS ship_street TEXT, ADD COLUMN IF NOT EXISTS ship_city TEXT,
+  ADD COLUMN IF NOT EXISTS ship_state TEXT, ADD COLUMN IF NOT EXISTS ship_postcode TEXT, ADD COLUMN IF NOT EXISTS ship_phone TEXT;
+CREATE INDEX IF NOT EXISTS idx_magento_orders_increment ON public.magento_orders (increment_id);
+
+CREATE OR REPLACE FUNCTION public.magento_platform(_desc TEXT, _method TEXT, _pay TEXT, _source TEXT)
+RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE
+    WHEN t ~ 'mercado ?livre|mercadolivre' THEN 'Mercado Livre'
+    WHEN t ~ 'amazon' THEN 'Amazon'
+    WHEN t ~ 'magalu|magazine' THEN 'Magazine Luiza'
+    WHEN t ~ 'shopee' THEN 'Shopee'
+    WHEN t ~ 'americanas|b2w' THEN 'B2W'
+    WHEN t ~ 'tiktok' THEN 'TikTok Shop'
+    WHEN COALESCE(NULLIF(btrim(_source), ''), 'Site') <> 'Site' THEN _source
+    ELSE 'Site' END
+  FROM (SELECT lower(COALESCE(_desc, '') || ' ' || COALESCE(_method, '') || ' ' || COALESCE(_pay, '') || ' ' || COALESCE(_source, '')) AS t) x;
+$$;
+
+-- Plataforma de um pedido pela referência do Magento; NULL quando o pedido não está na base.
+CREATE OR REPLACE FUNCTION public.magento_order_platform(_ref TEXT)
+RETURNS TEXT LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public AS $$
+  SELECT public.magento_platform(m.shipping_description, m.shipping_method, m.payment_method, m.source_platform)
+    FROM public.magento_orders m WHERE btrim(COALESCE(_ref, '')) <> '' AND (m.increment_id = btrim(_ref) OR m.magento_order_id = btrim(_ref)) LIMIT 1;
+$$;
+GRANT EXECUTE ON FUNCTION public.magento_platform(TEXT, TEXT, TEXT, TEXT), public.magento_order_platform(TEXT) TO authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.app_can_audit(_uid UUID)
 RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _uid AND role::text = 'admin')
@@ -37,8 +69,9 @@ BEGIN
              COALESCE(NULLIF(lower(btrim(s.customer_email)), ''),
                       NULLIF(regexp_replace(COALESCE(s.customer_phone, ''), '\D', '', 'g'), ''),
                       NULLIF(public.sales_norm(COALESCE(s.nome_cliente, s.cliente)), '')) AS ckey,
-             (s.categoria_norm = 'site'
-              OR (s.categoria_norm = 'tele vendas' AND btrim(COALESCE(s.requisicao_parceiro, '')) <> '')) AS origem_site
+             ((s.categoria_norm = 'site'
+              OR (s.categoria_norm = 'tele vendas' AND btrim(COALESCE(s.requisicao_parceiro, '')) <> ''))
+              AND COALESCE(public.magento_order_platform(s.requisicao_parceiro), 'Site') = 'Site') AS origem_site
         FROM public.sales_orders s
        WHERE s.categoria_norm <> 'interna'
          AND left(s.data_pedido::text, 10)::date BETWEEN p_from AND p_to + 60
@@ -110,6 +143,7 @@ BEGIN
          AND public.sales_norm(s.vendedora) NOT IN ('hf', 'horus')
          AND (s.categoria_norm = 'site' AND btrim(COALESCE(s.vendedora, '')) <> ''
               OR (s.categoria_norm = 'tele vendas' AND btrim(COALESCE(s.requisicao_parceiro, '')) <> ''))
+         AND COALESCE(public.magento_order_platform(s.requisicao_parceiro), 'Site') = 'Site'
     ), ped AS (
       SELECT numero_pedido, min(dia) AS dia, max(status) AS status, max(vendedora) AS vendedor, max(cliente) AS cliente,
              max(COALESCE(NULLIF(categoria, ''), canal)) AS canal, max(requisicao_parceiro) AS req, sum(valor_faturavel) AS valor
@@ -155,10 +189,12 @@ BEGIN
                   -- origem cancelada em plataforma que exige validação (Site, ou Tele Vendas puxada do Magento);
                   -- Mercado Livre, Amazon e demais canais com referência do Magento NÃO contam como origem.
                   AND (c.cat = 'site' OR (c.cat = 'tele vendas' AND btrim(COALESCE(c.req, '')) <> ''))
+                  AND COALESCE(public.magento_order_platform(c.req), 'Site') = 'Site'
                   AND c.dia <= n.dia AND c.dia >= n.dia - 60
        WHERE n.dia BETWEEN p_from AND p_to AND n.status_class <> 'cancelada'
          -- NF nova em plataforma sem validação (ML, Amazon…) vai direto; só Site/Tele Vendas entram na validação
          AND n.cat IN ('site', 'tele vendas')
+         AND COALESCE(public.magento_order_platform(n.req), 'Site') = 'Site'
          AND public.sales_norm(n.vendedor) NOT IN ('', 'hf', 'horus')
        GROUP BY n.numero_pedido, n.dia, n.vendedor
     ) x
@@ -180,7 +216,9 @@ RETURNS JSONB LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public AS $
     'itens', jsonb_agg(jsonb_build_object('sku', o.sku, 'descricao', o.descricao, 'qtd', o.quantidade, 'valor_unitario', o.valor_unitario, 'valor', o.valor_faturavel) ORDER BY o.sku),
     'magento', (SELECT jsonb_build_object('increment_id', m.increment_id, 'status', m.status, 'data', m.order_date, 'cliente', m.customer_name,
                        'email', m.customer_email, 'total', m.total_amount, 'frete', m.shipping_amount, 'desconto', m.discount_amount, 'cupom', m.coupon_code,
-                       'observacao_cliente', m.customer_note, 'pagamento', m.payment_method, 'plataforma', m.source_platform,
+                       'observacao_cliente', m.customer_note, 'pagamento', m.payment_method, 'plataforma', public.magento_platform(m.shipping_description, m.shipping_method, m.payment_method, m.source_platform),
+                       'envio', COALESCE(m.shipping_description, m.shipping_method),
+                       'entrega', jsonb_build_object('nome', m.ship_name, 'rua', m.ship_street, 'cidade', m.ship_city, 'uf', m.ship_state, 'cep', m.ship_postcode, 'telefone', m.ship_phone),
                        'itens', COALESCE((SELECT jsonb_agg(jsonb_build_object('sku', i.sku, 'descricao', i.name, 'qtd', i.qty_ordered, 'valor', i.row_total) ORDER BY i.sku)
                                             FROM public.magento_order_items i WHERE i.order_id = m.id), '[]'::jsonb))
                   FROM public.magento_orders m

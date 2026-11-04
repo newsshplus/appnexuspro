@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import PedidoAuditDialog from "@/components/audit/PedidoAuditDialog";
-import { isSiteOrderWithSeller, NEUTRAL_SELLERS, fetchPedidosRefeitos, type PedidoRefeito } from "@/lib/auditApi";
+import { isSiteOrderWithSeller, NEUTRAL_SELLERS, magentoPlatformOf, fetchPedidosRefeitos, type PedidoRefeito } from "@/lib/auditApi";
 import { saleValue, isCountableSale } from "@/lib/salesRules";
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSync } from "@/contexts/SyncContext";
@@ -447,24 +447,25 @@ const RelatoriosPage = () => {
     return true;
   });
 
-  const [magentoInfo, setMagentoInfo] = useState<Map<string, { coupon_code: string | null; customer_note: string | null }>>(new Map());
+  const [magentoInfo, setMagentoInfo] = useState<Map<string, { coupon_code: string | null; customer_note: string | null; platform: string | null }>>(new Map());
   useEffect(() => {
     const ids = Array.from(new Set(allData.map((d: any) => (d.requisicao_parceiro || "").toString().trim()).filter(Boolean)));
     if (ids.length === 0) { setMagentoInfo(new Map()); return; }
     let cancel = false;
     (async () => {
       try {
-        const m = new Map<string, { coupon_code: string | null; customer_note: string | null }>();
+        const m = new Map<string, { coupon_code: string | null; customer_note: string | null; platform: string | null }>();
         const BATCH = 100;
         for (let i = 0; i < ids.length && !cancel; i += BATCH) {
           const chunk = ids.slice(i, i + BATCH);
           const { data } = await supabase
             .from("magento_orders")
-            .select("increment_id,magento_order_id,coupon_code,customer_note")
+            .select("*")
             .in("increment_id", chunk);
           (data || []).forEach((r: any) => {
-            if (r.increment_id) m.set(r.increment_id, { coupon_code: r.coupon_code, customer_note: r.customer_note });
-            if (r.magento_order_id) m.set(r.magento_order_id, { coupon_code: r.coupon_code, customer_note: r.customer_note });
+            const info = { coupon_code: r.coupon_code, customer_note: r.customer_note, platform: magentoPlatformOf(r) };
+            if (r.increment_id) m.set(r.increment_id, info);
+            if (r.magento_order_id) m.set(r.magento_order_id, info);
           });
         }
         if (!cancel) setMagentoInfo(m);
@@ -575,7 +576,7 @@ const RelatoriosPage = () => {
         const hasCoupon = isTeleVendas && !neutral && !!mInfo?.coupon_code;
         const hasNote = isTeleVendas && !neutral && !!mInfo?.customer_note;
         // Só Site / Tele Vendas do Magento, e nunca HF ou Horus. Mercado Livre, Amazon etc. não entram.
-        const ruleHit = (isSiteOrderWithSeller(o) && (canAudit || isTeleVendas)) || (canAudit && refeitos.has(key));
+        const ruleHit = (isSiteOrderWithSeller(o, mInfo?.platform) && (canAudit || isTeleVendas)) || (canAudit && refeitos.has(key));
         const highlight = ruleHit || hasCoupon || hasNote;
         return highlight && !isValidated;
       });
@@ -739,7 +740,7 @@ const RelatoriosPage = () => {
                       const hasCoupon = isTeleVendas && !neutral && !!mInfo?.coupon_code;
                       const hasNote = isTeleVendas && !neutral && !!mInfo?.customer_note;
                       const refeito = canAudit ? refeitos.get((row.numero_pedido ?? "").toString().trim()) : undefined;
-                      const siteSeller = (isSiteOrderWithSeller(row) && (canAudit || isTeleVendas)) || !!refeito;
+                      const siteSeller = (isSiteOrderWithSeller(row, mInfo?.platform) && (canAudit || isTeleVendas)) || !!refeito;
                       const pulledFromMagento = siteSeller;
                       const needsValidation = siteSeller || hasCoupon || hasNote;
                       const key = (row.numero_pedido ?? "").toString().trim();
