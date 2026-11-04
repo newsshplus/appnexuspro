@@ -374,6 +374,11 @@ const RelatorioPagamentoPage = () => {
         : atual;
       const pendentesValor = pendRows.reduce((a, b) => a + saleValue(b), 0);
       const pendentesNfs = [...new Set(pendRows.map(d => String(d.numero_pedido ?? "").trim()))];
+      // Detalhe por NF pendente (para o relatório impresso): data, cliente, canal e valor.
+      const pendentesDetalhe = pendentesNfs.map(nf => {
+        const rs = pendRows.filter(d => String(d.numero_pedido ?? "").trim() === nf);
+        return { nf, data: String(rs[0]?.data_pedido ?? "").slice(0, 10), cliente: String((rs[0] as any)?.cliente ?? ""), canal: String(rs[0]?.categoria || rs[0]?.canal || ""), valor: rs.reduce((a, b) => a + saleValue(b), 0) };
+      });
 
       return {
         vendedor,
@@ -390,6 +395,7 @@ const RelatorioPagamentoPage = () => {
         pendentesValor,
         pendentesNfs,
         foraMetaValor,
+        pendentesDetalhe,
       };
     }).sort((a, b) => b.totalLiquido - a.totalLiquido);
   }, [goals, monthData, commissions, selectedYear, selectedMonth, pendingNfs]);
@@ -539,6 +545,13 @@ const RelatorioPagamentoPage = () => {
       .summary-box{border:1px solid #e2e8f0;border-radius:6px;padding:10px 16px;min-width:140px}
       .summary-box .label{font-size:9px;text-transform:uppercase;color:#6b7280}
       .summary-box .value{font-size:15px;font-weight:700;color:#1d4ed8}
+      .vend{border:1px solid #cbd5e1;border-radius:6px;padding:8px 10px;margin-bottom:8px;page-break-inside:avoid;font-size:11px}
+      .vend-h{display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px}
+      .cols{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+      .col{background:#f8fafc;border-radius:4px;padding:6px 8px;line-height:1.5}
+      .col.warn{background:#fffbeb;border:1px solid #f59e0b}
+      .col-t{font-size:9px;font-weight:700;text-transform:uppercase;color:#555}
+      table.mini{margin:6px 0 0}table.mini th,table.mini td{font-size:10px;padding:3px 6px}
       .approval{border:2px solid #111;border-radius:6px;padding:20px;margin-top:20px}
       .approval h3{font-size:12px;text-transform:uppercase;margin:0 0 16px;letter-spacing:1px}
       .sig-grid{display:grid;grid-template-columns:1fr 1fr;gap:30px}
@@ -578,6 +591,30 @@ const RelatorioPagamentoPage = () => {
         <td style="text-align:right">${fmt(totalSemPend)}</td>
       </tr></tfoot>
     </table>
+    ${(() => {
+      const blocos = reportData.map(r => {
+        const mudaFaixa = r.pendentesNfs.length > 0 && r.faixas.join("|") !== r.semPend.faixas.join("|");
+        const pend = r.pendentesDetalhe.length > 0
+          ? `<table class="mini"><thead><tr><th>NF</th><th>Data</th><th>Cliente</th><th>Canal</th><th style="text-align:right">Valor</th></tr></thead><tbody>${r.pendentesDetalhe.map(n => `<tr><td>${n.nf}</td><td>${n.data.split("-").reverse().join("/")}</td><td>${n.cliente}</td><td>${n.canal}</td><td style="text-align:right">${fmt(n.valor)}</td></tr>`).join("")}</tbody></table>`
+          : `<div style="color:#16a34a;font-weight:600;margin-top:4px">Sem NFs pendentes de validação.</div>`;
+        return `<div class="vend"><div class="vend-h"><b>${r.vendedor}</b><span>${r.pendentesNfs.length > 0 ? r.pendentesNfs.length + " NF(s) pendente(s): " + fmt(r.pendentesValor) : "Sem pendentes"}</span></div>
+          <div class="cols">
+            <div class="col"><div class="col-t">ATUAL (com pendentes)</div>
+              <div>Líquido <b>${fmt(r.totalLiquido)}</b> · Meta ${fmt(r.totalMeta)} · <b>${r.pctAtingido.toFixed(1)}%</b></div>
+              <div><b style="color:${r.pctAtingido >= 100 ? "#16a34a" : "#dc2626"}">${r.pctAtingido >= 100 ? "Bate a meta" : "Não bate a meta"}</b> · ${r.faixas.join(" · ") || "sem faixa"}</div>
+              <div>Comissão ${fmt(r.comissaoValor)} + bônus ${fmt(r.bonusSemanas)} = <b>${fmt(r.totalReceber)}</b></div></div>
+            <div class="col warn"><div class="col-t">SEM PENDENTES</div>
+              <div>Líquido <b>${fmt(r.semPend.totalLiquido)}</b> · Meta ${fmt(r.totalMeta)} · <b>${r.semPend.pctAtingido.toFixed(1)}%</b></div>
+              <div><b style="color:${r.semPend.pctAtingido >= 100 ? "#16a34a" : "#dc2626"}">${r.semPend.pctAtingido >= 100 ? "Bate a meta" : "Não bate a meta"}</b> · ${r.semPend.faixas.join(" · ") || "sem faixa"}</div>
+              <div>Comissão ${fmt(r.semPend.comissaoValor)} + bônus ${fmt(r.semPend.bonusSemanas)} = <b>${fmt(r.semPend.totalReceber)}</b></div></div>
+          </div>
+          ${mudaFaixa ? `<div style="color:#dc2626;font-weight:700;margin-top:4px">⚠ A comissão depende da validação das NFs pendentes.</div>` : ""}
+          ${r.foraMetaValor > 0 ? `<div style="color:#6b7280;margin-top:4px">Faturado fora de meta (não entra no cálculo): ${fmt(r.foraMetaValor)}</div>` : ""}
+          ${pend}</div>`;
+      }).join("");
+      return `<h3 style="font-size:12px;text-transform:uppercase;margin:16px 0 8px;letter-spacing:1px">Detalhe por vendedor — atual × sem pendentes de validação</h3>
+        <p style="font-size:10px;color:#555;margin:0 0 8px">"Atual" soma todas as NFs faturadas; "Sem pendentes" desconta as NFs de Site/Tele Vendas do Magento em nome de vendedor (e refeitas após cancelamento) ainda não validadas pelo administrador.</p>${blocos}`;
+    })()}
     <div class="approval">
       <h3>Aprovação — Diretoria / CEO</h3>
       <p style="font-size:11px;margin:0 0 20px">Pelo presente, declaro que revisei e aprovo o pagamento das comissões e bônus acima listados,
