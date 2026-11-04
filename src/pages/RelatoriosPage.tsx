@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { enrichMagentoShipping } from "@/lib/magentoShipping";
 import PedidoAuditDialog from "@/components/audit/PedidoAuditDialog";
 import { isSiteOrderWithSeller, NEUTRAL_SELLERS, magentoPlatformOf, fetchPedidosRefeitos, type PedidoRefeito } from "@/lib/auditApi";
 import { saleValue, isCountableSale } from "@/lib/salesRules";
@@ -447,14 +448,15 @@ const RelatoriosPage = () => {
     return true;
   });
 
-  const [magentoInfo, setMagentoInfo] = useState<Map<string, { coupon_code: string | null; customer_note: string | null; platform: string | null }>>(new Map());
+  const [magentoReload, setMagentoReload] = useState(0);
+  const [magentoInfo, setMagentoInfo] = useState<Map<string, { coupon_code: string | null; customer_note: string | null; platform: string | null; hasShipping: boolean }>>(new Map());
   useEffect(() => {
     const ids = Array.from(new Set(allData.map((d: any) => (d.requisicao_parceiro || "").toString().trim()).filter(Boolean)));
     if (ids.length === 0) { setMagentoInfo(new Map()); return; }
     let cancel = false;
     (async () => {
       try {
-        const m = new Map<string, { coupon_code: string | null; customer_note: string | null; platform: string | null }>();
+        const m = new Map<string, { coupon_code: string | null; customer_note: string | null; platform: string | null; hasShipping: boolean }>();
         const BATCH = 100;
         for (let i = 0; i < ids.length && !cancel; i += BATCH) {
           const chunk = ids.slice(i, i + BATCH);
@@ -463,16 +465,21 @@ const RelatoriosPage = () => {
             .select("*")
             .in("increment_id", chunk);
           (data || []).forEach((r: any) => {
-            const info = { coupon_code: r.coupon_code, customer_note: r.customer_note, platform: magentoPlatformOf(r) };
+            const info = { coupon_code: r.coupon_code, customer_note: r.customer_note, platform: magentoPlatformOf(r), hasShipping: !!(r.shipping_description || r.shipping_method) };
             if (r.increment_id) m.set(r.increment_id, info);
             if (r.magento_order_id) m.set(r.magento_order_id, info);
           });
         }
         if (!cancel) setMagentoInfo(m);
+        // Pedidos que podem exigir validação e ainda sem dados de envio: busca no Magento e recarrega (uma vez por pedido).
+        const withInfo = new Set<string>();
+        for (const [k, v] of m) if (v.hasShipping) withInfo.add(k);
+        const need = allData.filter((d: any) => isSiteOrderWithSeller(d)).map((d: any) => (d.requisicao_parceiro || "").toString().trim()).filter((r: string) => r && !withInfo.has(r));
+        if (!cancel && (await enrichMagentoShipping(need))) setMagentoReload((n) => n + 1);
       } catch (e) { console.warn("[magento-info]", e); }
     })();
     return () => { cancel = true; };
-  }, [allData]);
+  }, [allData, magentoReload]);
 
   // NFs refeitas em nome de vendedor após cancelamento de pedido do site (só auditor): exigem validação e mostram a NF cancelada.
   const [auditNf, setAuditNf] = useState<string | null>(null);

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ShieldAlert } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
+import { supabase } from "@/integrations/supabase/client";
 import { fetchAuditoriaPedido, type AuditoriaPedido, type NfFull, type NfItem } from "@/lib/auditApi";
 
 const brl = (v: number | null | undefined) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -92,7 +93,7 @@ export function NfFicha({ nf, destaque }: { nf: NfFull; destaque?: "cancelada" |
                 <div className="mt-3 rounded border p-2 text-sm">
                   <div className="text-xs font-bold uppercase text-muted-foreground mb-1">Entrega</div>
                   <div><b>Envio no Magento:</b> {nf.magento.envio || "—"}</div>
-                  <div><b>Plataforma:</b> {plataforma ? `${plataforma} (identificada pelo envio)` : "Loja própria (Site) — sem vínculo com plataforma"}</div>
+                  <div><b>Plataforma:</b> {plataforma ? `${plataforma} (identificada pelo envio)` : nf.magento.envio ? "Loja própria (Site) — o envio não é de nenhuma plataforma" : "Não identificada: os dados de envio do pedido não vieram do Magento"}</div>
                   {temEntrega && (
                     <div><b>Endereço do pedido:</b> {[e!.nome, e!.rua, e!.cidade && `${e!.cidade}/${e!.uf || ""}`, e!.cep].filter(Boolean).join(" · ")}</div>
                   )}
@@ -140,7 +141,18 @@ export default function PedidoAuditDialog({ open, onOpenChange, numero }: Props)
     if (!open || !numero) return;
     let alive = true;
     setLoading(true); setError(null); setData(null);
-    fetchAuditoriaPedido(numero)
+    (async () => {
+      let r = await fetchAuditoriaPedido(numero);
+      // NF (ou NFs de origem/depois) com referência do Magento mas sem dados de envio: busca no Magento e recarrega a ficha.
+      const falta = [r?.atual, ...(r?.origens || []), ...(r?.depois || [])]
+        .filter((n): n is NonNullable<typeof n> => !!n && !!n.requisicao_parceiro && !(n.magento?.envio))
+        .map((n) => n.requisicao_parceiro as string);
+      if (falta.length > 0) {
+        await supabase.functions.invoke("magento-order-shipping", { body: { refs: falta } }).catch(() => null);
+        r = await fetchAuditoriaPedido(numero);
+      }
+      return r;
+    })()
       .then((r) => { if (alive) setData(r); })
       .catch((e) => { if (alive) setError(e?.message || "Falha ao carregar"); })
       .finally(() => { if (alive) setLoading(false); });

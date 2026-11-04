@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { isSiteOrderWithSeller, fetchPedidosRefeitos, magentoPlatformOf } from "@/lib/auditApi";
 import { isCountableSale } from "@/lib/salesRules";
+import { enrichMagentoShipping } from "@/lib/magentoShipping";
 
 /**
  * NFs faturadas que ainda aguardam validação do administrador (Site / Tele Vendas do Magento em nome de vendedor
@@ -15,23 +16,38 @@ export function usePendingNfs(rows: any[]): Set<string> {
   const [refeitos, setRefeitos] = useState<Set<string>>(new Set());
   const [platforms, setPlatforms] = useState<Map<string, string>>(new Map());
 
-  // Plataforma real (Mercado Livre, Amazon…) dos pedidos do Magento referenciados: elas não pedem validação.
+  // Plataforma real (Mercado Livre, Magalu, Amazon…) dos pedidos do Magento referenciados: elas não pedem validação.
+  // Pedido sem dados de envio gravados é buscado no Magento sob demanda (uma vez por sessão por pedido).
   const refsKey = useMemo(() => [...new Set((rows || []).map((r) => String(r?.requisicao_parceiro ?? "").trim()).filter(Boolean))].sort().join("|"), [rows]);
+  const needRefsKey = useMemo(() => [...new Set((rows || [])
+    .filter((r) => isSiteOrderWithSeller({ ...r, vendedora: r.vendedora || r.representante }))
+    .map((r) => String(r?.requisicao_parceiro ?? "").trim()).filter(Boolean))].sort().join("|"), [rows]);
+  const [reload, setReload] = useState(0);
   useEffect(() => {
     let alive = true;
     (async () => {
       const refs = refsKey ? refsKey.split("|") : [];
       const map = new Map<string, string>();
+      const hasInfo = new Set<string>();
       for (let i = 0; i < refs.length; i += 200) {
         const { data } = await supabase.from("magento_orders" as any)
           .select("increment_id, magento_order_id, shipping_description, shipping_method, payment_method, source_platform")
           .in("increment_id", refs.slice(i, i + 200));
-        ((data || []) as any[]).forEach((m) => { const p = magentoPlatformOf(m); if (p) { map.set(String(m.increment_id), p); map.set(String(m.magento_order_id), p); } });
+        ((data || []) as any[]).forEach((m) => {
+          const p = magentoPlatformOf(m);
+          if (p) { map.set(String(m.increment_id), p); map.set(String(m.magento_order_id), p); }
+          if (m.shipping_description || m.shipping_method) hasInfo.add(String(m.increment_id));
+        });
       }
-      if (alive) setPlatforms(map);
+      if (!alive) return;
+      setPlatforms(map);
+      // Pedidos que podem exigir validação e ainda sem dados de envio: busca no Magento (e recarrega).
+      const missing = (needRefsKey ? needRefsKey.split("|") : []).filter((r) => !hasInfo.has(r));
+      if (!(await enrichMagentoShipping(missing))) return;
+      if (alive) setReload((n) => n + 1);
     })().catch((e) => console.warn("[pendentes/plataformas]", e));
     return () => { alive = false; };
-  }, [refsKey]);
+  }, [refsKey, needRefsKey, reload]);
 
   const range = useMemo(() => {
     let min = "9999-99-99", max = "0000-00-00";
