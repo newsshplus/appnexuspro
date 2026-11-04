@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { SafeDateField } from "@/components/ui/input";
 import { sheetUrlToCsv, fetchSheetData, type SalesRow } from "@/lib/google-sheets";
 import { AnimatedCard } from "./AnimatedComponents";
 import {
@@ -922,12 +923,12 @@ const TransportadorasModule = () => {
         <>
           <div className="flex items-center gap-1">
             <label className="text-[10px] font-mono text-muted-foreground">De:</label>
-            <input type="date" value={customDateFrom} onChange={e => setCustomDateFrom(e.target.value)}
+            <SafeDateField value={customDateFrom} onChange={e => setCustomDateFrom(e.target.value)}
               className={selectClass + " w-36"} />
           </div>
           <div className="flex items-center gap-1">
             <label className="text-[10px] font-mono text-muted-foreground">Até:</label>
-            <input type="date" value={customDateTo} onChange={e => setCustomDateTo(e.target.value)}
+            <SafeDateField value={customDateTo} onChange={e => setCustomDateTo(e.target.value)}
               className={selectClass + " w-36"} />
           </div>
         </>
