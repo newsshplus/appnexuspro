@@ -535,6 +535,22 @@ const RelatoriosPage = () => {
     toast({ title: "Pedido validado ✅", description: `Por ${name}` });
   }, [user]);
 
+  // Desfaz a validação (pedido validado por engano): volta para "Pendentes de Validação". Só auditor.
+  const handleUnvalidate = useCallback(async (numeroPedido: string) => {
+    const key = (numeroPedido ?? "").toString().trim();
+    if (!canAudit || !key) return;
+    if (!window.confirm(`Desfazer a validação da NF ${key}? Ela volta para "Pendentes de Validação".`)) return;
+    const { data, error } = await supabase.from("sales_validations" as any).delete().eq("numero_pedido", key).select("numero_pedido");
+    if (error) { toast({ title: "Erro ao desfazer validação", description: error.message, variant: "destructive" }); return; }
+    if (!data || (data as any[]).length === 0) {
+      toast({ title: "Não foi possível desfazer", description: "Sem permissão no banco (aplique o SQL da Fase 4) ou a validação já não existe.", variant: "destructive" });
+      return;
+    }
+    setValidations(prev => { const m = new Map(prev); m.delete(key); return m; });
+    try { logAction("validation_revoked", `Desfez a validação da NF ${key}`, "/relatorios"); } catch { /* log é opcional */ }
+    toast({ title: "Validação desfeita", description: `NF ${key} voltou para Pendentes de Validação.` });
+  }, [canAudit, logAction]);
+
   const totalFaturada = filtered.filter(d => isCountableSale(d)).reduce((s, d) => s + saleValue(d), 0);
   const totalCancelada = filtered.filter(d => d.status === "Cancelada").reduce((s, d) => s + saleValue(d), 0);
   const totalDevolvida = filtered.filter(d => ["Devolvida", "Dev. Integ.", "Dev. Parc."].includes(d.status)).reduce((s, d) => s + saleValue(d), 0);
@@ -786,6 +802,15 @@ const RelatoriosPage = () => {
                                 <span className="text-[9px] text-muted-foreground truncate w-20" title={validation.by_name || validation.by_email || ""}>
                                   {validation.by_name?.split(" ")[0] || "Validado"}
                                 </span>
+                                {canAudit && (
+                                  <button
+                                    className="mt-0.5 text-[11px] underline text-destructive hover:opacity-80"
+                                    title="Desfazer a validação e voltar para pendente"
+                                    onClick={() => handleUnvalidate(key)}
+                                  >
+                                    Desfazer
+                                  </button>
+                                )}
                               </div>
                             ) : needsValidation && !canAudit ? (
                               <span className="text-[10px] text-yellow-600" title="Aguardando validação do administrador">Aguardando admin</span>

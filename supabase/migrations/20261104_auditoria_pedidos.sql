@@ -17,6 +17,13 @@ DROP POLICY IF EXISTS "Auditors can insert validations" ON public.sales_validati
 CREATE POLICY "Auditors can insert validations" ON public.sales_validations FOR INSERT TO authenticated
   WITH CHECK (auth.uid() = validated_by AND public.app_can_audit(auth.uid()));
 
+-- Auditor pode desfazer uma validação feita por engano (antes só quem validou ou admin, via has_role).
+DROP POLICY IF EXISTS "Validator or admin can delete" ON public.sales_validations;
+DROP POLICY IF EXISTS "Auditors can delete validations" ON public.sales_validations;
+CREATE POLICY "Auditors can delete validations" ON public.sales_validations FOR DELETE TO authenticated
+  USING (public.app_can_audit(auth.uid()));
+GRANT DELETE ON public.sales_validations TO authenticated;
+
 -- Cancelamentos/devoluções do período com os pedidos que o MESMO cliente fez depois (até 60 dias) e alertas.
 -- Alertas: recriado | vendedor_diferente | mesmo_magento (NF manual reaproveitando o pedido do Magento cancelado) | site_com_vendedor
 -- Regra de origem: só categoria Site, ou Tele Vendas puxada do Magento; Mercado Livre, Amazon e demais canais NÃO entram; vendedores HF e Horus ficam de fora.
