@@ -88,22 +88,41 @@ serve(withAuth("user", async (req) => {
     
     Responda APENAS o JSON válido.`;
 
-    const aiResp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
-        messages: [{ role: "user", content: prompt }],
-      }),
-    });
+    const { data: settingsRows } = await supabase
+      .from("system_settings")
+      .select("key, value")
+      .in("key", ["groq_api_key", "ninerouter_key", "ninerouter_url", "ninerouter_models"]);
+    const s: Record<string, string> = {};
+    (settingsRows || []).forEach((r: any) => { s[r.key] = String(r.value ?? "").trim(); });
 
-    if (!aiResp.ok) {
-      const errorText = await aiResp.text();
-      console.error("AI API Error:", errorText);
-      throw new Error("Falha na comunicação com a IA");
+    const providers: { name: string; url: string; key: string; model: string }[] = [];
+    if (s.ninerouter_key && s.ninerouter_url) {
+      const base = s.ninerouter_url.replace(/\/+$/, "");
+      const model = (s.ninerouter_models || "").split(",").map((m) => m.trim()).filter(Boolean)[0];
+      if (model) providers.push({ name: "9Router", url: `${base}/chat/completions`, key: s.ninerouter_key, model });
+    }
+    if (s.groq_api_key) providers.push({ name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", key: s.groq_api_key, model: "llama-3.3-70b-versatile" });
+    if (LOVABLE_API_KEY) providers.push({ name: "Lovable", url: "https://ai.gateway.lovable.dev/v1/chat/completions", key: LOVABLE_API_KEY, model: "google/gemini-2.5-flash" });
+    if (!providers.length) throw new Error("Nenhum provedor de IA configurado. Cadastre Groq ou 9Router no painel Admin > Integrações.");
+
+    let aiResp: Response | null = null;
+    const errors: string[] = [];
+    for (const p of providers) {
+      try {
+        const r = await fetch(p.url, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${p.key}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ model: p.model, messages: [{ role: "user", content: prompt }] }),
+        });
+        if (r.ok) { aiResp = r; break; }
+        errors.push(`${p.name} ${r.status}: ${(await r.text()).slice(0, 200)}`);
+      } catch (e: any) {
+        errors.push(`${p.name}: ${e.message}`);
+      }
+    }
+    if (!aiResp) {
+      console.error("AI API Error:", errors);
+      throw new Error(`Falha na comunicação com a IA: ${errors.join(" | ")}`);
     }
 
     const aiData = await aiResp.json();
