@@ -2,7 +2,7 @@ import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
+import { buildCandidates, chatWithFailover, supportsVision, type Candidate } from "../_shared/ai-providers.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
@@ -94,10 +94,13 @@ Formato JSON obrigatório:
       if (attempt > 0) await new Promise((r) => setTimeout(r, 2000));
 
       const res = await chatWithFailover(candidates, {
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userContent },
-        ],
+        // Modelos com visão recebem texto + imagem; os demais (ex.: Groq gpt-oss) exigem conteúdo em texto simples.
+        messages: (c: Candidate) => {
+          if (!imageBase64) return [{ role: "system", content: systemPrompt }, { role: "user", content: String(userContent[0]?.text ?? "") }];
+          if (supportsVision(c)) return [{ role: "system", content: systemPrompt }, { role: "user", content: userContent }];
+          if (!description) return null; // só imagem: modelo sem visão não consegue
+          return [{ role: "system", content: systemPrompt }, { role: "user", content: `${String(userContent[0]?.text ?? "")}\n\n(Imagem do produto não analisada por este modelo; use apenas a descrição.)` }];
+        },
       });
 
       if (!res.ok) {

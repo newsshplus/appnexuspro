@@ -178,23 +178,67 @@ export async function buildCandidates(sb: any, engine?: string | null): Promise<
   return out;
 }
 
+/** O modelo aceita imagem? (Groq só alguns; 9Router/OpenRouter depende do modelo). */
+export function supportsVision(c: Candidate): boolean {
+  const m = c.model.toLowerCase();
+  switch (c.provider) {
+    case "groq": return /qwen3\.[68]|llama-4|vision|\bvl\b|scout|maverick/.test(m);
+    case "openai": return /gpt-4o|gpt-4\.1|gpt-5|^o3|^o4|vision/.test(m);
+    case "grok": return /vision|grok-4/.test(m);
+    case "gemini": case "lovable": return true;
+    default: return /claude|gpt-4o|gpt-4\.1|gpt-5|gemini|vision|\bvl\b|llava|pixtral|gemma-3|llama-4|qwen.*vl/.test(m); // 9router, openrouter
+  }
+}
+
+/** Resposta em JSON ou em SSE ("data: {...}"): alguns gateways (9Router) transmitem mesmo sem pedir. Junta os trechos. */
+function parseChatBody(text: string): any {
+  const t = text.trim();
+  try { return JSON.parse(t); } catch { /* tenta SSE */ }
+  let content = "";
+  let last: any = null;
+  for (const line of t.split("\n")) {
+    const l = line.trim();
+    if (!l.startsWith("data:")) continue;
+    const payload = l.slice(5).trim();
+    if (!payload || payload === "[DONE]") continue;
+    try {
+      const j = JSON.parse(payload);
+      last = j;
+      const ch = j.choices?.[0];
+      content += ch?.delta?.content ?? ch?.message?.content ?? "";
+    } catch { /* trecho incompleto */ }
+  }
+  if (!content && !last) throw new Error("resposta inválida do provedor");
+  return { ...(last || {}), choices: [{ message: { role: "assistant", content } }] };
+}
+
 export type ChatResult = { ok: true; data: any; used: Candidate; errors: string[] } | { ok: false; status: number; errors: string[] };
 
-/** Chama os candidatos em ordem até um responder. 402 (sem crédito) interrompe com esse status. */
-export async function chatWithFailover(cands: Candidate[], body: Record<string, unknown>, timeoutMs = 60_000): Promise<ChatResult> {
+type Msgs = unknown[] | ((c: Candidate) => unknown[] | null);
+
+/**
+ * Chama os candidatos em ordem até um responder. 402 (sem crédito) interrompe com esse status.
+ * `messages` pode ser uma função por candidato (ex.: mandar imagem só para modelos com visão); devolver null pula o candidato.
+ */
+export async function chatWithFailover(cands: Candidate[], body: Record<string, unknown> & { messages: Msgs }, timeoutMs = 60_000): Promise<ChatResult> {
   const errors: string[] = [];
   for (const c of cands) {
+    const messages = typeof body.messages === "function" ? (body.messages as (c: Candidate) => unknown[] | null)(c) : body.messages;
+    if (!messages) { errors.push(`${c.name}: pulado (sem suporte a imagem)`); continue; }
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       const r = await fetch(c.url, {
         method: "POST", signal: ctrl.signal,
         headers: { Authorization: `Bearer ${c.key}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ ...body, model: c.model }),
+        body: JSON.stringify({ ...body, messages, model: c.model, stream: false }),
       });
-      if (r.ok) return { ok: true, data: await r.json(), used: c, errors };
-      const txt = (await r.text().catch(() => "")).slice(0, 160);
-      errors.push(`${c.name}: HTTP ${r.status}${txt ? ` ${txt}` : ""}`);
+      const txt = await r.text().catch(() => "");
+      if (r.ok) {
+        try { return { ok: true, data: parseChatBody(txt), used: c, errors }; }
+        catch (e: any) { errors.push(`${c.name}: ${e?.message || "resposta inválida"}`); continue; }
+      }
+      errors.push(`${c.name}: HTTP ${r.status}${txt ? ` ${txt.slice(0, 160)}` : ""}`);
       if (r.status === 402) return { ok: false, status: 402, errors };
     } catch (e: any) {
       errors.push(`${c.name}: ${e?.name === "AbortError" ? "tempo esgotado" : (e?.message || "falha de rede")}`);
