@@ -5,7 +5,7 @@ export async function edgeErrorMessage(error: any): Promise<string> {
     const res = error?.context;
     if (res && typeof res.json === "function") {
       const body = await res.clone().json();
-      const detail = body?.error || body?.message;
+      const detail = body?.error || body?.message || body?.results?.find?.((r: any) => r?.erro)?.erro;
       if (detail) return String(detail);
     }
     if (res?.status === 401 || res?.status === 403) return "Acesso negado pelo servidor (401/403). Entre novamente ou publique a função com verify_jwt desativado.";

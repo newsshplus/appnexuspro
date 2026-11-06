@@ -20,6 +20,9 @@ const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().normalize("NFD
 const txt = (v: unknown) => { const t = String(v ?? "").trim(); return t === "" ? null : t; };
 const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 
+/** Código NCM só com dígitos; posição de 3 dígitos perdeu o zero à esquerda na origem (403 -> 0403). */
+const ncmDigits = (v: unknown) => { const d = digits(v); return d.length === 3 ? `0${d}` : d; };
+
 /** NCM no formato da TIPI do sistema: 8 dígitos -> 8205.59.00; 4 -> 82.05. */
 const ncmTipi = (v: unknown) => { const d = digits(v); return d.length === 8 ? `${d.slice(0, 4)}.${d.slice(4, 6)}.${d.slice(6, 8)}` : d.length === 4 ? `${d.slice(0, 2)}.${d.slice(2, 4)}` : d; };
 
@@ -77,7 +80,7 @@ const KINDS: Record<Kind, { table: string; setting: string; label: string; map: 
       const A = { codigo: ["codigo", "ncm", "co_ncm", "cod_ncm", "codigo_ncm"], desc: ["descricao", "descricao_ncm", "no_ncm", "nome", "descricao_completa"] };
       const codigo = digits(pick(r, A.codigo) ?? pos[0]);
       if (!codigo) return null;
-      const used = [...A.codigo, ...A.desc, "data_inicio", "inicio_vigencia", "vigencia_inicio", "data_fim", "fim_vigencia", "vigencia_fim", "tipo_ato", "numero_ato", "ano_ato", "nivel", "digitos", "hierarquia", "pai", "aliquota_ipi", "ipi", "ipi_percent", "aliquota_ii", "ii", "ii_percent"];
+      const used = [...A.codigo, ...A.desc, "data_inicio", "inicio_vigencia", "vigencia_inicio", "data_fim", "fim_vigencia", "vigencia_fim", "tipo_ato", "numero_ato", "ano_ato", "nivel", "digitos", "hierarquia", "pai", "aliquota_ipi", "ipi", "ipi_percent", "aliquota_ii", "ii", "ii_percent", "capitulo"];
       return {
         codigo, descricao: pick(r, A.desc) ?? pos[1] ?? "",
         data_inicio: pick(r, ["data_inicio", "inicio_vigencia", "vigencia_inicio", "dt_inicio"]), data_fim: pick(r, ["data_fim", "fim_vigencia", "vigencia_fim", "dt_fim"]),
@@ -106,12 +109,12 @@ const KINDS: Record<Kind, { table: string; setting: string; label: string; map: 
     map: (r, pos) => {
       const ncm = digits(pick(r, ["ncm", "codigo", "co_ncm", "codigo_ncm"]) ?? pos[0]);
       if (!ncm) return null;
-      const used = ["ncm", "codigo", "co_ncm", "codigo_ncm", "descricao", "ii_percent", "aliquota_ii", "ii", "aliquota_aplicada", "tec_percent", "tec", "aliquota_tec", "marcador", "bit_bk", "bit", "bk", "excecao", "letec", "ex_tarifario"];
+      const used = ["ncm", "codigo", "co_ncm", "codigo_ncm", "descricao", "ii_aplicado", "ii_percent", "aliquota_ii", "ii", "aliquota_aplicada", "tec_percent", "tec", "tec_mercosul", "aliquota_tec", "marcador", "bit_bk", "bit", "bk", "excecao", "excecao_nacional", "letec", "ex_tarifario"];
       return {
         ncm, descricao: pick(r, ["descricao", "descricao_ncm", "nome"]) ?? "",
-        ii_percent: pick(r, ["ii_percent", "aliquota_ii", "ii", "aliquota_aplicada", "aliquota_brasil", "aliq_ii"]),
+        ii_percent: pick(r, ["ii_aplicado", "ii_percent", "aliquota_ii", "ii", "aliquota_aplicada", "aliquota_brasil", "aliq_ii"]),
         tec_percent: pick(r, ["tec_percent", "tec", "aliquota_tec", "tec_mercosul", "aliquota_mercosul"]),
-        marcador: pick(r, ["marcador", "bit_bk", "bit", "bk"]), excecao: pick(r, ["excecao", "letec", "ex_tarifario", "excecoes"]),
+        marcador: pick(r, ["marcador", "bit_bk", "bit", "bk"]), excecao: pick(r, ["excecao_nacional", "excecao", "letec", "ex_tarifario", "excecoes"]),
         extras: extrasOf(r, used),
       };
     },
@@ -129,7 +132,7 @@ const KINDS: Record<Kind, { table: string; setting: string; label: string; map: 
     table: "cest_ncm", setting: "fiscal_src_cest_ncm", label: "CEST × NCM",
     map: (r, pos) => {
       const cest = digits(pick(r, ["cest", "codigo_cest", "co_cest"]) ?? pos[0]);
-      const ncm = digits(pick(r, ["ncm", "ncm_sh", "codigo_ncm", "co_ncm"]) ?? pos[1]);
+      const ncm = ncmDigits(pick(r, ["ncm", "ncm_sh", "codigo_ncm", "co_ncm"]) ?? pos[1]);
       if (!cest || !ncm) return null;
       return { cest, ncm, descricao: pick(r, ["descricao", "descricao_ncm"]) ?? txt(pos[2]),
         extras: extrasOf(r, ["cest", "codigo_cest", "co_cest", "ncm", "ncm_sh", "codigo_ncm", "co_ncm", "descricao", "descricao_ncm"]) };
@@ -178,8 +181,12 @@ async function loadKind(sb: any, kind: Kind, content: string, formato: string | 
     return { tabela: kind, label: def.label, ok: true, registros: rows.length, anterior: anterior ?? 0 };
   } catch (e: any) {
     await sb.from(def.table).delete().eq("lote_sync", lote); // desfaz o lote novo
-    await finish({ status: "erro", erro: e?.message || String(e) });
-    return { tabela: kind, label: def.label, ok: false, erro: e?.message || String(e) };
+    let erro = e?.message || String(e);
+    if (/relation .* does not exist|schema cache|could not find the .* column|column .* does not exist/i.test(erro)) {
+      erro += " — rode o SQL supabase/APLICAR_TABELAS_FISCAIS.sql no Supabase (cria as tabelas e colunas novas) e tente de novo.";
+    }
+    await finish({ status: "erro", erro });
+    return { tabela: kind, label: def.label, ok: false, erro };
   }
 }
 
@@ -222,7 +229,7 @@ serve(withAuth("user", async (req) => {
       const kind = body.tabela as Kind;
       if (!KINDS[kind]) return json({ error: "Tabela desconhecida." }, 400);
       const r = await loadKind(sb, kind, String(body.conteudo), body.formato, "manual", "arquivo enviado");
-      return json({ results: [r] }, r.ok ? 200 : 422);
+      return json({ results: [r] });
     }
 
     // Carga pelos links cadastrados
