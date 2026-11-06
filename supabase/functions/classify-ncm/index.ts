@@ -2,42 +2,8 @@ import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { resolveAiRoute } from "../_shared/ai-route.ts";
+import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 
-const DEFAULT_MODEL = "google/gemini-2.5-flash";
-
-interface AiConfig { model: string; apiUrl: string; apiKey: string; maxTokens: number }
-
-async function getAiConfig(clientEngine?: string): Promise<AiConfig> {
-  const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY") || "";
-  try {
-    const url = Deno.env.get("SUPABASE_URL")!;
-    const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const sb = createClient(url, key);
-
-    // Grade do Admin (aba IA): caso de uso "Documentos / Análise Extensa".
-    const route = await resolveAiRoute(sb, "docs", DEFAULT_MODEL);
-
-    // O engine enviado pelo cliente tem precedência sobre a grade.
-    const clientModel = clientEngine?.trim();
-    if (clientModel) {
-      const parts = clientModel.split("/");
-      const head = parts[0].toLowerCase();
-      const tail = clientModel.slice(head.length + 1);
-      if (head === "groq" && route.apiUrl.includes("api.groq.com") && tail) {
-        return { model: tail, apiUrl: route.apiUrl, apiKey: route.apiKey, maxTokens: route.maxTokens };
-      }
-      if (head === "grok" && route.apiUrl.includes("api.x.ai") && tail) {
-        return { model: tail, apiUrl: route.apiUrl, apiKey: route.apiKey, maxTokens: route.maxTokens };
-      }
-    }
-
-    return { model: route.model, apiUrl: route.apiUrl, apiKey: route.apiKey, maxTokens: route.maxTokens };
-  } catch (err) {
-    console.error("[classify-ncm] falha ao resolver rota de IA:", err);
-    return { model: DEFAULT_MODEL, apiUrl: "https://ai.gateway.lovable.dev/v1/chat/completions", apiKey: LOVABLE_API_KEY, maxTokens: 4096 };
-  }
-}
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
@@ -119,61 +85,41 @@ Formato JSON obrigatório:
       throw new Error("Forneça uma descrição ou imagem do produto.");
     }
 
-    // Retry logic with backoff for rate limits
+    // Retry com failover entre provedores: o modelo escolhido na tela primeiro, depois os demais cadastrados.
     let lastError: Error | null = null;
-    const aiConfig = await getAiConfig(clientEngine);
-    if (!aiConfig.apiKey) throw new Error("API key de IA não configurada");
+    const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const candidates = await buildCandidates(sb, clientEngine);
 
-    for (let attempt = 0; attempt < 3; attempt++) {
-      if (attempt > 0) {
-        await new Promise(r => setTimeout(r, attempt * 5000));
-      }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 2000));
 
-      const response = await fetch(aiConfig.apiUrl, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${aiConfig.apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: aiConfig.model,
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userContent },
-          ],
-        }),
+      const res = await chatWithFailover(candidates, {
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userContent },
+        ],
       });
 
-      if (response.status === 429) {
-        lastError = new Error("Rate limit excedido");
-        console.warn(`Rate limited, attempt ${attempt + 1}/3`);
-        continue;
+      if (!res.ok) {
+        if (res.status === 402) {
+          return new Response(JSON.stringify({ error: "Créditos insuficientes no provedor de IA." }), {
+            status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+        console.error("Falha em todos os provedores:", res.errors);
+        throw new Error(`Falha na IA — ${res.errors.join(" | ")}`);
       }
 
-      if (response.status === 402) {
-        return new Response(JSON.stringify({ error: "Créditos insuficientes. Adicione créditos no workspace." }), {
-          status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-
-      if (!response.ok) {
-        const t = await response.text();
-        console.error("AI gateway error:", response.status, t);
-        throw new Error(`AI gateway error: ${response.status}`);
-      }
-
-      const data = await response.json();
-      const content = data.choices?.[0]?.message?.content || "";
-
+      const content = res.data.choices?.[0]?.message?.content || "";
       try {
         const parsed = extractJson(content);
-        return new Response(JSON.stringify(parsed), {
+        return new Response(JSON.stringify({ ...parsed, modelo_usado: res.used.id }), {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       } catch (parseErr) {
         console.error("JSON parse failed, attempt", attempt + 1, "raw:", content.substring(0, 500));
         lastError = parseErr instanceof Error ? parseErr : new Error(String(parseErr));
-        continue; // retry — model may return valid JSON on next attempt
+        continue; // modelo pode devolver JSON válido na próxima tentativa
       }
     }
 

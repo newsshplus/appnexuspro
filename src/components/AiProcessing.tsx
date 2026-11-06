@@ -4,68 +4,7 @@ import { Shield, Sparkles, Loader2, Upload, X, Image as ImageIcon, TrendingDown,
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-
-async function identifyViaClient(ean: string, sku: string): Promise<any> {
-  const { data: rows } = await supabase.from("system_settings").select("key, value");
-  const s: Record<string, string> = {};
-  (rows || []).forEach((r: any) => { s[r.key] = String(r.value ?? "").trim(); });
-
-  let skuInfo = "";
-  if (sku) {
-    const { data: p } = await (supabase as any).from("magento_product_reports").select("name").eq("sku", sku).limit(1).maybeSingle();
-    if (p?.name) skuInfo = `Nome no Magento: ${p.name}`;
-  }
-  let feed: any = null;
-  if (ean) {
-    const { data: f } = await (supabase as any).from("google_feed_products").select("*").eq("gtin", ean).maybeSingle();
-    feed = f;
-  }
-  const prompt = `Você é um especialista em catálogo de produtos e análise tributária.
-${ean ? `EAN/GTIN: ${ean}` : ""}
-${sku ? `SKU: ${sku}` : ""}
-${feed ? `Google Feed: ${feed.title} / ${feed.brand} / ${feed.description}` : ""}
-${skuInfo}
-Identifique o produto e responda APENAS um JSON válido:
-{"name":"","brand":"","category":"","description":"descrição focada em materiais e função","main_materials":[""],"ncm":"8 dígitos","technical_specs":{}}`;
-
-  const routeModels = (prov: string) =>
-    ["docs", "complex", "copy", "images"]
-      .filter((t) => (s[`route_${t}_provider`] || "").toLowerCase().includes(prov))
-      .map((t) => s[`route_${t}_model`]).filter(Boolean);
-
-  const attempts: { name: string; url: string; key: string; model: string }[] = [];
-  if (s.ninerouter_key && s.ninerouter_url) {
-    let base = s.ninerouter_url.replace(/\/+$/, "");
-    if (!/\/v1$/.test(base)) base += "/v1";
-    const models = [...routeModels("9router"), ...(s.ninerouter_models || "").split(",")].map((m) => m.trim().replace(/^9router\//, "")).filter(Boolean);
-    [...new Set(models)].forEach((model) => attempts.push({ name: `9Router ${model}`, url: `${base}/chat/completions`, key: s.ninerouter_key, model }));
-  }
-  const groqKeys = [...new Set([s.groq_api_key_1, s.groq_api_key_2, s.groq_api_key_3, s.groq_api_key].filter(Boolean))];
-  const groqModels = [...new Set([...routeModels("groq").map((m) => m.replace(/^groq\//, "")), "llama-3.3-70b-versatile"])];
-  groqKeys.forEach((key) => groqModels.forEach((model) => attempts.push({ name: `Groq ${model}`, url: "https://api.groq.com/openai/v1/chat/completions", key, model })));
-  if (!attempts.length) throw new Error("Nenhum provedor de IA cadastrado (9Router ou Groq) no painel Admin.");
-
-  const errors: string[] = [];
-  for (const a of attempts) {
-    try {
-      const r = await fetch(a.url, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${a.key}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: a.model, messages: [{ role: "user", content: prompt }], temperature: 0.2 }),
-      });
-      if (!r.ok) { errors.push(`${a.name}: ${r.status}`); continue; }
-      const j = await r.json();
-      const content: string = j.choices?.[0]?.message?.content || "";
-      const match = content.replace(/```json|```/g, "").match(/\{[\s\S]*\}/);
-      if (!match) { errors.push(`${a.name}: resposta inválida`); continue; }
-      const info = JSON.parse(match[0]);
-      return { ean: ean || null, ...info, image_url: feed?.image_link || null };
-    } catch (e: any) {
-      errors.push(`${a.name}: ${e.message?.includes("fetch") ? "bloqueado pelo navegador" : e.message}`);
-    }
-  }
-  throw new Error(`Falha na IA — ${errors.join(" | ")}`);
-}
+import { edgeErrorMessage } from "@/lib/edgeError";
 
 interface Cenario {
   tipo: string;
@@ -91,7 +30,27 @@ const AiProcessing = () => {
   const [identifying, setIdentifying] = useState(false);
   const [cenarios, setCenarios] = useState<Cenario[]>([]);
   const [productDetails, setProductDetails] = useState<any>(null);
-  const [selectedEngine, setSelectedEngine] = useState("google/gemini-2.5-flash");
+  const [selectedEngine, setSelectedEngine] = useState("");
+  const [engines, setEngines] = useState<{ id: string; provider: string; model: string; live: boolean }[]>([]);
+  const [enginesLoading, setEnginesLoading] = useState(true);
+
+  // Modelos realmente disponíveis nas integrações cadastradas (9Router, Groq, Grok, OpenAI, Gemini…).
+  const loadEngines = useCallback(async (refresh = false) => {
+    setEnginesLoading(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("ai-models", { body: { refresh } });
+      if (error) throw new Error(await edgeErrorMessage(error));
+      const list = (data?.models || []) as { id: string; provider: string; model: string; live: boolean }[];
+      setEngines(list);
+      setSelectedEngine((cur) => (cur && list.some((m) => m.id === cur) ? cur : (data?.default || list[0]?.id || "")));
+      if (!list.length) toast.error("Nenhum modelo encontrado. Cadastre 9Router ou Groq em Admin > Integrações.");
+    } catch (e: any) {
+      toast.error("Não foi possível listar os modelos de IA: " + (e?.message || e));
+    } finally {
+      setEnginesLoading(false);
+    }
+  }, []);
+  useEffect(() => { void loadEngines(false); }, [loadEngines]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dropZoneRef = useRef<HTMLDivElement>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -145,14 +104,13 @@ const AiProcessing = () => {
       let data: any = null;
       try {
         const r = await supabase.functions.invoke("identify-product", {
-          body: { ean: ean.trim() || undefined, sku: sku.trim() || undefined },
+          body: { ean: ean.trim() || undefined, sku: sku.trim() || undefined, engine: selectedEngine },
         });
-        if (!r.error && !r.data?.error && r.data?.name) data = r.data;
-      } catch { /* usa alternativa abaixo */ }
-      if (!data) {
-        // Servidor falhou: usa 9Router e Groq cadastrados direto pela tela
-        data = await identifyViaClient(ean.trim(), sku.trim());
-      }
+        if (r.error) throw new Error(await edgeErrorMessage(r.error));
+        if (r.data?.error) throw new Error(r.data.error);
+        data = r.data;
+      } catch (e) { throw e; }
+      if (!data?.name) throw new Error("A IA não retornou o produto. Tente outro modelo.");
       setProductDetails(data);
       setDescription(`${data.name} - ${data.brand}\nCategoria: ${data.category}\nDescrição: ${data.description}\nMateriais: ${data.main_materials?.join(", ")}`);
       if (data.image_url) setImagePreview(data.image_url);
@@ -166,6 +124,7 @@ const AiProcessing = () => {
 
   const handleAudit = async () => {
     if (!description.trim() && !imageBase64) { toast.error("Forneça uma descrição ou imagem."); return; }
+    if (!selectedEngine) { toast.error("Escolha um modelo de IA."); return; }
     setProcessing(true);
     setCenarios([]);
     try {
@@ -176,7 +135,7 @@ const AiProcessing = () => {
           engine: selectedEngine
         },
       });
-      if (error) throw error;
+      if (error) throw new Error(await edgeErrorMessage(error));
       if (data?.error) throw new Error(data.error);
       setCenarios(data.cenarios || []);
     } catch (e: any) {
@@ -203,16 +162,20 @@ const AiProcessing = () => {
             onChange={(e) => setSelectedEngine(e.target.value)}
             className="bg-secondary border border-border rounded px-2 py-1 text-[10px] font-mono font-bold text-primary focus:outline-none focus:ring-1 focus:ring-primary"
           >
-            <option value="google/gemini-2.5-flash">GEMINI 2.5 FLASH (Next)</option>
-            <option value="groq/openai/gpt-oss-120b">GPT-OSS 120B (Groq - Free Tier)</option>
-            <option value="grok/grok-2">GROK 2 (X.AI)</option>
-            <option value="openai/gpt-4o">GPT-4o (OpenAI)</option>
+            {enginesLoading && <option value="">Carregando modelos…</option>}
+            {!enginesLoading && engines.length === 0 && <option value="">Nenhum modelo cadastrado</option>}
+            {Object.entries(engines.reduce((acc: Record<string, typeof engines>, m) => { (acc[m.provider] ||= []).push(m); return acc; }, {})).map(([prov, list]) => (
+              <optgroup key={prov} label={({ "9router": "9Router", groq: "Groq", grok: "xAI Grok", openai: "OpenAI", gemini: "Gemini", openrouter: "OpenRouter", lovable: "Gateway" } as Record<string, string>)[prov] || prov}>
+                {list.map((m) => <option key={m.id} value={m.id}>{m.model}</option>)}
+              </optgroup>
+            ))}
           </select>
+          <button type="button" onClick={() => loadEngines(true)} disabled={enginesLoading} className="text-[10px] font-mono underline text-muted-foreground hover:text-foreground disabled:opacity-50" title="Consultar novamente os provedores">atualizar lista</button>
         </div>
         <div className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary/10 border border-primary/20">
           <Sparkles className="w-4 h-4 text-primary" />
           <span className="text-xs font-mono font-bold text-primary uppercase">
-            ENGINE: {selectedEngine.split("/")[1]?.toUpperCase() || selectedEngine.toUpperCase()}
+            ENGINE: {(selectedEngine.split("/").slice(1).join("/") || selectedEngine || "—").toUpperCase()}
           </span>
         </div>
       </div>

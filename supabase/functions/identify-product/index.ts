@@ -2,6 +2,7 @@ import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
@@ -12,7 +13,7 @@ serve(withAuth("user", async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const { ean, sku } = await req.json();
+    const { ean, sku, engine } = await req.json();
     if (!ean && !sku) throw new Error("EAN ou SKU é obrigatório");
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -68,7 +69,6 @@ serve(withAuth("user", async (req) => {
     }
 
     // 4. Use IA to get details
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY") || "";
     const prompt = `Você é um especialista em catálogo de produtos e análise tributária.
     ${ean ? `EAN/GTIN: ${ean}` : ""}
     ${sku ? `SKU PRODUTO: ${sku}` : ""}
@@ -88,54 +88,14 @@ serve(withAuth("user", async (req) => {
     
     Responda APENAS o JSON válido.`;
 
-    const { data: settingsRows } = await supabase
-      .from("system_settings")
-      .select("key, value");
-    const s: Record<string, string> = {};
-    (settingsRows || []).forEach((r: any) => { s[r.key] = String(r.value ?? "").trim(); });
-
-    // Modelos ativos na tabela de roteamento (Admin > Integrações)
-    const routeModels = (prov: string) =>
-      ["docs", "complex", "copy", "images"]
-        .filter((t) => (s[`route_${t}_provider`] || "").toLowerCase().includes(prov))
-        .map((t) => s[`route_${t}_model`])
-        .filter(Boolean);
-
-    const providers: { name: string; url: string; key: string; model: string }[] = [];
-    if (s.ninerouter_key && s.ninerouter_url) {
-      let base = s.ninerouter_url.replace(/\/+$/, "");
-      if (!/\/v1$/.test(base)) base += "/v1";
-      const models = [...routeModels("9router"), ...(s.ninerouter_models || "").split(",").map((m) => m.trim())]
-        .filter(Boolean).map((m) => m.replace(/^9router\//, ""));
-      [...new Set(models)].forEach((model) =>
-        providers.push({ name: `9Router (${model})`, url: `${base}/chat/completions`, key: s.ninerouter_key, model }));
+    // Todos os provedores cadastrados (9Router, Groq, Grok, OpenAI, Gemini…): o escolhido na tela primeiro, os demais como reserva.
+    const candidates = await buildCandidates(supabase, engine);
+    const res = await chatWithFailover(candidates, { messages: [{ role: "user", content: prompt }], temperature: 0.2 });
+    if (!res.ok) {
+      console.error("AI API Error:", res.errors);
+      throw new Error(`Falha na comunicação com a IA: ${res.errors.join(" | ")}`);
     }
-    const groqKeys = [s.groq_api_key, s.groq_api_key_1, s.groq_api_key_2, s.groq_api_key_3].filter(Boolean);
-    const groqModels = [...new Set([...routeModels("groq").map((m) => m.replace(/^groq\//, "")), "llama-3.3-70b-versatile"])];
-    [...new Set(groqKeys)].forEach((key) => groqModels.forEach((model) =>
-      providers.push({ name: `Groq (${model})`, url: "https://api.groq.com/openai/v1/chat/completions", key, model })));
-    if (LOVABLE_API_KEY) providers.push({ name: "Lovable", url: "https://ai.gateway.lovable.dev/v1/chat/completions", key: LOVABLE_API_KEY, model: "google/gemini-2.5-flash" });
-    if (!providers.length) throw new Error("Nenhum provedor de IA configurado. Cadastre Groq ou 9Router no painel Admin > Integrações.");
-
-    let aiResp: Response | null = null;
-    const errors: string[] = [];
-    for (const p of providers) {
-      try {
-        const r = await fetch(p.url, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${p.key}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ model: p.model, messages: [{ role: "user", content: prompt }] }),
-        });
-        if (r.ok) { aiResp = r; break; }
-        errors.push(`${p.name} ${r.status}: ${(await r.text()).slice(0, 200)}`);
-      } catch (e: any) {
-        errors.push(`${p.name}: ${e.message}`);
-      }
-    }
-    if (!aiResp) {
-      console.error("AI API Error:", errors);
-      throw new Error(`Falha na comunicação com a IA: ${errors.join(" | ")}`);
-    }
+    const aiResp = { json: async () => res.data };
 
     const aiData = await aiResp.json();
     const content = aiData.choices?.[0]?.message?.content || "";
