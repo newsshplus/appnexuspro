@@ -86,13 +86,14 @@ const AiProcessing = () => {
           sku: sku.trim() || undefined 
         },
       });
-      if (error) {
-        let msg = error.message;
-        try { const b = await (error as any).context?.json?.(); if (b?.error) msg = b.error; } catch { /* ignore */ }
-        throw new Error(msg);
+      let result: any = data;
+      if (error || data?.error) {
+        // Servidor falhou: usa 9Router e Groq cadastrados direto pela tela
+        result = await identifyViaClient(ean.trim(), sku.trim());
       }
-      if (data?.error) throw new Error(data.error);
-      setProductDetails(data);
+      const data2 = result;
+      setProductDetails(data2);
+      const data = data2;
       setDescription(`${data.name} - ${data.brand}\nCategoria: ${data.category}\nDescrição: ${data.description}\nMateriais: ${data.main_materials?.join(", ")}`);
       if (data.image_url) setImagePreview(data.image_url);
       toast.success("Produto identificado!");
