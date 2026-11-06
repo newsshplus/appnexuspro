@@ -21,6 +21,7 @@ const STEP_ORDER = [
   "freight_sheet",
   "ai_models",
   "metas_and_goals",
+  "fiscal_tables",
 ] as const;
 type StepName = typeof STEP_ORDER[number];
 
@@ -33,6 +34,7 @@ const STEP_LABELS: Record<StepName, string> = {
   freight_sheet: "Transportadoras (Google Sheets)",
   ai_models: "Modelos de IA (Groq/Registry)",
   metas_and_goals: "Metas e Comissões (Vendedores)",
+  fiscal_tables: "Tabelas fiscais (NCM, TIPI, TEC, CEST, CFOP) — mensal",
 };
 
 const json = (body: unknown, status = 200) =>
@@ -171,6 +173,12 @@ const runCurrentStep = async (supabase: any, step: StepName) => {
   
   if (step === "ai_models") {
     const data = await invokeFunction("sync-ai-models", { source: "system-auto-sync" });
+    return { data, hasMore: false };
+  }
+
+  if (step === "fiscal_tables") {
+    // Só baixa de novo quando passaram 28 dias da última carga bem-sucedida de cada tabela (a função confere).
+    const data = await invokeFunction("fiscal-tables-sync", { origem: "auto", onlyIfDue: true });
     return { data, hasMore: false };
   }
 

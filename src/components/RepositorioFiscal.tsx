@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
+import { edgeErrorMessage } from "@/lib/edgeError";
 
 interface RepoCategory {
   key: string;
@@ -12,17 +13,70 @@ interface RepoCategory {
   table: string;
   accepts: string;
   count: number;
+  /** Tabelas carregadas pelo servidor (arquivo ou link): tabela da função fiscal-tables-sync. */
+  server?: string;
+  /** Chave do link cadastrado em system_settings. */
+  setting?: string;
 }
 
 const CATEGORIES: RepoCategory[] = [
   { key: "fiscal_items", label: "CDItem (Industrial)", table: "fiscal_items", accepts: ".xlsx,.xls,.csv", count: 0 },
   { key: "google_feed", label: "Google Feed (Preços)", table: "google_feed_products", accepts: ".xml", count: 0 },
   { key: "tipi_ncm", label: "TIPI Oficial (NCM)", table: "tipi_ncm", accepts: ".xlsx,.xls,.csv", count: 0 },
-  { key: "ncm_directory", label: "Diretório NESH", table: "ncm_directory", accepts: ".csv,.xlsx,.xls", count: 0 },
+  { key: "ncm_directory", label: "Diretório NESH", table: "ncm_directory", accepts: ".csv,.xlsx,.xls,.json", count: 0, server: "ncm", setting: "fiscal_src_ncm" },
+  { key: "tec_ii", label: "TEC (Imposto de Importação)", table: "tec_ii", accepts: ".csv,.json,.xlsx,.xls", count: 0, server: "tec", setting: "fiscal_src_tec" },
+  { key: "cest", label: "CEST", table: "cest", accepts: ".csv,.json,.xlsx,.xls", count: 0, server: "cest", setting: "fiscal_src_cest" },
+  { key: "cest_ncm", label: "CEST × NCM", table: "cest_ncm", accepts: ".csv,.json,.xlsx,.xls", count: 0, server: "cest_ncm", setting: "fiscal_src_cest_ncm" },
+  { key: "cfop", label: "CFOP", table: "cfop", accepts: ".csv,.json,.xlsx,.xls", count: 0, server: "cfop", setting: "fiscal_src_cfop" },
 ];
+// A TIPI também é carregada pelo servidor (arquivo ou link), com os mesmos campos do site de tabelas fiscais.
+CATEGORIES.find((c) => c.key === "tipi_ncm")!.accepts = ".xlsx,.xls,.csv,.json";
+CATEGORIES.find((c) => c.key === "tipi_ncm")!.server = "tipi";
+CATEGORIES.find((c) => c.key === "tipi_ncm")!.setting = "fiscal_src_tipi";
 
 const RepositorioFiscal = () => {
-  const { canUpload } = useAuth();
+  const { canUpload, isAdmin } = useAuth();
+  const [syncing, setSyncing] = useState(false);
+  const [links, setLinks] = useState<Record<string, string>>({});
+  const [autoSync, setAutoSync] = useState(true);
+  const [showLinks, setShowLinks] = useState(false);
+  const [logs, setLogs] = useState<Record<string, { status: string; registros: number | null; erro: string | null; concluido_em: string | null; origem: string }>>({});
+
+  const loadConfig = useCallback(async () => {
+    const { data } = await supabase.from("system_settings").select("key, value").like("key", "fiscal_%");
+    const m: Record<string, string> = {};
+    (data || []).forEach((r: any) => { m[r.key] = String(r.value ?? ""); });
+    setLinks(m);
+    setAutoSync(m.fiscal_auto_sync !== "false");
+    const { data: lg } = await (supabase as any).from("fiscal_sync_log").select("tabela, status, registros, erro, concluido_em, origem").order("iniciado_em", { ascending: false }).limit(60);
+    const last: Record<string, any> = {};
+    (lg || []).forEach((l: any) => { if (!last[l.tabela]) last[l.tabela] = l; });
+    setLogs(last);
+  }, []);
+  useEffect(() => { void loadConfig(); }, [loadConfig]);
+
+  const saveLinks = async () => {
+    const rows = [...Object.keys(links).filter((k) => k.startsWith("fiscal_src_")).map((k) => ({ key: k, value: links[k].trim() })), { key: "fiscal_auto_sync", value: autoSync ? "true" : "false" }];
+    const { error } = await supabase.from("system_settings").upsert(rows as any, { onConflict: "key" });
+    if (error) toast.error("Não foi possível salvar: " + error.message); else toast.success("Links e atualização automática salvos.");
+  };
+
+  // Baixa todas as tabelas dos links cadastrados (CSV/JSON), no servidor.
+  const syncAll = async () => {
+    setSyncing(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("fiscal-tables-sync", { body: { origem: "manual" } });
+      if (error) throw new Error(await edgeErrorMessage(error));
+      const res: any[] = data?.results || [];
+      const ok = res.filter((r) => r.ok && !r.skipped);
+      const bad = res.filter((r) => !r.ok);
+      if (ok.length) toast.success(ok.map((r) => `${r.label}: ${Number(r.registros).toLocaleString()}`).join(" · "));
+      bad.forEach((r) => toast.error(`${r.label}: ${r.erro}`));
+      if (!res.length) toast.message("Nada a atualizar.");
+      await fetchCounts(); await loadConfig();
+    } catch (e: any) { toast.error(e?.message || "Falha ao atualizar as tabelas."); }
+    finally { setSyncing(false); }
+  };
   const [categories, setCategories] = useState(CATEGORIES);
   const [uploading, setUploading] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
@@ -221,6 +275,26 @@ const RepositorioFiscal = () => {
     try {
       const cat = CATEGORIES.find((c) => c.key === categoryKey)!;
 
+      // Tabelas carregadas pelo servidor (NCM, TIPI, TEC, CEST, CEST×NCM, CFOP): CSV, JSON ou planilha.
+      if (cat.server) {
+        let conteudo: string; let formato: string;
+        if (/\.xlsx?$/i.test(file.name)) {
+          const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
+          conteudo = XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]], { FS: ";" }); formato = "csv";
+        } else {
+          const buf = await file.arrayBuffer();
+          try { conteudo = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { conteudo = new TextDecoder("windows-1252").decode(buf); }
+          formato = /\.json$/i.test(file.name) ? "json" : "csv";
+        }
+        const { data, error } = await supabase.functions.invoke("fiscal-tables-sync", { body: { tabela: cat.server, conteudo, formato } });
+        if (error) throw new Error(await edgeErrorMessage(error));
+        const r = data?.results?.[0];
+        if (!r?.ok) throw new Error(r?.erro || "Falha ao importar.");
+        toast.success(`${Number(r.registros).toLocaleString()} registros importados para ${cat.label}`);
+        await fetchCounts(); await loadConfig();
+        return;
+      }
+
       // Clear existing data
       await supabase.from(cat.table as any).delete().neq("id", "00000000-0000-0000-0000-000000000000");
 
@@ -301,7 +375,35 @@ const RepositorioFiscal = () => {
             <p className="text-xs text-muted-foreground">{totalRecords.toLocaleString()} registros no total</p>
           </div>
         </div>
+        {canUpload && (
+          <div className="flex items-center gap-2">
+            {isAdmin && <button onClick={() => setShowLinks((v) => !v)} className="px-3 py-2 rounded-md border border-border text-xs font-mono hover:bg-secondary/50">Links e agenda</button>}
+            <button onClick={syncAll} disabled={syncing} className="px-3 py-2 rounded-md bg-primary text-primary-foreground text-xs font-mono font-bold disabled:opacity-60 flex items-center gap-2">
+              {syncing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Database className="w-3.5 h-3.5" />} Atualizar tabelas fiscais
+            </button>
+          </div>
+        )}
       </div>
+
+      {showLinks && isAdmin && (
+        <div className="rounded-lg border border-border bg-card p-4 space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Cole o endereço de cada arquivo (CSV ou JSON) do site de tabelas fiscais — no site, clique com o botão direito em "CSV" ou "JSON" e escolha "Copiar endereço do link".
+            Com a atualização automática ligada, o sistema baixa de novo 1 vez por mês (se a última carga tiver mais de 28 dias). Cada carga só substitui os dados antigos se terminar bem.
+          </p>
+          {CATEGORIES.filter((c) => c.setting).map((c) => (
+            <div key={c.key} className="flex items-center gap-2">
+              <label className="w-44 text-xs font-mono uppercase text-muted-foreground">{c.label}</label>
+              <input value={links[c.setting!] || ""} onChange={(e) => setLinks((l) => ({ ...l, [c.setting!]: e.target.value }))} placeholder="https://…/arquivo.csv  ou  .json"
+                className="flex-1 px-3 py-2 bg-secondary border border-border rounded text-xs font-mono" />
+            </div>
+          ))}
+          <div className="flex items-center justify-between pt-1">
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={autoSync} onChange={(e) => setAutoSync(e.target.checked)} /> Atualizar automaticamente 1 vez por mês</label>
+            <button onClick={saveLinks} className="px-3 py-2 rounded-md bg-primary text-primary-foreground text-xs font-mono font-bold">Salvar</button>
+          </div>
+        </div>
+      )}
 
       {/* Category cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -321,7 +423,7 @@ const RepositorioFiscal = () => {
             >
               <div className="flex items-center justify-between mb-3">
                 <span className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">{cat.label}</span>
-                {cat.count > 0 && canUpload && (
+                {cat.count > 0 && canUpload && !cat.server && (
                   <button
                     onClick={() => handleClear(cat.key)}
                     className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
@@ -332,12 +434,20 @@ const RepositorioFiscal = () => {
                 )}
               </div>
 
-              <div className="flex items-end justify-between mb-4">
+              <div className="flex items-end justify-between mb-2">
                 <p className="text-2xl font-mono font-bold text-foreground">
                   {cat.count > 0 ? cat.count.toLocaleString() : "—"}
                 </p>
                 <span className="text-xs text-muted-foreground">Registros</span>
               </div>
+              {cat.server && (() => {
+                const l = logs[cat.server!];
+                if (!l) return <p className="mb-3 text-[11px] text-muted-foreground">Nunca atualizada.</p>;
+                const when = l.concluido_em ? new Date(l.concluido_em).toLocaleString("pt-BR") : "em andamento";
+                return <p className={`mb-3 text-[11px] ${l.status === "ok" ? "text-emerald-600" : "text-destructive"}`} title={l.erro || ""}>
+                  {l.status === "ok" ? `✔ ${Number(l.registros || 0).toLocaleString()} registros · ${when} (${l.origem === "auto" ? "automática" : "manual"})` : `✖ ${l.erro || "erro"}`}
+                </p>;
+              })()}
 
               {canUpload ? (
                 uploading === cat.key ? (
