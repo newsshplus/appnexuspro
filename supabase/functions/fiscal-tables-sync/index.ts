@@ -164,6 +164,19 @@ async function loadKind(sb: any, kind: Kind, content: string, formato: string | 
     if (rows.length === 0) throw new Error(`Nenhum registro reconhecido no arquivo (colunas: ${headers.join(", ") || "sem cabeçalho"}).`);
 
     const { count: anterior } = await sb.from(def.table).select("*", { count: "exact", head: true });
+
+    // TIPI: mescla (atualiza alíquotas e inclui o que falta) em vez de substituir — o cadastro atual é mais completo que o arquivo.
+    if (kind === "tipi") {
+      let atualizados = 0, inseridos = 0;
+      for (let i = 0; i < rows.length; i += 1000) {
+        const { data, error } = await sb.rpc("fiscal_tipi_merge", { p_rows: rows.slice(i, i + 1000), p_lote: lote });
+        if (error) throw new Error(`Erro ao mesclar lote ${i / 1000 + 1}: ${error.message}`);
+        atualizados += Number(data?.atualizados || 0); inseridos += Number(data?.inseridos || 0);
+      }
+      await finish({ status: "ok", registros: rows.length, anterior: anterior ?? 0 });
+      return { tabela: kind, label: def.label, ok: true, registros: rows.length, anterior: anterior ?? 0, modo: "mesclar", atualizados, inseridos };
+    }
+
     // Trava de segurança: arquivo bem menor que o que já existe provavelmente está incompleto.
     if ((anterior ?? 0) > 100 && rows.length < (anterior as number) * 0.5) {
       throw new Error(`Arquivo suspeito: ${rows.length} registros contra ${anterior} já cadastrados (menos da metade). Nada foi alterado.`);

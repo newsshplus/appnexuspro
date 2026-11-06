@@ -65,4 +65,32 @@ BEGIN
   END LOOP;
 END $$;
 
+-- TIPI: a tabela já cadastrada é mais completa (capítulos, posições e EX) que o arquivo do site (só NCMs de 8 dígitos com IPI).
+-- Em vez de substituir, MESCLA: atualiza a alíquota de quem já existe e inclui o que falta. Nada é apagado.
+CREATE OR REPLACE FUNCTION public.fiscal_tipi_merge(p_rows JSONB, p_lote UUID)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_upd INTEGER; v_ins INTEGER;
+BEGIN
+  WITH r AS (SELECT * FROM jsonb_to_recordset(p_rows) AS x(ncm TEXT, ex TEXT, descricao TEXT, aliquota TEXT, extras JSONB)),
+  u AS (
+    UPDATE public.tipi_ncm t
+       SET aliquota = r.aliquota,
+           descricao = CASE WHEN COALESCE(t.descricao, '') = '' THEN COALESCE(r.descricao, '') ELSE t.descricao END,
+           extras = COALESCE(r.extras, t.extras), lote_sync = p_lote, atualizado_em = now()
+      FROM r WHERE t.ncm = r.ncm AND t.ex IS NOT DISTINCT FROM r.ex
+    RETURNING 1)
+  SELECT count(*) INTO v_upd FROM u;
+
+  WITH r AS (SELECT * FROM jsonb_to_recordset(p_rows) AS x(ncm TEXT, ex TEXT, descricao TEXT, aliquota TEXT, extras JSONB)),
+  i AS (
+    INSERT INTO public.tipi_ncm (ncm, ex, descricao, aliquota, extras, lote_sync)
+    SELECT r.ncm, r.ex, COALESCE(r.descricao, ''), r.aliquota, r.extras, p_lote FROM r
+     WHERE NOT EXISTS (SELECT 1 FROM public.tipi_ncm t WHERE t.ncm = r.ncm AND t.ex IS NOT DISTINCT FROM r.ex)
+    RETURNING 1)
+  SELECT count(*) INTO v_ins FROM i;
+  RETURN jsonb_build_object('atualizados', v_upd, 'inseridos', v_ins);
+END $$;
+REVOKE ALL ON FUNCTION public.fiscal_tipi_merge(JSONB, UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fiscal_tipi_merge(JSONB, UUID) TO service_role;
+
 NOTIFY pgrst, 'reload schema';

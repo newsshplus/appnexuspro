@@ -70,7 +70,7 @@ const RepositorioFiscal = () => {
       const res: any[] = data?.results || [];
       const ok = res.filter((r) => r.ok && !r.skipped);
       const bad = res.filter((r) => !r.ok);
-      if (ok.length) toast.success(ok.map((r) => `${r.label}: ${Number(r.registros).toLocaleString()}`).join(" · "));
+      if (ok.length) toast.success(ok.map((r) => (r.modo === "mesclar" ? `${r.label}: ${Number(r.atualizados).toLocaleString()} atualizadas, ${Number(r.inseridos).toLocaleString()} novas` : `${r.label}: ${Number(r.registros).toLocaleString()}`)).join(" · "));
       bad.forEach((r) => toast.error(`${r.label}: ${r.erro}`));
       if (!res.length) toast.message("Nada a atualizar.");
       await fetchCounts(); await loadConfig();
@@ -290,7 +290,9 @@ const RepositorioFiscal = () => {
         if (error) throw new Error(await edgeErrorMessage(error));
         const r = data?.results?.[0];
         if (!r?.ok) throw new Error(r?.erro || "Falha ao importar.");
-        toast.success(`${Number(r.registros).toLocaleString()} registros importados para ${cat.label}`);
+        toast.success(r.modo === "mesclar"
+          ? `${cat.label}: ${Number(r.atualizados).toLocaleString()} alíquotas atualizadas e ${Number(r.inseridos).toLocaleString()} códigos novos (nada foi apagado)`
+          : `${Number(r.registros).toLocaleString()} registros importados para ${cat.label}`);
         await fetchCounts(); await loadConfig();
         return;
       }
