@@ -90,18 +90,30 @@ serve(withAuth("user", async (req) => {
 
     const { data: settingsRows } = await supabase
       .from("system_settings")
-      .select("key, value")
-      .in("key", ["groq_api_key", "ninerouter_key", "ninerouter_url", "ninerouter_models"]);
+      .select("key, value");
     const s: Record<string, string> = {};
     (settingsRows || []).forEach((r: any) => { s[r.key] = String(r.value ?? "").trim(); });
 
+    // Modelos ativos na tabela de roteamento (Admin > Integrações)
+    const routeModels = (prov: string) =>
+      ["docs", "complex", "copy", "images"]
+        .filter((t) => (s[`route_${t}_provider`] || "").toLowerCase().includes(prov))
+        .map((t) => s[`route_${t}_model`])
+        .filter(Boolean);
+
     const providers: { name: string; url: string; key: string; model: string }[] = [];
     if (s.ninerouter_key && s.ninerouter_url) {
-      const base = s.ninerouter_url.replace(/\/+$/, "");
-      const model = (s.ninerouter_models || "").split(",").map((m) => m.trim()).filter(Boolean)[0];
-      if (model) providers.push({ name: "9Router", url: `${base}/chat/completions`, key: s.ninerouter_key, model });
+      let base = s.ninerouter_url.replace(/\/+$/, "");
+      if (!/\/v1$/.test(base)) base += "/v1";
+      const models = [...routeModels("9router"), ...(s.ninerouter_models || "").split(",").map((m) => m.trim())]
+        .filter(Boolean).map((m) => m.replace(/^9router\//, ""));
+      [...new Set(models)].forEach((model) =>
+        providers.push({ name: `9Router (${model})`, url: `${base}/chat/completions`, key: s.ninerouter_key, model }));
     }
-    if (s.groq_api_key) providers.push({ name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", key: s.groq_api_key, model: "llama-3.3-70b-versatile" });
+    const groqKeys = [s.groq_api_key, s.groq_api_key_1, s.groq_api_key_2, s.groq_api_key_3].filter(Boolean);
+    const groqModels = [...new Set([...routeModels("groq").map((m) => m.replace(/^groq\//, "")), "llama-3.3-70b-versatile"])];
+    [...new Set(groqKeys)].forEach((key) => groqModels.forEach((model) =>
+      providers.push({ name: `Groq (${model})`, url: "https://api.groq.com/openai/v1/chat/completions", key, model })));
     if (LOVABLE_API_KEY) providers.push({ name: "Lovable", url: "https://ai.gateway.lovable.dev/v1/chat/completions", key: LOVABLE_API_KEY, model: "google/gemini-2.5-flash" });
     if (!providers.length) throw new Error("Nenhum provedor de IA configurado. Cadastre Groq ou 9Router no painel Admin > Integrações.");
 
