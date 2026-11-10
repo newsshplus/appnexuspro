@@ -395,6 +395,7 @@ const WarRoomPage = () => {
           body: { startDate: start, endDate: end, currentPage: page }
         });
         if (error) throw new Error(await edgeErrorMessage(error));
+        if (data?.error || data?.success === false) throw new Error(await edgeErrorMessage({ message: data.error || data.message || "O Magento não confirmou a sincronização." }));
         if (data?.skipped) throw new Error(data.message || "Integração Magento não configurada.");
         total += Number(data?.count || 0);
         if (typeof updateProgress === "function") updateProgress(Math.min(90, guard * 10));

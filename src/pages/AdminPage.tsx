@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
 import { supabase } from "@/integrations/supabase/client";
+import { edgeErrorMessage } from "@/lib/edgeError";
 import { cn } from "@/lib/utils";
 import AppSidebar from "@/components/AppSidebar";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
@@ -221,9 +222,11 @@ const AdminPage = () => {
       const { data, error } = await supabase.functions.invoke("magento-products", {
         body: { pageSize: 1, page: 1, source: "admin-test" },
       });
-      if (error) throw error;
+      if (error) throw new Error(await edgeErrorMessage(error));
+      if (data?.error) throw new Error(await edgeErrorMessage({ message: data.error }));
+      if (data?.skipped) throw new Error(data.message || "Integração Magento não configurada. Salve as credenciais antes de testar.");
       const total = data?.total_count ?? data?.products_count ?? (Array.isArray(data?.products) ? data.products.length : 0);
-      if (data?.success !== false && total !== undefined) {
+      if (data?.success !== false && (Array.isArray(data?.products) || data?.summary != null)) {
         setMagentoTestResult({ ok: true, message: `Conexão OK — API respondeu (${total} produtos detectados).` });
         toast({ title: "Integração válida", description: "Credenciais do Magento estão funcionando." });
       } else {
