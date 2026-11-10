@@ -22,6 +22,7 @@ import {
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { edgeErrorMessage } from "@/lib/edgeError";
+import { magentoResultFailure } from "@/lib/magento-result";
 import { useAuth } from "@/hooks/useAuth";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -198,7 +199,8 @@ const EcommerceIntegracaoPage = () => {
       });
 
       if (error) throw new Error(await edgeErrorMessage(error));
-      if (data?.error) throw new Error(await edgeErrorMessage({ message: data.error }));
+      const failure = magentoResultFailure(data);
+      if (failure) throw new Error(await edgeErrorMessage({ message: failure }));
 
       if (data?.success) {
         toast.success("Conexão estabelecida com sucesso!");
@@ -229,10 +231,12 @@ const EcommerceIntegracaoPage = () => {
         }
       });
 
-      if (error) throw error;
+      if (error) throw new Error(await edgeErrorMessage(error));
       
       await loadLogs();
       await loadIntegration();
+      const failure = magentoResultFailure(data);
+      if (failure) throw new Error(await edgeErrorMessage({ message: failure }));
       
       if (data?.success) {
         toast.success(`Sincronização concluída! ${data.products_synced} produtos processados.`);
