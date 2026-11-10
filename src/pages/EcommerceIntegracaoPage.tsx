@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { edgeErrorMessage } from "@/lib/edgeError";
 import { useAuth } from "@/hooks/useAuth";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -196,8 +197,9 @@ const EcommerceIntegracaoPage = () => {
         }
       });
 
-      if (error) throw error;
-      
+      if (error) throw new Error(await edgeErrorMessage(error));
+      if (data?.error) throw new Error(await edgeErrorMessage({ message: data.error }));
+
       if (data?.success) {
         toast.success("Conexão estabelecida com sucesso!");
       } else {

@@ -182,7 +182,7 @@ export async function resolveAiRoute(
 
   const routeModelRaw = (s[`route_${task}_model`] || "").trim();
   const routeProvider = (s[`route_${task}_provider`] || "").trim().toLowerCase();
-  const hasValidRoute = routeModelRaw && !CORRUPTED_PATTERN.test(routeModelRaw);
+  const hasValidRoute = Boolean(routeModelRaw && !CORRUPTED_PATTERN.test(routeModelRaw));
 
   // Grade do Admin tem prioridade; depois o ai_model global; depois o fallback do codigo.
   const rawModel = hasValidRoute

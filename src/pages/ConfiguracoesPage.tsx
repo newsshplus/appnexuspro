@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { edgeErrorMessage } from "@/lib/edgeError";
 import { useAuth } from "@/hooks/useAuth";
 import { Input } from "@/components/ui/input";
 import AiProvidersManager from "@/components/AiProvidersManager";
@@ -207,8 +208,8 @@ const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
       const { data, error } = await supabase.functions.invoke("magento-products", {
         body: { pageSize: 1, page: 1, source: "admin-test" },
       });
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
+      if (error) throw new Error(await edgeErrorMessage(error));
+      if (data?.error) throw new Error(await edgeErrorMessage({ message: data.error }));
       if (data?.skipped) throw new Error(data?.message || "Credenciais Magento incompletas. Verifique URL e Access Token.");
       if (data?.success !== false && (data?.products !== undefined || data?.summary !== undefined)) {
         setMagentoTestResult({ ok: true, message: "Conexão OK — API Magento respondeu com sucesso." });
@@ -321,7 +322,7 @@ const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
                     </div>
                     <div>
                       <label className="text-xs font-mono text-muted-foreground mb-1.5 block">Access Token</label>
-                      <Input value={magentoAccessToken} onChange={e => setMagentoAccessToken(e.target.value)} placeholder="Token de Integração" className="bg-secondary" />
+                      <Input type="password" value={magentoAccessToken} onChange={e => setMagentoAccessToken(e.target.value)} placeholder="Token de Integração" className="bg-secondary" />
                     </div>
                     <div className="grid grid-cols-2 gap-4">
                       <div>
@@ -330,7 +331,7 @@ const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
                       </div>
                       <div>
                         <label className="text-xs font-mono text-muted-foreground mb-1.5 block">Consumer Secret</label>
-                        <Input value={magentoConsumerSecret} onChange={e => setMagentoConsumerSecret(e.target.value)} className="bg-secondary" />
+                        <Input type="password" value={magentoConsumerSecret} onChange={e => setMagentoConsumerSecret(e.target.value)} className="bg-secondary" />
                       </div>
                     </div>
                     <div className="pt-4 border-t border-border">
