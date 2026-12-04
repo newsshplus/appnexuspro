@@ -7,7 +7,7 @@ import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useSync } from "@/contexts/SyncContext";
 import { useQueryClient } from "@tanstack/react-query";
-import { AUTO_SYNC_LAST_COMPLETED_KEY, clearAllCaches, setCacheString } from "@/lib/persistent-cache";
+import { AUTO_SYNC_LAST_COMPLETED_KEY, clearAllCaches, setCacheString, markGlobalRefresh } from "@/lib/persistent-cache";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 type JobStatus = "pending" | "running" | "ok" | "error";
@@ -224,6 +224,7 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
       auxCacheKeys.forEach(k => setCacheString(`nexus_cache_v5_ts_${k}`, String(0)));
 
       // 5. Broadcast to all open pages
+      markGlobalRefresh(); // telas abertas depois deste clique também recarregam (cache anterior fica velho)
       window.dispatchEvent(new CustomEvent("nexus:system-sync-completed"));
       window.dispatchEvent(new CustomEvent("nexus:sales-cache-updated"));
       window.dispatchEvent(new CustomEvent("nexus:force-refresh-all"));

@@ -5,6 +5,11 @@ const STORE_NAME = "entries";
 
 export const AUTO_SYNC_LAST_COMPLETED_KEY = "nexus_auto_sync_last_completed_at";
 
+const GLOBAL_REFRESH_KEY = "nexus_global_refresh_at";
+/** "Atualizar Tudo" terminou: qualquer cache gravado antes deste instante é considerado velho em TODAS as telas (inclusive as que abrirem depois). */
+export const markGlobalRefresh = () => { try { window.localStorage.setItem(GLOBAL_REFRESH_KEY, String(Date.now())); } catch { /* ignora */ } };
+export const getGlobalRefreshAt = (): number => { try { return Number(window.localStorage.getItem(GLOBAL_REFRESH_KEY) || 0); } catch { return 0; } };
+
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
 const canUseStorage = () => typeof window !== "undefined";

@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { usePendingNfs } from "@/hooks/usePendingNfs";
 import { useCommissionRates } from "@/hooks/useCommissionRates";
-import { findCommission, tierFor } from "@/lib/payout";
+import { findCommission, tierFor, returnsTotal } from "@/lib/payout";
 import CancelamentosAuditDialog from "@/components/audit/CancelamentosAuditDialog";
 import { edgeErrorMessage } from "@/lib/edgeError";
-import { saleValue, statusClass } from "@/lib/salesRules";
+import { saleValue, statusClass, isReturnSale } from "@/lib/salesRules";
 import { useCachedData } from "@/hooks/useCachedData";
 import { format, startOfMonth, endOfMonth, getDaysInMonth, getDate, startOfWeek, addDays, parseISO } from "date-fns";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
@@ -54,6 +54,7 @@ import {
 import { openExternalProductUrl } from "@/lib/external-links";
 import {
   getCacheString,
+  getGlobalRefreshAt,
   getJsonCache,
   getJsonCacheSync,
   listCacheKeysSync,
@@ -264,7 +265,7 @@ const WarRoomPage = () => {
     // Check if cache is fresh enough (< 5 min) to skip background refresh
     try {
       const ts = await getCacheString(cacheTsKey);
-      if (ts && Date.now() - Number(ts) < 5 * 60 * 1000) return;
+      if (ts && Date.now() - Number(ts) < 5 * 60 * 1000 && Number(ts) >= getGlobalRefreshAt()) return;
     } catch {}
 
     startSync("Atualizando dados");
@@ -933,6 +934,27 @@ const WarRoomPage = () => {
     vendasFiltered.filter(d => d.categoria && d.categoria.trim() !== "" && d.categoria !== "Interna").reduce((acc, d) => { const k = d.categoria!; acc[k] = (acc[k] || 0) + getValor(d); return acc; }, {} as Record<string, number>)
   ).sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }));
 
+  // Vendas por SETOR (Tele Vendas, Site, Mercado Livre…): faturado − devoluções; cancelamentos e devoluções listados por NF.
+  const bySetor = (() => {
+    type Row = { setor: string; pedidos: Set<string>; faturado: number; cancelado: number; devolvido: number; nfsNeg: { nf: string; tipo: string; valor: number }[] };
+    const map = new Map<string, Row>();
+    filtered.forEach((d) => {
+      if (String(d.categoria || "").trim().toLowerCase() === "interna") return;
+      const sc = statusClass(d);
+      if (sc === "outro") return;
+      const setor = String(d.categoria || d.canal || "").trim() || "(sem setor)";
+      const r = map.get(setor) || { setor, pedidos: new Set<string>(), faturado: 0, cancelado: 0, devolvido: 0, nfsNeg: [] };
+      const v = getValor(d);
+      if (sc === "faturada") { r.faturado += v; r.pedidos.add(String(d.numero_pedido ?? "")); }
+      else if (sc === "cancelada") { r.cancelado += v; r.nfsNeg.push({ nf: String(d.numero_pedido || "sem NF"), tipo: "Cancelada", valor: v }); }
+      else { r.devolvido += v; r.nfsNeg.push({ nf: String(d.numero_pedido || "sem NF"), tipo: d.status || "Devolvida", valor: v }); }
+      map.set(setor, r);
+    });
+    const rows = [...map.values()].map((r) => ({ ...r, pedidos: r.pedidos.size, liquido: r.faturado - r.devolvido })).sort((a, b) => b.liquido - a.liquido);
+    const total = rows.reduce((a, r) => ({ faturado: a.faturado + r.faturado, cancelado: a.cancelado + r.cancelado, devolvido: a.devolvido + r.devolvido, liquido: a.liquido + r.liquido, pedidos: a.pedidos + r.pedidos }), { faturado: 0, cancelado: 0, devolvido: 0, liquido: 0, pedidos: 0 });
+    return { rows, total };
+  })();
+
   const byDia = (() => {
     const map: Record<number, { faturada: number; cancelada: number; devInteg: number; devParc: number }> = {};
     filteredNoDayFilter.forEach(d => {
@@ -1427,17 +1449,21 @@ const WarRoomPage = () => {
       const rows = rankingVendasFiltered.filter(match);
       const pendRows = rows.filter((r) => pendingNfs.has(String(r.numero_pedido ?? "").trim()));
       const pend = pendRows.reduce((sum, r) => sum + getValor(r), 0);
+      const devs = returnsTotal(allData.filter((d) => {
+        const date = d.data_pedido?.substring(0, 10);
+        return !!date && date >= rankingDateFromStr && date <= rankingDateToStr && isReturnSale(d) && match(d);
+      }));
       const comm = findCommission(commissionRates, row.vendedor, row.canal === "Geral" ? "" : row.canal);
-      // Realizado = faturado válido (devolução não abate da meta): igual ao Ranking e ao Relatório de Pagamento.
+      // Meta pelo faturado válido (igual ao Ranking e ao Relatório de Pagamento); a devolução abate só o valor da comissão.
       const liqAtual = row.faturado;
       const liqSem = row.faturado - pend;
       map.set(`${row.vendedor}::${row.canal}`, {
         pend, nfs: new Set(pendRows.map((r) => r.numero_pedido)).size, liqAtual, liqSem,
-        atual: tierFor(comm, liqAtual, row.meta), sem: tierFor(comm, liqSem, row.meta),
+        atual: tierFor(comm, liqAtual, row.meta, devs), sem: tierFor(comm, liqSem, row.meta, devs),
       });
     });
     return map;
-  }, [rankingByChannel, rankingVendasFiltered, pendingNfs, commissionRates]);
+  }, [rankingByChannel, rankingVendasFiltered, pendingNfs, commissionRates, allData, rankingDateFromStr, rankingDateToStr]);
 
   return (
     <div className="p-3 sm:p-6 lg:p-8 overflow-auto">
@@ -1606,6 +1632,58 @@ const WarRoomPage = () => {
           </TabsList>
 
           <TabsContent value="overview" className="space-y-6">
+            <AnimatedCard className="rounded-xl border border-border bg-card p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                <h3 className="text-sm font-bold">Vendas por setor</h3>
+                <span className="text-xs text-muted-foreground">{periodLabel}</span>
+              </div>
+              <p className="text-xs text-muted-foreground mb-3">Líquido = faturado − devoluções. Cancelamentos e devoluções aparecem por NF; NF refeita continua contando como nova venda do setor.</p>
+              <div className="overflow-x-auto rounded-md border">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-muted/50 border-b">
+                      <th className="p-2 text-left font-mono uppercase text-muted-foreground">Setor</th>
+                      <th className="p-2 text-right font-mono uppercase text-muted-foreground">Pedidos</th>
+                      <th className="p-2 text-right font-mono uppercase text-muted-foreground">Faturado</th>
+                      <th className="p-2 text-right font-mono uppercase text-destructive">Cancelado</th>
+                      <th className="p-2 text-right font-mono uppercase text-orange-600">Devolvido</th>
+                      <th className="p-2 text-right font-mono uppercase text-muted-foreground">Líquido</th>
+                      <th className="p-2 text-right font-mono uppercase text-muted-foreground">% do total</th>
+                      <th className="p-2 text-left font-mono uppercase text-muted-foreground">NFs canceladas / devolvidas</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bySetor.rows.map((r) => (
+                      <tr key={r.setor} className="border-b hover:bg-muted/20">
+                        <td className="p-2 font-semibold">{r.setor}</td>
+                        <td className="p-2 text-right font-mono">{r.pedidos}</td>
+                        <td className="p-2 text-right font-mono">{formatCurrency(r.faturado)}</td>
+                        <td className="p-2 text-right font-mono text-destructive">{r.cancelado > 0 ? formatCurrency(r.cancelado) : "—"}</td>
+                        <td className="p-2 text-right font-mono text-orange-600">{r.devolvido > 0 ? formatCurrency(r.devolvido) : "—"}</td>
+                        <td className="p-2 text-right font-mono font-bold text-primary">{formatCurrency(r.liquido)}</td>
+                        <td className="p-2 text-right font-mono">{bySetor.total.liquido > 0 ? `${((r.liquido / bySetor.total.liquido) * 100).toFixed(1)}%` : "—"}</td>
+                        <td className="p-2 text-muted-foreground" title={r.nfsNeg.map((n) => `NF ${n.nf} ${n.tipo} ${formatCurrency(n.valor)}`).join("\n")}>
+                          {r.nfsNeg.length === 0 ? "—" : r.nfsNeg.slice(0, 3).map((n) => `NF ${n.nf} ${n.tipo} ${formatCurrency(n.valor)}`).join(" · ") + (r.nfsNeg.length > 3 ? ` · +${r.nfsNeg.length - 3}` : "")}
+                        </td>
+                      </tr>
+                    ))}
+                    {bySetor.rows.length === 0 && (<tr><td colSpan={8} className="p-4 text-center text-muted-foreground">Sem vendas no período.</td></tr>)}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-muted/40 font-bold">
+                      <td className="p-2">Total</td>
+                      <td className="p-2 text-right font-mono">{bySetor.total.pedidos}</td>
+                      <td className="p-2 text-right font-mono">{formatCurrency(bySetor.total.faturado)}</td>
+                      <td className="p-2 text-right font-mono text-destructive">{formatCurrency(bySetor.total.cancelado)}</td>
+                      <td className="p-2 text-right font-mono text-orange-600">{formatCurrency(bySetor.total.devolvido)}</td>
+                      <td className="p-2 text-right font-mono text-primary">{formatCurrency(bySetor.total.liquido)}</td>
+                      <td className="p-2" colSpan={2}></td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </AnimatedCard>
+
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <AnimatedCard className="rounded-xl border border-border bg-card p-5">
                 <h3 className="text-sm font-bold mb-4">Faturamento Diário</h3>

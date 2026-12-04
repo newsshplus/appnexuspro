@@ -294,7 +294,8 @@ const RelatorioPagamentoPage = () => {
       // com tudo (atual) e sem as NFs que ainda aguardam validação do administrador.
       const calc = (fats: typeof faturadas) => {
         const totalFaturado = fats.reduce((a, b) => a + saleValue(b), 0);
-        const totalLiquido = totalFaturado; // realizado = faturado válido; devolução NÃO abate da meta nem da comissão (regra da diretoria)
+        // Meta e faixa: pelo faturado válido (devolução não tira o vendedor da meta). A devolução abate o VALOR da comissão (por canal).
+        const totalLiquido = totalFaturado;
         const pctAtingido = totalMeta > 0 ? (totalLiquido / totalMeta) * 100 : 0;
         const bonusSemanas = computeEarnedWeekBonus(vendedorGoals, fats, selectedYear, selectedMonth);
 
@@ -307,6 +308,8 @@ const RelatorioPagamentoPage = () => {
         vendedorComms.forEach(c => {
           const canalSales = fats.filter(s => s.canal === c.canal || s.categoria === c.canal);
           const canalLiq = canalSales.reduce((a, b) => a + saleValue(b), 0);
+          const canalDevValor = devolvidas.filter(s => s.canal === c.canal || s.categoria === c.canal).reduce((a, b) => a + saleValue(b), 0);
+          const canalBase = Math.max(0, canalLiq - canalDevValor); // base da comissão = faturado − devolvido do canal
 
           const canalGoal = vendedorGoals.find(g => g.canal === c.canal);
           const canalMeta = canalGoal?.meta_valor || 0;
@@ -324,7 +327,7 @@ const RelatorioPagamentoPage = () => {
           // Só aplica comissão se alguma faixa foi atingida (tierHit).
           // Quando tier_mode === "valor", pct_* guarda valor fixo em R$.
           if (tierHit) {
-            comissaoValor += c.tier_mode === "valor" ? rate : canalLiq * (rate / 100);
+            comissaoValor += c.tier_mode === "valor" ? rate : canalBase * (rate / 100);
           }
         });
         return { totalFaturado, totalLiquido, pctAtingido, bonusSemanas, comissaoValor, totalReceber: comissaoValor + bonusSemanas, faixas };
@@ -344,6 +347,12 @@ const RelatorioPagamentoPage = () => {
         return { nf, data: String(rs[0]?.data_pedido ?? "").slice(0, 10), cliente: String((rs[0] as any)?.cliente ?? ""), canal: String(rs[0]?.categoria || rs[0]?.canal || ""), valor: rs.reduce((a, b) => a + saleValue(b), 0) };
       });
 
+      // NFs devolvidas (uma linha por NF): aparecem no relatório e abatem a comissão.
+      const devolvidasDetalhe = devolvidas.map(d => ({
+        nf: String(d.numero_pedido ?? "").trim() || "sem NF", data: String(d.data_pedido ?? "").slice(0, 10), cliente: String((d as any).cliente ?? ""),
+        canal: String(d.categoria || d.canal || ""), status: String(d.status ?? "Devolvida"), valor: saleValue(d),
+      }));
+
       return {
         vendedor,
         totalFaturado: atual.totalFaturado,
@@ -360,6 +369,7 @@ const RelatorioPagamentoPage = () => {
         pendentesNfs,
         foraMetaValor,
         pendentesDetalhe,
+        devolvidasDetalhe,
       };
     }).sort((a, b) => b.totalLiquido - a.totalLiquido);
   }, [goals, monthData, commissions, selectedYear, selectedMonth, pendingNfs]);
@@ -413,6 +423,7 @@ const RelatorioPagamentoPage = () => {
           const canalSales = faturadas.filter(s => s.canal === c.canal || s.categoria === c.canal);
           const canalLiq = canalSales.reduce((a, b) => a + saleValue(b), 0);
 
+          const canalBase = Math.max(0, canalLiq - devolvidas.filter(s => s.canal === c.canal || s.categoria === c.canal).reduce((x, y) => x + saleValue(y), 0));
           const canalGoal = vendedorGoals.find(g => g.canal === c.canal);
           const canalMeta = canalGoal?.meta_valor || 0;
           const canalPct = canalMeta > 0 ? (canalLiq / canalMeta) * 100 : pctAtingido;
@@ -425,7 +436,7 @@ const RelatorioPagamentoPage = () => {
           else if (hitLevel(c, "start", canalPct, canalLiq)) { rate = c.pct_start; tierHit = true; }
 
           if (tierHit) {
-            comissaoValor += c.tier_mode === "valor" ? rate : canalLiq * (rate / 100);
+            comissaoValor += c.tier_mode === "valor" ? rate : canalBase * (rate / 100);
           }
         });
 
@@ -576,10 +587,12 @@ const RelatorioPagamentoPage = () => {
           </div>
           ${mudaFaixa ? `<div style="color:#dc2626;font-weight:700;margin-top:4px">⚠ A comissão depende da validação das NFs pendentes.</div>` : ""}
           ${r.foraMetaValor > 0 ? `<div style="color:#6b7280;margin-top:4px">Faturado fora de meta (não entra no cálculo): ${fv(r.foraMetaValor)}</div>` : ""}
+          ${r.devolvidasDetalhe.length > 0 ? `<div style="margin-top:6px;color:#b91c1c;font-weight:700">Devoluções abatidas da comissão: ${fv(r.totalDevolvido)} em ${r.devolvidasDetalhe.length} NF(s)</div>
+            <table class="mini"><thead><tr><th>NF devolvida</th><th>Data</th><th>Cliente</th><th>Canal</th><th>Status</th><th style="text-align:right">Valor</th></tr></thead><tbody>${r.devolvidasDetalhe.map(n => `<tr><td>${n.nf}</td><td>${n.data.split("-").reverse().join("/")}</td><td>${n.cliente}</td><td>${n.canal}</td><td>${n.status}</td><td style="text-align:right">${fv(n.valor)}</td></tr>`).join("")}</tbody></table>` : ""}
           ${pend}</div>`;
       }).join("");
       return `<h3 style="font-size:12px;text-transform:uppercase;margin:16px 0 8px;letter-spacing:1px">Detalhe por vendedor — atual × sem pendentes de validação</h3>
-        <p style="font-size:10px;color:#555;margin:0 0 8px">"Atual" soma todas as NFs faturadas; "Sem pendentes" desconta as NFs de Site/Tele Vendas do Magento em nome de vendedor (e refeitas após cancelamento) ainda não validadas pelo administrador.</p>${blocos}`;
+        <p style="font-size:10px;color:#555;margin:0 0 8px">A meta e a faixa de comissão usam o faturado; as devoluções são abatidas do valor da comissão. "Atual" soma todas as NFs faturadas; "Sem pendentes" desconta as NFs de Site/Tele Vendas do Magento em nome de vendedor (e refeitas após cancelamento) ainda não validadas pelo administrador.</p>${blocos}`;
     })()}
     <div class="approval">
       <h3>Aprovação — Diretoria / CEO</h3>
@@ -802,6 +815,16 @@ const RelatorioPagamentoPage = () => {
                             <div className="mt-1 font-mono">Comissão {fmt(r.semPend.comissaoValor)} + bônus {fmt(r.semPend.bonusSemanas)} = <b>{fmt(r.semPend.totalReceber)}</b></div>
                           </div>
                         </div>
+                        {r.devolvidasDetalhe.length > 0 && (
+                          <div className="mt-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
+                            <div className="font-bold text-destructive">Devoluções abatidas da comissão: {fmt(r.totalDevolvido)} em {r.devolvidasDetalhe.length} NF(s)</div>
+                            <ul className="mt-1 space-y-0.5">
+                              {r.devolvidasDetalhe.map((n) => (
+                                <li key={`${n.nf}-${n.valor}`} className="font-mono">NF {n.nf} · {n.status} · {n.data.split("-").reverse().join("/")} · {n.cliente || "—"} · {n.canal} · <b>{fmt(n.valor)}</b></li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
                         {mudaFaixa && (
                           <div className="mt-2 text-sm font-semibold text-destructive">⚠ A comissão depende da validação das NFs: {r.pendentesNfs.slice(0, 8).join(", ")}{r.pendentesNfs.length > 8 ? "…" : ""}</div>
                         )}
@@ -821,7 +844,7 @@ const RelatorioPagamentoPage = () => {
                       <tr className="bg-muted/50 border-b">
                         <th className="p-3 text-left">Vendedor</th>
                         <th className="p-3 text-right">Faturado</th>
-                        <th className="p-3 text-right" title="Informativo: devolução não abate da meta">Devolvido</th>
+                        <th className="p-3 text-right" title="Abatido da comissão; não tira da meta">Devolvido</th>
                         <th className="p-3 text-right">Realizado</th>
                         <th className="p-3 text-right">Meta</th>
                         <th className="p-3 text-right">% Meta</th>

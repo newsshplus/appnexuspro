@@ -1,8 +1,8 @@
 import { AnimatedCard } from "./AnimatedComponents";
-import { isCountableSale, saleValue } from "@/lib/salesRules";
+import { isCountableSale, isReturnSale, saleValue } from "@/lib/salesRules";
 import { usePendingNfs } from "@/hooks/usePendingNfs";
 import { useCommissionRates } from "@/hooks/useCommissionRates";
-import { findCommission, tierFor } from "@/lib/payout";
+import { findCommission, tierFor, returnsTotal } from "@/lib/payout";
 import { Progress } from "@/components/ui/progress";
 import { CheckCircle, TrendingUp, Clock } from "lucide-react";
 
@@ -121,8 +121,9 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
     // Visões "atual" e "sem pendentes": meta, faixa de comissão e valor a receber (líquido de devoluções).
     const pendRows = rows.filter((r: any) => pendingNfs.has(String(r.numero_pedido ?? "").trim()));
     const pendValor = pendRows.reduce((sum: number, r: any) => sum + saleValue(r), 0);
+    const devs = returnsTotal((Array.isArray(data) ? data : []).filter((r: any) => isReturnSale(r) && matchesGoal(r, g)));
     const comm = findCommission(commissionRates, g.vendedor, String(g.canal || ""));
-    const mk = (liquido: number) => { const t = tierFor(comm, liquido, metaMes); return { liquido, pct: t.pctMeta, label: t.label, atingiu: t.atingiu, aReceber: t.valor, bate: t.bateMeta }; };
+    const mk = (liquido: number) => { const t = tierFor(comm, liquido, metaMes, devs); return { liquido, pct: t.pctMeta, label: t.label, atingiu: t.atingiu, aReceber: t.valor, bate: t.bateMeta }; };
     const extra: Extra = {
       pendValor, pendNfs: [...new Set(pendRows.map((r: any) => String(r.numero_pedido ?? "").trim()))],
       atual: mk(built.faturadoMes), sem: mk(built.faturadoMes - pendValor),
@@ -264,7 +265,7 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
                       )}
                     </div>
                   )}
-                  <div className="text-[11px] text-muted-foreground">Comissão estimada do canal sobre o faturado válido (sem bônus semanal).</div>
+                  <div className="text-[11px] text-muted-foreground">Meta pelo faturado; a comissão estimada do canal abate as devoluções (sem bônus semanal).</div>
                 </div>
               )}
             </div>

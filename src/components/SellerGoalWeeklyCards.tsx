@@ -150,6 +150,8 @@ export default function SellerGoalWeeklyCards({
         const realizadoBruto = canalSales.reduce((sum, d) => sum + saleValue(d), 0);
         const realizado = realizadoBruto;
         const pct = meta > 0 ? (realizado / meta) * 100 : 0;
+        const devRows = filterCanal(devolvidas);
+        const totalDevolvido = devRows.reduce((sum, d) => sum + saleValue(d), 0);
 
         let totalWeekBonus = 0;
         const weekBreakdown = weeks.map(week => {
@@ -188,9 +190,9 @@ export default function SellerGoalWeeklyCards({
         }
 
         const isValorMode = comm?.tier_mode === "valor";
-        const commissionValue = isValorMode ? commissionPct : (realizado * commissionPct) / 100;
+        const commissionValue = isValorMode ? commissionPct : (Math.max(0, realizado - totalDevolvido) * commissionPct) / 100; // devolução abate a comissão
         const totalGanho = commissionValue + totalWeekBonus;
-        return { realizado, realizadoBruto, pct, weeksAchieved, totalWeekBonus, weekBreakdown, commissionPct, commissionValue, isValorMode, tierLabel, totalGanho };
+        return { realizado, realizadoBruto, totalDevolvido, devNfs: [...new Set(devRows.map(d => String((d as any).numero_pedido ?? "").trim() || "sem NF"))], pct, weeksAchieved, totalWeekBonus, weekBreakdown, commissionPct, commissionValue, isValorMode, tierLabel, totalGanho };
       };
 
       const cur = calc(faturadas);
@@ -221,6 +223,8 @@ export default function SellerGoalWeeklyCards({
         isValorMode: cur.isValorMode,
         tierLabel: cur.tierLabel,
         totalGanho: cur.totalGanho,
+        totalDevolvido: cur.totalDevolvido,
+        devNfs: cur.devNfs,
         sem,
         pendValor,
         pendNfs,
@@ -288,6 +292,13 @@ export default function SellerGoalWeeklyCards({
                   </div>
                   <Progress value={Math.min(s.pct, 100)} className={`h-2 ${color.bg}`} />
                 </div>
+
+                {s.totalDevolvido > 0 && (
+                  <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
+                    <span className="font-bold text-destructive">Devolvido (abatido da comissão): {fmt(s.totalDevolvido)}</span>
+                    <span className="text-muted-foreground"> · NF {s.devNfs.slice(0, 6).join(", ")}{s.devNfs.length > 6 ? "…" : ""}</span>
+                  </div>
+                )}
 
                 {/* Visão sem as NFs pendentes de validação: bate a meta? chega na comissão? */}
                 {s.sem && (
