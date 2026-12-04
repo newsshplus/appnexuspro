@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { usePendingNfs } from "@/hooks/usePendingNfs";
 import { useCommissionRates } from "@/hooks/useCommissionRates";
-import { findCommission, tierFor, returnsTotal } from "@/lib/payout";
+import { findCommission, tierFor } from "@/lib/payout";
 import CancelamentosAuditDialog from "@/components/audit/CancelamentosAuditDialog";
 import { edgeErrorMessage } from "@/lib/edgeError";
-import { saleValue, statusClass, isReturnSale } from "@/lib/salesRules";
+import { saleValue, statusClass } from "@/lib/salesRules";
 import { useCachedData } from "@/hooks/useCachedData";
 import { format, startOfMonth, endOfMonth, getDaysInMonth, getDate, startOfWeek, addDays, parseISO } from "date-fns";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
@@ -1427,20 +1427,17 @@ const WarRoomPage = () => {
       const rows = rankingVendasFiltered.filter(match);
       const pendRows = rows.filter((r) => pendingNfs.has(String(r.numero_pedido ?? "").trim()));
       const pend = pendRows.reduce((sum, r) => sum + getValor(r), 0);
-      const devs = returnsTotal(allData.filter((d) => {
-        const date = d.data_pedido?.substring(0, 10);
-        return !!date && date >= rankingDateFromStr && date <= rankingDateToStr && isReturnSale(d) && match(d);
-      }));
       const comm = findCommission(commissionRates, row.vendedor, row.canal === "Geral" ? "" : row.canal);
-      const liqAtual = row.faturado - devs;
-      const liqSem = row.faturado - pend - devs;
+      // Realizado = faturado válido (devolução não abate da meta): igual ao Ranking e ao Relatório de Pagamento.
+      const liqAtual = row.faturado;
+      const liqSem = row.faturado - pend;
       map.set(`${row.vendedor}::${row.canal}`, {
         pend, nfs: new Set(pendRows.map((r) => r.numero_pedido)).size, liqAtual, liqSem,
         atual: tierFor(comm, liqAtual, row.meta), sem: tierFor(comm, liqSem, row.meta),
       });
     });
     return map;
-  }, [rankingByChannel, rankingVendasFiltered, pendingNfs, commissionRates, allData, rankingDateFromStr, rankingDateToStr]);
+  }, [rankingByChannel, rankingVendasFiltered, pendingNfs, commissionRates]);
 
   return (
     <div className="p-3 sm:p-6 lg:p-8 overflow-auto">

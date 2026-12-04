@@ -294,7 +294,7 @@ const RelatorioPagamentoPage = () => {
       // com tudo (atual) e sem as NFs que ainda aguardam validação do administrador.
       const calc = (fats: typeof faturadas) => {
         const totalFaturado = fats.reduce((a, b) => a + saleValue(b), 0);
-        const totalLiquido = totalFaturado - totalDevolvido;
+        const totalLiquido = totalFaturado; // realizado = faturado válido; devolução NÃO abate da meta nem da comissão (regra da diretoria)
         const pctAtingido = totalMeta > 0 ? (totalLiquido / totalMeta) * 100 : 0;
         const bonusSemanas = computeEarnedWeekBonus(vendedorGoals, fats, selectedYear, selectedMonth);
 
@@ -306,9 +306,7 @@ const RelatorioPagamentoPage = () => {
         const faixas: string[] = [];
         vendedorComms.forEach(c => {
           const canalSales = fats.filter(s => s.canal === c.canal || s.categoria === c.canal);
-          const canalDev = devolvidas.filter(s => s.canal === c.canal || s.categoria === c.canal);
-          const canalLiq = canalSales.reduce((a, b) => a + saleValue(b), 0) -
-                           canalDev.reduce((a, b) => a + saleValue(b), 0);
+          const canalLiq = canalSales.reduce((a, b) => a + saleValue(b), 0);
 
           const canalGoal = vendedorGoals.find(g => g.canal === c.canal);
           const canalMeta = canalGoal?.meta_valor || 0;
@@ -406,16 +404,14 @@ const RelatorioPagamentoPage = () => {
 
         const totalFaturado = faturadas.reduce((a, b) => a + saleValue(b), 0);
         const totalDevolvido = devolvidas.reduce((a, b) => a + saleValue(b), 0);
-        const totalLiquido = totalFaturado - totalDevolvido;
+        const totalLiquido = totalFaturado; // realizado = faturado válido; devolução NÃO abate da meta nem da comissão (regra da diretoria)
         const tMeta = vendedorGoals.reduce((a, b) => a + (b.meta_valor || 0), 0);
         const pctAtingido = tMeta > 0 ? (totalLiquido / tMeta) * 100 : 0;
 
         let comissaoValor = 0;
         vendedorComms.forEach(c => {
           const canalSales = faturadas.filter(s => s.canal === c.canal || s.categoria === c.canal);
-          const canalDev = devolvidas.filter(s => s.canal === c.canal || s.categoria === c.canal);
-          const canalLiq = canalSales.reduce((a, b) => a + saleValue(b), 0) -
-                          canalDev.reduce((a, b) => a + saleValue(b), 0);
+          const canalLiq = canalSales.reduce((a, b) => a + saleValue(b), 0);
 
           const canalGoal = vendedorGoals.find(g => g.canal === c.canal);
           const canalMeta = canalGoal?.meta_valor || 0;
@@ -545,10 +541,10 @@ const RelatorioPagamentoPage = () => {
     <table>
       <thead><tr>
         <th>Vendedor</th><th style="text-align:right">Faturado</th><th style="text-align:right">Devolvido</th>
-        <th style="text-align:right">Líquido</th><th style="text-align:right">Meta</th>
+        <th style="text-align:right">Realizado</th><th style="text-align:right">Meta</th>
         <th style="text-align:right">% Meta</th><th style="text-align:right">Comissão</th>
         <th style="text-align:right">Bônus Sem.</th><th style="text-align:right">TOTAL</th>
-        <th style="text-align:right;color:#6b7280">Fora de meta (não conta)</th><th style="text-align:right;color:#b45309">Pendente validação</th><th style="text-align:right;color:#b45309">Líquido s/ pend.</th>
+        <th style="text-align:right;color:#6b7280">Fora de meta (não conta)</th><th style="text-align:right;color:#b45309">Pendente validação</th><th style="text-align:right;color:#b45309">Realizado s/ pend.</th>
         <th style="text-align:right;color:#b45309">% Meta s/ pend.</th><th style="text-align:right;color:#b45309">TOTAL s/ pend.</th>
       </tr></thead>
       <tbody>${rows}</tbody>
@@ -570,11 +566,11 @@ const RelatorioPagamentoPage = () => {
         return `<div class="vend"><div class="vend-h"><b>${r.vendedor}</b><span>${r.pendentesNfs.length > 0 ? r.pendentesNfs.length + " NF(s) pendente(s): " + fv(r.pendentesValor) : "Sem pendentes"}</span></div>
           <div class="cols">
             <div class="col"><div class="col-t">ATUAL (com pendentes)</div>
-              <div>Líquido <b>${fv(r.totalLiquido)}</b> · Meta ${fmt(r.totalMeta)} · <b>${pf(r.pctAtingido)}%</b></div>
+              <div>Realizado <b>${fv(r.totalLiquido)}</b> · Meta ${fmt(r.totalMeta)} · <b>${pf(r.pctAtingido)}%</b></div>
               <div><b style="color:${r.pctAtingido >= 100 ? "#16a34a" : "#dc2626"}">${r.pctAtingido >= 100 ? "Bate a meta" : "Não bate a meta"}</b> · ${r.faixas.join(" · ") || "sem faixa"}</div>
               <div>Comissão ${fv(r.comissaoValor)} + bônus ${fv(r.bonusSemanas)} = <b>${fv(r.totalReceber)}</b></div></div>
             <div class="col warn"><div class="col-t">SEM PENDENTES</div>
-              <div>Líquido <b>${fv(r.semPend.totalLiquido)}</b> · Meta ${fmt(r.totalMeta)} · <b>${pf(r.semPend.pctAtingido)}%</b></div>
+              <div>Realizado <b>${fv(r.semPend.totalLiquido)}</b> · Meta ${fmt(r.totalMeta)} · <b>${pf(r.semPend.pctAtingido)}%</b></div>
               <div><b style="color:${r.semPend.pctAtingido >= 100 ? "#16a34a" : "#dc2626"}">${r.semPend.pctAtingido >= 100 ? "Bate a meta" : "Não bate a meta"}</b> · ${r.semPend.faixas.join(" · ") || "sem faixa"}</div>
               <div>Comissão ${fv(r.semPend.comissaoValor)} + bônus ${fv(r.semPend.bonusSemanas)} = <b>${fv(r.semPend.totalReceber)}</b></div></div>
           </div>
@@ -795,13 +791,13 @@ const RelatorioPagamentoPage = () => {
                         <div className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
                           <div className="rounded-md bg-secondary/40 p-3">
                             <div className="text-xs font-bold uppercase text-muted-foreground mb-1">Atual (com pendentes)</div>
-                            <div className="font-mono">Líquido <b>{fmt(r.totalLiquido)}</b> · Meta {fmt(r.totalMeta)} · <b>{r.pctAtingido.toFixed(1)}%</b></div>
+                            <div className="font-mono">Realizado <b>{fmt(r.totalLiquido)}</b> · Meta {fmt(r.totalMeta)} · <b>{r.pctAtingido.toFixed(1)}%</b></div>
                             <div className="mt-1">{r.pctAtingido >= 100 ? <span className="font-bold text-emerald-600">Bate a meta ✓</span> : <span className="font-bold text-destructive">Não bate a meta</span>} · {r.faixas.join(" · ") || "sem faixa"}</div>
                             <div className="mt-1 font-mono">Comissão {fmt(r.comissaoValor)} + bônus {fmt(r.bonusSemanas)} = <b className="text-primary">{fmt(r.totalReceber)}</b></div>
                           </div>
                           <div className="rounded-md border-2 border-amber-500/50 bg-amber-500/10 p-3">
                             <div className="text-xs font-bold uppercase text-amber-700 dark:text-amber-400 mb-1">Sem pendentes</div>
-                            <div className="font-mono">Líquido <b>{fmt(r.semPend.totalLiquido)}</b> · Meta {fmt(r.totalMeta)} · <b>{r.semPend.pctAtingido.toFixed(1)}%</b></div>
+                            <div className="font-mono">Realizado <b>{fmt(r.semPend.totalLiquido)}</b> · Meta {fmt(r.totalMeta)} · <b>{r.semPend.pctAtingido.toFixed(1)}%</b></div>
                             <div className="mt-1">{r.semPend.pctAtingido >= 100 ? <span className="font-bold text-emerald-600">Bate a meta ✓</span> : <span className="font-bold text-destructive">Não bate a meta</span>} · {r.semPend.faixas.join(" · ") || "sem faixa"}</div>
                             <div className="mt-1 font-mono">Comissão {fmt(r.semPend.comissaoValor)} + bônus {fmt(r.semPend.bonusSemanas)} = <b>{fmt(r.semPend.totalReceber)}</b></div>
                           </div>
@@ -825,8 +821,8 @@ const RelatorioPagamentoPage = () => {
                       <tr className="bg-muted/50 border-b">
                         <th className="p-3 text-left">Vendedor</th>
                         <th className="p-3 text-right">Faturado</th>
-                        <th className="p-3 text-right">Devolvido</th>
-                        <th className="p-3 text-right">Líquido</th>
+                        <th className="p-3 text-right" title="Informativo: devolução não abate da meta">Devolvido</th>
+                        <th className="p-3 text-right">Realizado</th>
                         <th className="p-3 text-right">Meta</th>
                         <th className="p-3 text-right">% Meta</th>
                         <th className="p-3 text-right">Comissão</th>
@@ -942,7 +938,7 @@ const RelatorioPagamentoPage = () => {
                       <tr className="bg-muted/50 border-b">
                         <th className="p-3 text-left">Período</th>
                         <th className="p-3 text-right">Meta Total</th>
-                        <th className="p-3 text-right">Líquido Atingido</th>
+                        <th className="p-3 text-right">Realizado</th>
                         <th className="p-3 text-right">% Atingimento</th>
                         <th className="p-3 text-right text-primary">Comissões Pagas</th>
                       </tr>

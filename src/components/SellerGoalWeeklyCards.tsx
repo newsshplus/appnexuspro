@@ -145,12 +145,11 @@ export default function SellerGoalWeeklyCards({
       const calc = (fats: typeof faturadas) => {
         // Para as metas semanais ainda usamos só faturadas (sem deduzir devolução semanal)
         const canalSales = filterCanal(fats);
-        const canalDevolvidas = filterCanal(devolvidas);
 
+        // Realizado = faturado válido do canal (devolução não abate da meta). % exato: 99,7% não vira "100%" e não bate a meta.
         const realizadoBruto = canalSales.reduce((sum, d) => sum + saleValue(d), 0);
-        const totalDevolvido = canalDevolvidas.reduce((sum, d) => sum + saleValue(d), 0);
-        const realizado = realizadoBruto - totalDevolvido;
-        const pct = meta > 0 ? Math.round((realizado / meta) * 100) : 0;
+        const realizado = realizadoBruto;
+        const pct = meta > 0 ? (realizado / meta) * 100 : 0;
 
         let totalWeekBonus = 0;
         const weekBreakdown = weeks.map(week => {
@@ -273,7 +272,7 @@ export default function SellerGoalWeeklyCards({
                     <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
                       <Target className="w-3 h-3" /> Meta Mensal
                     </span>
-                    <span className={`font-bold font-mono text-xs ${color.text}`}>{s.pct}%</span>
+                    <span className={`font-bold font-mono text-xs ${color.text}`}>{s.pct.toFixed(1)}%</span>
                   </div>
                   <div className="flex justify-between text-xs mb-1.5">
                     <span className="font-mono text-muted-foreground">
@@ -301,7 +300,7 @@ export default function SellerGoalWeeklyCards({
                     </div>
                     <div className="flex justify-between text-sm font-mono">
                       <span className="font-bold">{fmt(s.sem.realizado)} <span className="opacity-60 font-normal">/ {fmt(s.meta)}</span></span>
-                      <span className="font-bold">{s.sem.pct}%</span>
+                      <span className="font-bold">{s.sem.pct.toFixed(1)}%</span>
                     </div>
                     <Progress value={Math.min(s.sem.pct, 100)} className="h-2 [&>div]:!bg-amber-500" />
                     <div className="flex flex-wrap items-center gap-2 text-xs">
