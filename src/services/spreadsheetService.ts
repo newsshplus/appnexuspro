@@ -206,7 +206,7 @@ function mapRowsForSale(
     else if (/descricao|desc|produto|nome|item/i.test(normalized)) fieldMap["descricao"] = idx;
     else if (/quantidade|qtd|qtdade|qty/i.test(normalized)) fieldMap["quantidade"] = idx;
     else if (/valor.unitario|preço.unit|preco.unitario|vl.unit|vl_unit/i.test(normalized)) fieldMap["valor_unitario"] = idx;
-    else if (/valor.total|valor.s/venda|total|vl.total|total.s/venda/i.test(normalized)) fieldMap["valor_total"] = idx;
+    else if (/valor.total|valor.s.venda|total|vl.total|total.s.venda/i.test(normalized)) fieldMap["valor_total"] = idx;
     else if (/valor.frete|frete|vl.frete/i.test(normalized)) fieldMap["valor_frete"] = idx;
     else if (/status|situacao|situacao.do.pedido/i.test(normalized)) fieldMap["status"] = idx;
     else if (/empresa|company|loja|filial/i.test(normalized)) fieldMap["empresa"] = idx;
