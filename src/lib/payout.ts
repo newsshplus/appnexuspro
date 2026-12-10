@@ -21,8 +21,8 @@ export function findCommission(rates: CommissionRateLike[], vendedor: string, ca
 
 export interface Tier { label: string; atingiu: boolean; valor: number; pctMeta: number; bateMeta: boolean }
 
-/** Faixa atingida e comissão para um realizado líquido contra uma meta. */
-export function tierFor(comm: CommissionRateLike | null, realizado: number, meta: number): Tier {
+/** Faixa atingida (pelo realizado = faturado) e comissão. `devolvido` abate só a BASE do valor da comissão, não a meta. */
+export function tierFor(comm: CommissionRateLike | null, realizado: number, meta: number, devolvido = 0): Tier {
   const pctMeta = meta > 0 ? (realizado / meta) * 100 : 0;
   const base: Tier = { label: "Sem comissão", atingiu: false, valor: 0, pctMeta, bateMeta: meta > 0 && pctMeta >= 100 };
   if (!comm) return base;
@@ -31,7 +31,7 @@ export function tierFor(comm: CommissionRateLike | null, realizado: number, meta
   const pick = (k: Key, label: string, rate: number | null | undefined): Tier | null => {
     if (!hit(k)) return null;
     const r = Number(rate) || 0;
-    return { ...base, label, atingiu: r > 0, valor: comm.tier_mode === "valor" ? r : realizado * (r / 100) };
+    return { ...base, label, atingiu: r > 0, valor: comm.tier_mode === "valor" ? r : Math.max(0, realizado - devolvido) * (r / 100) };
   };
   return pick("bonus", "Bônus", comm.pct_bonus) || pick("top", "Top", comm.pct_top) || pick("media", "Média", comm.pct_media) || pick("start", "Start", comm.pct_start) || base;
 }

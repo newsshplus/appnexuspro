@@ -145,12 +145,13 @@ export default function SellerGoalWeeklyCards({
       const calc = (fats: typeof faturadas) => {
         // Para as metas semanais ainda usamos só faturadas (sem deduzir devolução semanal)
         const canalSales = filterCanal(fats);
-        const canalDevolvidas = filterCanal(devolvidas);
 
+        // Realizado = faturado válido do canal (devolução não abate da meta). % exato: 99,7% não vira "100%" e não bate a meta.
         const realizadoBruto = canalSales.reduce((sum, d) => sum + saleValue(d), 0);
-        const totalDevolvido = canalDevolvidas.reduce((sum, d) => sum + saleValue(d), 0);
-        const realizado = realizadoBruto - totalDevolvido;
-        const pct = meta > 0 ? Math.round((realizado / meta) * 100) : 0;
+        const realizado = realizadoBruto;
+        const pct = meta > 0 ? (realizado / meta) * 100 : 0;
+        const devRows = filterCanal(devolvidas);
+        const totalDevolvido = devRows.reduce((sum, d) => sum + saleValue(d), 0);
 
         let totalWeekBonus = 0;
         const weekBreakdown = weeks.map(week => {
@@ -189,9 +190,9 @@ export default function SellerGoalWeeklyCards({
         }
 
         const isValorMode = comm?.tier_mode === "valor";
-        const commissionValue = isValorMode ? commissionPct : (realizado * commissionPct) / 100;
+        const commissionValue = isValorMode ? commissionPct : (Math.max(0, realizado - totalDevolvido) * commissionPct) / 100; // devolução abate a comissão
         const totalGanho = commissionValue + totalWeekBonus;
-        return { realizado, realizadoBruto, pct, weeksAchieved, totalWeekBonus, weekBreakdown, commissionPct, commissionValue, isValorMode, tierLabel, totalGanho };
+        return { realizado, realizadoBruto, totalDevolvido, devNfs: [...new Set(devRows.map(d => String((d as any).numero_pedido ?? "").trim() || "sem NF"))], pct, weeksAchieved, totalWeekBonus, weekBreakdown, commissionPct, commissionValue, isValorMode, tierLabel, totalGanho };
       };
 
       const cur = calc(faturadas);
@@ -222,6 +223,8 @@ export default function SellerGoalWeeklyCards({
         isValorMode: cur.isValorMode,
         tierLabel: cur.tierLabel,
         totalGanho: cur.totalGanho,
+        totalDevolvido: cur.totalDevolvido,
+        devNfs: cur.devNfs,
         sem,
         pendValor,
         pendNfs,
@@ -273,7 +276,7 @@ export default function SellerGoalWeeklyCards({
                     <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
                       <Target className="w-3 h-3" /> Meta Mensal
                     </span>
-                    <span className={`font-bold font-mono text-xs ${color.text}`}>{s.pct}%</span>
+                    <span className={`font-bold font-mono text-xs ${color.text}`}>{s.pct.toFixed(1)}%</span>
                   </div>
                   <div className="flex justify-between text-xs mb-1.5">
                     <span className="font-mono text-muted-foreground">
@@ -290,6 +293,13 @@ export default function SellerGoalWeeklyCards({
                   <Progress value={Math.min(s.pct, 100)} className={`h-2 ${color.bg}`} />
                 </div>
 
+                {s.totalDevolvido > 0 && (
+                  <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
+                    <span className="font-bold text-destructive">Devolvido (abatido da comissão): {fmt(s.totalDevolvido)}</span>
+                    <span className="text-muted-foreground"> · NF {s.devNfs.slice(0, 6).join(", ")}{s.devNfs.length > 6 ? "…" : ""}</span>
+                  </div>
+                )}
+
                 {/* Visão sem as NFs pendentes de validação: bate a meta? chega na comissão? */}
                 {s.sem && (
                   <div className="rounded-lg border-2 border-amber-500/50 bg-amber-500/10 p-3.5 space-y-2">
@@ -301,7 +311,7 @@ export default function SellerGoalWeeklyCards({
                     </div>
                     <div className="flex justify-between text-sm font-mono">
                       <span className="font-bold">{fmt(s.sem.realizado)} <span className="opacity-60 font-normal">/ {fmt(s.meta)}</span></span>
-                      <span className="font-bold">{s.sem.pct}%</span>
+                      <span className="font-bold">{s.sem.pct.toFixed(1)}%</span>
                     </div>
                     <Progress value={Math.min(s.sem.pct, 100)} className="h-2 [&>div]:!bg-amber-500" />
                     <div className="flex flex-wrap items-center gap-2 text-xs">

@@ -123,10 +123,10 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
     const pendValor = pendRows.reduce((sum: number, r: any) => sum + saleValue(r), 0);
     const devs = returnsTotal((Array.isArray(data) ? data : []).filter((r: any) => isReturnSale(r) && matchesGoal(r, g)));
     const comm = findCommission(commissionRates, g.vendedor, String(g.canal || ""));
-    const mk = (liquido: number) => { const t = tierFor(comm, liquido, metaMes); return { liquido, pct: t.pctMeta, label: t.label, atingiu: t.atingiu, aReceber: t.valor, bate: t.bateMeta }; };
+    const mk = (liquido: number) => { const t = tierFor(comm, liquido, metaMes, devs); return { liquido, pct: t.pctMeta, label: t.label, atingiu: t.atingiu, aReceber: t.valor, bate: t.bateMeta }; };
     const extra: Extra = {
       pendValor, pendNfs: [...new Set(pendRows.map((r: any) => String(r.numero_pedido ?? "").trim()))],
-      atual: mk(built.faturadoMes - devs), sem: mk(built.faturadoMes - pendValor - devs),
+      atual: mk(built.faturadoMes), sem: mk(built.faturadoMes - pendValor),
     };
     return {
       name: g.vendedor, canal: String(g.canal || "").trim() || "Geral", semMeta: false,
@@ -241,7 +241,7 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
                 <div className="space-y-2">
                   <div className="rounded-lg border p-3 text-sm">
                     <div className="text-xs font-bold uppercase text-muted-foreground mb-1">Atual (todas as NFs)</div>
-                    <div className="font-mono">Líquido <b>{formatCurrency(s.extra.atual.liquido)}</b> · <b>{s.extra.atual.pct.toFixed(1)}%</b> da meta</div>
+                    <div className="font-mono">Realizado <b>{formatCurrency(s.extra.atual.liquido)}</b> · <b>{s.extra.atual.pct.toFixed(1)}%</b> da meta</div>
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                       <span className={`rounded px-2 py-0.5 text-xs font-bold ${s.extra.atual.bate ? "bg-emerald-500/15 text-emerald-600" : "bg-destructive/10 text-destructive"}`}>{s.extra.atual.bate ? "Bate a meta ✓" : "Não bate a meta"}</span>
                       <span className="text-xs">Faixa: <b>{s.extra.atual.label}</b></span>
@@ -254,7 +254,7 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
                         <span className="text-xs font-bold uppercase text-amber-700 dark:text-amber-400">Sem os pendentes de validação</span>
                         <span className="text-xs font-mono font-bold text-amber-700 dark:text-amber-400">− {formatCurrency(s.extra.pendValor)} em {s.extra.pendNfs.length} NF{s.extra.pendNfs.length !== 1 ? "s" : ""}</span>
                       </div>
-                      <div className="font-mono">Líquido <b>{formatCurrency(s.extra.sem.liquido)}</b> · <b>{s.extra.sem.pct.toFixed(1)}%</b> da meta</div>
+                      <div className="font-mono">Realizado <b>{formatCurrency(s.extra.sem.liquido)}</b> · <b>{s.extra.sem.pct.toFixed(1)}%</b> da meta</div>
                       <div className="mt-1 flex flex-wrap items-center gap-2">
                         <span className={`rounded px-2 py-0.5 text-xs font-bold ${s.extra.sem.bate ? "bg-emerald-500/15 text-emerald-600" : "bg-destructive/10 text-destructive"}`}>{s.extra.sem.bate ? "Bate a meta ✓" : "Não bate a meta"}</span>
                         <span className={`rounded px-2 py-0.5 text-xs font-bold ${s.extra.sem.atingiu ? "bg-emerald-500/15 text-emerald-600" : "bg-destructive/10 text-destructive"}`}>{s.extra.sem.atingiu ? `Comissão: ${s.extra.sem.label}` : "Sem comissão"}</span>
@@ -265,7 +265,7 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
                       )}
                     </div>
                   )}
-                  <div className="text-[11px] text-muted-foreground">Comissão estimada do canal (líquida de devoluções, sem bônus semanal).</div>
+                  <div className="text-[11px] text-muted-foreground">Meta pelo faturado; a comissão estimada do canal abate as devoluções (sem bônus semanal).</div>
                 </div>
               )}
             </div>

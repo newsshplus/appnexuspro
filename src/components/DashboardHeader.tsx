@@ -7,7 +7,7 @@ import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useSync } from "@/contexts/SyncContext";
 import { useQueryClient } from "@tanstack/react-query";
-import { AUTO_SYNC_LAST_COMPLETED_KEY, clearAllCaches, setCacheString } from "@/lib/persistent-cache";
+import { AUTO_SYNC_LAST_COMPLETED_KEY, clearAllCaches, setCacheString, markGlobalRefresh } from "@/lib/persistent-cache";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 type JobStatus = "pending" | "running" | "ok" | "error";
@@ -236,7 +236,8 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
         }
       } catch { /* storage indisponível */ }
 
-      // 5. Broadcast to all open pages (antes e depois do invalidate para pegar listeners montados)
+      // 5. Broadcast to all open pages (inclui telas abertas depois deste clique)
+      markGlobalRefresh(); // marca timestamp global para caches montados após o clique
       window.dispatchEvent(new CustomEvent("nexus:force-refresh-all"));
       window.dispatchEvent(new CustomEvent("global-data-refresh"));
       window.dispatchEvent(new CustomEvent("nexus:system-sync-completed"));

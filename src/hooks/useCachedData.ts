@@ -3,7 +3,8 @@ import {
   getJsonCache,
   setJsonCache,
   getCacheString,
-  setCacheString
+  setCacheString,
+  getGlobalRefreshAt
 } from "@/lib/persistent-cache";
 
 const CACHE_PREFIX = "nexus_cache_v5_";
@@ -111,7 +112,8 @@ export function useCachedData<T>(
 
         // 3. Check if stale — fetch in background without blocking the UI
         const timestamp = Number(await getCacheString(tsKey) || 0);
-        const isStale = !timestamp || (Date.now() - timestamp > maxAgeMs);
+        // Também é velho se foi gravado antes do último "Atualizar Tudo" (vale para telas abertas depois dele).
+        const isStale = !timestamp || (Date.now() - timestamp > maxAgeMs) || timestamp < getGlobalRefreshAt();
 
         if (!cancelled && (isStale || !cached)) {
           await refresh(false, true);
