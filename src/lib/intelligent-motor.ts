@@ -395,6 +395,3 @@ export function extractSku(cellValue: string): string | null {
   return null;
 }
 
-// Export types for use in components
-export type { SheetAnalysis, ProcessedImportResult };
-export type { IntelligentImportOptions, IntelligentImportDetails };

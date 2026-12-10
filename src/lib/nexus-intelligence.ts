@@ -4,7 +4,7 @@ import { isCountableSale, saleValue } from "@/lib/salesRules";
 import { crossMatchData, ProductMatch, MatchLevel } from "@/lib/data-crosslayer";
 import { generateCommercialIntelligence } from "@/lib/commercial-intelligence";
 import { useAbandonedCartsPeriod } from "@/hooks/useAbandonedCartsPeriod";
-import { parseNumber } from "@/lib/intelligent-motor";
+import { parseNumber } from "@/pages/ComprasChinaPage";
 import { formatBrl, formatNumber } from "@/lib/utils";
 import { useMemo, useState, useCallback } from "react";
 
