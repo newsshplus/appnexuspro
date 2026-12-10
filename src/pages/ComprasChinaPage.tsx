@@ -889,7 +889,10 @@ export default function ComprasChinaPage() {
             </div>
 
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><ShoppingCart className="w-4 h-4" /><table className="w-full text-[11px] min-w-[920px]">
+              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><ShoppingCart className="w-4 h-4" />Sugestão de recompra (giro x estoque Magento)</CardTitle></CardHeader>
+              <CardContent>
+                <div className="overflow-auto max-h-[520px]">
+                  <table className="w-full text-[11px] min-w-[920px]">
                     <thead className="bg-muted/40 sticky top-0"><tr>
                       {[ "Produto","SKU","Estoque","Estoque min.","Vendas 90d","Vendas 365d","Comprado (USD)","Última compra","Sugestão" ].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
                     </tr></thead>
@@ -917,7 +920,7 @@ export default function ComprasChinaPage() {
                               <td className="px-2 py-2 font-mono">{num(r.qty365)}</td>
                               <td className="px-2 py-2 font-mono">{money(r.compradoUsd)}</td>
                               <td className="px-2 py-2 whitespace-nowrap">{r.ultimaCompra || "—"}</td>
-                              <td className="px-2 py-2 text-{sugClass === 'bg-red-500 text-white' ? 'white' : 'emerald-600'} font-mono">{sug}</td>
+                              <td className="px-2 py-2"><span className={`px-2 py-0.5 rounded text-[10px] font-mono ${sugClass}`}>{sugere}</span></td>
                             </tr>
                           );
                         })}</tbody></table>
@@ -1357,8 +1360,7 @@ export default function ComprasChinaPage() {
                                   <TableCell className="text-right font-mono">{num(r.qty90)}</TableCell>
                                   <TableCell className="text-right font-mono">{num(r.estoqueAtual)}</TableCell>
                                   <TableCell className="text-right font-mono">{num(r.estoqueMin)}</TableCell>
-                                  <TableCell className={r.falta ? "text-red-600" : "text-emerald-600"} font-mono>{r.sugerir}</TableCell>
-                                  <TableCell className={r.classe} font-mono>{r.sugerir}</TableCell>
+                                                                    <TableCell className={`font-mono ${r.classe}`}>{r.sugerir}</TableCell>
                                 </TableRow>
                               ))}
                             </TableBody>
@@ -1368,9 +1370,9 @@ export default function ComprasChinaPage() {
                     );
                   })()}
                 </div>
-                <p className="text-[10px] text-muted-foreground mt-2">Quando qty90 > 0 e estoque < qty90 * 1.5 → RECOMPRAR. Quando qty90 > 0 e estoque >= qty90 * 1.5 → Revisar.</p>
+                <p className="text-[10px] text-muted-foreground mt-2">{"Quando qty90 > 0 e estoque < qty90 * 1.5 → RECOMPRAR. Quando qty90 > 0 e estoque >= qty90 * 1.5 → Revisar."}</p>
               </CardContent>
-            </div>
+            </Card>
           </TabsContent>
         </Tabs>
       </div>

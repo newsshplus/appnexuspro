@@ -54,7 +54,7 @@ export interface AbandonedCartAnalysis {
   totalAbandoned: number;
   totalRecovered: number;
   recoveryRate: number; // percentage
-  productsAbandoned: Array<{ sku: string; name: string; count: value: number }>;
+  productsAbandoned: Array<{ sku: string; name: string; count: number; value: number }>;
   categoriesAbandoned: Array<{ category: string; count: number; value: number }>;
   recurrentCustomers: Array<{ customerId: string; name: string; orderCount: number }>;
   abandonmentReasons: Array<{ reason: string; count: number }>;

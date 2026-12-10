@@ -407,9 +407,9 @@ function mapRowsGeneral(
             acc[header] = row[idx];
           }
           return acc;
-        } as any)
+        }, {})
       : {}),
-  });
+  }));
 }
 
 // Export types for external use

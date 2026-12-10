@@ -97,6 +97,6 @@ export function useProductMatches(options: CrossMatchOptions = {}) {
     skuLevelMap: productMatches.reduce((acc, match) => {
       acc[match.sku] = match.level;
       return acc;
-    } as Record<string, "confirmed" | "suggested" | "unconfirmed">, {}),
+    }, {} as Record<string, "confirmed" | "suggested" | "unconfirmed">),
   };
 }
