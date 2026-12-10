@@ -317,14 +317,14 @@ async function fetchWorkbook(): Promise<{ rowsBySheet: Record<string, string[][]
     }
     return { rowsBySheet, source: "xlsx", warnings };
   } catch (err: any) {
-    warnings.push(`Leitura XLSX completa indisponÃ­vel (${err?.message || "erro"}). Usando fallback CSV da aba IMPORTAÃ‡Ã•ES.`);
+    warnings.push(`Leitura XLSX completa indisponível (${err?.message || "erro"}). Usando fallback CSV da aba IMPORTAÇÕES.`);
     const rowsBySheet: Record<string, string[][]> = {};
-    const byNameUrl = `https://docs.google.com/spreadsheets/d/1_3-HqgglVEQw37jICmjvFT_XX6z9bccyjOgoML2SSg4/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent("IMPORTAÃ‡Ã•ES")}`;
+    const byNameUrl = `https://docs.google.com/spreadsheets/d/1_3-HqgglVEQw37jICmjvFT_XX6z9bccyjOgoML2SSg4/gviz/tq?tqx=out:csv&sheet=`;
     const res = await fetch(byNameUrl);
     if (!res.ok) throw new Error(`Falha ao ler planilha (${res.status})`);
     const text = await res.text();
     const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
-    rowsBySheet["IMPORTAÃ‡Ã•ES"] = lines.map((line) => {
+    rowsBySheet["IMPORTAÇÕES"] = lines.map((line) => {
       const out: string[] = []; let cur = ""; let q = false;
       for (let i = 0; i < line.length; i++) {
         const ch = line[i];
@@ -340,12 +340,12 @@ async function fetchWorkbook(): Promise<{ rowsBySheet: Record<string, string[][]
 
 function buildData(rowsBySheet: Record<string, string[][]>, source: "xlsx" | "csv", warnings: string[]): ComprasChinaData {
   const names = Object.keys(rowsBySheet);
-  const cronograma = parseImportacoes(rowsBySheet["IMPORTAÃ‡Ã•ES"] || []);
+  const cronograma = parseImportacoes(rowsBySheet["IMPORTAÇÕES"] || []);
   const suppliers: SupplierSheet[] = [];
   const aux: AuxSheet[] = [];
   const ignored: string[] = [];
   for (const name of names) {
-    if (name === "IMPORTAÃ‡Ã•ES") continue;
+    if (name === "IMPORTAÇÕES") continue;
     if (IGNORED_TABS.has(name)) { ignored.push(name); continue; }
     const rows = rowsBySheet[name] || [];
     if (AUX_TABS.has(name)) { aux.push(parseAuxSheet(name, rows)); continue; }
@@ -412,7 +412,7 @@ export default function ComprasChinaPage() {
   return (
     <AnimatedPage>
       <div className="space-y-6">
-        <DashboardHeader title="Compras China" subtitle="Leitura da planilha Google (somente leitura) com normalizaÃ§Ã£o e unificaÃ§Ã£o no sistema" />
+        <DashboardHeader title="Compras China" subtitle="Leitura da planilha Google (somente leitura) com normalização e unificação no sistema" />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <Badge variant="outline" className="font-mono">Fonte: Google Sheets</Badge>
@@ -429,7 +429,7 @@ export default function ComprasChinaPage() {
         {error && (
           <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
             <AlertCircle className="w-4 h-4 mt-0.5" />
-            <div><p className="font-medium">NÃ£o foi possÃ­vel ler a planilha.</p><p className="text-xs opacity-90">{error.message}</p></div>
+            <div><p className="font-medium">Não foi possível ler a planilha.</p><p className="text-xs opacity-90">{error.message}</p></div>
           </div>
         )}
         {data?.warnings?.length ? (
@@ -442,12 +442,12 @@ export default function ComprasChinaPage() {
           <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Pago 30%</p><p className="text-xl font-bold mt-1">{money(totals.pago30)}</p></AnimatedCard>
           <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Pago 70%</p><p className="text-xl font-bold mt-1">{money(totals.pago70)}</p></AnimatedCard>
           <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Saldo HF</p><p className="text-xl font-bold mt-1">{money(totals.saldoHf)}</p></AnimatedCard>
-          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Saldo HÃ³rus</p><p className="text-xl font-bold mt-1">{money(totals.saldoHorus)}</p></AnimatedCard>
+          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Saldo Hórus</p><p className="text-xl font-bold mt-1">{money(totals.saldoHorus)}</p></AnimatedCard>
         </div>
 
         <Tabs defaultValue="cronograma" className="space-y-4">
           <TabsList className="flex flex-wrap h-auto gap-1">
-            <TabsTrigger value="cronograma" className="gap-2"><Ship className="w-4 h-4" />Cronograma (ImportaÃ§Ãµes)</TabsTrigger>
+            <TabsTrigger value="cronograma" className="gap-2"><Ship className="w-4 h-4" />Cronograma (Importações)</TabsTrigger>
             <TabsTrigger value="fornecedores" className="gap-2"><Package className="w-4 h-4" />Por fornecedor ({data?.suppliers?.length || 0})</TabsTrigger>
             <TabsTrigger value="aux" className="gap-2"><Wallet className="w-4 h-4" />DI / Fretes / Auxiliares</TabsTrigger>
           </TabsList>
@@ -466,9 +466,9 @@ export default function ComprasChinaPage() {
                     {fornecedores.map((f) => <option key={f} value={f}>{f}</option>)}
                   </select>
                   <select value={empresaFilter} onChange={(e) => setEmpresaFilter(e.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
-                    <option value="all">HF + HÃ³rus</option>
+                    <option value="all">HF + Hórus</option>
                     <option value="HF">HF</option>
-                    <option value="HORUS">HÃ³rus</option>
+                    <option value="HORUS">Hórus</option>
                     <option value="MISTO">Misto</option>
                   </select>
                 </div>
@@ -476,7 +476,7 @@ export default function ComprasChinaPage() {
                   <table className="w-full text-xs min-w-[1400px]">
                     <thead className="bg-muted/40 sticky top-0">
                       <tr className="text-left">
-                        {["#","Fornecedor","Status","Valor USD","30% (data/valor)","70% (data/valor)","Frete USD","Impostos","Saldo HF","Saldo HÃ³rus","Peso","CBM","QTY","Invoice","Trade","Embarque","Prev. Navio","Chegada GalpÃ£o","Empresa"].map((h) => (
+                        {["#","Fornecedor","Status","Valor USD","30% (data/valor)","70% (data/valor)","Frete USD","Impostos","Saldo HF","Saldo Hórus","Peso","CBM","QTY","Invoice","Trade","Embarque","Prev. Navio","Chegada Galpão","Empresa"].map((h) => (
                           <th key={h} className="px-3 py-2 font-mono font-semibold text-muted-foreground whitespace-nowrap">{h}</th>
                         ))}
                       </tr>
@@ -490,29 +490,29 @@ export default function ComprasChinaPage() {
                         <tr key={`${r.numero}-${r.fornecedor}-${idx}`} className="border-t hover:bg-muted/20 align-top">
                           <td className="px-3 py-2 font-mono">{r.numero}</td>
                           <td className="px-3 py-2 font-medium min-w-[180px]">{r.fornecedor}</td>
-                          <td className="px-3 py-2"><span className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-mono ${statusColor(r.status)}`}>{r.status || "â€”"}</span></td>
+                          <td className="px-3 py-2"><span className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-mono ${statusColor(r.status)}`}>{r.status || "—"}</span></td>
                           <td className="px-3 py-2 font-mono">{money(r.valorTotalUsd)}</td>
-                          <td className="px-3 py-2 whitespace-nowrap"><div>{r.pag30Status || "â€”"}</div><div className="text-muted-foreground">{money(r.pag30Valor)} {r.pag30Dolar ? `(USD ${num(r.pag30Dolar)})` : ""}</div></td>
-                          <td className="px-3 py-2 whitespace-nowrap"><div>{r.pag70Status || "â€”"}</div><div className="text-muted-foreground">{money(r.pag70Valor)} {r.pag70Dolar ? `(USD ${num(r.pag70Dolar)})` : ""}</div></td>
+                          <td className="px-3 py-2 whitespace-nowrap"><div>{r.pag30Status || "—"}</div><div className="text-muted-foreground">{money(r.pag30Valor)} {r.pag30Dolar ? `(USD ${num(r.pag30Dolar)})` : ""}</div></td>
+                          <td className="px-3 py-2 whitespace-nowrap"><div>{r.pag70Status || "—"}</div><div className="text-muted-foreground">{money(r.pag70Valor)} {r.pag70Dolar ? `(USD ${num(r.pag70Dolar)})` : ""}</div></td>
                           <td className="px-3 py-2 font-mono">{money(r.freteUsd)}</td>
-                          <td className="px-3 py-2 font-mono">{r.impostos || "â€”"}</td>
+                          <td className="px-3 py-2 font-mono">{r.impostos || "—"}</td>
                           <td className="px-3 py-2 font-mono">{money(r.saldoHf)}</td>
                           <td className="px-3 py-2 font-mono">{money(r.saldoHorus)}</td>
                           <td className="px-3 py-2 font-mono">{num(r.peso)}</td>
                           <td className="px-3 py-2 font-mono">{num(r.cbm)}</td>
                           <td className="px-3 py-2 font-mono">{num(r.qty)}</td>
-                          <td className="px-3 py-2 max-w-[180px] truncate" title={r.invoice}>{r.invoice || "â€”"}</td>
-                          <td className="px-3 py-2 max-w-[160px] truncate" title={r.trade}>{r.trade || "â€”"}</td>
-                          <td className="px-3 py-2 whitespace-nowrap">{r.embarqueChina || "â€”"}</td>
-                          <td className="px-3 py-2 whitespace-nowrap">{r.previsaoNavio || "â€”"}</td>
-                          <td className="px-3 py-2 whitespace-nowrap">{r.chegadaGalpao || "â€”"}</td>
-                          <td className="px-3 py-2"><Badge variant="outline">{r.empresa || "â€”"}</Badge></td>
+                          <td className="px-3 py-2 max-w-[180px] truncate" title={r.invoice}>{r.invoice || "—"}</td>
+                          <td className="px-3 py-2 max-w-[160px] truncate" title={r.trade}>{r.trade || "—"}</td>
+                          <td className="px-3 py-2 whitespace-nowrap">{r.embarqueChina || "—"}</td>
+                          <td className="px-3 py-2 whitespace-nowrap">{r.previsaoNavio || "—"}</td>
+                          <td className="px-3 py-2 whitespace-nowrap">{r.chegadaGalpao || "—"}</td>
+                          <td className="px-3 py-2"><Badge variant="outline">{r.empresa || "—"}</Badge></td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-                <p className="text-[11px] text-muted-foreground">Mostrando {filtered.length} de {cronograma.length} registros normalizados da aba IMPORTAÃ‡Ã•ES. Dados lidos somente da planilha (sem escrita no Google).</p>
+                <p className="text-[11px] text-muted-foreground">Mostrando {filtered.length} de {cronograma.length} registros normalizados da aba IMPORTAÇÕES. Dados lidos somente da planilha (sem escrita no Google).</p>
               </CardContent>
             </Card>
           </TabsContent>
@@ -526,7 +526,7 @@ export default function ComprasChinaPage() {
                     {(data?.suppliers || []).map((s) => (
                       <button key={s.name} onClick={() => setSelectedSupplier(s.name)} className={`w-full text-left px-3 py-2 rounded-md border text-xs transition-colors ${(activeSupplier?.name === s.name) ? "bg-primary/10 border-primary/30" : "hover:bg-muted border-transparent"}`}>
                         <div className="font-medium truncate">{s.name}</div>
-                        <div className="text-muted-foreground font-mono">{s.quotes.length} quotes Â· {s.itemCount} itens Â· {money(s.totalUsd || null)}</div>
+                        <div className="text-muted-foreground font-mono">{s.quotes.length} quotes · {s.itemCount} itens · {money(s.totalUsd || null)}</div>
                       </button>
                     ))}
                     {!loading && (data?.suppliers?.length || 0) === 0 && <p className="text-xs text-muted-foreground p-2">Nenhuma aba de fornecedor carregada (ou fallback CSV ativo).</p>}
@@ -549,7 +549,7 @@ export default function ComprasChinaPage() {
                           {q.invoice && <Badge variant="outline">Invoice: {q.invoice}</Badge>}
                           {q.trade && <Badge variant="outline">Trade: {q.trade}</Badge>}
                         </div>
-                        <div className="text-xs font-mono text-muted-foreground">{money(q.totalUsd)} Â· Peso {num(q.pesoKg)} kg Â· CBM {num(q.cbm)} Â· QTY {q.qty || "â€”"}</div>
+                        <div className="text-xs font-mono text-muted-foreground">{money(q.totalUsd)} · Peso {num(q.pesoKg)} kg · CBM {num(q.cbm)} · QTY {q.qty || "—"}</div>
                       </div>
                       <div className="text-[11px] text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
                         {q.embarqueChina && <span>Embarque: {q.embarqueChina}</span>}
@@ -558,7 +558,7 @@ export default function ComprasChinaPage() {
                       </div>
                       <div className="overflow-auto border rounded-md">
                         <table className="w-full text-[11px] min-w-[900px]">
-                          <thead className="bg-muted/40"><tr>{["Produto","CaracterÃ­stica","QTY","Valor compra","Total","CÃ³digo/SKU","NCM/Ref","Peso un.","CBM un.","Valor c/ imposto"].map(h => (<th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>))}</tr></thead>
+                          <thead className="bg-muted/40"><tr>{["Produto","Característica","QTY","Valor compra","Total","Código/SKU","NCM/Ref","Peso un.","CBM un.","Valor c/ imposto"].map(h => (<th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>))}</tr></thead>
                           <tbody>
                             {q.items.length === 0 ? (
                               <tr><td colSpan={10} className="px-2 py-4 text-center text-muted-foreground">Sem itens reconhecidos neste bloco.</td></tr>
@@ -566,10 +566,10 @@ export default function ComprasChinaPage() {
                               const get = (...keys: string[]) => keys.map(k => it[k]).find(v => toText(v)) || "";
                               return (
                                 <tr key={ii} className="border-t align-top">
-                                  <td className="px-2 py-1.5 min-w-[220px]">{get("PRODUTO","Produto","ITEM","DescriÃ§Ã£o")}</td>
+                                  <td className="px-2 py-1.5 min-w-[220px]">{get("PRODUTO","Produto","ITEM","Descrição")}</td>
                                   <td className="px-2 py-1.5 min-w-[220px] text-muted-foreground whitespace-pre-wrap">{get("Caracteristica","CaracterÃ­stica","DESCRIÃ‡ÃƒO","Descricao")}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("QTY","Qtd","QUANTIDADE")}</td>
-                                  <td className="px-2 py-1.5 font-mono">{get("VALOR DE COMPRA","VALOR UNITARIO","Valor UnitÃ¡rio")}</td>
+                                  <td className="px-2 py-1.5 font-mono">{get("VALOR DE COMPRA","VALOR UNITARIO","Valor Unitário")}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("TOTAL QTYxVALOR","TOTAL","VALOR TOTAL")}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("SKU","CODIGO FABRICANTE","CÃ“DIGO FABRICANTE","REF")}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("NCM","BARCODE")}</td>
@@ -600,7 +600,7 @@ export default function ComprasChinaPage() {
                         <thead className="bg-muted/40 sticky top-0"><tr>{sheet.headers.slice(0, 16).map((h) => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}</tr></thead>
                         <tbody>
                           {sheet.rows.slice(0, 200).map((r, i) => (
-                            <tr key={i} className="border-t">{sheet.headers.slice(0, 16).map((h) => <td key={h} className="px-2 py-1.5 whitespace-nowrap max-w-[260px] truncate" title={toText(r[h])}>{toText(r[h]) || "â€”"}</td>)}</tr>
+                            <tr key={i} className="border-t">{sheet.headers.slice(0, 16).map((h) => <td key={h} className="px-2 py-1.5 whitespace-nowrap max-w-[260px] truncate" title={toText(r[h])}>{toText(r[h]) || "—"}</td>)}</tr>
                           ))}
                           {sheet.rows.length === 0 && <tr><td colSpan={sheet.headers.length || 1} className="px-2 py-6 text-center text-muted-foreground">Sem dados.</td></tr>}
                         </tbody>
@@ -609,7 +609,7 @@ export default function ComprasChinaPage() {
                   </CardContent>
                 </Card>
               ))}
-              {!loading && (data?.aux?.length || 0) === 0 && <Card><CardContent className="py-8 text-sm text-muted-foreground">Abas auxiliares nÃ£o carregadas (fallback CSV lÃª apenas IMPORTAÃ‡Ã•ES).</CardContent></Card>}
+              {!loading && (data?.aux?.length || 0) === 0 && <Card><CardContent className="py-8 text-sm text-muted-foreground">Abas auxiliares nÃ£o carregadas (fallback CSV lÃª apenas IMPORTAÇÕES).</CardContent></Card>}
               {(data?.ignored?.length || 0) > 0 && <p className="text-[11px] text-muted-foreground">Abas ignoradas (fora do escopo Compras China): {data?.ignored.join(", ")}</p>}
             </div>
           </TabsContent>
