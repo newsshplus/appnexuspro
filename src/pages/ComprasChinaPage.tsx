@@ -1,6 +1,10 @@
 import { useCallback, useMemo, useState } from "react";
 import { read, utils as XLSXUtils } from "xlsx";
-import { AlertCircle, ExternalLink, Package, RefreshCw, Search, Ship, Wallet } from "lucide-react";
+import {
+  AlertCircle, ExternalLink, Package, RefreshCw, Search, Ship, Wallet,
+  TrendingUp, TrendingDown, AlertTriangle, BarChart3, Boxes, Clock, ImageOff,
+  BadgeDollarSign, CalendarDays, ArrowUpDown, CheckCircle2, XCircle, Factory, ShoppingCart
+} from "lucide-react";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { AnimatedCard, AnimatedPage } from "@/components/AnimatedComponents";
 import { Button } from "@/components/ui/button";
@@ -9,7 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCachedData } from "@/hooks/useCachedData";
-import { fetchSheetData, sheetUrlToCsv } from "@/lib/google-sheets";
+import { sheetUrlToCsv } from "@/lib/google-sheets";
+import { supabase } from "@/integrations/supabase/client";
 
 const SHEET_URL = "https://docs.google.com/spreadsheets/d/1_3-HqgglVEQw37jICmjvFT_XX6z9bccyjOgoML2SSg4";
 const IGNORED_TABS = new Set(["Planner - Datas Comemorativas", "Clif"]);
@@ -76,6 +81,26 @@ export interface AuxSheet {
   rows: AnyRow[];
 }
 
+export interface CatalogProduct {
+  sku: string;
+  title: string;
+  image: string;
+  price: number | null;
+  brand: string;
+  availability: string;
+  link: string;
+}
+
+export interface SalesAgg {
+  sku: string;
+  qty90: number;
+  qty365: number;
+  valor90: number;
+  valor365: number;
+  pedidos: number;
+  ultimaVenda: string;
+}
+
 export interface ComprasChinaData {
   fetchedAt: string;
   source: "xlsx" | "csv";
@@ -84,10 +109,13 @@ export interface ComprasChinaData {
   aux: AuxSheet[];
   ignored: string[];
   warnings: string[];
+  catalog: CatalogProduct[];
+  salesBySku: Record<string, SalesAgg>;
 }
 
 const toText = (v: unknown) => String(v ?? "").trim();
 const norm = (v: unknown) => toText(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const normSku = (v: unknown) => toText(v).toUpperCase().replace(/\s+/g, "").replace(/^0+/, "") || toText(v).toUpperCase();
 
 function parseNumber(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null;
@@ -95,7 +123,6 @@ function parseNumber(v: unknown): number | null {
   let s = String(v).trim();
   if (!s) return null;
   s = s.replace(/[%\s]/g, "").replace(/USD|US\$|R\$/gi, "").replace(/\.(?=\d{3}(\D|$))/g, "");
-  // handle "1,234.56" and "1234,56"
   if (/,\d{1,2}$/.test(s) && !/\.\d{1,2}$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
   else s = s.replace(/,/g, "");
   const n = Number(s);
@@ -105,30 +132,37 @@ function parseNumber(v: unknown): number | null {
 function parseDateText(v: unknown): string {
   if (v === null || v === undefined || v === "") return "";
   if (typeof v === "number") {
-    // Excel serial
-    const d = XLSXUtils.SSF?.parse_date_code?.(v);
+    const d = (XLSXUtils as any).SSF?.parse_date_code?.(v);
     if (d && d.y) return `${String(d.d).padStart(2, "0")}/${String(d.m).padStart(2, "0")}/${d.y}`;
     return String(v);
   }
   const s = String(v).trim();
   if (!s) return "";
-  // already dd/mm/yyyy or d/m/yyyy
   const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
-  if (m) {
-    const y = m[3].length === 2 ? `20${m[3]}` : m[3];
-    return `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}/${y}`;
-  }
-  // ISO
+  if (m) { const y = m[3].length === 2 ? `20${m[3]}` : m[3]; return `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}/${y}`; }
   const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
   return s;
+}
+
+function dateToTs(s: string): number {
+  const m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (!m) return 0;
+  return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])).getTime();
+}
+
+function monthKeyFromDate(s: string): string {
+  const m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (m) return `${m[3]}-${m[2]}`;
+  const iso = s.match(/^(\d{4})-(\d{2})/);
+  if (iso) return `${iso[1]}-${iso[2]}`;
+  return "";
 }
 
 function money(v: number | null | undefined, currency: "USD" | "BRL" = "USD") {
   if (v === null || v === undefined || !Number.isFinite(v)) return "—";
   return v.toLocaleString("pt-BR", { style: "currency", currency, maximumFractionDigits: 2 });
 }
-
 function num(v: number | null | undefined) {
   if (v === null || v === undefined || !Number.isFinite(v)) return "—";
   return v.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
@@ -144,68 +178,36 @@ function detectEmpresa(hf: number | null, horus: number | null, raw: string): "H
   return "";
 }
 
+
 function parseImportacoes(rows: string[][]): CronogramaItem[] {
-  // Find header/data start: rows where col0 is a sequence number and col1 has supplier
   const items: CronogramaItem[] = [];
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i] || [];
     const c0 = toText(r[0]);
     const c1 = toText(r[1]);
-    // data rows: first col numeric-like, second col has a name
     if (!/^\d+$/.test(c0) || !c1) continue;
-    // skip obvious header/summary artifacts
     if (norm(c1) === "fornecedor") continue;
-
     const saldoHf = parseNumber(r[12]);
     const saldoHorus = parseNumber(r[13]);
-    const empresaRaw = toText(r[13]) || toText(r[12]);
     const mergedEmpresa = `${toText(r[12])} ${toText(r[13])} ${toText(r[1])}`.toUpperCase();
     const empresa = detectEmpresa(saldoHf, saldoHorus, mergedEmpresa);
-
     items.push({
-      numero: c0,
-      fornecedor: c1,
-      status: toText(r[2]),
-      valorTotalUsd: parseNumber(r[3]),
-      pag30Status: parseDateText(r[4]) || toText(r[4]),
-      pag30Valor: parseNumber(r[5]),
-      pag30Dolar: parseNumber(r[6]),
-      pag70Status: parseDateText(r[7]) || toText(r[7]),
-      pag70Valor: parseNumber(r[8]),
-      pag70Dolar: parseNumber(r[9]),
-      freteUsd: parseNumber(r[10]),
-      impostos: toText(r[11]),
-      saldoHf,
-      saldoHorus,
-      peso: parseNumber(r[14]),
-      cbm: parseNumber(r[15]),
-      qty: parseNumber(r[16]),
-      consolidado: toText(r[17]),
-      invoice: toText(r[18]),
-      trade: toText(r[19]),
-      embarqueChina: parseDateText(r[20]),
-      previsaoNavio: parseDateText(r[21]),
-      importacao: parseDateText(r[22]),
-      chegadaGalpao: parseDateText(r[23]),
-      estadoPedido: toText(r[24]),
-      empresa,
-      raw: r.map(toText),
+      numero: c0, fornecedor: c1, status: toText(r[2]), valorTotalUsd: parseNumber(r[3]),
+      pag30Status: parseDateText(r[4]) || toText(r[4]), pag30Valor: parseNumber(r[5]), pag30Dolar: parseNumber(r[6]),
+      pag70Status: parseDateText(r[7]) || toText(r[7]), pag70Valor: parseNumber(r[8]), pag70Dolar: parseNumber(r[9]),
+      freteUsd: parseNumber(r[10]), impostos: toText(r[11]), saldoHf, saldoHorus,
+      peso: parseNumber(r[14]), cbm: parseNumber(r[15]), qty: parseNumber(r[16]),
+      consolidado: toText(r[17]), invoice: toText(r[18]), trade: toText(r[19]),
+      embarqueChina: parseDateText(r[20]), previsaoNavio: parseDateText(r[21]),
+      importacao: parseDateText(r[22]), chegadaGalpao: parseDateText(r[23]), estadoPedido: toText(r[24]),
+      empresa, raw: r.map(toText),
     });
   }
   return items;
 }
 
-function findHeaderIndex(rows: string[][], predicate: (cells: string[]) => boolean, maxScan = 40): number {
-  for (let i = 0; i < Math.min(rows.length, maxScan); i++) {
-    const cells = (rows[i] || []).map((c) => norm(c));
-    if (predicate(cells)) return i;
-  }
-  return -1;
-}
-
 function parseSupplierSheet(name: string, rows: string[][]): SupplierSheet {
   const quotes: SupplierQuote[] = [];
-  // Identify QUOTE blocks by scanning for rows where col0 is 'QUOTE' or a quote number row follows metadata labels
   let i = 0;
   while (i < rows.length) {
     const r = (rows[i] || []).map(toText);
@@ -213,18 +215,14 @@ function parseSupplierSheet(name: string, rows: string[][]): SupplierSheet {
     const c1 = norm(r[1]);
     const isQuoteHeader = c0 === "quote" && (c1.includes("importador") || norm(r[2]).includes("pagamento"));
     if (!isQuoteHeader) { i++; continue; }
-
-    // Next row is usually metadata values
     const meta = (rows[i + 1] || []).map(toText);
-    const meta2 = (rows[i + 2] || []).map(toText); // sometimes dates/values
-    // Try to detect item header
+    const meta2 = (rows[i + 2] || []).map(toText);
     let itemHeaderIdx = -1;
     for (let j = i + 1; j < Math.min(i + 8, rows.length); j++) {
       const cells = (rows[j] || []).map((c) => norm(c));
       const score = ["produto", "qty", "valor", "sku", "codigo", "barcode", "ncm"].filter((k) => cells.some((c) => c.includes(k))).length;
       if (score >= 2) { itemHeaderIdx = j; break; }
     }
-
     const header = itemHeaderIdx >= 0 ? (rows[itemHeaderIdx] || []).map(toText) : [];
     const items: AnyRow[] = [];
     if (itemHeaderIdx >= 0) {
@@ -233,73 +231,49 @@ function parseSupplierSheet(name: string, rows: string[][]): SupplierSheet {
         const rowNorm0 = norm(row[0]);
         const joined = row.map(toText).join(" ").trim();
         if (!joined) continue;
-        if (rowNorm0 === "quote") break; // next block
-        // summary row heuristic
+        if (rowNorm0 === "quote") break;
         const isSummary = !toText(row[1]) && (parseNumber(row[3]) !== null || parseNumber(row[5]) !== null);
         if (isSummary && !toText(row[2]) && !toText(row[6])) continue;
         const obj: AnyRow = {};
         header.forEach((h, idx) => { if (h) obj[h] = toText(row[idx]); });
-        // only keep rows that look like items
         const hasProduct = toText(row[1]).length > 1;
         const hasQty = parseNumber(row[3]) !== null;
         const hasValue = parseNumber(row[4]) !== null || parseNumber(row[5]) !== null;
         if (hasProduct && (hasQty || hasValue || toText(row[6]) || toText(row[7]))) items.push(obj);
       }
     }
-
-    // metadata extraction (best effort based on observed layout)
     const quoteNo = toText(meta[0]) || toText(r[0]);
     const importador = toText(meta[1]);
     const totalUsd = parseNumber(meta[2]) ?? parseNumber(meta2[2]) ?? items.reduce((s, it) => s + (parseNumber(it["TOTAL QTYxVALOR"] ?? it["TOTAL"] ?? it["VALOR TOTAL"]) || 0), 0);
     const pagamentos = [toText(meta[4]), toText(meta[5]), toText(meta[7]), toText(meta[8])].filter(Boolean).join(" | ");
-    // container/dates may be on meta or meta2 depending on layout
-    const pesoKg = parseNumber(meta[9]) ?? parseNumber(meta2[9]);
-    const cbm = parseNumber(meta[10]) ?? parseNumber(meta2[10]);
-    const qty = toText(meta[11]) || toText(meta2[11]);
-    const invoice = toText(meta[12]) || toText(meta2[12]);
-    const consolidado = toText(meta[13]) || toText(meta2[13]);
-    const trade = toText(meta[15]) || toText(meta2[15]);
-    const embarqueChina = parseDateText(meta[17]) || parseDateText(meta2[17]);
-    const previsaoNavio = parseDateText(meta[19]) || parseDateText(meta2[19]);
-
     quotes.push({
-      quote: quoteNo,
-      importador,
-      totalUsd: totalUsd ?? null,
-      pagamentos,
-      pesoKg,
-      cbm,
-      qty,
-      invoice,
-      consolidado,
-      trade,
-      embarqueChina,
-      previsaoNavio,
+      quote: quoteNo, importador, totalUsd: totalUsd ?? null, pagamentos,
+      pesoKg: parseNumber(meta[9]) ?? parseNumber(meta2[9]),
+      cbm: parseNumber(meta[10]) ?? parseNumber(meta2[10]),
+      qty: toText(meta[11]) || toText(meta2[11]),
+      invoice: toText(meta[12]) || toText(meta2[12]),
+      consolidado: toText(meta[13]) || toText(meta2[13]),
+      trade: toText(meta[15]) || toText(meta2[15]),
+      embarqueChina: parseDateText(meta[17]) || parseDateText(meta2[17]),
+      previsaoNavio: parseDateText(meta[19]) || parseDateText(meta2[19]),
       items,
     });
-
-    // advance past this block
     i = itemHeaderIdx >= 0 ? itemHeaderIdx + Math.max(items.length, 1) + 1 : i + 2;
   }
-
   const totalUsd = quotes.reduce((s, q) => s + (q.totalUsd || 0), 0);
   const itemCount = quotes.reduce((s, q) => s + q.items.length, 0);
   return { name, quotes, itemCount, totalUsd };
 }
 
 function parseAuxSheet(name: string, rows: string[][]): AuxSheet {
-  // pick first non-empty row as header
   let headerIdx = 0;
   while (headerIdx < rows.length && (rows[headerIdx] || []).every((c) => !toText(c))) headerIdx++;
   const headers = (rows[headerIdx] || []).map((c, idx) => toText(c) || `Coluna ${idx + 1}`);
   const dataRows = rows.slice(headerIdx + 1).filter((r) => (r || []).some((c) => toText(c)));
-  const mapped = dataRows.slice(0, 500).map((r) => {
-    const obj: AnyRow = {};
-    headers.forEach((h, idx) => { obj[h] = toText(r[idx]); });
-    return obj;
-  });
+  const mapped = dataRows.slice(0, 500).map((r) => { const obj: AnyRow = {}; headers.forEach((h, idx) => { obj[h] = toText(r[idx]); }); return obj; });
   return { name, headers: headers.filter((h) => !/^Coluna \d+$/.test(h) || mapped.some((r) => toText(r[h]))), rows: mapped };
 }
+
 
 async function fetchWorkbook(): Promise<{ rowsBySheet: Record<string, string[][]>; source: "xlsx" | "csv"; warnings: string[] }> {
   const warnings: string[] = [];
@@ -319,7 +293,7 @@ async function fetchWorkbook(): Promise<{ rowsBySheet: Record<string, string[][]
   } catch (err: any) {
     warnings.push(`Leitura XLSX completa indisponível (${err?.message || "erro"}). Usando fallback CSV da aba IMPORTAÇÕES.`);
     const rowsBySheet: Record<string, string[][]> = {};
-    const byNameUrl = `https://docs.google.com/spreadsheets/d/1_3-HqgglVEQw37jICmjvFT_XX6z9bccyjOgoML2SSg4/gviz/tq?tqx=out:csv&sheet=`;
+    const byNameUrl = `https://docs.google.com/spreadsheets/d/1_3-HqgglVEQw37jICmjvFT_XX6z9bccyjOgoML2SSg4/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent("IMPORTAÇÕES")}`;
     const res = await fetch(byNameUrl);
     if (!res.ok) throw new Error(`Falha ao ler planilha (${res.status})`);
     const text = await res.text();
@@ -338,7 +312,74 @@ async function fetchWorkbook(): Promise<{ rowsBySheet: Record<string, string[][]
   }
 }
 
-function buildData(rowsBySheet: Record<string, string[][]>, source: "xlsx" | "csv", warnings: string[]): ComprasChinaData {
+async function loadCatalog(): Promise<CatalogProduct[]> {
+  try {
+    const all: CatalogProduct[] = [];
+    let from = 0;
+    while (from < 5000) {
+      const { data, error } = await supabase
+        .from("google_feed_products")
+        .select("product_id,title,image_link,price,sale_price,availability,brand,link")
+        .range(from, from + 999);
+      if (error) break;
+      const rows = (data || []) as any[];
+      for (const r of rows) {
+        all.push({
+          sku: toText(r.product_id),
+          title: toText(r.title),
+          image: toText(r.image_link),
+          price: parseNumber(r.sale_price) ?? parseNumber(r.price),
+          brand: toText(r.brand),
+          availability: toText(r.availability),
+          link: toText(r.link),
+        });
+      }
+      if (rows.length < 1000) break;
+      from += 1000;
+    }
+    return all;
+  } catch {
+    return [];
+  }
+}
+
+async function loadSalesAgg(): Promise<Record<string, SalesAgg>> {
+  const map: Record<string, SalesAgg> = {};
+  try {
+    const since = new Date();
+    since.setDate(since.getDate() - 365);
+    const sinceStr = since.toISOString().slice(0, 10);
+    const cutoff90 = Date.now() - 90 * 24 * 60 * 60 * 1000;
+    let from = 0;
+    while (from < 20000) {
+      const { data, error } = await supabase
+        .from("sales_orders")
+        .select("sku,quantidade,valor_total,data_pedido,status")
+        .gte("data_pedido", sinceStr)
+        .range(from, from + 999);
+      if (error) break;
+      const rows = (data || []) as any[];
+      for (const r of rows) {
+        const sku = normSku(r.sku);
+        if (!sku) continue;
+        const qty = Number(r.quantidade) || 0;
+        const val = Number(r.valor_total) || 0;
+        const dt = toText(r.data_pedido);
+        const ts = dt ? new Date(dt).getTime() : 0;
+        if (!map[sku]) map[sku] = { sku, qty90: 0, qty365: 0, valor90: 0, valor365: 0, pedidos: 0, ultimaVenda: "" };
+        const e = map[sku];
+        e.qty365 += qty; e.valor365 += val; e.pedidos += 1;
+        if (ts >= cutoff90) { e.qty90 += qty; e.valor90 += val; }
+        if (dt && dt > e.ultimaVenda) e.ultimaVenda = dt;
+      }
+      if (rows.length < 1000) break;
+      from += 1000;
+    }
+  } catch { /* sem vendas = segue sem cruzamento */ }
+  return map;
+}
+
+function buildData(rowsBySheet: Record<string, string[][]>, source: "xlsx" | "csv", warnings: string[], catalog: CatalogProduct[], salesBySku: Record<string, SalesAgg>): ComprasChinaData {
   const names = Object.keys(rowsBySheet);
   const cronograma = parseImportacoes(rowsBySheet["IMPORTAÇÕES"] || []);
   const suppliers: SupplierSheet[] = [];
@@ -353,12 +394,12 @@ function buildData(rowsBySheet: Record<string, string[][]>, source: "xlsx" | "cs
     if (parsed.quotes.length > 0 || parsed.itemCount > 0 || rows.some(r => r.some(c => toText(c)))) suppliers.push(parsed);
   }
   suppliers.sort((a, b) => b.totalUsd - a.totalUsd);
-  return { fetchedAt: new Date().toISOString(), source, cronograma, suppliers, aux, ignored, warnings };
+  return { fetchedAt: new Date().toISOString(), source, cronograma, suppliers, aux, ignored, warnings, catalog, salesBySku };
 }
 
 async function loadComprasChina(): Promise<ComprasChinaData> {
-  const { rowsBySheet, source, warnings } = await fetchWorkbook();
-  return buildData(rowsBySheet, source, warnings);
+  const [wb, catalog, salesBySku] = await Promise.all([fetchWorkbook(), loadCatalog(), loadSalesAgg()]);
+  return buildData(wb.rowsBySheet, wb.source, wb.warnings, catalog, salesBySku);
 }
 
 const statusColor = (s: string) => {
@@ -372,19 +413,48 @@ const statusColor = (s: string) => {
   return "bg-slate-100 text-slate-800 border-slate-200";
 };
 
+function getItemSku(it: AnyRow): string {
+  return toText(it["SKU"] || it["CODIGO FABRICANTE"] || it["CÓDIGO FABRICANTE"] || it["REF"] || it["Barcode"] || it["BARCODE"] || "");
+}
+function getItemName(it: AnyRow): string {
+  return toText(it["PRODUTO"] || it["Produto"] || it["ITEM"] || it["Descrição"] || it["DESCRIÇÃO"] || it["Descricao"] || "");
+}
+function getItemQty(it: AnyRow): number | null { return parseNumber(it["QTY"] || it["Qtd"] || it["QUANTIDADE"]); }
+function getItemUnit(it: AnyRow): number | null { return parseNumber(it["VALOR DE COMPRA"] || it["VALOR UNITARIO"] || it["Valor Unitário"] || it["PREÇO UNITÁRIO"]); }
+function getItemTotal(it: AnyRow): number | null { return parseNumber(it["TOTAL QTYxVALOR"] || it["TOTAL"] || it["VALOR TOTAL"]); }
+function getItemPhoto(it: AnyRow): string {
+  // some sheets may have photo/link columns
+  const v = toText(it["FOTO"] || it["Foto"] || it["IMAGEM"] || it["Imagem"] || it["LINK"] || it["Link"]);
+  if (/^https?:\/\//i.test(v)) return v;
+  return "";
+}
+
+
 export default function ComprasChinaPage() {
   const [search, setSearch] = useState("");
   const [supplierFilter, setSupplierFilter] = useState("all");
   const [empresaFilter, setEmpresaFilter] = useState("all");
   const [selectedSupplier, setSelectedSupplier] = useState<string>("");
+  const [productSearch, setProductSearch] = useState("");
+  const [onlyAlerts, setOnlyAlerts] = useState(false);
 
   const { data, loading, refreshing, refresh, error } = useCachedData<ComprasChinaData>(
-    "compras_china_v1",
+    "compras_china_v2",
     loadComprasChina,
     { maxAgeMs: 30 * 60 * 1000 },
   );
 
   const cronograma = data?.cronograma || [];
+
+  const catalogBySku = useMemo(() => {
+    const m = new Map<string, CatalogProduct>();
+    for (const p of data?.catalog || []) {
+      const k = normSku(p.sku);
+      if (k) m.set(k, p);
+    }
+    return m;
+  }, [data?.catalog]);
+
   const filtered = useMemo(() => {
     const q = norm(search);
     return cronograma.filter((r) => {
@@ -398,25 +468,142 @@ export default function ComprasChinaPage() {
   const totals = useMemo(() => {
     const base = filtered;
     const sum = (fn: (r: CronogramaItem) => number | null) => base.reduce((s, r) => s + (fn(r) || 0), 0);
-    return { count: base.length, valor: sum((r) => r.valorTotalUsd), pago30: sum((r) => r.pag30Valor), pago70: sum((r) => r.pag70Valor), frete: sum((r) => r.freteUsd), saldoHf: sum((r) => r.saldoHf), saldoHorus: sum((r) => r.saldoHorus) };
+    const pend70 = base.filter((r) => (r.pag70Valor || 0) > 0 && /a pagar|pend|aguard|nao|não/i.test(r.pag70Status || "")).reduce((s, r) => s + (r.pag70Valor || 0), 0);
+    return { count: base.length, valor: sum((r) => r.valorTotalUsd), pago30: sum((r) => r.pag30Valor), pago70: sum((r) => r.pag70Valor), frete: sum((r) => r.freteUsd), saldoHf: sum((r) => r.saldoHf), saldoHorus: sum((r) => r.saldoHorus), pend70 };
   }, [filtered]);
 
   const fornecedores = useMemo(() => Array.from(new Set(cronograma.map((r) => r.fornecedor).filter(Boolean))).sort((a, b) => a.localeCompare(b)), [cronograma]);
+
+  // Flatten supplier items with enrichment
+  const allItems = useMemo(() => {
+    const out: Array<{
+      fornecedor: string; quote: string; invoice: string; trade: string; embarque: string; previsao: string;
+      sku: string; skuNorm: string; nome: string; qty: number | null; unit: number | null; total: number | null;
+      photo: string; catalog?: CatalogProduct; sales?: SalesAgg;
+    }> = [];
+    for (const s of data?.suppliers || []) {
+      for (const q of s.quotes) {
+        for (const it of q.items) {
+          const sku = getItemSku(it);
+          const skuNorm = normSku(sku);
+          const nome = getItemName(it);
+          const cat = skuNorm ? catalogBySku.get(skuNorm) : undefined;
+          const sales = skuNorm ? data?.salesBySku?.[skuNorm] : undefined;
+          out.push({
+            fornecedor: s.name, quote: q.quote, invoice: q.invoice, trade: q.trade,
+            embarque: q.embarqueChina, previsao: q.previsaoNavio,
+            sku, skuNorm, nome, qty: getItemQty(it), unit: getItemUnit(it), total: getItemTotal(it),
+            photo: getItemPhoto(it) || cat?.image || "",
+            catalog: cat, sales,
+          });
+        }
+      }
+    }
+    return out;
+  }, [data?.suppliers, catalogBySku, data?.salesBySku]);
+
+  // Similar products across suppliers (by SKU or normalized name)
+  const similarGroups = useMemo(() => {
+    const byKey = new Map<string, typeof allItems>();
+    for (const it of allItems) {
+      const key = it.skuNorm || (norm(it.nome).slice(0, 40) || "");
+      if (!key || key.length < 3) continue;
+      if (!byKey.has(key)) byKey.set(key, []);
+      byKey.get(key)!.push(it);
+    }
+    const groups = Array.from(byKey.entries())
+      .map(([key, items]) => {
+        const suppliers = Array.from(new Set(items.map(i => i.fornecedor)));
+        const prices = items.map(i => i.unit).filter((v): v is number => v !== null && v > 0);
+        const min = prices.length ? Math.min(...prices) : null;
+        const max = prices.length ? Math.max(...prices) : null;
+        const avg = prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : null;
+        const variationPct = min && max && min > 0 ? ((max - min) / min) * 100 : 0;
+        const totalQty = items.reduce((s, i) => s + (i.qty || 0), 0);
+        const sample = items[0];
+        return { key, items, suppliers, min, max, avg, variationPct, totalQty, sample };
+      })
+      .filter(g => g.items.length > 1 || g.suppliers.length > 1 || g.variationPct > 10)
+      .sort((a, b) => (b.variationPct - a.variationPct) || (b.suppliers.length - a.suppliers.length) || (b.totalQty - a.totalQty));
+    return groups.slice(0, 80);
+  }, [allItems]);
+
+  // Alerts / issues
+  const issues = useMemo(() => {
+    const list: Array<{ tipo: string; severidade: "alta" | "media" | "baixa"; fornecedor: string; detalhe: string; ref: string }> = [];
+    const today = Date.now();
+    for (const r of cronograma) {
+      const ref = `#${r.numero} ${r.fornecedor}`;
+      if ((r.valorTotalUsd || 0) > 0 && (r.pag70Valor || 0) === 0 && (r.pag30Valor || 0) > 0) list.push({ tipo: "Pagamento 70% ausente", severidade: "media", fornecedor: r.fornecedor, detalhe: "Tem 30% mas não há registro de 70%.", ref });
+      if (/a pagar|pend|aguard/i.test(r.pag70Status || "") && (r.pag70Valor || 0) > 0) list.push({ tipo: "70% pendente", severidade: "alta", fornecedor: r.fornecedor, detalhe: `Saldo 70% pendente: ${money(r.pag70Valor)}.`, ref });
+      if (!r.invoice) list.push({ tipo: "Sem invoice", severidade: "media", fornecedor: r.fornecedor, detalhe: "Pedido sem número de invoice.", ref });
+      if (!r.embarqueChina && !r.previsaoNavio && (r.valorTotalUsd || 0) > 0) list.push({ tipo: "Sem datas logísticas", severidade: "media", fornecedor: r.fornecedor, detalhe: "Sem embarque/previsão de navio.", ref });
+      const prevTs = dateToTs(r.previsaoNavio);
+      if (prevTs && prevTs < today - 7 * 86400000 && !r.chegadaGalpao) list.push({ tipo: "Atraso provável", severidade: "alta", fornecedor: r.fornecedor, detalhe: `Previsão ${r.previsaoNavio} passou e sem chegada no galpão.`, ref });
+      if (!r.trade && (r.valorTotalUsd || 0) > 1000) list.push({ tipo: "Sem trade/termo", severidade: "baixa", fornecedor: r.fornecedor, detalhe: "Pedido de valor relevante sem trade definido.", ref });
+      if ((r.valorTotalUsd || 0) <= 0) list.push({ tipo: "Valor zerado", severidade: "baixa", fornecedor: r.fornecedor, detalhe: "Registro sem valor total USD.", ref });
+    }
+    // duplicates by invoice
+    const byInv = new Map<string, CronogramaItem[]>();
+    for (const r of cronograma) { const k = norm(r.invoice); if (!k || k.length < 4) continue; if (!byInv.has(k)) byInv.set(k, []); byInv.get(k)!.push(r); }
+    for (const [inv, rows] of byInv) { if (rows.length > 1) list.push({ tipo: "Invoice duplicada", severidade: "media", fornecedor: rows[0].fornecedor, detalhe: `Invoice "${rows[0].invoice}" aparece em ${rows.length} registros.`, ref: inv }); }
+    // items without SKU
+    let noSku = 0; for (const it of allItems) if (!it.skuNorm && it.nome) noSku++;
+    if (noSku > 0) list.push({ tipo: "Itens sem SKU/código", severidade: "media", fornecedor: "Geral", detalhe: `${noSku} itens de fornecedor sem SKU/código vinculado.`, ref: "catalogo" });
+    return list;
+  }, [cronograma, allItems]);
+
+  // CEO metrics
+  const ceo = useMemo(() => {
+    const total = cronograma.reduce((s, r) => s + (r.valorTotalUsd || 0), 0);
+    const saldoHf = cronograma.reduce((s, r) => s + (r.saldoHf || 0), 0);
+    const saldoHorus = cronograma.reduce((s, r) => s + (r.saldoHorus || 0), 0);
+    const pend70 = cronograma.filter(r => /a pagar|pend|aguard/i.test(r.pag70Status || "")).reduce((s, r) => s + (r.pag70Valor || 0), 0);
+    const emTransito = cronograma.filter(r => /transito|embar|navio/i.test(norm(`${r.status} ${r.estadoPedido}`))).length;
+    const emProducao = cronograma.filter(r => /produc|fabric/i.test(norm(`${r.status} ${r.estadoPedido}`))).length;
+    const concluidos = cronograma.filter(r => /entreg|conclu|chegou|galpao ok/i.test(norm(`${r.status} ${r.estadoPedido}`))).length;
+    const alertasAltos = issues.filter(i => i.severidade === "alta").length;
+    // monthly
+    const byMonth = new Map<string, number>();
+    for (const r of cronograma) {
+      const mk = monthKeyFromDate(r.embarqueChina) || monthKeyFromDate(r.previsaoNavio) || monthKeyFromDate(r.pag30Status);
+      if (!mk) continue;
+      byMonth.set(mk, (byMonth.get(mk) || 0) + (r.valorTotalUsd || 0));
+    }
+    const monthly = Array.from(byMonth.entries()).sort((a,b)=>a[0].localeCompare(b[0])).slice(-12);
+    // top suppliers
+    const bySup = new Map<string, { valor: number; pedidos: number }>();
+    for (const r of cronograma) { const k = r.fornecedor || "(sem)"; const e = bySup.get(k) || { valor: 0, pedidos: 0 }; e.valor += r.valorTotalUsd || 0; e.pedidos++; bySup.set(k, e); }
+    const topSuppliers = Array.from(bySup.entries()).map(([name,v]) => ({ name, ...v })).sort((a,b)=>b.valor-a.valor).slice(0,10);
+    return { total, saldoHf, saldoHorus, pend70, emTransito, emProducao, concluidos, alertasAltos, monthly, topSuppliers };
+  }, [cronograma, issues]);
+
+  const productResults = useMemo(() => {
+    const q = norm(productSearch);
+    if (!q) return allItems.slice(0, 60);
+    return allItems.filter(it => [it.sku, it.nome, it.fornecedor, it.invoice, it.catalog?.title, it.catalog?.brand].some(v => norm(v).includes(q))).slice(0, 120);
+  }, [allItems, productSearch]);
+
   const activeSupplier = useMemo(() => {
     const list = data?.suppliers || [];
     if (!list.length) return null;
     return list.find((s) => s.name === selectedSupplier) || list[0];
   }, [data?.suppliers, selectedSupplier]);
+
   const onRefresh = useCallback(() => { void refresh(); }, [refresh]);
+  const maxMonthly = Math.max(1, ...ceo.monthly.map(([,v]) => v));
 
   return (
     <AnimatedPage>
       <div className="space-y-6">
-        <DashboardHeader title="Compras China" subtitle="Leitura da planilha Google (somente leitura) com normalização e unificação no sistema" />
+        <DashboardHeader title="Compras China" subtitle="Inteligência de compras: planilha (somente leitura) + catálogo + vendas do sistema, tudo cruzado em uma visão executiva" />
+
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <Badge variant="outline" className="font-mono">Fonte: Google Sheets</Badge>
+            <Badge variant="outline" className="font-mono">Fonte: Google Sheets (somente leitura)</Badge>
             {data?.source && <Badge variant="secondary" className="font-mono">modo {data.source.toUpperCase()}</Badge>}
+            {data?.catalog?.length ? <Badge variant="secondary" className="font-mono">{data.catalog.length} produtos catálogo</Badge> : null}
+            {data?.salesBySku ? <Badge variant="secondary" className="font-mono">{Object.keys(data.salesBySku).length} SKUs com vendas</Badge> : null}
             {data?.fetchedAt && <span>Atualizado: {new Date(data.fetchedAt).toLocaleString("pt-BR")}</span>}
             <a href={SHEET_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">Abrir planilha <ExternalLink className="w-3 h-3" /></a>
           </div>
@@ -433,28 +620,205 @@ export default function ComprasChinaPage() {
           </div>
         )}
         {data?.warnings?.length ? (
-          <div className="rounded-lg border border-amber-300/40 bg-amber-50/60 p-3 text-xs text-amber-900 space-y-1">{data.warnings.map((w, i) => <p key={i}>â€¢ {w}</p>)}</div>
+          <div className="rounded-lg border border-amber-300/40 bg-amber-50/60 p-3 text-xs text-amber-900 space-y-1">{data.warnings.map((w, i) => <p key={i}>• {w}</p>)}</div>
         ) : null}
 
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
-          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Pedidos</p><p className="text-2xl font-bold mt-1">{totals.count}</p></AnimatedCard>
-          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Valor total</p><p className="text-xl font-bold mt-1">{money(totals.valor)}</p></AnimatedCard>
-          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Pago 30%</p><p className="text-xl font-bold mt-1">{money(totals.pago30)}</p></AnimatedCard>
-          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Pago 70%</p><p className="text-xl font-bold mt-1">{money(totals.pago70)}</p></AnimatedCard>
+          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Pedidos importação</p><p className="text-2xl font-bold mt-1">{totals.count}</p><p className="text-[10px] text-muted-foreground mt-1">{ceo.emTransito} em trânsito · {ceo.emProducao} produção</p></AnimatedCard>
+          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Valor total (USD)</p><p className="text-xl font-bold mt-1">{money(totals.valor)}</p><p className="text-[10px] text-muted-foreground mt-1">Frete {money(totals.frete)}</p></AnimatedCard>
+          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Pago 30% / 70%</p><p className="text-base font-bold mt-1">{money(totals.pago30)}</p><p className="text-[11px] text-muted-foreground">{money(totals.pago70)}</p></AnimatedCard>
+          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">70% pendente</p><p className="text-xl font-bold mt-1 text-amber-600">{money(ceo.pend70)}</p><p className="text-[10px] text-muted-foreground mt-1">atenção ao caixa</p></AnimatedCard>
           <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Saldo HF</p><p className="text-xl font-bold mt-1">{money(totals.saldoHf)}</p></AnimatedCard>
-          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Saldo Hórus</p><p className="text-xl font-bold mt-1">{money(totals.saldoHorus)}</p></AnimatedCard>
+          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Saldo Hórus</p><p className="text-xl font-bold mt-1">{money(totals.saldoHorus)}</p><p className="text-[10px] text-red-500 mt-1">{ceo.alertasAltos} alertas altos</p></AnimatedCard>
         </div>
 
-        <Tabs defaultValue="cronograma" className="space-y-4">
+
+        <Tabs defaultValue="ceo" className="space-y-4">
           <TabsList className="flex flex-wrap h-auto gap-1">
-            <TabsTrigger value="cronograma" className="gap-2"><Ship className="w-4 h-4" />Cronograma (Importações)</TabsTrigger>
+            <TabsTrigger value="ceo" className="gap-2"><BarChart3 className="w-4 h-4" />Visão CEO</TabsTrigger>
+            <TabsTrigger value="produtos" className="gap-2"><Boxes className="w-4 h-4" />Produtos & cruzamento</TabsTrigger>
+            <TabsTrigger value="cronograma" className="gap-2"><Ship className="w-4 h-4" />Cronograma</TabsTrigger>
+            <TabsTrigger value="erros" className="gap-2"><AlertTriangle className="w-4 h-4" />Alertas & erros ({issues.length})</TabsTrigger>
             <TabsTrigger value="fornecedores" className="gap-2"><Package className="w-4 h-4" />Por fornecedor ({data?.suppliers?.length || 0})</TabsTrigger>
-            <TabsTrigger value="aux" className="gap-2"><Wallet className="w-4 h-4" />DI / Fretes / Auxiliares</TabsTrigger>
+            <TabsTrigger value="aux" className="gap-2"><Wallet className="w-4 h-4" />DI / Fretes / Aux</TabsTrigger>
           </TabsList>
+
+          <TabsContent value="ceo" className="space-y-4">
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+              <Card className="xl:col-span-2">
+                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><CalendarDays className="w-4 h-4" />Evolução de compras (USD por mês)</CardTitle></CardHeader>
+                <CardContent>
+                  {ceo.monthly.length === 0 ? <p className="text-sm text-muted-foreground">Sem datas suficientes para montar evolução mensal.</p> : (
+                    <div className="space-y-2">
+                      {ceo.monthly.map(([m, v]) => (
+                        <div key={m} className="flex items-center gap-3">
+                          <div className="w-20 text-xs font-mono text-muted-foreground">{m}</div>
+                          <div className="flex-1 h-7 bg-muted/40 rounded overflow-hidden">
+                            <div className="h-full bg-primary/70 rounded flex items-center justify-end pr-2 text-[10px] text-primary-foreground font-mono" style={{ width: `${Math.max(4, (v / maxMonthly) * 100)}%` }}>
+                              {v > maxMonthly * 0.18 ? money(v) : ""}
+                            </div>
+                          </div>
+                          <div className="w-28 text-right text-xs font-mono">{money(v)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Factory className="w-4 h-4" />Top fornecedores (USD)</CardTitle></CardHeader>
+                <CardContent className="space-y-2">
+                  {ceo.topSuppliers.map((s, i) => (
+                    <div key={s.name} className="flex items-center gap-2 text-xs">
+                      <span className="w-5 text-muted-foreground font-mono">{i + 1}</span>
+                      <div className="flex-1 min-w-0">
+                        <div className="truncate font-medium">{s.name}</div>
+                        <div className="text-muted-foreground">{s.pedidos} pedidos</div>
+                      </div>
+                      <div className="font-mono text-right">{money(s.valor)}</div>
+                    </div>
+                  ))}
+                  {ceo.topSuppliers.length === 0 && <p className="text-sm text-muted-foreground">Sem dados.</p>}
+                </CardContent>
+              </Card>
+            </div>
+
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingUp className="w-4 h-4" />Produtos similares / comparação entre fornecedores</CardTitle></CardHeader>
+                <CardContent>
+                  <p className="text-[11px] text-muted-foreground mb-3">Mesmo SKU/código (ou nome parecido) comprado em fornecedores diferentes. Mostra variação de preço para negociação.</p>
+                  <div className="overflow-auto border rounded-md max-h-[420px]">
+                    <table className="w-full text-[11px] min-w-[760px]">
+                      <thead className="bg-muted/40 sticky top-0"><tr>
+                        {["Produto / SKU","Fornecedores","Qtd total","Menor preço","Maior preço","Variação","Vendas 90d (sistema)"].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
+                      </tr></thead>
+                      <tbody>
+                        {similarGroups.length === 0 ? <tr><td colSpan={7} className="px-2 py-6 text-center text-muted-foreground">Nenhuma similaridade relevante encontrada.</td></tr> :
+                          similarGroups.slice(0, 30).map((g) => {
+                            const cat = g.sample.catalog;
+                            const sales = g.sample.sales;
+                            return (
+                              <tr key={g.key} className="border-t align-top">
+                                <td className="px-2 py-2 min-w-[240px]">
+                                  <div className="flex items-center gap-2">
+                                    {(cat?.image || g.sample.photo) ? <img src={cat?.image || g.sample.photo} alt="" className="w-9 h-9 rounded object-cover border bg-white" onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} /> : <div className="w-9 h-9 rounded border bg-muted/40 flex items-center justify-center"><ImageOff className="w-3 h-3 text-muted-foreground" /></div>}
+                                    <div>
+                                      <div className="font-medium line-clamp-2">{cat?.title || g.sample.nome || "—"}</div>
+                                      <div className="text-muted-foreground font-mono">{g.sample.sku || g.key}</div>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="px-2 py-2">{g.suppliers.slice(0,3).join(", ")}{g.suppliers.length>3?` +${g.suppliers.length-3}`:""}</td>
+                                <td className="px-2 py-2 font-mono">{num(g.totalQty)}</td>
+                                <td className="px-2 py-2 font-mono">{money(g.min)}</td>
+                                <td className="px-2 py-2 font-mono">{money(g.max)}</td>
+                                <td className="px-2 py-2">{g.variationPct > 0 ? <Badge variant={g.variationPct > 20 ? "destructive" : "outline"}>{g.variationPct.toFixed(1)}%</Badge> : "—"}</td>
+                                <td className="px-2 py-2 font-mono">{sales ? `${num(sales.qty90)} un / ${money(sales.valor90, "BRL")}` : "—"}</td>
+                              </tr>
+                            );
+                          })}
+                      </tbody>
+                    </table>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-amber-500" />Alertas prioritários (o que precisa de ação)</CardTitle></CardHeader>
+                <CardContent>
+                  <div className="space-y-2 max-h-[420px] overflow-auto">
+                    {issues.filter(i=>i.severidade!=="baixa").slice(0,20).map((i, idx) => (
+                      <div key={idx} className={`p-2 rounded border text-xs ${i.severidade==="alta"?"bg-red-50/60 border-red-200":"bg-amber-50/60 border-amber-200"}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium">{i.tipo}</span>
+                          <Badge variant={i.severidade==="alta"?"destructive":"outline"}>{i.severidade}</Badge>
+                        </div>
+                        <div className="text-muted-foreground mt-0.5">{i.detalhe}</div>
+                        <div className="font-mono text-[10px] mt-1">{i.ref} · {i.fornecedor}</div>
+                      </div>
+                    ))}
+                    {issues.filter(i=>i.severidade!=="baixa").length === 0 && <p className="text-sm text-muted-foreground">Nenhum alerta crítico encontrado.</p>}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
+
+
+          <TabsContent value="produtos" className="space-y-4">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2"><Boxes className="w-4 h-4" />Inteligência de produtos (compras x catálogo x vendas)</CardTitle>
+                <p className="text-xs text-muted-foreground">Cruza itens das abas de fornecedores com o catálogo (imagem/preço/SKU) e com as vendas do sistema (giro 90/365 dias). Use para decidir recompra, negociar preço e achar inconsistências.</p>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                  <div className="relative md:col-span-2">
+                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                    <Input value={productSearch} onChange={(e) => setProductSearch(e.target.value)} placeholder="Buscar SKU, produto, fornecedor, invoice, marca..." className="pl-9" />
+                  </div>
+                  <div className="text-xs text-muted-foreground flex items-center">Resultados: {productResults.length} (de {allItems.length} itens)</div>
+                  <div className="text-xs text-muted-foreground flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />{allItems.filter(i=>i.catalog).length} com match no catálogo</div>
+                </div>
+                <div className="overflow-auto border rounded-lg max-h-[620px]">
+                  <table className="w-full text-[11px] min-w-[1300px]">
+                    <thead className="bg-muted/40 sticky top-0 z-10">
+                      <tr className="text-left">
+                        {["Produto","SKU compra","Fornecedor / Quote","Qtd compra","Valor unit.","Total USD","Data embarque","Preço venda (catálogo)","Vendas 90d","Vendas 365d","Última venda","Sinal"].map(h => <th key={h} className="px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {loading && !data ? (
+                        <tr><td colSpan={12} className="px-3 py-10 text-center text-muted-foreground">Carregando e cruzando dados...</td></tr>
+                      ) : productResults.length === 0 ? (
+                        <tr><td colSpan={12} className="px-3 py-10 text-center text-muted-foreground">Nenhum item encontrado.</td></tr>
+                      ) : productResults.map((it, idx) => {
+                        const cat = it.catalog;
+                        const s = it.sales;
+                        const margem = (cat?.price && it.unit) ? ((cat.price - it.unit) / it.unit) * 100 : null;
+                        const giroAlto = (s?.qty90 || 0) >= 10;
+                        const semVenda = !s || (s.qty365 === 0);
+                        const sinal = !cat ? "Sem vínculo catálogo" : semVenda ? "Sem giro 365d" : giroAlto ? "Giro alto" : "OK";
+                        const sinalClass = !cat ? "bg-slate-100 text-slate-700" : semVenda ? "bg-amber-100 text-amber-800" : giroAlto ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800";
+                        return (
+                          <tr key={`${it.fornecedor}-${it.skuNorm}-${idx}`} className="border-t align-top hover:bg-muted/20">
+                            <td className="px-2 py-2 min-w-[260px]">
+                              <div className="flex items-center gap-2">
+                                {(cat?.image || it.photo) ? <img src={cat?.image || it.photo} alt="" className="w-10 h-10 rounded object-cover border bg-white" loading="lazy" onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} /> : <div className="w-10 h-10 rounded border bg-muted/40 flex items-center justify-center"><ImageOff className="w-4 h-4 text-muted-foreground" /></div>}
+                                <div className="min-w-0">
+                                  <div className="font-medium line-clamp-2">{cat?.title || it.nome || "—"}</div>
+                                  <div className="text-muted-foreground truncate">{cat?.brand || ""}{cat?.availability ? ` · ${cat.availability}` : ""}</div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="px-2 py-2 font-mono whitespace-nowrap">{it.sku || <span className="text-amber-600">sem SKU</span>}</td>
+                            <td className="px-2 py-2 min-w-[180px]"><div className="font-medium">{it.fornecedor}</div><div className="text-muted-foreground">Q:{it.quote || "—"} · Inv:{it.invoice || "—"}</div></td>
+                            <td className="px-2 py-2 font-mono">{num(it.qty)}</td>
+                            <td className="px-2 py-2 font-mono">{money(it.unit)}</td>
+                            <td className="px-2 py-2 font-mono">{money(it.total)}</td>
+                            <td className="px-2 py-2 whitespace-nowrap">{it.embarque || it.previsao || "—"}</td>
+                            <td className="px-2 py-2 font-mono">{cat?.price ? money(cat.price, "BRL") : "—"}{margem !== null ? <div className={`text-[10px] ${margem>=0?"text-emerald-600":"text-red-600"}`}>margem ref. {margem.toFixed(0)}%</div> : null}</td>
+                            <td className="px-2 py-2 font-mono">{s ? `${num(s.qty90)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor90, "BRL")}</div> : null}</td>
+                            <td className="px-2 py-2 font-mono">{s ? `${num(s.qty365)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor365, "BRL")}</div> : null}</td>
+                            <td className="px-2 py-2 whitespace-nowrap">{s?.ultimaVenda ? s.ultimaVenda.slice(0,10) : "—"}</td>
+                            <td className="px-2 py-2"><span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-mono ${sinalClass}`}>{sinal}</span></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-[11px] text-muted-foreground">Dica: itens com "Giro alto" e pouco estoque comprado merecem atenção de recompra; itens "Sem giro 365d" indicam risco de estoque parado.</p>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
 
           <TabsContent value="cronograma" className="space-y-4">
             <Card>
-              <CardHeader className="pb-3"><CardTitle className="text-base">Cronograma unificado</CardTitle></CardHeader>
+              <CardHeader className="pb-3"><CardTitle className="text-base">Cronograma unificado (IMPORTAÇÕES)</CardTitle></CardHeader>
               <CardContent className="space-y-3">
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                   <div className="relative md:col-span-2">
@@ -473,20 +837,22 @@ export default function ComprasChinaPage() {
                   </select>
                 </div>
                 <div className="overflow-auto border rounded-lg">
-                  <table className="w-full text-xs min-w-[1400px]">
-                    <thead className="bg-muted/40 sticky top-0">
-                      <tr className="text-left">
-                        {["#","Fornecedor","Status","Valor USD","30% (data/valor)","70% (data/valor)","Frete USD","Impostos","Saldo HF","Saldo Hórus","Peso","CBM","QTY","Invoice","Trade","Embarque","Prev. Navio","Chegada Galpão","Empresa"].map((h) => (
-                          <th key={h} className="px-3 py-2 font-mono font-semibold text-muted-foreground whitespace-nowrap">{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
+                  <table className="w-full text-xs min-w-[1500px]">
+                    <thead className="bg-muted/40 sticky top-0"><tr className="text-left">
+                      {["#","Fornecedor","Status","Valor USD","30% (data/valor)","70% (data/valor)","Frete USD","Impostos","Saldo HF","Saldo Hórus","Peso","CBM","QTY","Invoice","Trade","Embarque","Prev. Navio","Chegada Galpão","Empresa","Alerta"].map((h) => (
+                        <th key={h} className="px-3 py-2 font-mono font-semibold text-muted-foreground whitespace-nowrap">{h}</th>
+                      ))}
+                    </tr></thead>
                     <tbody>
                       {loading && !data ? (
-                        <tr><td colSpan={19} className="px-3 py-10 text-center text-muted-foreground">Lendo planilha e normalizando dados...</td></tr>
+                        <tr><td colSpan={20} className="px-3 py-10 text-center text-muted-foreground">Lendo planilha e normalizando dados...</td></tr>
                       ) : filtered.length === 0 ? (
-                        <tr><td colSpan={19} className="px-3 py-10 text-center text-muted-foreground">Nenhum registro encontrado.</td></tr>
-                      ) : filtered.map((r, idx) => (
+                        <tr><td colSpan={20} className="px-3 py-10 text-center text-muted-foreground">Nenhum registro encontrado.</td></tr>
+                      ) : filtered.map((r, idx) => {
+                        const atrasado = dateToTs(r.previsaoNavio) > 0 && dateToTs(r.previsaoNavio) < Date.now() - 7*86400000 && !r.chegadaGalpao;
+                        const pend70 = /a pagar|pend|aguard/i.test(r.pag70Status || "") && (r.pag70Valor || 0) > 0;
+                        const alerta = atrasado ? "Atraso" : pend70 ? "70% pendente" : (!r.invoice ? "Sem invoice" : "");
+                        return (
                         <tr key={`${r.numero}-${r.fornecedor}-${idx}`} className="border-t hover:bg-muted/20 align-top">
                           <td className="px-3 py-2 font-mono">{r.numero}</td>
                           <td className="px-3 py-2 font-medium min-w-[180px]">{r.fornecedor}</td>
@@ -507,8 +873,9 @@ export default function ComprasChinaPage() {
                           <td className="px-3 py-2 whitespace-nowrap">{r.previsaoNavio || "—"}</td>
                           <td className="px-3 py-2 whitespace-nowrap">{r.chegadaGalpao || "—"}</td>
                           <td className="px-3 py-2"><Badge variant="outline">{r.empresa || "—"}</Badge></td>
+                          <td className="px-3 py-2">{alerta ? <Badge variant={atrasado ? "destructive" : "outline"}>{alerta}</Badge> : <span className="text-muted-foreground">—</span>}</td>
                         </tr>
-                      ))}
+                      );})}
                     </tbody>
                   </table>
                 </div>
@@ -516,6 +883,41 @@ export default function ComprasChinaPage() {
               </CardContent>
             </Card>
           </TabsContent>
+
+          <TabsContent value="erros" className="space-y-4">
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-amber-500" />Alertas e possíveis erros de informação</CardTitle>
+                <p className="text-xs text-muted-foreground">Validações automáticas para agir rápido: pagamentos pendentes, datas faltando, atraso, invoice duplicada, itens sem SKU, etc.</p>
+              </CardHeader>
+              <CardContent>
+                <div className="flex gap-2 mb-3 flex-wrap">
+                  <Badge variant="destructive">{issues.filter(i=>i.severidade==='alta').length} altos</Badge>
+                  <Badge variant="outline" className="border-amber-300 text-amber-700">{issues.filter(i=>i.severidade==='media').length} médios</Badge>
+                  <Badge variant="secondary">{issues.filter(i=>i.severidade==='baixa').length} baixos</Badge>
+                </div>
+                <div className="overflow-auto border rounded-md max-h-[560px]">
+                  <table className="w-full text-xs min-w-[900px]">
+                    <thead className="bg-muted/40 sticky top-0"><tr>
+                      {["Severidade","Tipo","Fornecedor","Detalhe","Referência"].map(h => <th key={h} className="px-3 py-2 text-left font-mono text-muted-foreground">{h}</th>)}
+                    </tr></thead>
+                    <tbody>
+                      {issues.length === 0 ? <tr><td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">Nenhum alerta encontrado.</td></tr> :
+                        issues.map((i, idx) => (
+                          <tr key={idx} className="border-t align-top">
+                            <td className="px-3 py-2"><Badge variant={i.severidade==='alta'?'destructive':i.severidade==='media'?'outline':'secondary'}>{i.severidade}</Badge></td>
+                            <td className="px-3 py-2 font-medium">{i.tipo}</td>
+                            <td className="px-3 py-2">{i.fornecedor}</td>
+                            <td className="px-3 py-2 text-muted-foreground">{i.detalhe}</td>
+                            <td className="px-3 py-2 font-mono">{i.ref}</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
 
           <TabsContent value="fornecedores" className="space-y-4">
             <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
@@ -557,25 +959,29 @@ export default function ComprasChinaPage() {
                         {q.pagamentos && <span>Pagamentos: {q.pagamentos}</span>}
                       </div>
                       <div className="overflow-auto border rounded-md">
-                        <table className="w-full text-[11px] min-w-[900px]">
-                          <thead className="bg-muted/40"><tr>{["Produto","Característica","QTY","Valor compra","Total","Código/SKU","NCM/Ref","Peso un.","CBM un.","Valor c/ imposto"].map(h => (<th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>))}</tr></thead>
+                        <table className="w-full text-[11px] min-w-[980px]">
+                          <thead className="bg-muted/40"><tr>{["Foto","Produto","Característica","QTY","Valor compra","Total","SKU/Código","Peso un.","CBM un.","Match catálogo / vendas"].map(h => (<th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>))}</tr></thead>
                           <tbody>
                             {q.items.length === 0 ? (
                               <tr><td colSpan={10} className="px-2 py-4 text-center text-muted-foreground">Sem itens reconhecidos neste bloco.</td></tr>
                             ) : q.items.map((it, ii) => {
                               const get = (...keys: string[]) => keys.map(k => it[k]).find(v => toText(v)) || "";
+                              const sku = getItemSku(it);
+                              const cat = catalogBySku.get(normSku(sku));
+                              const sales = data?.salesBySku?.[normSku(sku)];
+                              const img = getItemPhoto(it) || cat?.image || "";
                               return (
                                 <tr key={ii} className="border-t align-top">
-                                  <td className="px-2 py-1.5 min-w-[220px]">{get("PRODUTO","Produto","ITEM","Descrição")}</td>
-                                  <td className="px-2 py-1.5 min-w-[220px] text-muted-foreground whitespace-pre-wrap">{get("Caracteristica","CaracterÃ­stica","DESCRIÃ‡ÃƒO","Descricao")}</td>
+                                  <td className="px-2 py-1.5">{img ? <img src={img} alt="" className="w-9 h-9 rounded object-cover border bg-white" loading="lazy" onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} /> : <div className="w-9 h-9 rounded border bg-muted/40" />}</td>
+                                  <td className="px-2 py-1.5 min-w-[220px]"><div className="font-medium">{get("PRODUTO","Produto","ITEM","Descrição")}</div>{cat?.title && <div className="text-muted-foreground line-clamp-1">{cat.title}</div>}</td>
+                                  <td className="px-2 py-1.5 min-w-[200px] text-muted-foreground whitespace-pre-wrap">{get("Caracteristica","Característica","DESCRIÇÃO","Descricao")}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("QTY","Qtd","QUANTIDADE")}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("VALOR DE COMPRA","VALOR UNITARIO","Valor Unitário")}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("TOTAL QTYxVALOR","TOTAL","VALOR TOTAL")}</td>
-                                  <td className="px-2 py-1.5 font-mono">{get("SKU","CODIGO FABRICANTE","CÃ“DIGO FABRICANTE","REF")}</td>
-                                  <td className="px-2 py-1.5 font-mono">{get("NCM","BARCODE")}</td>
+                                  <td className="px-2 py-1.5 font-mono">{sku || "—"}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("PESO UNITARIO ","PESO UNITARIO","PESO UNITARIO COM EMBALAGEM EM KILO")}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("CBM UNITARIO","CBM UNITARIO ")}</td>
-                                  <td className="px-2 py-1.5 font-mono">{get("VALOR DA MERCADORIA COM IMPOSTO")}</td>
+                                  <td className="px-2 py-1.5">{cat ? <div className="text-emerald-700">Catálogo: {money(cat.price, "BRL")}</div> : <div className="text-muted-foreground">Sem match</div>}{sales ? <div className="text-muted-foreground">Vendas 90d: {num(sales.qty90)} un</div> : null}</td>
                                 </tr>
                               );
                             })}
@@ -609,7 +1015,7 @@ export default function ComprasChinaPage() {
                   </CardContent>
                 </Card>
               ))}
-              {!loading && (data?.aux?.length || 0) === 0 && <Card><CardContent className="py-8 text-sm text-muted-foreground">Abas auxiliares nÃ£o carregadas (fallback CSV lÃª apenas IMPORTAÇÕES).</CardContent></Card>}
+              {!loading && (data?.aux?.length || 0) === 0 && <Card><CardContent className="py-8 text-sm text-muted-foreground">Abas auxiliares não carregadas (fallback CSV lê apenas IMPORTAÇÕES).</CardContent></Card>}
               {(data?.ignored?.length || 0) > 0 && <p className="text-[11px] text-muted-foreground">Abas ignoradas (fora do escopo Compras China): {data?.ignored.join(", ")}</p>}
             </div>
           </TabsContent>
@@ -618,4 +1024,3 @@ export default function ComprasChinaPage() {
     </AnimatedPage>
   );
 }
-
