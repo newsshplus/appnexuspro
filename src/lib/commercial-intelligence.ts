@@ -174,7 +174,7 @@ export async function generateCommercialIntelligence(
   }
 
   // 2. Coletar dados de estoque do Magento
-  let inventoryData: Record<string, { qty: number | null; isInStock: boolean | null }> = {};
+  const inventoryData: Record<string, { qty: number | null; isInStock: boolean | null }> = {};
   from = 0;
   while (true) {
     const { data, error } = await supabase
@@ -197,7 +197,7 @@ export async function generateCommercialIntelligence(
   }
 
   // 3. Coletar catálogo de produtos
-  let catalogData: CatalogProduct[] = [];
+  const catalogData: CatalogProduct[] = [];
   from = 0;
   while (true) {
     const { data, error } = await supabase
@@ -496,7 +496,7 @@ export async function generateCommercialIntelligence(
   const skusWithCostData = new Set<string>();
   
   // Coletar custos da tabela fiscal quando disponível
-  let fiscalData: Record<string, { ncm: string; ipi: number | null; valor_vista: number | null }> = {};
+  const fiscalData: Record<string, { ncm: string; ipi: number | null; valor_vista: number | null }> = {};
   from = 0;
   while (true) {
     const { data, error } = await supabase

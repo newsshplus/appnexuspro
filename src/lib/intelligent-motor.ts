@@ -66,7 +66,7 @@ export function analyzeSheet(
   // Detectar o header escaneando as primeiras linhas
   let headerRowIndex = -1;
   let detectedHeaders: string[] = [];
-  let columnMap: Record<string, number> = {};
+  const columnMap: Record<string, number> = {};
 
   // Estratégia 1: Header na linha skipRows (se especificado e existir)
   if (skipRows >= 0 && skipRows < rawData.length) {
@@ -224,8 +224,8 @@ function detectIssues(
       for (const cell of row) {
         const s = String(cell).trim();
         if (!s) continue;
-        const brMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
-        const usMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+        const brMatch = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+        const usMatch = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
         if (brMatch) brDates++;
         if (usMatch) usDates++;
       }
@@ -310,7 +310,7 @@ export function detectDateFormat(dateStr: string): { format: "dd/MM/yyyy" | "MM/
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return { format: "yyyy-MM-dd", locale: "en-US" };
 
   // Brasileiro: DD/MM/AAAA ou DD/MM/YYYY
-  const brMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+  const brMatch = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
   if (brMatch) {
     const [, d, m, y] = brMatch;
     // Se mês > 12, então deve ser dia (DD/MM/YYYY)
@@ -324,7 +324,7 @@ export function detectDateFormat(dateStr: string): { format: "dd/MM/yyyy" | "MM/
   }
 
   // Americano: MM/DD/AAAA
-  const usMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+  const usMatch = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
   if (usMatch) {
     const [, m, d, y] = usMatch;
     if (Number(m) > 12) return { format: "dd/MM/yyyy", locale: "pt-BR" }; // Dia > 12, então é brasileiro
@@ -388,7 +388,7 @@ export function extractSku(cellValue: string): string | null {
   }
 
   // Se célula já parece um SKU (apenas letras/num sem espaços)
-  if (/^[A-Z0-9\s\-]{3,30}$/.test(s) && !s.includes(" ") && s.length >= 3) {
+  if (/^[A-Z0-9\s-]{3,30}$/.test(s) && !s.includes(" ") && s.length >= 3) {
     return s;
   }
 

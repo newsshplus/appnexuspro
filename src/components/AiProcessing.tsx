@@ -102,14 +102,14 @@ const AiProcessing = () => {
     setIdentifying(true);
     try {
       let data: any = null;
-      try {
+      {
         const r = await supabase.functions.invoke("identify-product", {
           body: { ean: ean.trim() || undefined, sku: sku.trim() || undefined, engine: selectedEngine },
         });
         if (r.error) throw new Error(await edgeErrorMessage(r.error));
         if (r.data?.error) throw new Error(r.data.error);
         data = r.data;
-      } catch (e) { throw e; }
+      }
       if (!data?.name) throw new Error("A IA não retornou o produto. Tente outro modelo.");
       setProductDetails(data);
       setDescription(`${data.name} - ${data.brand}\nCategoria: ${data.category}\nDescrição: ${data.description}\nMateriais: ${data.main_materials?.join(", ")}`);

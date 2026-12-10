@@ -101,7 +101,7 @@ export async function listAvailableModels(sb: any, force = false): Promise<{ mod
   const found = new Map<string, ModelEntry>();
   const add = (provider: string, model: string, live: boolean) => {
     if (!model || CORRUPTED.test(model)) return;
-    let m = model.replace(new RegExp(`^${provider}/`, "i"), "");
+    const m = model.replace(new RegExp(`^${provider}/`, "i"), "");
     if (provider === "groq" && GROQ_ALIASES[m]) return; // descontinuado: não oferece
     const id = `${provider}/${m}`;
     if (!found.has(id)) found.set(id, { id, provider, model: m, label: m, live });

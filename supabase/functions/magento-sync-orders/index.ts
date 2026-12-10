@@ -85,7 +85,7 @@ serve(withAuth("user", async (req) => {
     // Token de integração costuma não ter permissão para Pedidos/Carrinhos (ACL Magento_Sales). Nesse caso (401/403)
     // usa o usuário/senha de admin, igual ao magento-products, e segue com o token de admin nas demais chamadas.
     let adminFallbackTried = false;
-    const useAdminToken = async (): Promise<boolean> => {
+    const refreshAdminToken = async (): Promise<boolean> => {
       if (adminFallbackTried || !cfg.magento_username || !cfg.magento_password) return false;
       adminFallbackTried = true;
       const r = await fetch(`${cfg.magento_url}/V1/integration/admin/token`, {
@@ -104,7 +104,7 @@ serve(withAuth("user", async (req) => {
     const fetchOnce = (url: string, ms: number) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return fetch(url, { headers, signal: c.signal }).finally(() => clearTimeout(t)); };
     const fetchT = async (url: string, ms = 30000) => {
       let r = await fetchOnce(url, ms);
-      if ((r.status === 401 || r.status === 403) && (await useAdminToken())) r = await fetchOnce(url, ms);
+      if ((r.status === 401 || r.status === 403) && (await refreshAdminToken())) r = await fetchOnce(url, ms);
       return r;
     };
 

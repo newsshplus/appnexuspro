@@ -263,7 +263,7 @@ export async function crossMatchData(
       .select("key, value")
       .in("key", ["sheets_url", "sheets_gid"]);
     
-    let cronograma: CronogramaItem[] = [];
+    const cronograma: CronogramaItem[] = [];
     if (!wbError && wb) {
       // Processar planilha - simplificado para usar dados existentes
       // Em produção, usaria o fetchWorkbook + buildData já implementados

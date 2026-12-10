@@ -8,6 +8,9 @@ import { parseNumber } from "@/lib/intelligent-motor";
 import { formatBrl, formatNumber } from "@/lib/utils";
 import { useMemo, useState, useCallback } from "react";
 
+
+const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
+
 /** Tipos de intenção reconhecida */
 export type IntentType =
   | "sales_daily" // Quanto vendemos hoje?
@@ -112,7 +115,7 @@ const INTENT_MAPPING: Record<IntentType, {
       return supabase
         .from("sales_orders")
         .select("sku,quantidade,valor_total,data_pedido")
-        .gte("data_pedido", new Date().subDays(30).toISOString())
+        .gte("data_pedido", daysAgo(30).toISOString())
         .order("quantidade", { ascending: false })
         .limit(20);
     },
@@ -142,7 +145,7 @@ const INTENT_MAPPING: Record<IntentType, {
       return supabase
         .from("sales_orders")
         .select("categoria, sku,quantidade,valor_total,data_pedido")
-        .gte("data_pedido", new Date().subDays(90).toISOString());
+        .gte("data_pedido", daysAgo(90).toISOString());
     },
     formatter: (data: any[]) => {
       if (!data || data.length === 0) return "Não há dados setoriais disponíveis.";
@@ -176,7 +179,7 @@ const INTENT_MAPPING: Record<IntentType, {
       return supabase
         .from("sales_orders")
         .select("categoria, sku,quantidade,valor_total,data_pedido")
-        .gte("data_pedido", new Date().subDays(90).toISOString());
+        .gte("data_pedido", daysAgo(90).toISOString());
     },
     formatter: (data: any[]) => {
       if (!data || data.length === 0) return "Não há dados setoriais disponíveis.";
@@ -301,11 +304,11 @@ const INTENT_MAPPING: Record<IntentType, {
     description: "Total e valor dos carrinhos abandonados",
     query_builder: (context) => {
       // Usar o hook existente
-      return useAbandonedCartsPeriod({
+      return {
         source: "magento",
-        from: new Date().subDays(30),
+        from: daysAgo(30),
         to: new Date(),
-      });
+      };
     },
     formatter: (data: any) => {
       const { data: carts, count, totalValue, avgValue } = data || {};
@@ -323,12 +326,12 @@ const INTENT_MAPPING: Record<IntentType, {
     title: "Recuperação de Carrinhos",
     description: "Valor recuperado e taxa de sucesso",
     query_builder: (context) => {
-      return useAbandonedCartsPeriod({
+      return {
         source: "magento",
-        from: new Date().subDays(90),
+        from: daysAgo(90),
         to: new Date(),
         includeFollowUps: true,
-      });
+      };
     },
     formatter: (data: any) => {
       const { data: carts, count, totalValue, avgValue, loading } = data || {};
@@ -358,7 +361,7 @@ const INTENT_MAPPING: Record<IntentType, {
     title: "Desempenho do PDV",
     description: "Indicadores do PDV: propostas, conversões, ticket médio",
     query_builder: (context) => {
-      const since = new Date().subDays(30).toISOString();
+      const since = daysAgo(30).toISOString();
       return supabase
         .from("pdv_orders")
         .select(
@@ -432,7 +435,7 @@ const INTENT_MAPPING: Record<IntentType, {
       return supabase
         .from("sales_orders")
         .select("data_pedido,quantidade,valor_total,status")
-        .gte("data_pedido", new Date().subDays(90).toISOString())
+        .gte("data_pedido", daysAgo(90).toISOString())
         .order("data_pedido", { ascending: true });
     },
     formatter: (data: any[]) => {
@@ -585,7 +588,7 @@ function formatResponse(
   const formatter = INTENT_MAPPING[intent]?.formatter;
   const chartConfig = INTENT_MAPPING[intent]?.chart_config;
   
-  let answer = formatter ? formatter(data) : "Resposta formatada";
+  const answer = formatter ? formatter(data) : "Resposta formatada";
   let charts;
   let table;
   
@@ -699,7 +702,7 @@ function generateSuggestions(intent: IntentType): string[] {
 }
 
 /** Hook principal: Nexus Intelligence */
-export function useNexusIntelligence(
+export function runNexusIntelligence(
   question: string,
   context: QuestionContext = {}
 ): NexusResponse {
@@ -800,4 +803,4 @@ export function useNexusIntelligence(
 /** Export types and main function */
 export type { IntentType, NexusResponse, QuestionContext };
 export { classifyIntent, safeExecuteQuery, formatResponse, generateExplanation, generateSuggestions };
-export { useNexusIntelligence };
+export { runNexusIntelligence };
