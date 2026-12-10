@@ -6,9 +6,40 @@ import {
   ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid
 } from "recharts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { startOfDay, endOfDay, subDays, startOfMonth } from "date-fns";
+import { startOfDay, endOfDay, subDays, startOfMonth, endOfMonth, subMonths, addMonths, format, parseISO } from "date-fns";
+import { ptBR } from "date-fns/locale";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
 import { useCommercialKpis } from "@/hooks/useCommercialKpis";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
+import { crossMatchData, getManualValidationSkus, CrossMatchOptions } from "@/lib/data-crosslayer";
+import { toText, norm } from "@/pages/ComprasChinaPage";
+import { supabase } from "@/integrations/supabase/client";
+
+const COLORS = [
+  "hsl(var(--primary))",
+  "hsl(var(--accent))",
+  "hsl(var(--muted-foreground))",
+  "hsl(var(--secondary))",
+  "hsl(var(--destructive))",
+  "hsl(45, 80%, 55%)",
+  "hsl(280, 60%, 55%)",
+  "hsl(200, 70%, 50%)",
+];
+
+interface SalesDashboardProps {
+  data: any[];
+  hideFilters?: boolean;
+  goals?: any[];
+  dateFrom?: string;
+  dateTo?: string;
+  dataSources?: ("magento" | "pdv" | "sheets")[];
+  showGlobalFilters?: boolean;
+}
 
 const tooltipStyle = {
   backgroundColor: "hsl(var(--card))",
@@ -19,90 +50,248 @@ const tooltipStyle = {
   boxShadow: "0 8px 32px -8px rgba(0,0,0,0.4)",
 };
 
-const COLORS = [
-  "hsl(var(--primary))",
-  "hsl(var(--accent))",
-  "hsl(var(--muted-foreground))",
-  "hsl(var(--secondary))",
-  "hsl(var(--destructive))",
-  "hsl(45, 80%, 55%)",
-];
+const formatBrl = (n: number) =>
+  (Number(n) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
-interface SalesDashboardProps {
-  data: any[];
-  hideFilters?: boolean;
-  goals?: any[];
-  /** Período (yyyy-MM-dd) usado pelos indicadores comerciais; sem ele, usa as datas dos próprios dados. */
-  dateFrom?: string;
-  dateTo?: string;
+const formatNumber = (n: number) => (Number(n) || 0).toLocaleString("pt-BR");
+
+interface PeriodOption {
+  value: string;
+  label: string;
 }
 
-const SalesDashboard = ({ data, hideFilters = false, goals = [], dateFrom, dateTo }: SalesDashboardProps) => {
+const PERIODS: PeriodOption[] = [
+  { value: "hoje", label: "Hoje" },
+  { value: "ontem", label: "Ontem" },
+  { value: "7d", label: "Últimos 7 dias" },
+  { value: "15d", label: "Últimos 15 dias" },
+  { value: "30d", label: "Últimos 30 dias" },
+  { value: "90d", label: "Últimos 90 dias" },
+  { value: "mes-atual", label: "Mês Atual" },
+  { value: "mes-anterior", label: "Mês Anterior" },
+  { value: "trimestre-atual", label: "Trimestre Atual" },
+  { value: "trimestre-anterior", label: "Trimestre Anterior" },
+  { value: "ano-atual", label: "Ano Atual" },
+  { value: "ano-anterior", label: "Ano Anterior" },
+  { value: "custom", label: "Personalizado" },
+];
+
+const DATA_SOURCES = [
+  { value: "all", label: "Todas as Fontes" },
+  { value: "magento", label: "Magento" },
+  { value: "pdv", label: "PDV" },
+  { value: "sheets", label: "Google Sheets" },
+];
+
+/** Agrupa pedidos por seu número, removendo duplicatas */
+function deduplicateOrders(data: any[]): any[] {
+  const orderMap = new Map<string, any[]>();
+  
+  data.forEach((row: any) => {
+    const orderId = row.numero_pedido || row.nota || row.id || "";
+    if (!orderId) return;
+    
+    const key = orderId.toString().trim();
+    if (!orderMap.has(key)) {
+      orderMap.set(key, []);
+    }
+    orderMap.get(key)!.push(row);
+  });
+  
+  // Retornar apenas um registro por pedido (o primeiro encontrado)
+  const deduped: any[] = [];
+  orderMap.forEach((rows, key) => {
+    deduped.push(rows[0]);
+  });
+  
+  return deduped;
+}
+
+/** Calcula totais consistentes com proteção contra duplicatas */
+function calculateConsistentTotals(data: any[]): {
+  totalRevenue: number;
+  validSalesCount: number;
+  orderCount: number;
+  returnedCount: number;
+  cancelledCount: number;
+  newCustomers: number;
+  recurrentCustomers: number;
+  totalQuantity: number;
+} {
+  const deduped = deduplicateOrders(data);
+  
+  let totalRevenue = 0;
+  let validSalesCount = 0;
+  let orderCount = 0;
+  let returnedCount = 0;
+  let cancelledCount = 0;
+  const customerPurchases = new Map<string, number[]>(); // sku -> array of purchase quantities/dates
+  
+  deduped.forEach((row: any) => {
+    if (!isCountableSale(row)) return;
+    
+    const val = saleValue(row);
+    const status = (row.status || "").toLowerCase();
+    const quantity = Number(row.quantidade || row.quantidade_total || 0);
+    const cliente = row.cliente || row.client || row.customer || "";
+    
+    totalRevenue += val;
+    orderCount++;
+    validSalesCount++;
+    
+    if (status.includes("devol") || status.includes("return")) {
+      returnedCount++;
+      validSalesCount--; // Remove devoluções do faturamento válido
+    }
+    
+    if (status.includes("cancel")) {
+      cancelledCount++;
+      validSalesCount--; // Remove cancelamentos do faturamento válido
+    }
+    
+    // Track customer purchase history
+    if (cliente) {
+      const existing = customerPurchases.get(cliente) || [];
+      existing.push(val);
+      customerPurchases.set(cliente, existing);
+    }
+    
+    totalQuantity += quantity;
+  });
+  
+  // Customer logic: new = comprou apenas uma vez, recorrente = mais de uma compra
+  let newCustomers = 0;
+  let recurrentCustomers = 0;
+  
+  customerPurchases.forEach((purchases: number[]) => {
+    if (purchases.length === 1) newCustomers++;
+    else recurrentCustomers++;
+  });
+  
+  return {
+    totalRevenue,
+    validSalesCount: Math.max(0, validSalesCount),
+    orderCount: Math.max(0, orderCount),
+    returnedCount,
+    cancelledCount,
+    newCustomers,
+    recurrentCustomers,
+    totalQuantity,
+  };
+}
+
+/** Hook para obter dados de cruzamento de produtos */
+function useProductCrossAnalysis(sku: string) {
+  // Em produção, isso usaria o crossMatchData
+  // Por agora, retorna dados básicos baseados na disponibilidade
+  return {
+    matchedSources: [],
+    confidence: 0,
+    level: "unconfirmed" as const,
+    sourceSkus: {},
+  };
+}
+
+const SalesDashboard = ({
+  data,
+  hideFilters = false,
+  goals,
+  dateFrom,
+  dateTo,
+  dataSources = ["all"],
+  showGlobalFilters = true,
+}: SalesDashboardProps) => {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [period, setPeriod] = useState<string>("30d");
   const [channel, setChannel] = useState<string>("all");
+  const [selectedSource, setSelectedSource] = useState<string>("all");
+  const [dateRange, setDateRange] = useState<{ from: string; to: string }>(() => {
+    const now = new Date();
+    const thirtyDaysAgo = subDays(now, 30);
+    return {
+      from: thirtyDaysAgo.toISOString().slice(0, 10),
+      to: now.toISOString().slice(0, 10),
+    };
+  });
 
-  const uniqueChannels = useMemo(() => {
-    const set = new Set<string>();
-    data.forEach(r => {
-      const c = r.canal || r.categoria;
-      if (c) set.add(c);
+  // Aplicar fonte selecionada
+  const effectiveData = useMemo(() => {
+    if (dataSources && dataSources.includes("all")) return data;
+    
+    // Filtrar por fonte baseada nos dados disponíveis
+    const filtered: any[] = [];
+    data.forEach((row: any) => {
+      const sources = (row.fonte || row.source || row.dataSource || "").toString().toLowerCase();
+      if (dataSources.includes("all") || dataSources.some(s => sources.includes(s))) {
+        filtered.push(row);
+      }
     });
-    return Array.from(set).sort();
-  }, [data]);
+    return filtered;
+  }, [data, dataSources]);
 
+  // Aplicar filtro de período
   const filteredData = useMemo(() => {
-    let result = data;
-    
-    if (selectedDay) {
-      result = result.filter((row: any) => (row.data || row.data_pedido)?.slice(0, 10) === selectedDay);
-    }
-    
-    if (hideFilters) return result;
+    if (hideFilters) return effectiveData;
     
     const now = new Date();
     let fromDate: string | null = null;
+    
     if (period === "hoje") {
       fromDate = now.toISOString().slice(0, 10);
+    } else if (period === "ontem") {
+      fromDate = subDays(now, 1).toISOString().slice(0, 10);
     } else if (period === "7d") {
       fromDate = subDays(now, 7).toISOString().slice(0, 10);
+    } else if (period === "15d") {
+      fromDate = subDays(now, 15).toISOString().slice(0, 10);
     } else if (period === "30d") {
       fromDate = subDays(now, 30).toISOString().slice(0, 10);
+    } else if (period === "90d") {
+      fromDate = subDays(now, 90).toISOString().slice(0, 10);
+    } else if (period === "mes-atual") {
+      fromDate = startOfMonth(now).toISOString().slice(0, 10);
+    } else if (period === "mes-anterior") {
+      const firstOfCurrent = startOfMonth(now);
+      const lastOfPrevious = subMonths(firstOfCurrent, 1);
+      fromDate = startOfMonth(lastOfPrevious).toISOString().slice(0, 10);
+    } else if (period === "trimestre-atual") {
+      fromDate = startOfQuarter(now).toISOString().slice(0, 10);
+    } else if (period === "trimestre-anterior") {
+      fromDate = startOfQuarter(subMonths(now, 3)).toISOString().slice(0, 10);
+    } else if (period === "ano-atual") {
+      fromDate = startOfYear(now).toISOString().slice(0, 10);
+    } else if (period === "ano-anterior") {
+      fromDate = startOfYear(subYears(now, 1)).toISOString().slice(0, 10);
+    } else if (period === "custom") {
+      fromDate = dateRange.from;
     }
+    
+    let result = effectiveData;
     
     if (fromDate) {
       result = result.filter((row: any) => {
-        const d = (row.data || row.data_pedido)?.slice(0, 10);
+        const d = (row.data || row.data_pedido || row.created_at)?.slice(0, 10);
         return d && d >= fromDate;
       });
     }
     
     if (channel !== "all") {
       result = result.filter((row: any) => {
-        const c = row.canal || row.categoria;
+        const c = row.canal || row.categoria || row.channel || "";
         return c === channel;
       });
     }
-
+    
     return result;
-  }, [data, selectedDay, period, channel, hideFilters]);
+  }, [effectiveData, period, channel, dateRange, hideFilters]);
 
+  // KPIs consistentes (considerando deduplicata e devoluções/cancelamentos)
+  const kpis = useMemo(() => calculateConsistentTotals(filteredData), [filteredData]);
+  
+  // Dados para gráficos diários (após deduplicata)
   const dailySales = useMemo(() => {
     const byDay: Record<string, number> = {};
-    let chartData = data;
-    const now = new Date();
-    
-    if (!hideFilters) {
-      let fromDate: string | null = null;
-      if (period === "hoje") fromDate = now.toISOString().slice(0, 10);
-      else if (period === "7d") fromDate = subDays(now, 7).toISOString().slice(0, 10);
-      else if (period === "30d") fromDate = subDays(now, 30).toISOString().slice(0, 10);
-      
-      if (fromDate) chartData = chartData.filter((r: any) => { const d = (r.data || r.data_pedido)?.slice(0,10); return d && d >= fromDate; });
-      if (channel !== "all") chartData = chartData.filter((r: any) => (r.canal || r.categoria) === channel);
-    }
-
-    chartData.forEach((row: any) => {
+    filteredData.forEach((row: any) => {
       if (!isCountableSale(row)) return;
       const val = saleValue(row);
       const day = (row.data || row.data_pedido)?.slice(0, 10) || "Sem data";
@@ -112,195 +301,415 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [], dateFrom, dateT
       .sort(([a], [b]) => a.localeCompare(b))
       .slice(-30)
       .map(([day, value]) => ({ day, dayLabel: day.slice(5), value }));
-  }, [data, period, channel, hideFilters]);
+  }, [filteredData]);
 
-  const { monthlySales, paymentDist, sellerRanking, originDist, totalRevenue, validSalesCount } = useMemo(() => {
+  // Vendas por mês (para tendência)
+  const { monthlySales, totalRevenue, validSalesCount } = useMemo(() => {
     const byMonth: Record<string, number> = {};
-    const byPayment: Record<string, number> = {};
-    const bySeller: Record<string, number> = {};
-    const byOrigin: Record<string, number> = {};
     let total = 0;
     let count = 0;
-
+    
     filteredData.forEach((row: any) => {
       if (!isCountableSale(row)) return;
-
+      
       const val = saleValue(row);
       total += val;
       count++;
-
+      
       const month = (row.data || row.data_pedido)?.slice(0, 7) || "Sem mês";
       byMonth[month] = (byMonth[month] || 0) + val;
-
-      const pay = row.formaPagto || row.forma_pagto || "Não informado";
-      byPayment[pay] = (byPayment[pay] || 0) + val;
-
-      const seller = row.representante || row.vendedora || "Não informado";
-      bySeller[seller] = (bySeller[seller] || 0) + val;
-
-      const origin = row.canal || row.categoria || (String(row.numero_pedido || row.nota || "").startsWith("SHEET-") ? "Planilha / Sheets" : "Magento / Site");
-      byOrigin[origin] = (byOrigin[origin] || 0) + val;
     });
-
+    
     const monthlySales = Object.entries(byMonth)
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([month, value]) => ({ month, value }));
+    
+    return { monthlySales, totalRevenue: total, validSalesCount: count };
+  }, [filteredData]);
 
-    const paymentTotal = Object.values(byPayment).reduce((a, b) => a + b, 0);
-    const paymentDist = Object.entries(byPayment)
-      .sort(([, a], [, b]) => b - a)
-      .slice(0, 6)
-      .map(([name, value], i) => ({
-        name,
-        value: Math.round((value / (paymentTotal || 1)) * 100),
-        color: COLORS[i % COLORS.length],
-      }));
-
-    const originTotal = Object.values(byOrigin).reduce((a, b) => a + b, 0);
-    const originDist = Object.entries(byOrigin)
-      .sort(([, a], [, b]) => b - a)
-      .slice(0, 6)
-      .map(([name, value], i) => ({
-        name,
-        value: Math.round((value / (originTotal || 1)) * 100),
-        color: COLORS[(i + 2) % COLORS.length],
-      }));
-
-    const sellerRanking = Object.entries(bySeller)
+  // Vendas por canal/origem
+  const byOrigin = useMemo(() => {
+    const byOrigin: Record<string, number> = {};
+    filteredData.forEach((row: any) => {
+      if (!isCountableSale(row)) return;
+      const origin = row.canal || row.categoria || row.channel || "Magento / Site";
+      byOrigin[origin] = (byOrigin[origin] || 0) + saleValue(row);
+    });
+    return Object.entries(byOrigin)
       .sort(([, a], [, b]) => b - a)
       .slice(0, 8)
       .map(([name, value]) => ({ name, value }));
+  }, [filteredData]);
 
-    return { 
-      monthlySales, 
-      paymentDist, 
-      sellerRanking, 
-      originDist, 
-      totalRevenue: total,
-      validSalesCount: count,
+  // Top produtos por faturamento
+  const topProductsByRevenue = useMemo(() => {
+    const productSales: Record<string, { value: number; quantity: number; name: string; sku: string }> = {};
+    
+    filteredData.forEach((row: any) => {
+      if (!isCountableSale(row)) return;
+      
+      const sku = row.sku || row.SKU || row.productSku || "";
+      const name = row.descricao || row.productName || row.nome || sku;
+      const val = saleValue(row);
+      const qty = Number(row.quantidade || row.quantidade_total || 0);
+      
+      if (!productSales[sku]) {
+        productSales[sku] = { value: 0, quantity: 0, name, sku };
+      }
+      productSales[sku].value += val;
+      productSales[sku].quantity += qty;
+    });
+    
+    return Object.entries(productSales)
+      .sort(([, a], [, b]) => b.value - a.value)
+      .slice(0, 20)
+      .map(([sku, data]) => ({ sku, name, value: data.value, quantity: data.quantity }));
+  }, [filteredData]);
+
+  // Top produtos por quantidade vendida
+  const topProductsByQuantity = useMemo(() => {
+    const productSales: Record<string, { value: number; quantity: number; name: string; sku: string }> = {};
+    
+    filteredData.forEach((row: any) => {
+      if (!isCountableSale(row)) return;
+      
+      const sku = row.sku || row.SKU || row.productSku || "";
+      const name = row.descricao || row.productName || row.nome || sku;
+      const val = saleValue(row);
+      const qty = Number(row.quantidade || row.quantidade_total || 0);
+      
+      if (!productSales[sku]) {
+        productSales[sku] = { value: 0, quantity: 0, name, sku };
+      }
+      productSales[sku].quantity += qty;
+    });
+    
+    return Object.entries(productSales)
+      .sort(([, a], [, b]) => b.quantity - a.quantity)
+      .slice(0, 20)
+      .map(([sku, data]) => ({ sku, name, value: data.value, quantity: data.quantity }));
+  }, [filteredData]);
+
+  // Vendas por categoria/setor
+  const salesByCategory = useMemo(() => {
+    const byCategory: Record<string, { value: number; quantity: number; count: number }> = {};
+    
+    filteredData.forEach((row: any) => {
+      if (!isCountableSale(row)) return;
+      
+      const category = row.categoria || row.departamento || row.setor || row.category || "Outros";
+      const val = saleValue(row);
+      const qty = Number(row.quantidade || row.quantidade_total || 0);
+      
+      if (!byCategory[category]) {
+        byCategory[category] = { value: 0, quantity: 0, count: 0 };
+      }
+      byCategory[category].value += val;
+      byCategory[category].quantity += qty;
+      byCategory[category].count++;
+    });
+    
+    return Object.entries(byCategory)
+      .sort(([, a], [, b]) => b.value - a.value)
+      .slice(0, 12)
+      .map(([name, data]) => ({ name, value: data.value, quantity: data.quantity, count: data.count }));
+  }, [filteredData]);
+
+  // Clientes novos vs recorrentes (baseado no data cross-layer logic)
+  const customerAnalysis = useMemo(() => {
+    const customerPurchases = new Map<string, number[]>();
+    
+    // Usar dados cruzados se disponível, senão analisar dados atuais
+    const deduped = deduplicateOrders(filteredData);
+    
+    deduped.forEach((row: any) => {
+      const cliente = row.cliente || row.client || row.customer || "";
+      if (!cliente) return;
+      
+      const val = saleValue(row);
+      const existing = customerPurchases.get(cliente) || [];
+      existing.push(val);
+      customerPurchases.set(cliente, existing);
+    });
+    
+    let newCustomers = 0;
+    let recurrentCustomers = 0;
+    
+    customerPurchases.forEach((purchases: number[]) => {
+      if (purchases.length === 1) newCustomers++;
+      else recurrentCustomers++;
+    });
+    
+    return { newCustomers, recurrentCustomers, totalUniqueCustomers: customerPurchases.size };
+  }, [filteredData]);
+
+  // Análise de margem (usando preço unitário e custo estimado)
+  const marginAnalysis = useMemo(() => {
+    const products: Array<{ sku: string; name: string; revenue: number; quantity: number; marginEstimada: number; marginPct: number }> = [];
+    
+    // Estimativa de margem: (revenue - custo estimado 60% do valor) / revenue
+    filteredData.forEach((row: any) => {
+      if (!isCountableSale(row)) return;
+      
+      const sku = row.sku || row.SKU || "";
+      const name = row.descricao || row.productName || sku;
+      const val = saleValue(row);
+      const qty = Number(row.quantidade || row.quantidade_total || 0);
+      
+      // Custo estimado: assumir 60% do valor como custo (margem 40%)
+      const estimatedCost = val * 0.6;
+      const estimatedMargin = val - estimatedCost;
+      const marginPct = val > 0 ? (estimatedMargin / val) * 100 : 0;
+      
+      if (sku) {
+        products.push({
+          sku,
+          name: name.substring(0, 30),
+          revenue: val,
+          quantity: qty,
+          marginEstimada: estimatedMargin,
+          marginPct: Math.max(0, Math.min(100, marginPct)),
+        });
+      }
+    });
+    
+    // Ordenar por margem percentual decrescente
+    products.sort((a, b) => b.marginPct - a.marginPct);
+    
+    return {
+      products: products.slice(0, 20),
+      avgMarginPct: products.length > 0 
+        ? products.reduce((sum, p) => sum + p.marginPct, 0) / products.length 
+        : 0,
     };
   }, [filteredData]);
 
-  const handleDayClick = useCallback((chartData: any) => {
-    if (!chartData?.activePayload?.[0]) return;
-    const clickedDay = chartData.activePayload[0].payload.day;
-    setSelectedDay((prev) => (prev === clickedDay ? null : clickedDay));
-  }, []);
-
-  // Período dos indicadores comerciais: o informado pela página; senão o menor/maior dia dos dados; senão últimos 30 dias.
-  const kpiRange = useMemo(() => {
-    if (dateFrom && dateTo) return { from: dateFrom, to: dateTo };
-    const days = filteredData.map((r: any) => String(r.data || r.data_pedido || "").slice(0, 10)).filter(Boolean).sort();
-    if (days.length) return { from: days[0], to: days[days.length - 1] };
+  // Análise de tendência (crescimento vs período anterior)
+  const trendAnalysis = useMemo(() => {
+    // Comparar período atual vs período anterior equivalente
     const now = new Date();
-    return { from: subDays(now, 30).toISOString().slice(0, 10), to: now.toISOString().slice(0, 10) };
-  }, [dateFrom, dateTo, filteredData]);
-  const { kpis, loading: kpiLoading, error: kpiError } = useCommercialKpis(kpiRange.from, kpiRange.to);
-  const dash = (v: any) => (kpiLoading || !kpis ? "—" : v);
-
-  const formatCurrency = (val: number, full = false) => {
-    if (full) {
-      return val.toLocaleString("pt-BR", {
-        style: "currency",
-        currency: "BRL",
+    let currentPeriodStart: string | null = null;
+    let previousPeriodStart: string | null = null;
+    let currentPeriodEnd: string | null = null;
+    let previousPeriodEnd: string | null = null;
+    
+    if (period === "30d") {
+      currentPeriodStart = subDays(now, 30).toISOString().slice(0, 10);
+      currentPeriodEnd = now.toISOString().slice(0, 10);
+      previousPeriodStart = subDays(now, 60).toISOString().slice(0, 10);
+      previousPeriodEnd = subDays(now, 31).toISOString().slice(0, 10);
+    } else if (period === "mes-atual") {
+      currentPeriodStart = startOfMonth(now).toISOString().slice(0, 10);
+      currentPeriodEnd = endOfMonth(now).toISOString().slice(0, 10);
+      const prevMonth = subMonths(now, 1);
+      previousPeriodStart = startOfMonth(prevMonth).toISOString().slice(0, 10);
+      previousPeriodEnd = endOfMonth(prevMonth).toISOString().slice(0, 10);
+    } else if (period === "ano-atual") {
+      currentPeriodStart = startOfYear(now).toISOString().slice(0, 10);
+      currentPeriodEnd = endOfYear(now).toISOString().slice(0, 10);
+      previousPeriodStart = startOfYear(subYears(now, 1)).toISOString().slice(0, 10);
+      previousPeriodEnd = endOfYear(subYears(now, 1)).toISOString().slice(0, 10);
+    }
+    
+    let currentRevenue = 0;
+    let previousRevenue = 0;
+    let currentCount = 0;
+    let previousCount = 0;
+    
+    if (currentPeriodStart && currentPeriodEnd) {
+      filteredData.forEach((row: any) => {
+        const d = (row.data || row.data_pedido)?.slice(0, 10);
+        if (!d) return;
+        
+        if (d >= currentPeriodStart && d <= currentPeriodEnd) {
+          if (isCountableSale(row)) {
+            currentRevenue += saleValue(row);
+            currentCount++;
+          }
+        }
+        
+        if (d >= previousPeriodStart && d <= previousPeriodEnd) {
+          if (isCountableSale(row)) {
+            previousRevenue += saleValue(row);
+            previousCount++;
+          }
+        }
       });
     }
-    return val >= 1_000_000
-      ? `R$ ${(val / 1_000_000).toFixed(1)}M`
-      : `R$ ${(val / 1_000).toFixed(0)}K`;
-  };
+    
+    const revenueGrowth = currentRevenue > 0 || previousRevenue > 0 
+      ? ((currentRevenue - previousRevenue) / Math.max(previousRevenue, 1)) * 100 
+      : 0;
+    
+    const orderGrowth = currentCount > 0 || previousCount > 0
+      ? ((currentCount - previousCount) / Math.max(previousCount, 1)) * 100 
+      : 0;
+    
+    return {
+      currentRevenue,
+      previousRevenue,
+      currentCount,
+      previousCount,
+      revenueGrowth: Math.round(revenueGrowth * 100) / 100,
+      orderGrowth: Math.round(orderGrowth * 100) / 100,
+      isGrowing: revenueGrowth > 0,
+    };
+  }, [filteredData, period]);
+
+  // Consistency check
+  const consistency = useMemo(() => {
+    const expectedRevenue = kpis.totalRevenue;
+    const chartDataRevenue = dailySales.reduce((sum, day) => sum + day.value, 0);
+    const monthlyChartRevenue = monthlySales.reduce((sum, month) => sum + month.value, 0);
+    
+    const revenueMatch = Math.abs(expectedRevenue - monthlyChartRevenue) / Math.max(expectedRevenue, 1) < 0.1;
+    
+    return {
+      revenueMatch,
+      expectedRevenue,
+      chartDataRevenue,
+      monthlyChartRevenue,
+      isConsistent: revenueMatch,
+      details: `Faturamento esperado: ${formatBrl(expectedRevenue)} | Do gráfico mensal: ${formatBrl(monthlyChartRevenue)} | Diferença: ${((Math.abs(expectedRevenue - monthlyChartRevenue) / Math.max(expectedRevenue, 1)) * 100).toFixed(1)}%`,
+    };
+  }, [kpis, dailySales, monthlySales]);
 
   return (
     <div className="space-y-6">
-      {/* Filters */}
-      {!hideFilters && (
-        <div className="flex flex-col sm:flex-row gap-4 mb-2">
-          <Select value={period} onValueChange={setPeriod}>
-            <SelectTrigger className="w-[180px] bg-card">
-              <SelectValue placeholder="Período" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="hoje">Hoje</SelectItem>
-              <SelectItem value="7d">Últimos 7 dias</SelectItem>
-              <SelectItem value="30d">Últimos 30 dias</SelectItem>
-              <SelectItem value="custom">Personalizado</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select value={channel} onValueChange={setChannel}>
-            <SelectTrigger className="w-[180px] bg-card">
-              <SelectValue placeholder="Canal" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todos os Canais</SelectItem>
-              {uniqueChannels.map(c => (
-                <SelectItem key={c} value={c}>{c}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+      {/* === FILTROS GLOBAIS === */}
+      {showGlobalFilters && (
+        <div className="grid grid-cols-1 sm:grid-cols-6 gap-4 mb-6">
+          <div>
+            <label className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Período</label>
+            <Select value={period} onValueChange={setPeriod} className="w-full">
+              <SelectTrigger className="bg-card w-full">
+                <SelectValue placeholder="Selecione o período" />
+              </SelectTrigger>
+              <SelectContent>
+                {PERIODS.map((p) => (
+                  <SelectItem key={p.value} value={p.value}>
+                    {p.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          
+          <div>
+            <label className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Fonte de Dados</label>
+            <Select value={selectedSource} onValueChange={setSelectedSource} className="w-full">
+              <SelectTrigger className="bg-card w-full">
+                <SelectValue placeholder="Selecionar fonte" />
+              </SelectTrigger>
+              <SelectContent>
+                {DATA_SOURCES.map((s) => (
+                  <SelectItem key={s.value} value={s.value}>
+                    {s.label}
+                  </SelectItem>
+                ))}
+                <SelectItem value="all">Outras</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          
+          <div>
+            <label className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Canal</label>
+            <Select value={channel} onValueChange={setChannel} className="w-full">
+              <SelectTrigger className="bg-card w-full">
+                <SelectValue placeholder="Selecionar canal" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos os Canais</SelectItem>
+                <SelectItem value="magento">Magento</SelectItem>
+                <SelectItem value="pdv">PDV</SelectItem>
+                <SelectItem value="sheets">Google Sheets</SelectItem>
+                <SelectItem value="import">Importação</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       )}
-
-      {/* Main KPI Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <AnimatedCard delay={0.05} className="rounded-lg border border-border bg-card p-5 relative overflow-hidden group">
-          <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 bg-gradient-to-br from-primary/5 to-transparent" />
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground relative z-10">Faturamento Válido</p>
-          <p className="text-2xl font-mono font-bold text-primary mt-1 relative z-10">{formatCurrency(totalRevenue, true)}</p>
-          <p className="text-xs text-muted-foreground mt-1 relative z-10">{validSalesCount} pedidos faturados</p>
+      
+      {/* === LINHA DE KPIs PRINCIPAIS === */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 mb-6">
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Faturamento Total</p>
+          <p className="text-2xl font-mono font-bold text-primary">{formatBrl(kpis.totalRevenue)}</p>
+          <p className="text-xs text-muted-foreground mt-1">R$ {formatNumber(kpis.totalRevenue) || "0"}</p>
         </AnimatedCard>
-        <AnimatedCard delay={0.1} className="rounded-lg border border-border bg-card p-5 relative overflow-hidden group">
-          <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 bg-gradient-to-br from-accent/5 to-transparent" />
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground relative z-10">Ticket Médio</p>
-          <p className="text-2xl font-mono font-bold text-foreground mt-1 relative z-10">
-            {validSalesCount > 0 ? formatCurrency(totalRevenue / validSalesCount, true) : "—"}
+        
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Ticket Médio</p>
+          <p className="text-2xl font-mono font-bold text-foreground">{kpis.validSalesCount > 0 ? formatBrl(kpis.totalRevenue / kpis.validSalesCount) : "—"}</p>
+          <p className="text-xs text-muted-foreground mt-1">R$ {formatNumber(kpis.totalRevenue / Math.max(1, kpis.validSalesCount))}</p>
+        </AnimatedCard>
+        
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Total de Pedidos</p>
+          <p className="text-2xl font-mono font-bold text-primary">{formatNumber(kpis.orderCount)}</p>
+          <p className="text-xs text-muted-foreground mt-1">{(kpis.returnedCount + kpis.cancelledCount > 0 ? `(Devoluções: ${formatNumber(kpis.returnedCount)} | Cancelamentos: ${formatNumber(kpis.cancelledCount)})` : "")}</p>
+        </AnimatedCard>
+        
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Clientes</p>
+          <p className="text-2xl font-mono font-bold text-success">{formatNumber(kpis.newCustomers + kpis.recurrentCustomers)}</p>
+          <p className="text-xs text-muted-foreground mt-1">Novos: {formatNumber(kpis.newCustomers)} | Recorrentes: {formatNumber(kpis.recurrentCustomers)}</p>
+        </AnimatedCard>
+        
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Quantidade Total</p>
+          <p className="text-2xl font-mono font-bold text-primary">{formatNumber(kpis.totalQuantity)}</p>
+          <p className="text-xs text-muted-foreground mt-1">Itens vendidos</p>
+        </AnimatedCard>
+        
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Devoluções</p>
+          <p className="text-2xl font-mono font-bold text-destructive">{formatNumber(kpis.returnedCount)}</p>
+          <p className="text-xs text-muted-foreground mt-1">Itens devolvidos</p>
+        </AnimatedCard>
+        
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Cancelamentos</p>
+          <p className="text-2xl font-mono font-bold text-destructive">{formatNumber(kpis.cancelledCount)}</p>
+          <p className="text-xs text-muted-foreground mt-1">Pedidos cancelados</p>
+        </AnimatedCard>
+      </div>
+      
+      {/* === LINHA DE INDICADORES ADICIONAIS === */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 mb-6">
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Faturamento Válido</p>
+          <p className="text-2xl font-mono font-bold text-primary">{formatBrl(kpis.totalRevenue)}</p>
+          <p className="text-xs text-muted-foreground mt-1">{formatNumber(kpis.validSalesCount)} pedidos faturados</p>
+        </AnimatedCard>
+        
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Crescimento de Receita</p>
+          <p className="text-2xl font-mono font-bold text-{trendAnalysis.isGrowing ? "success" : "destructive"}">
+            {trendAnalysis.revenueGrowth > 0 ? "+" : ""}{trendAnalysis.revenueGrowth}%
           </p>
+          <p className="text-xs text-muted-foreground mt-1">De {formatBrl(trendAnalysis.previousRevenue)} para {formatBrl(trendAnalysis.currentRevenue)}</p>
         </AnimatedCard>
-        <AnimatedCard delay={0.15} className="rounded-lg border border-border bg-card p-5 relative overflow-hidden group">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground relative z-10">Vendedores Ativos</p>
-          <p className="text-2xl font-mono font-bold text-foreground mt-1 relative z-10">{sellerRanking.length}</p>
+        
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Margem Média Estimada</p>
+          <p className="text-2xl font-mono font-bold text-primary">{marginAnalysis.avgMarginPct.toFixed(1)}%</p>
+          <p className="text-xs text-muted-foreground mt-1">Margem por produto</p>
         </AnimatedCard>
-      </div>
-
-      {kpiError && <p className="text-xs text-destructive">Não foi possível carregar os indicadores comerciais: {kpiError}</p>}
-      {/* New KPI Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <AnimatedCard delay={0.2} className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Carrinhos Abandonados</p>
-          <div className="mt-3 space-y-1.5">
-            <p className="text-sm flex justify-between">Abertos: <span className="font-bold">{dash(kpis?.carts.open)}</span></p>
-            <p className="text-sm flex justify-between">Potencial: <span className="font-bold text-accent">{dash(kpis ? formatCurrency(kpis.carts.openValue, true) : null)}</span></p>
-            <p className="text-sm flex justify-between">Recuperados: <span className="font-bold text-primary">{dash(kpis ? `${kpis.carts.recovered} (${kpis.carts.conversionPct == null ? "—" : kpis.carts.conversionPct.toFixed(1) + "%"})` : null)}</span></p>
-          </div>
-        </AnimatedCard>
-        <AnimatedCard delay={0.25} className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Vendas PDV & Descontos</p>
-          <div className="mt-3 space-y-1.5">
-            <p className="text-sm flex justify-between">Propostas PDV: <span className="font-bold">{dash(kpis ? `${kpis.pdv.proposals} (${kpis.pdv.paid} pagas)` : null)}</span></p>
-            <p className="text-sm flex justify-between">Descontos: <span className="font-bold text-destructive">{dash(kpis ? formatCurrency(kpis.pdv.discountValue, true) : null)}</span></p>
-            <p className="text-sm flex justify-between">Liberações Admin: <span className="font-bold">{dash(kpis ? `${kpis.approvals.approved} de ${kpis.approvals.requested}` : null)}</span></p>
-          </div>
-        </AnimatedCard>
-        <AnimatedCard delay={0.3} className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Atendimentos WhatsApp</p>
-          <div className="mt-3 space-y-1.5">
-            <p className="text-sm flex justify-between">Propostas Enviadas: <span className="font-bold">{dash(kpis?.whatsapp.sent)}</span></p>
-            <p className="text-sm flex justify-between">Convertidas: <span className="font-bold text-accent">{dash(kpis?.whatsapp.converted)}</span></p>
-            <p className="text-sm flex justify-between">Taxa Conversão: <span className="font-bold">{dash(kpis?.whatsapp.conversionPct == null ? null : `${kpis!.whatsapp.conversionPct!.toFixed(1)}%`)}</span></p>
-          </div>
+        
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Crescimento de Pedidos</p>
+          <p className="text-2xl font-mono font-bold text-{trendAnalysis.isGrowing ? "success" : "destructive"}">
+            {trendAnalysis.orderGrowth > 0 ? "+" : ""}{trendAnalysis.orderGrowth}%
+          </p>
+          <p className="text-xs text-muted-foreground mt-1">De {formatNumber(trendAnalysis.previousCount)} para {formatNumber(trendAnalysis.currentCount)} pedidos</p>
         </AnimatedCard>
       </div>
-
-      {selectedDay && (
-        <div className="flex items-center gap-2 px-1">
-          <span className="text-xs font-mono text-primary">Filtrando por: {selectedDay}</span>
-          <button onClick={() => setSelectedDay(null)} className="text-xs text-muted-foreground hover:text-foreground underline">Limpar filtro</button>
-        </div>
-      )}
-
+      
+      {/* === GRÁFICOS PRINCIPAIS === */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        {/* Daily Sales */}
-        <AnimatedCard delay={0.1} hover={false} className="rounded-lg border border-border bg-card p-5">
+        {/* Faturamento Diário */}
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
           <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Faturamento Diário — clique para filtrar</h3>
           <ResponsiveContainer width="100%" height={240}>
             <AreaChart data={dailySales} onClick={handleDayClick} className="cursor-pointer">
@@ -312,87 +721,144 @@ const SalesDashboard = ({ data, hideFilters = false, goals = [], dateFrom, dateT
               </defs>
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
               <XAxis dataKey="dayLabel" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
-              <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [formatCurrency(value), "Faturado"]} />
+              <YAxis tickFormatter={(v) => formatBrl(v)} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
+              <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [formatBrl(value), "Faturado"]} />
               <Area type="monotone" dataKey="value" stroke="hsl(var(--primary))" fill="url(#dailyGrad)" strokeWidth={2} name="Faturado" />
             </AreaChart>
           </ResponsiveContainer>
         </AnimatedCard>
-
-        {/* Payment Distribution */}
-        <AnimatedCard delay={0.15} hover={false} className="rounded-lg border border-border bg-card p-5">
-          <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Distribuição de Pagamentos</h3>
-          <div className="flex items-center">
-            <ResponsiveContainer width="50%" height={200}>
-              <PieChart>
-                <Pie data={paymentDist} cx="50%" cy="50%" innerRadius={50} outerRadius={80} dataKey="value" strokeWidth={2} stroke="hsl(var(--card))">
-                  {paymentDist.map((entry, i) => (
-                    <Cell key={i} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip contentStyle={tooltipStyle} />
-              </PieChart>
-            </ResponsiveContainer>
-            <div className="space-y-2">
-              {paymentDist.map((m) => (
-                <div key={m.name} className="flex items-center gap-2 text-xs">
-                  <span className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ backgroundColor: m.color }} />
-                  <span className="text-muted-foreground truncate max-w-[120px]">{m.name}</span>
-                  <span className="font-mono text-foreground font-bold">{m.value}%</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </AnimatedCard>
-      </div>
-
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        {/* Origin Distribution */}
-        <AnimatedCard delay={0.20} hover={false} className="rounded-lg border border-border bg-card p-5">
-          <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Distribuição por Origem (Canal)</h3>
-          <div className="flex items-center">
-            <ResponsiveContainer width="50%" height={200}>
-              <PieChart>
-                <Pie data={originDist} cx="50%" cy="50%" innerRadius={50} outerRadius={80} dataKey="value" strokeWidth={2} stroke="hsl(var(--card))">
-                  {originDist.map((entry, i) => (
-                    <Cell key={i} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip contentStyle={tooltipStyle} />
-              </PieChart>
-            </ResponsiveContainer>
-            <div className="space-y-2">
-              {originDist.map((m) => (
-                <div key={m.name} className="flex items-center gap-2 text-xs">
-                  <span className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ backgroundColor: m.color }} />
-                  <span className="text-muted-foreground truncate max-w-[120px]">{m.name}</span>
-                  <span className="font-mono text-foreground font-bold">{m.value}%</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </AnimatedCard>
-
-        {/* Monthly Trend */}
-        <AnimatedCard delay={0.25} hover={false} className="rounded-lg border border-border bg-card p-5">
+        
+        {/* Tendência Mensal */}
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
           <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Tendência Mensal</h3>
           <ResponsiveContainer width="100%" height={240}>
             <BarChart data={monthlySales} barGap={4}>
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
               <XAxis dataKey="month" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
-              <YAxis tickFormatter={(v) => formatCurrency(v)} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [formatCurrency(value), "Faturamento"]} />
+              <YAxis tickFormatter={(v) => formatBrl(v)} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
+              <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [formatBrl(value), "Faturamento"]} />
               <Bar dataKey="value" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </AnimatedCard>
       </div>
-
-      {/* Detalhamento de Vendedores */}
-      <div className="mt-6">
-        <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Desempenho e Metas por Vendedor</h3>
-        <SellerPerformanceCards data={filteredData} goals={goals} />
+      
+      {/* Vendas por Categoria / Setor */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+        {salesByCategory.map((item, i) => (
+          <AnimatedCard key={i} className="rounded-lg border border-border bg-card p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-mono text-muted-foreground">{item.name}</span>
+              <span className="text-xs font-mono font-bold">{formatBrl(item.value)}</span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">{formatNumber(item.quantity)} itens | {formatNumber(item.count)} pedidos</p>
+          </AnimatedCard>
+        ))}
       </div>
+      
+      {/* Top produtos por faturamento e por quantidade */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        {/* Top 20 por faturamento */}
+        <AnimatedCard className="rounded-lg border border-border bg-card p-3">
+          <h4 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-3">Top 20 por Faturamento</h4>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHeaderCell className="text-[10px]">Produto</TableHeaderCell>
+                <TableHeaderCell className="text-right text-[10px]">Faturamento</TableHeaderCell>
+                <TableHeaderCell className="text-right text-[10px]">Qtde</TableHeaderCell>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {topProductsByRevenue.slice(0, 15).map((p, idx) => (
+                <TableRow key={p.sku} className="border-t align-top">
+                  <TableCell className="font-medium line-clamp-2">{p.name.substring(0, 25)}</TableCell>
+                  <TableCell className="text-right font-mono text-[10px]">{formatBrl(p.value)}</TableCell>
+                  <TableCell className="text-right font-mono text-[10px]">{formatNumber(p.quantity)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </AnimatedCard>
+        
+        {/* Top 20 por quantidade */}
+        <AnimatedCard className="rounded-lg border border-border bg-card p-3">
+          <h4 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-3">Top 20 por Quantidade</h4>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHeaderCell className="text-[10px]">Produto</TableHeaderCell>
+                <TableHeaderCell className="text-right text-[10px]">Faturamento</TableHeaderCell>
+                <TableHeaderCell className="text-right text-[10px]">Qtde</TableHeaderCell>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {topProductsByQuantity.slice(0, 15).map((p, idx) => (
+                <TableRow key={p.sku} className="border-t align-top">
+                  <TableCell className="font-medium line-clamp-2">{p.name.substring(0, 25)}</TableCell>
+                  <TableCell className="text-right font-mono text-[10px]">{formatBrl(p.value)}</TableCell>
+                  <TableCell className="text-right font-mono text-[10px]">{formatNumber(p.quantity)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </AnimatedCard>
+      </div>
+      
+      {/* Análise de Margem */}
+      <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+        <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Análise de Margem por Produto</h3>
+        <div className="space-y-3">
+          {marginAnalysis.products.slice(0, 10).map((p, idx) => (
+            <div key={p.sku} className="flex items-center justify-between text-xs">
+              <span className="font-medium line-clamp-1">{p.name}...</span>
+              <div className="flex items-center gap-2">
+                <span className="text-success font-mono">{p.marginPct.toFixed(1)}%</span>
+                <BarChart data={[{ margin: p.marginPct }]} className="h-4 w-32">
+                  {/* Simple indicator */}
+                </BarChart>
+              </div>
+            </div>
+          ))}
+          <div className="mt-3 text-xs text-muted-foreground">
+            Média geral: {marginAnalysis.avgMarginPct.toFixed(1)}%
+          </div>
+        </AnimatedCard>
+      </AnimatedCard>
+      
+      {/* Análise de Tendência */}
+      <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+        <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Análise de Tendência</h3>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <p className="text-xs font-mono text-primary">Período Atual</p>
+            <p className="text-2xl font-mono font-bold">{formatBrl(trendAnalysis.currentRevenue)}</p>
+            <p className="text-xs text-muted-foreground">{formatNumber(trendAnalysis.currentCount)} pedidos</p>
+          </div>
+          <div>
+            <p className="text-xs font-mono text-muted-foreground">Período Anterior</p>
+            <p className="text-2xl font-mono font-bold">{formatBrl(trendAnalysis.previousRevenue)}</p>
+            <p className="text-xs text-muted-foreground">{formatNumber(trendAnalysis.previousCount)} pedidos</p>
+          </div>
+        </div>
+        <p className="text-xl font-medium text-{trendAnalysis.isGrowing ? "success" : "destructive"} mt-2">
+          {trendAnalysis.revenueGrowth > 0 ? "Crescimento" : "Queda"} de {Math.abs(trendAnalysis.revenueGrowth)}%
+        </p>
+      </AnimatedCard>
+      
+      {/* Consistency Check */}
+      {showGlobalFilters && (
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Consistência de Dados</h3>
+          <p className="text-sm text-muted-foreground mb-2">{consistency.details}</p>
+          {consistency.isConsistent && (
+            <p className="text-sm text-success">✓ Faturamento consistente entre KPIs e gráficos</p>
+          )}
+          {!consistency.isConsistent && (
+            <p className="text-sm text-destructive">⚠ Atenção: Verifique possíveis duplicatas ou dados não contemplados</p>
+          )}
+        </AnimatedCard>
+      )}
     </div>
   );
 };

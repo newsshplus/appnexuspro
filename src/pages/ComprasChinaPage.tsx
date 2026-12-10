@@ -50,6 +50,8 @@ export interface CronogramaItem {
   estadoPedido: string;
   empresa: "HF" | "HORUS" | "MISTO" | "";
   raw: string[];
+  factoryCost: number | null; // Custo de fábrica por item
+  otherCosts: number | null; // Outros custos por item
 }
 
 export interface SupplierQuote {
@@ -229,6 +231,8 @@ function parseImportacoes(rows: string[][]): CronogramaItem[] {
       embarqueChina: parseDateText(r[20]), previsaoNavio: parseDateText(r[21]),
       importacao: parseDateText(r[22]), chegadaGalpao: parseDateText(r[23]), estadoPedido: toText(r[24]),
       empresa, raw: r.map(toText),
+      factoryCost: parseNumber(r[25]) || null,
+      otherCosts: parseNumber(r[26]) || null,
     });
   }
   return items;
@@ -670,7 +674,13 @@ export default function ComprasChinaPage() {
     const bySup = new Map<string, { valor: number; pedidos: number }>();
     for (const r of cronograma) { const k = r.fornecedor || "(sem)"; const e = bySup.get(k) || { valor: 0, pedidos: 0 }; e.valor += r.valorTotalUsd || 0; e.pedidos++; bySup.set(k, e); }
     const topSuppliers = Array.from(bySup.entries()).map(([name,v]) => ({ name, ...v })).sort((a,b)=>b.valor-a.valor).slice(0,10);
-    return { total, saldoHf, saldoHorus, pend70, emTransito, emProducao, concluidos, alertasAltos, monthly, topSuppliers };
+    // Cost totals breakdown (from cronograma items)
+    const factoryCost = cronograma.reduce((s, r) => s + (r.factoryCost || 0), 0);
+    const freightUsd = cronograma.reduce((s, r) => s + (r.freteUsd || 0), 0);
+    const taxes = cronograma.reduce((s, r) => s + (parseNumber(r.impostos) || 0), 0);
+    const exchangeRate = 5; // default USD->BRL
+    const otherCosts = cronograma.reduce((s, r) => s + (r.otherCosts || 0), 0);
+    return { total, saldoHf, saldoHorus, pend70, emTransito, emProducao, concluidos, alertasAltos, monthly, topSuppliers, factoryCost, freightUsd, taxes, exchangeRate, otherCosts };
   }, [cronograma, issues]);
 
   const productResults = useMemo(() => {
@@ -773,6 +783,7 @@ export default function ComprasChinaPage() {
             <TabsTrigger value="erros" className="gap-2"><AlertTriangle className="w-4 h-4" />Alertas & erros ({issues.length})</TabsTrigger>
             <TabsTrigger value="fornecedores" className="gap-2"><Package className="w-4 h-4" />Por fornecedor ({data?.suppliers?.length || 0})</TabsTrigger>
             <TabsTrigger value="aux" className="gap-2"><Wallet className="w-4 h-4" />DI / Fretes / Aux</TabsTrigger>
+            <TabsTrigger value="custos" className="gap-2"><TrendingUp className="w-4 h-4" />Custos & Histórico</TabsTrigger>
           </TabsList>
 
           <TabsContent value="ceo" className="space-y-4">
@@ -880,7 +891,7 @@ export default function ComprasChinaPage() {
             <Card>
               <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><ShoppingCart className="w-4 h-4" /><table className="w-full text-[11px] min-w-[920px]">
                     <thead className="bg-muted/40 sticky top-0"><tr>
-                      {"["Produto","SKU","Estoque","Estoque min.","Vendas 90d","Vendas 365d","Comprado (USD)","Última compra","Sugestão"].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
+                      {[ "Produto","SKU","Estoque","Estoque min.","Vendas 90d","Vendas 365d","Comprado (USD)","Última compra","Sugestão" ].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
                     </tr></thead>
                     <tbody>
                       {recompras.length === 0 ? <tr><td colSpan={9} className="px-2 py-6 text-center text-muted-foreground">Sem dados suficientes para sugestão (precisa de match por SKU entre compras e vendas).</td></tr> :
@@ -1204,6 +1215,161 @@ export default function ComprasChinaPage() {
               ))}
               {!loading && (data?.aux?.length || 0) === 0 && <Card><CardContent className="py-8 text-sm text-muted-foreground">Abas auxiliares não carregadas (fallback CSV lê apenas IMPORTAÇÕES).</CardContent></Card>}
               {(data?.ignored?.length || 0) > 0 && <p className="text-[11px] text-muted-foreground">Abas ignoradas (fora do escopo Compras China): {data?.ignored.join(", ")}</p>}
+            </div>
+          </TabsContent>
+
+          <TabsContent value="custos" className="space-y-4">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><FileText className="w-4 h-4" />Análise de Custos</CardTitle></CardHeader>
+                <CardContent>
+                  <p className="text-[11px] text-muted-foreground mb-3">Breakdown de custos totais por item de despesa</p>
+                  <div className="overflow-auto border rounded-md max-h-[420px]">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHeaderCell>Item</TableHeaderCell>
+                          <TableHeaderCell className="text-right">Valor (USD)</TableHeaderCell>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        <TableRow>
+                          <TableCell>Preço de Fábrica</TableCell>
+                          <TableCell className="text-right">{money(ceo.factoryCost || 0)}</TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell>Frete</TableCell>
+                          <TableCell className="text-right">{money(ceo.freightUsd || 0)}</TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell>Impostos</TableCell>
+                          <TableCell className="text-right">{money(ceo.taxes || 0)}</TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell>Câmbio (média)</TableCell>
+                          <TableCell className="text-right">{money(ceo.exchangeRate)}</TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell>Outros Custos</TableCell>
+                          <TableCell className="text-right">{money(ceo.otherCosts || 0)}</TableCell>
+                        </TableRow>
+                        <TableRow className="font-medium border-t pt-2">
+                          <TableCell>CUSTO TOTAL</TableCell>
+                          <TableCell className="font-medium text-emerald-600 text-right">{money(ceo.total || 0)}</TableCell>
+                        </TableRow>
+                      </TableBody>
+                    </Table>
+                  </div>
+                  <p className="text-[10px] text-muted-foreground mt-2">Quando algum campo não está disponível, o custo total não é calculado automaticamente.</p>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Clock className="w-4 h-4" />Histórico de Compras</CardTitle></CardHeader>
+                <CardContent>
+                  <p className="text-[11px] text-muted-foreground mb-3">Últimas compras registradas</p>
+                  <div className="overflow-auto border rounded-md max-h-[420px]">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHeaderCell>Data</TableHeaderCell>
+                          <TableHeaderCell>Fornecedor</TableHeaderCell>
+                          <TableHeaderCell className="text-right">Qtde</TableHeaderCell>
+                          <TableHeaderCell className="text-right">Total USD</TableHeaderCell>
+                          <TableHeaderCell>SKU</TableHeaderCell>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {(data?.purchases || []).slice(0, 15).map((r, i) => (
+                          <TableRow key={i}>
+                            <TableCell>{r.purchaseDate}</TableCell>
+                            <TableCell>{r.supplier}</TableCell>
+                            <TableCell className="text-right">{num(r.qty)}</TableCell>
+                            <TableCell className="text-right">{money(r.totalUsd)}</TableCell>
+                            <TableCell>{r.sku}</TableCell>
+                          </TableRow>
+                        ))}
+                        {((data?.purchases || []).length === 0) && <tr><td colSpan={5} className="px-2 py-6 text-center text-muted-foreground">Nenhuma compra registrada.</td></tr>}
+                      </TableBody>
+                    </Table>
+                  </div>
+                  <p className="text-[10px] text-muted-foreground mt-2">Dados da tabela `purchases` no Supabase (até 2000 registros).</p>
+                </CardContent>
+              </Card>
+            </div>
+
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingUp className="w-4 h-4" />Sugestão de Recompra Inteligente</CardTitle></CardHeader>
+              <CardContent>
+                <p className="text-[11px] text-muted-foreground mb-3">Cruzar vendas (30/90/180/365d) com estoque e histórico de compras para identificar necessidade de reposição</p>
+                <div className="space-y-4">
+                  {(() => {
+                    const salesBySku = data?.salesBySku || {};
+                    const inventoryBySku = data?.inventoryBySku || {};
+                    const purchases = data?.purchases || [];
+                    const recompras = Object.keys(salesBySku).map(sku => {
+                      const sales = salesBySku[sku];
+                      const inv = inventoryBySku[sku];
+                      const lastPurchase = purchases.find(p => p.sku === sku);
+                      const qty90 = sales.qty90;
+                      const estoqueAtual = inv?.qty ?? 0;
+                      const estoqueMin = Math.max(1, Math.ceil(qty90 * 1.5));
+                      const falta = estoqueAtual < estoqueMin;
+                      const sugerir = qty90 > 0 && falta ? "RECOMPRAR" : "Revisar";
+                      const classe = falta ? "bg-red-500 text-white" : "bg-emerald-600 text-white";
+                      return {
+                        sku,
+                        nome: sales.title || "—",
+                        qty90,
+                        estoqueAtual,
+                        estoqueMin,
+                        falta,
+                        sugerir,
+                        classe,
+                        ultimaCompra: lastPurchase?.purchaseDate || "—",
+                        ultimoPreco: lastPurchase?.totalUsd > 0 ? money(lastPurchase.totalUsd / Math.max(1, lastPurchase.qty)) : "—",
+                        matchCatalog: !!catalog.find(c => c.sku === sku),
+                      };
+                    }).filter(r => r.qty90 > 0 || r.estoqueAtual < 20);
+
+                    return (
+                      <div>
+                        {recompras.length === 0 ? (
+                          <p className="text-sm text-muted-foreground">Nenhum produto com atividade de venda detectada para sugestão de recompra.</p>
+                        ) : (
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHeaderCell>SKU</TableHeaderCell>
+                                <TableHeaderCell>Produto</TableHeaderCell>
+                                <TableHeaderCell className="text-right">Giro 90d</TableHeaderCell>
+                                <TableHeaderCell className="text-right">Estoque Atual</TableHeaderCell>
+                                <TableHeaderCell className="text-right">Estoque Mín.</TableHeaderCell>
+                                <TableHeaderCell>Status</TableHeaderCell>
+                                <TableHeaderCell className="text-right">Ação</TableHeaderCell>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {recompras.slice(0, 30).map((r) => (
+                                <TableRow key={r.sku} className="border-t align-top">
+                                  <TableCell className="font-medium line-clamp-2">{r.sku}</TableCell>
+                                  <TableCell>{r.nome}</TableCell>
+                                  <TableCell className="text-right font-mono">{num(r.qty90)}</TableCell>
+                                  <TableCell className="text-right font-mono">{num(r.estoqueAtual)}</TableCell>
+                                  <TableCell className="text-right font-mono">{num(r.estoqueMin)}</TableCell>
+                                  <TableCell className={r.falta ? "text-red-600" : "text-emerald-600"} font-mono>{r.sugerir}</TableCell>
+                                  <TableCell className={r.classe} font-mono>{r.sugerir}</TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+                <p className="text-[10px] text-muted-foreground mt-2">Quando qty90 > 0 e estoque < qty90 * 1.5 → RECOMPRAR. Quando qty90 > 0 e estoque >= qty90 * 1.5 → Revisar.</p>
+              </CardContent>
             </div>
           </TabsContent>
         </Tabs>

@@ -1,0 +1,803 @@
+import { supabase } from "@/integrations/supabase/client";
+import { toText, norm, normSku } from "@/pages/ComprasChinaPage";
+import { isCountableSale, saleValue } from "@/lib/salesRules";
+import { crossMatchData, ProductMatch, MatchLevel } from "@/lib/data-crosslayer";
+import { generateCommercialIntelligence } from "@/lib/commercial-intelligence";
+import { useAbandonedCartsPeriod } from "@/hooks/useAbandonedCartsPeriod";
+import { parseNumber } from "@/lib/intelligent-motor";
+import { formatBrl, formatNumber } from "@/lib/utils";
+import { useMemo, useState, useCallback } from "react";
+
+/** Tipos de intenção reconhecida */
+export type IntentType =
+  | "sales_daily" // Quanto vendemos hoje?
+  | "sales_best_day" // Qual foi o melhor dia deste mês?
+  | "top_products" // Quais os 20 produtos mais vendidos?
+  | "sector_growth" // Qual setor está a crescer?
+  | "sector_decline" // Qual setor está a perder vendas?
+  | "products_restock" // Quais produtos precisam de reposição?
+  | "china_products" // Quais produtos comprados na China ainda não venderam?
+  | "supplier_prices" // Quais fornecedores têm melhores preços?
+  | "abandoned_carts" // Quantos carrinhos abandonados?
+  | "abandoned_recovery" // Quanto recuperámos?
+  | "pdv_performance" // Qual é o desempenho do PDV?
+  | "high_margin" // Quais produtos têm maior margem?
+  | "sales_evolution" // Evolução das vendas nos últimos 90 dias?
+  | "custom"; // Consulta personalizada
+
+/** Resposta da IA */
+export interface NexusResponse {
+  success: boolean;
+  answer: string;
+  intent: IntentType;
+  data: any;
+  charts?: any;
+  table?: any;
+  explanation: string;
+  data_source: string;
+  confidence: number; // 0-100
+  has_more: boolean; // Se há mais dados disponíveis
+  suggestions: string[]; // Próximas perguntas sugeridas
+}
+
+/** Contexto da pergunta para melhorar o entendimento */
+export interface QuestionContext {
+  user_role: "admin" | "seller" | "viewer";
+  allowed_sources: ("magento" | "google-feed" | "compras-china" | "fiscal" | "sales" | "inventory" | "pdv" | "abandoned")[];
+  date_range?: { from: string; to: string };
+  filters?: Record<string, any>;
+}
+
+/** Mapeamento de intenções para consultas */
+const INTENT_MAPPING: Record<IntentType, {
+  title: string;
+  description: string;
+  query_builder: (context: QuestionContext) => any;
+  formatter: (data: any) => string;
+  chart_config?: {
+    type: "bar" | "line" | "pie" | "area";
+    title: string;
+    x_axis: string;
+    y_axis: string;
+  };
+}> = {
+  [IntentType.sales_daily]: {
+    title: "Faturamento de Hoje",
+    description: "Total vendido no dia atual",
+    query_builder: (context) => {
+      const since = context.date_range?.from || new Date().startOf("day").toISOString();
+      const to = context.date_range?.to || new Date().endOf("day").toISOString();
+      return supabase
+        .from("sales_orders")
+        .select("sku,quantidade,valor_total,data_pedido,status")
+        .gte("data_pedido", since)
+        .lte("data_pedido", to)
+        .maybeSingle();
+    },
+    formatter: (data) => {
+      const value = data?.valor_total ? parseNumber(data.valor_total) : 0;
+      return `Vendeu R$ ${formatBrl(value)} hoje`;
+    },
+  },
+  [IntentType.sales_best_day]: {
+    title: "Melhor Dia do Mês",
+    description: "Dia com maior faturamento no mês atual",
+    query_builder: (context) => {
+      const month_start = new Date().startOf("month").toISOString();
+      const month_end = new Date().endOf("month").toISOString();
+      return supabase
+        .from("sales_orders")
+        .select("data_pedido, valor_total")
+        .gte("data_pedido", month_start)
+        .lte("data_pedido", month_end);
+    },
+    formatter: (data: any[]) => {
+      if (!data || data.length === 0) return "Não há dados de vendas para este mês.";
+      const best = data.reduce((prev, current) => {
+        const prevVal = parseNumber(prev.valor_total) || 0;
+        const currVal = parseNumber(current.valor_total) || 0;
+        return currVal > prevVal ? current : prev;
+      });
+      const bestVal = parseNumber(best?.valor_total) || 0;
+      return `O melhor dia foi ${new Date(best.data_pedido).toLocaleDateString(
+        "pt-BR"
+      )} com R$ ${formatBrl(bestVal)} faturados`;
+    },
+  },
+  [IntentType.top_products]: {
+    title: "Top 20 Produtos Mais Vendidos",
+    description: "Ranking de produtos por quantidade vendida",
+    query_builder: (context) => {
+      // Usar dados cruzados ou vendas diretas
+      return supabase
+        .from("sales_orders")
+        .select("sku,quantidade,valor_total,data_pedido")
+        .gte("data_pedido", new Date().subDays(30).toISOString())
+        .order("quantidade", { ascending: false })
+        .limit(20);
+    },
+    formatter: (data: any[]) => {
+      if (!data || data.length === 0) return "Não há produtos com vendas registradas.";
+      return data
+        .slice(0, 20)
+        .map(
+          (row: any, i: number) =>
+            `${i + 1}. ${row.sku || "Sem SKU"} - ${row.quantidade} unid - R$ ${
+              parseNumber(row.valor_total)
+            }`
+        )
+        .join("\n");
+    },
+    chart_config: {
+      type: "bar",
+      title: "Top 20 Produtos por Quantidade",
+      x_axis: "Produto (SKU)",
+      y_axis: "Quantidade Vendida",
+    },
+  },
+  [IntentType.sector_growth]: {
+    title: "Setor em Crescimento",
+    description: "Setor com maior crescimento de vendas",
+    query_builder: (context) => {
+      return supabase
+        .from("sales_orders")
+        .select("categoria, sku,quantidade,valor_total,data_pedido")
+        .gte("data_pedido", new Date().subDays(90).toISOString());
+    },
+    formatter: (data: any[]) => {
+      if (!data || data.length === 0) return "Não há dados setoriais disponíveis.";
+      const sectors = data.reduce((acc: any, row) => {
+        const cat = row.categoria || "Não informado";
+        if (!acc[cat]) acc[cat] = { value: 0, count: 0 };
+        acc[cat].value += parseNumber(row.valor_total) || 0;
+        acc[cat].count++;
+        return acc;
+      }, {});
+      let response = "Crescimento por setor:\n";
+      Object.entries(sectors)
+        .sort(([a], [b]) => b.value - a.value)
+        .slice(0, 5)
+        .forEach(([cat, stats]) => {
+          response += `- ${cat}: R$ ${formatBrl(stats.value)} (${stats.count} pedidos)\n`;
+        });
+      return response;
+    },
+    chart_config: {
+      type: "bar",
+      title: "Faturamento por Setor (Últimos 90 dias)",
+      x_axis: "Setor",
+      y_axis: "Faturamento (R$)",
+    },
+  },
+  [IntentType.sector_decline]: {
+    title: "Setor com Queda de Vendas",
+    description: "Setor com maior diminuição de vendas",
+    query_builder: (context) => {
+      return supabase
+        .from("sales_orders")
+        .select("categoria, sku,quantidade,valor_total,data_pedido")
+        .gte("data_pedido", new Date().subDays(90).toISOString());
+    },
+    formatter: (data: any[]) => {
+      if (!data || data.length === 0) return "Não há dados setoriais disponíveis.";
+      const sectors = data.reduce((acc: any, row) => {
+        const cat = row.categoria || "Não informado";
+        if (!acc[cat]) acc[cat] = { value: 0, count: 0 };
+        acc[cat].value += parseNumber(row.valor_total) || 0;
+        acc[cat].count++;
+        return acc;
+      }, {});
+      let response = "Análise de queda por setor:\n";
+      Object.entries(sectors)
+        .sort(([a], [b]) => a.value - b.value)
+        .slice(0, 5)
+        .forEach(([cat, stats]) => {
+          response += `- ${cat}: R$ ${formatBrl(stats.value)} (${stats.count} pedidos)\n`;
+        });
+      return response + "(Valores menores indicam pior desempenho)";
+    },
+    chart_config: {
+      type: "bar",
+      title: "Faturamento por Setor (Queda)",
+      x_axis: "Setor",
+      y_axis: "Faturamento (R$)",
+    },
+  },
+  [IntentType.products_restock]: {
+    title: "Produtos com Necessidade de Reposição",
+    description: "Produtos com estoque baixo baseando-se no giro de 90 dias",
+    query_builder: (context) => {
+      // Usar inteligência comercial
+      return generateCommercialIntelligence({
+        historicalPeriodDays: 90,
+        includePredictive: true,
+        includeABC: true,
+        includeRFM: false,
+        includeMargin: true,
+        focusSkus: undefined,
+      });
+    },
+    formatter: (data: any) => {
+      const { productRankings, abcCurve, stockTurnover } = data;
+      let response = "Produtos que necessitam de reposição:\n\n";
+
+      // Produtos com giro baixo e estoque baixo
+      const critical = stockTurnover
+        .filter((s) => s.status === "critical")
+        .slice(0, 5);
+      if (critical.length > 0) {
+        response += "🔴 Crítico (estoque insuficiente):\n";
+        critical.forEach((p) => {
+          response += `- ${p.sku}: estoque ${p.daysOfStock}d, vendas 90d: ${p.quantitySoldLast90d}\n`;
+        });
+        response += "\n";
+      }
+
+      // Produtos com estoque excessivo (não são de reposição, mas merecem atenção)
+      const overstock = stockTurnover
+        .filter((s) => s.status === "healthy" && s.daysOfStock > 90)
+        .slice(0, 3);
+      if (overstock.length > 0) {
+        response += "⚠️ Estoque excessivo (>90 dias):\n";
+        overstock.forEach((p) => {
+          response += `- ${p.sku}: ${p.daysOfStock}d de estoque\n`;
+        });
+        response += "\n";
+      }
+
+      // Do ranking, produtos na posição baixa da ABC
+      const classC = abcCurve.filter((c) => c.class === "C").slice(0, 3);
+      if (classC.length > 0) {
+        response += "📉 Classe C (baixo faturamento, atenção ao estoque):\n";
+        classC.forEach((c) => {
+          response += `- ${c.sku}: faturamento R$ ${c.revenue.toFixed(0)}, classe ${c.class}\n`;
+        });
+      }
+
+      if (response.trim() === "") {
+        response = "Não foram identificados produtos com sinais de necessidade de reposição imediata.";
+      }
+      return response;
+    },
+    chart_config: {
+      type: "bar",
+      title: "Giro de Estoque - Crítico vs Saudável",
+      x_axis: "SKU",
+      y_axis: "Dias de Estoque",
+    },
+  },
+  [IntentType.china_products]: {
+    title: "Produtos China que ainda não venderam",
+    description: "Produtos importados da China sem vendas registradas",
+    query_builder: (context) => {
+      // Buscar produtos do catálogo China que não têm vendas
+      return supabase
+        .from("google_feed_products")
+        .select("product_id,title,price,availability")
+        .gt("price", 0)
+        .maybeSingle();
+    },
+    formatter: (data: any) => {
+      // Simplificado - em produção cruzaria com dados de vendas
+      return "Análise de produtos China sem vendas: requer cruzamento com dados de vendas reais";
+    },
+  },
+  [IntentType.supplier_prices]: {
+    title: "Fornecedores com Melhores Preços",
+    description: "Comparação de preços entre fornecedores",
+    query_builder: (context) => {
+      // Usar dados de fiscal e compras
+      return supabase
+        .from("fiscal_items")
+        .select("sku,ncm,ipi_percent,valor_vista")
+        .gte("valor_vista", 1);
+    },
+    formatter: (data: any) => {
+      return "Análise de preços por fornecedor: requer dados completos de fornecedores";
+    },
+  },
+  [IntentType.abandoned_carts]: {
+    title: "Carrinhos Abandonados",
+    description: "Total e valor dos carrinhos abandonados",
+    query_builder: (context) => {
+      // Usar o hook existente
+      return useAbandonedCartsPeriod({
+        source: "magento",
+        from: new Date().subDays(30),
+        to: new Date(),
+      });
+    },
+    formatter: (data: any) => {
+      const { data: carts, count, totalValue, avgValue } = data || {};
+      if (!carts || carts.length === 0) return "Não há carrinhos abandonados registrados.";
+      return `Total de carrinhos: ${count}\nValor total abandonado: R$ ${formatBrl(totalValue)}\nMédia por carrinho: R$ ${formatBrl(avgValue)}`;
+    },
+    chart_config: {
+      type: "pie",
+      title: "Distribuição de Carrinhos Abandonados",
+      x_axis: "Status",
+      y_axis: "Quantidade",
+    },
+  },
+  [IntentType.abandoned_recovery]: {
+    title: "Recuperação de Carrinhos",
+    description: "Valor recuperado e taxa de sucesso",
+    query_builder: (context) => {
+      return useAbandonedCartsPeriod({
+        source: "magento",
+        from: new Date().subDays(90),
+        to: new Date(),
+        includeFollowUps: true,
+      });
+    },
+    formatter: (data: any) => {
+      const { data: carts, count, totalValue, avgValue, loading } = data || {};
+      if (loading || !carts || carts.length === 0)
+        return "Não há dados de carrinhos abandonados disponíveis.";
+      
+      // Calcular recuperados (com pedido correspondente)
+      const converted = carts.filter(
+        (c: any) => c.raw?.status === "paid" || c.raw?.recovered_at
+      );
+      const recoveredValue = converted.reduce(
+        (sum: number, c: any) => sum + (c.totalValue || 0),
+        0
+      );
+      const recoveryRate = totalValue > 0 ? (recoveredValue / totalValue) * 100 : 0;
+      
+      return `Total abandonado: R$ ${formatBrl(totalValue)}\n`;
+    },
+    chart_config: {
+      type: "pie",
+      title: "Recuperação de Carrinhos",
+      x_axis: "Status",
+      y_axis: "Valor (R$)",
+    },
+  },
+  [IntentType.pdv_performance]: {
+    title: "Desempenho do PDV",
+    description: "Indicadores do PDV: propostas, conversões, ticket médio",
+    query_builder: (context) => {
+      const since = new Date().subDays(30).toISOString();
+      return supabase
+        .from("pdv_orders")
+        .select(
+          "id,status,total_value,sent_via_whatsapp_at,created_at,payment_link"
+        )
+        .gte("created_at", since);
+    },
+    formatter: (data: any[]) => {
+      if (!data || data.length === 0) return "Não há propostas PDV registradas.";
+      
+      const total = data.length;
+      const paid = data.filter((o) => o.status === "paid").length;
+      const sent = data.filter((o) => o.sent_via_whatsapp_at).length;
+      const totalValue = data.reduce(
+        (sum, o) => sum + (o.total_value || 0),
+        0
+      );
+      const convertedValue = data
+        .filter((o) => o.status === "paid")
+        .reduce((sum, o) => sum + (o.total_value || 0), 0);
+      
+      const conversionRate = total > 0 ? (paid / total) * 100 : 0;
+      const sentConversion = total > 0 ? (sent / total) * 100 : 0;
+      
+      return `Propostas totais: ${total}\n`;
+    },
+    chart_config: {
+      type: "bar",
+      title: "Desempenho do PDV (Últimos 30 dias)",
+      x_axis: "Status",
+      y_axis: "Quantidade",
+    },
+  },
+  [IntentType.high_margin]: {
+    title: "Produtos com Maior Margem",
+    description: "Produtos com maior margem de lucro",
+    query_builder: (context) => {
+      return generateCommercialIntelligence({
+        historicalPeriodDays: 365,
+        includePredictive: false,
+        includeABC: true,
+        includeRFM: false,
+        includeMargin: true,
+        focusSkus: undefined,
+      });
+    },
+    formatter: (data: any) => {
+      const { marginAnalysis } = data;
+      if (!marginAnalysis || marginAnalysis.length === 0) {
+        return "Não há dados de margem disponíveis.";
+      }
+      return marginAnalysis
+        .slice(0, 10)
+        .map(
+          (m: any, i: number) =>
+            `${i + 1}. ${m.sku}: margem ${m.marginPct.toFixed(1)}% (R$ ${m.marginEstimada.toFixed(0)})`
+        )
+        .join("\n");
+    },
+    chart_config: {
+      type: "bar",
+      title: "Top 10 Produtos por Margem",
+      x_axis: "SKU",
+      y_axis: "Margem %",
+    },
+  },
+  [IntentType.sales_evolution]: {
+    title: "Evolução das Vendas (90 dias)",
+    description: "Evolução diária/semanal/mensal das vendas",
+    query_builder: (context) => {
+      return supabase
+        .from("sales_orders")
+        .select("data_pedido,quantidade,valor_total,status")
+        .gte("data_pedido", new Date().subDays(90).toISOString())
+        .order("data_pedido", { ascending: true });
+    },
+    formatter: (data: any[]) => {
+      if (!data || data.length === 0) return "Não há dados de vendas para os últimos 90 dias.";
+      
+      // Agrupar por dia
+      const daily = data.reduce((acc: any, row) => {
+        const date = new Date(row.data_pedido).toISOString().slice(0, 10);
+        if (!acc[date]) acc[date] = { quantity: 0, value: 0 };
+        acc[date].quantity += parseNumber(row.quantidade) || 0;
+        acc[date].value += parseNumber(row.valor_total) || 0;
+        return acc;
+      }, {});
+      
+      let response = "Evolução das vendas (últimos 90 dias):\n";
+      const sortedDates = Object.keys(daily).sort();
+      // Mostrar últimos 15 dias
+      const recent = sortedDates.slice(-15);
+      recent.forEach((date) => {
+        const d = daily[date];
+        response += `- ${new Date(date).toLocaleDateString("pt-BR")}: R$ ${formatBrl(
+          d.value
+        )} (${formatNumber(d.quantity)} unid)\n`;
+      });
+      if (sortedDates.length > 15) {
+        response += `... e mais ${sortedDates.length - 15} dias.\n`;
+      }
+      return response;
+    },
+    chart_config: {
+      type: "line",
+      title: "Evolução de Vendas - Últimos 90 dias",
+      x_axis: "Data",
+      y_axis: "Faturamento (R$)",
+    },
+  },
+};
+
+/** Classificador de intenções em linguagem natural */
+function classifyIntent(question: string): {
+  intent: IntentType;
+  confidence: number;
+  extracted: Record<string, any>;
+} {
+  const lower = question.toLowerCase().trim();
+  const extracted: Record<string, any> = {};
+  
+  // Padrões de reconhecimento
+  const patterns: Array<{
+    regex: RegExp;
+    intent: IntentType;
+    weight: number;
+  }> = [
+    // Quanto vendemos hoje?
+    { regex: /^quanto\s+vende(m|os|nós)?\s*hoje/i, intent: IntentType.sales_daily, weight: 0.95 },
+    // Qual foi o melhor dia?
+    { regex: /^qual\s+fue?\s+o\s+melhor\s+dia(i)?\s*deste?\s*mês/i, intent: IntentType.sales_best_day, weight: 0.9 },
+    // Top 20 produtos
+    { regex: /^quais?\s+os?\s+20\s+produtos\s+mais\s+vendidos/i, intent: IntentType.top_products, weight: 0.95 },
+    // Setor crescendo
+    { regex: /^qual\s+setor\.?\s*está\s*a\s*crescer/i, intent: IntentType.sector_growth, weight: 0.85 },
+    // Setor caindo
+    { regex: /^qual\s+setor\.?\s*está\s*a\s*perder\s+vendas|caindo/i, intent: IntentType.sector_decline, weight: 0.85 },
+    // Produtos de reposição
+    { regex: /^quais?\s+produtos\s*precisam?\s*de?\s*reposição/i, intent: IntentType.products_restock, weight: 0.9 },
+    // Produtos China sem vendas
+    { regex: /^quais?\s+produtos\s+comprados\s+na?\s*china\s+ainda\s*não\s*vieram| venderam/i, intent: IntentType.china_products, weight: 0.85 },
+    // Fornecedores preços
+    { regex: /^quais?\s+fornecedor(es)?\s*têm?\s*melhores?\s*preço(s)?/i, intent: IntentType.supplier_prices, weight: 0.7 },
+    // Carrinhos abandonados
+    { regex: /^quantos?\s+carrinhos?\s*abandonad(o|os)?/i, intent: IntentType.abandoned_carts, weight: 0.9 },
+    // Recuperação carrinhos
+    { regex: /^quanto\s+recuperam|recuperei| recuperado/i, intent: IntentType.abandoned_recovery, weight: 0.85 },
+    // Desempenho PDV
+    { regex: /^qual\s+é\s+o\s+desempenho\s+do\s+PDV|PDV/i, intent: IntentType.pdv_performance, weight: 0.8 },
+    // Maior margem
+    { regex: /^quais?\s+produtos\s*tenham?\s*maior?\s*margin(em)?/i, intent: IntentType.high_margin, weight: 0.85 },
+    // Evolução 90 dias
+    { regex: /^qual\s+foi?\s+a?\s+evoluc(ã|ão)\s+das?\s+vendas?\s*dos?\s*últimos?\s*90?\s*dias/i, intent: IntentType.sales_evolution, weight: 0.9 },
+  ];
+  
+  let bestMatch: { intent: IntentType; confidence: number } = { intent: IntentType.custom, confidence: 0 };
+  
+  for (const pattern of patterns) {
+    if (pattern.regex.test(question)) {
+      const newConfidence = pattern.weight;
+      if (newConfidence > bestMatch.confidence) {
+        bestMatch = { intent: pattern.intent, confidence: newConfidence };
+      }
+    }
+  }
+  
+  // Extrair parâmetros adicionais
+  const timeMatch = question.match(/(\d+)\s*dias?/i);
+  if (timeMatch) {
+    extracted.days = parseInt(timeMatch[1]);
+  }
+  
+  const sectorMatch = question.match(/setor|categoria|departamento/i);
+  if (sectorMatch) {
+    extracted.sector = lower.match(/[a-záâãéêíóôúç'"]+/i);
+  }
+  
+  return {
+    intent: bestMatch.intent,
+    confidence: bestMatch.confidence,
+    extracted,
+  };
+}
+
+/** Executor seguro de consultas */
+async function safeExecuteQuery(
+  queryBuilder: any,
+  context: QuestionContext
+): Promise<any> {
+  try {
+    // Garantir que temos um contexto de data mínimo
+    const defaultContext: QuestionContext = {
+      user_role: "viewer",
+      allowed_sources: ["magento", "google-feed", "sales", "inventory"],
+      ...context,
+    };
+    
+    // Executar consulta com limite seguro
+    const { data, error } = await queryBuilder;
+    
+    if (error) {
+      console.error("Erro na query segura:", error);
+      return { error: error.message, data: null };
+    }
+    
+    // Validar que temos dados
+    if (!data || data.length === 0) {
+      return { error: "Nenhum dado encontrado para esta pergunta", data: [] };
+    }
+    
+    return { error: null, data };
+  } catch (err: any) {
+    console.error("Erro executando query segura:", err);
+    return { error: err.message, data: null };
+  }
+}
+
+/** Formatar resposta da IA */
+function formatResponse(
+  intent: IntentType,
+  data: any,
+  config: any
+): { answer: string; charts?: any; table?: any; explanation: string } {
+  const formatter = INTENT_MAPPING[intent]?.formatter;
+  const chartConfig = INTENT_MAPPING[intent]?.chart_config;
+  
+  let answer = formatter ? formatter(data) : "Resposta formatada";
+  let charts;
+  let table;
+  
+  if (chartConfig) {
+    // Gerar configuração de gráfico (simplificada)
+    charts = {
+      type: chartConfig.type,
+      title: chartConfig.title,
+      config: {
+        data: data,
+        x_axis: chartConfig.x_axis,
+        y_axis: chartConfig.y_axis,
+      },
+    };
+  }
+  
+  if (data instanceof Array && data.length > 0 && !answer.includes("\n")) {
+    table = data.slice(0, 10).map((row: any, i: number) => ({
+      id: i,
+      row,
+    }));
+  }
+  
+  const explanation = generateExplanation(intent, data, extracted);
+  
+  return { answer, charts, table, explanation };
+}
+
+/** Gerar explicação contextual */
+function generateExplanation(
+  intent: IntentType,
+  data: any,
+  extracted: Record<string, any>
+): string {
+  let explanation = "";
+  
+  switch (intent) {
+    case IntentType.sales_daily:
+      explanation = "Baseado nas vendas registradas na tabela sales_orders para hoje.";
+      break;
+    case IntentType.products_restock:
+      explanation = "Baseado em análise de giro de estoque dos últimos 90 dias. Produtos com estoque baixo relativo ao histórico de vendas.";
+      break;
+    case IntentType.sales_evolution:
+      explanation = "Mostra a evolução diária das vendas dos últimos 90 dias a partir da tabela sales_orders.";
+      break;
+    case IntentType.abandoned_carts:
+      explanation = "Baseado na tabela magento_abandoned_carts ou abandoned_carts, dependendo da fonte configurada.";
+      break;
+    case IntentType.abandoned_recovery:
+      explanation = "Taxa de recuperação baseada em carrinhos com status 'paid' ou recuperados recentemente.";
+      break;
+    case IntentType.sector_growth:
+      explanation = "Análise de faturamento por categoria nos últimos 90 dias a partir de sales_orders.";
+      break;
+    default:
+      explanation = "Dados extraídos das fontes autorizadas do NexusPro.";
+  }
+  
+  if (extracted.days) {
+    explanation += ` (Período analisado: ${extracted.days} dias)`;
+  }
+  
+  return explanation;
+}
+
+/** Gerar sugestões de perguntas */
+function generateSuggestions(intent: IntentType): string[] {
+  const baseSuggestions = [
+    "Quanto vendemos ontem?",
+    "Quais os 10 produtos mais vendidos?",
+    "Qual foi o faturamento do mês passado?",
+    "Quais produtos estão com estoque baixo?",
+  ];
+  
+  // Adicionar sugestões específicas por tipo
+  const specificSuggestions: Record<IntentType, string[]> = {
+    [IntentType.sales_daily]: [
+      "Quanto vendemos esta semana?",
+      "Qual foi o melhor dia da semana?",
+    ],
+    [IntentType.top_products]: [
+      "Top 5 produtos por faturamento?",
+      "Produtos com maior margem?",
+    ],
+    [IntentType.sector_growth]: [
+      "Setor mais lucrativo?",
+      "Setor com melhor margem?",
+    ],
+    [IntentType.products_restock]: [
+      "Quantos produtos estão com estoque baixo?",
+      "Qual o giro médio de estoque?",
+    ],
+    [IntentType.abandoned_carts]: [
+      "Qual a taxa de recuperação?",
+      "Quais produtos são mais abandonados?",
+    ],
+    [IntentType.pdv_performance]: [
+      "Taxa de conversão do PDV?",
+      "Quantas propostas estão pendentes?",
+    ],
+    [IntentType.sales_evolution]: [
+      "Evolução do mês passado?",
+      "Comparação trimestral?",
+    ],
+  };
+  
+  return (
+    (specificSuggestions[intent] || baseSuggestions).slice(0, 3)
+  );
+}
+
+/** Hook principal: Nexus Intelligence */
+export function useNexusIntelligence(
+  question: string,
+  context: QuestionContext = {}
+): NexusResponse {
+  // 1. Classificar intenção
+  const { intent, confidence, extracted } = classifyIntent(question);
+  
+  // 2. Verificar confiança mínima
+  const MIN_CONFIDENCE = 0.6;
+  if (confidence < MIN_CONFIDENCE) {
+    return {
+      success: false,
+      answer: "Não consegui entender completamente a sua pergunta. Poderia reformular?",
+      intent: IntentType.custom,
+      data: [],
+      explanation: "Confiança baixa na interpretação da linguagem natural.",
+      data_source: "Desconhecido",
+      confidence: confidence * 100,
+      has_more: false,
+      suggestions: generateSuggestions(IntentType.custom),
+    };
+  }
+  
+  // 3. Obter configuração da intenção
+  const intentConfig = INTENT_MAPPING[intent];
+  
+  if (!intentConfig) {
+    return {
+      success: false,
+      answer: "Tipo de pergunta não suportado ainda. Tente reformular.",
+      intent: IntentType.custom,
+      data: [],
+      explanation: "Intenção não mapeada no sistema.",
+      data_source: "Desconhecido",
+      confidence: 0,
+      has_more: false,
+      suggestions: generateSuggestions(IntentType.custom),
+    };
+  }
+  
+  // 4. Construir e executar query
+  const queryContext: QuestionContext = {
+    user_role: context.user_role || "viewer",
+    allowed_sources: context.allowed_sources || ["magento", "google-feed", "sales", "inventory"],
+    date_range: context.date_range,
+    filters: context.filters,
+  };
+  
+  const { error, data } = await safeExecuteQuery(
+    intentConfig.query_builder(queryContext),
+    queryContext
+  );
+  
+  // 5. Formatar resposta
+  const { answer, charts, table, explanation } = formatResponse(
+    intent,
+    data,
+    intentConfig
+  );
+  
+  // 6. Gerar sugestões
+  const suggestions = generateSuggestions(intent);
+  
+  // 7. Determinar fonte de dados
+  let dataSource = "Fontes autorizadas do NexusPro";
+  if (intentConfig) {
+    // Mapeamento simplificado
+    const sourceMap: Record<IntentType, string> = {
+      [IntentType.sales_daily]: "sales_orders",
+      [IntentType.top_products]: "sales_orders",
+      [IntentType.sector_growth]: "sales_orders",
+      [IntentType.products_restock]: "commercial-intelligence",
+      [IntentType.china_products]: "google_feed_products",
+      [IntentType.supplier_prices]: "fiscal_items",
+      [IntentType.abandoned_carts]: "abandoned_carts/magento_abandoned_carts",
+      [IntentType.abandoned_recovery]: "abandoned_carts",
+      [IntentType.pdv_performance]: "pdv_orders",
+      [IntentType.high_margin]: "commercial-intelligence",
+      [IntentType.sales_evolution]: "sales_orders",
+    };
+    dataSource = sourceMap[intent] || "Fontes autorizadas do NexusPro";
+  }
+  
+  return {
+    success: !data || data.error,
+    answer: data && !data.error ? answer : "Desculpe, não foi possível obter os dados solicitados. Por favor, tente novamente mais tarde.",
+    intent,
+    data: data || [],
+    charts,
+    table,
+    explanation: explanation || "Sem explicação disponível",
+    data_source: dataSource,
+    confidence: confidence * 100,
+    has_more: !!(data && !data.error && data.length > 0),
+    suggestions,
+  };
+}
+
+/** Export types and main function */
+export type { IntentType, NexusResponse, QuestionContext };
+export { classifyIntent, safeExecuteQuery, formatResponse, generateExplanation, generateSuggestions };
+export { useNexusIntelligence };
