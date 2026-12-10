@@ -119,6 +119,13 @@ export interface PurchaseRecord {
   unitBrl: number | null;
 }
 
+export interface InventoryInfo {
+  sku: string;
+  qty: number | null;
+  isInStock: boolean | null;
+  updatedAt: string;
+}
+
 export interface ComprasChinaData {
   fetchedAt: string;
   source: "xlsx" | "csv";
@@ -131,6 +138,7 @@ export interface ComprasChinaData {
   salesBySku: Record<string, SalesAgg>;
   fiscalBySku: Record<string, FiscalItem>;
   purchases: PurchaseRecord[];
+  inventoryBySku: Record<string, InventoryInfo>;
 }
 
 const toText = (v: unknown) => String(v ?? "").trim();
@@ -442,7 +450,30 @@ async function loadPurchases(): Promise<PurchaseRecord[]> {
   } catch { return []; }
 }
 
-function buildData(rowsBySheet: Record<string, string[][]>, source: "xlsx" | "csv", warnings: string[], catalog: CatalogProduct[], salesBySku: Record<string, SalesAgg>, fiscalBySku: Record<string, FiscalItem>, purchases: PurchaseRecord[]): ComprasChinaData {
+async function loadInventoryMap(): Promise<Record<string, InventoryInfo>> {
+  const map: Record<string, InventoryInfo> = {};
+  try {
+    let from = 0;
+    while (from < 10000) {
+      const { data, error } = await supabase
+        .from("magento_inventory")
+        .select("sku,qty,is_in_stock,updated_at")
+        .range(from, from + 999);
+      if (error) break;
+      const rows = (data || []) as any[];
+      for (const r of rows) {
+        const sku = normSku(r.sku);
+        if (!sku) continue;
+        map[sku] = { sku: toText(r.sku), qty: r.qty === null || r.qty === undefined ? null : Number(r.qty), isInStock: r.is_in_stock ?? null, updatedAt: toText(r.updated_at) };
+      }
+      if (rows.length < 1000) break;
+      from += 1000;
+    }
+  } catch { /* estoque opcional */ }
+  return map;
+}
+
+function buildData(rowsBySheet: Record<string, string[][]>, source: "xlsx" | "csv", warnings: string[], catalog: CatalogProduct[], salesBySku: Record<string, SalesAgg>, fiscalBySku: Record<string, FiscalItem>, purchases: PurchaseRecord[], inventoryBySku: Record<string, InventoryInfo>): ComprasChinaData {
   const names = Object.keys(rowsBySheet);
   const cronograma = parseImportacoes(rowsBySheet["IMPORTAÇÕES"] || []);
   const suppliers: SupplierSheet[] = [];
@@ -457,12 +488,12 @@ function buildData(rowsBySheet: Record<string, string[][]>, source: "xlsx" | "cs
     if (parsed.quotes.length > 0 || parsed.itemCount > 0 || rows.some(r => r.some(c => toText(c)))) suppliers.push(parsed);
   }
   suppliers.sort((a, b) => b.totalUsd - a.totalUsd);
-  return { fetchedAt: new Date().toISOString(), source, cronograma, suppliers, aux, ignored, warnings, catalog, salesBySku, fiscalBySku, purchases };
+  return { fetchedAt: new Date().toISOString(), source, cronograma, suppliers, aux, ignored, warnings, catalog, salesBySku, fiscalBySku, purchases, inventoryBySku };
 }
 
 async function loadComprasChina(): Promise<ComprasChinaData> {
-  const [wb, catalog, salesBySku, fiscalBySku, purchases] = await Promise.all([fetchWorkbook(), loadCatalog(), loadSalesAgg(), loadFiscalMap(), loadPurchases()]);
-  return buildData(wb.rowsBySheet, wb.source, wb.warnings, catalog, salesBySku, fiscalBySku, purchases);
+  const [wb, catalog, salesBySku, fiscalBySku, purchases, inventoryBySku] = await Promise.all([fetchWorkbook(), loadCatalog(), loadSalesAgg(), loadFiscalMap(), loadPurchases(), loadInventoryMap()]);
+  return buildData(wb.rowsBySheet, wb.source, wb.warnings, catalog, salesBySku, fiscalBySku, purchases, inventoryBySku);
 }
 
 const statusColor = (s: string) => {
@@ -503,7 +534,7 @@ export default function ComprasChinaPage() {
   const [productSort, setProductSort] = useState<"giro90" | "valor_compra" | "valor_venda" | "ultima_venda">("giro90");
 
   const { data, loading, refreshing, refresh, error } = useCachedData<ComprasChinaData>(
-    "compras_china_v3",
+    "compras_china_v4",
     loadComprasChina,
     { maxAgeMs: 30 * 60 * 1000 },
   );
@@ -704,6 +735,7 @@ export default function ComprasChinaPage() {
             {data?.salesBySku ? <Badge variant="secondary" className="font-mono">{Object.keys(data.salesBySku).length} SKUs com vendas</Badge> : null}
             {data?.fiscalBySku ? <Badge variant="secondary" className="font-mono">{Object.keys(data.fiscalBySku).length} SKUs fiscais</Badge> : null}
             {data?.purchases?.length ? <Badge variant="secondary" className="font-mono">{data.purchases.length} compras (histórico)</Badge> : null}
+            {data?.inventoryBySku ? <Badge variant="secondary" className="font-mono">{Object.keys(data.inventoryBySku).length} SKUs estoque Magento</Badge> : null}
             {data?.fetchedAt && <span>Atualizado: {new Date(data.fetchedAt).toLocaleString("pt-BR")}</span>}
             <a href={SHEET_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">Abrir planilha <ExternalLink className="w-3 h-3" /></a>
           </div>
@@ -846,36 +878,38 @@ export default function ComprasChinaPage() {
             </div>
 
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><ShoppingCart className="w-4 h-4" />Recompra sugerida (giro real x compras)</CardTitle>
-                <p className="text-xs text-muted-foreground">Produtos com vendas nos últimos 90 dias que aparecem nas compras da China. Use para priorizar reposição e evitar ruptura.</p>
-              </CardHeader>
-              <CardContent>
-                <div className="overflow-auto border rounded-md max-h-[380px]">
-                  <table className="w-full text-[11px] min-w-[900px]">
+              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><ShoppingCart className="w-4 h-4" /><table className="w-full text-[11px] min-w-[920px]">
                     <thead className="bg-muted/40 sticky top-0"><tr>
-                      {["Produto","SKU","Vendas 90d","Vendas 365d","Última venda","Comprado (USD)","Última compra/embarque","Fornecedores"].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
+                      {"["Produto","SKU","Estoque","Estoque min.","Vendas 90d","Vendas 365d","Comprado (USD)","Última compra","Sugestão"].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
                     </tr></thead>
                     <tbody>
-                      {recompras.length === 0 ? <tr><td colSpan={8} className="px-2 py-6 text-center text-muted-foreground">Sem dados suficientes para sugestão (precisa de match por SKU entre compras e vendas).</td></tr> :
-                        recompras.map((r) => (
-                          <tr key={r.sku} className="border-t align-top">
-                            <td className="px-2 py-2 min-w-[240px]">
-                              <div className="flex items-center gap-2">
-                                {r.image ? <img src={r.image} alt="" className="w-8 h-8 rounded object-cover border bg-white" onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} /> : <div className="w-8 h-8 rounded border bg-muted/40" />}
-                                <span className="font-medium line-clamp-2">{r.nome}</span>
-                              </div>
-                            </td>
-                            <td className="px-2 py-2 font-mono">{r.sku}</td>
-                            <td className="px-2 py-2 font-mono font-semibold text-emerald-700">{num(r.qty90)}</td>
-                            <td className="px-2 py-2 font-mono">{num(r.qty365)}</td>
-                            <td className="px-2 py-2 whitespace-nowrap">{r.ultimaVenda ? r.ultimaVenda.slice(0,10) : "—"}</td>
-                            <td className="px-2 py-2 font-mono">{money(r.compradoUsd)}</td>
-                            <td className="px-2 py-2 whitespace-nowrap">{r.ultimaCompra || "—"}</td>
-                            <td className="px-2 py-2 text-muted-foreground">{Array.from(r.fornecedores).slice(0,2).join(", ")}{r.fornecedores.size>2?` +${r.fornecedores.size-2}`:""}</td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
+                      {recompras.length === 0 ? <tr><td colSpan={9} className="px-2 py-6 text-center text-muted-foreground">Sem dados suficientes para sugestão (precisa de match por SKU entre compras e vendas).</td></tr> :
+                        recompras.map((r) => {
+                          const inv = data?.inventoryBySku?.[r.skuNorm];
+                          const qt = inv?.qty ?? 0;
+                          const emStock = inv?.isInStock ?? false;
+                          const estoqueMin = Math.max(1, Math.ceil((r.qty90 || 0) * 1.5));
+                          const falta = qt < estoqueMin ? qt - estoqueMin : 0;
+                          const sugere = falta > 0 || (r.qty90 > 0 && !emStock) ? "RECOMPRAR" : "Revisar";
+                          const sugClass = falta > 0 || (r.qty90 > 0 && !emStock) ? "bg-red-500 text-white" : "bg-emerald-600 text-white";
+                          return (
+                            <tr key={r.sku} className="border-t align-top">
+                              <td className="px-2 py-2 min-w-[240px]">
+                                <div className="flex items-center gap-2">
+                                  {r.image ? <img src={r.image} alt="" className="w-8 h-8 rounded object-cover border bg-white" onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} /> : <div className="w-8 h-8 rounded border bg-muted/40" />}
+                                  <span className="font-medium line-clamp-2">{r.nome}</span>
+                                </div>
+                              </td>
+                              <td className="px-2 py-2 font-mono">{qt !== null ? num(qt) : "—"}</td>
+                              <td className="px-2 py-2 font-mono">{num(estoqueMin)}</td>
+                              <td className="px-2 py-2 font-mono font-semibold text-emerald-700">{num(r.qty90)}</td>
+                              <td className="px-2 py-2 font-mono">{num(r.qty365)}</td>
+                              <td className="px-2 py-2 font-mono">{money(r.compradoUsd)}</td>
+                              <td className="px-2 py-2 whitespace-nowrap">{r.ultimaCompra || "—"}</td>
+                              <td className="px-2 py-2 text-{sugClass === 'bg-red-500 text-white' ? 'white' : 'emerald-600'} font-mono">{sug}</td>
+                            </tr>
+                          );
+                        })}</tbody></table>
                 </div>
               </CardContent>
             </Card>
