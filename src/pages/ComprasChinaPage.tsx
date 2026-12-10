@@ -101,6 +101,24 @@ export interface SalesAgg {
   ultimaVenda: string;
 }
 
+export interface FiscalItem {
+  sku: string;
+  descricao: string;
+  ncm: string;
+  ipi: number | null;
+  valorVista: number | null;
+}
+
+export interface PurchaseRecord {
+  sku: string;
+  productName: string;
+  supplier: string;
+  purchaseDate: string;
+  qty: number;
+  totalUsd: number | null;
+  unitBrl: number | null;
+}
+
 export interface ComprasChinaData {
   fetchedAt: string;
   source: "xlsx" | "csv";
@@ -111,6 +129,8 @@ export interface ComprasChinaData {
   warnings: string[];
   catalog: CatalogProduct[];
   salesBySku: Record<string, SalesAgg>;
+  fiscalBySku: Record<string, FiscalItem>;
+  purchases: PurchaseRecord[];
 }
 
 const toText = (v: unknown) => String(v ?? "").trim();
@@ -379,7 +399,50 @@ async function loadSalesAgg(): Promise<Record<string, SalesAgg>> {
   return map;
 }
 
-function buildData(rowsBySheet: Record<string, string[][]>, source: "xlsx" | "csv", warnings: string[], catalog: CatalogProduct[], salesBySku: Record<string, SalesAgg>): ComprasChinaData {
+async function loadFiscalMap(): Promise<Record<string, FiscalItem>> {
+  const map: Record<string, FiscalItem> = {};
+  try {
+    let from = 0;
+    while (from < 5000) {
+      const { data, error } = await supabase
+        .from("fiscal_items")
+        .select("sku,descricao,ncm,ipi_percent,valor_vista")
+        .range(from, from + 999);
+      if (error) break;
+      const rows = (data || []) as any[];
+      for (const r of rows) {
+        const sku = normSku(r.sku);
+        if (!sku) continue;
+        map[sku] = { sku: toText(r.sku), descricao: toText(r.descricao), ncm: toText(r.ncm), ipi: parseNumber(r.ipi_percent), valorVista: parseNumber(r.valor_vista) };
+      }
+      if (rows.length < 1000) break;
+      from += 1000;
+    }
+  } catch { /* opcional */ }
+  return map;
+}
+
+async function loadPurchases(): Promise<PurchaseRecord[]> {
+  try {
+    const { data, error } = await supabase
+      .from("purchases")
+      .select("sku,product_name,supplier,purchase_date,quantity_bought,total_value_usd,unit_cost_total_brl")
+      .order("purchase_date", { ascending: false })
+      .limit(2000);
+    if (error) return [];
+    return ((data || []) as any[]).map((r) => ({
+      sku: toText(r.sku),
+      productName: toText(r.product_name),
+      supplier: toText(r.supplier),
+      purchaseDate: toText(r.purchase_date),
+      qty: Number(r.quantity_bought) || 0,
+      totalUsd: parseNumber(r.total_value_usd),
+      unitBrl: parseNumber(r.unit_cost_total_brl),
+    }));
+  } catch { return []; }
+}
+
+function buildData(rowsBySheet: Record<string, string[][]>, source: "xlsx" | "csv", warnings: string[], catalog: CatalogProduct[], salesBySku: Record<string, SalesAgg>, fiscalBySku: Record<string, FiscalItem>, purchases: PurchaseRecord[]): ComprasChinaData {
   const names = Object.keys(rowsBySheet);
   const cronograma = parseImportacoes(rowsBySheet["IMPORTAÇÕES"] || []);
   const suppliers: SupplierSheet[] = [];
@@ -394,12 +457,12 @@ function buildData(rowsBySheet: Record<string, string[][]>, source: "xlsx" | "cs
     if (parsed.quotes.length > 0 || parsed.itemCount > 0 || rows.some(r => r.some(c => toText(c)))) suppliers.push(parsed);
   }
   suppliers.sort((a, b) => b.totalUsd - a.totalUsd);
-  return { fetchedAt: new Date().toISOString(), source, cronograma, suppliers, aux, ignored, warnings, catalog, salesBySku };
+  return { fetchedAt: new Date().toISOString(), source, cronograma, suppliers, aux, ignored, warnings, catalog, salesBySku, fiscalBySku, purchases };
 }
 
 async function loadComprasChina(): Promise<ComprasChinaData> {
-  const [wb, catalog, salesBySku] = await Promise.all([fetchWorkbook(), loadCatalog(), loadSalesAgg()]);
-  return buildData(wb.rowsBySheet, wb.source, wb.warnings, catalog, salesBySku);
+  const [wb, catalog, salesBySku, fiscalBySku, purchases] = await Promise.all([fetchWorkbook(), loadCatalog(), loadSalesAgg(), loadFiscalMap(), loadPurchases()]);
+  return buildData(wb.rowsBySheet, wb.source, wb.warnings, catalog, salesBySku, fiscalBySku, purchases);
 }
 
 const statusColor = (s: string) => {
@@ -436,10 +499,11 @@ export default function ComprasChinaPage() {
   const [empresaFilter, setEmpresaFilter] = useState("all");
   const [selectedSupplier, setSelectedSupplier] = useState<string>("");
   const [productSearch, setProductSearch] = useState("");
-  const [onlyAlerts, setOnlyAlerts] = useState(false);
+  const [productFilter, setProductFilter] = useState<"all" | "giro" | "sem_giro" | "sem_catalogo" | "sem_sku">("all");
+  const [productSort, setProductSort] = useState<"giro90" | "valor_compra" | "valor_venda" | "ultima_venda">("giro90");
 
   const { data, loading, refreshing, refresh, error } = useCachedData<ComprasChinaData>(
-    "compras_china_v2",
+    "compras_china_v3",
     loadComprasChina,
     { maxAgeMs: 30 * 60 * 1000 },
   );
@@ -580,9 +644,43 @@ export default function ComprasChinaPage() {
 
   const productResults = useMemo(() => {
     const q = norm(productSearch);
-    if (!q) return allItems.slice(0, 60);
-    return allItems.filter(it => [it.sku, it.nome, it.fornecedor, it.invoice, it.catalog?.title, it.catalog?.brand].some(v => norm(v).includes(q))).slice(0, 120);
-  }, [allItems, productSearch]);
+    let list = allItems.filter(it => {
+      if (q && ![it.sku, it.nome, it.fornecedor, it.invoice, it.catalog?.title, it.catalog?.brand].some(v => norm(v).includes(q))) return false;
+      if (productFilter === "giro") return (it.sales?.qty90 || 0) >= 5;
+      if (productFilter === "sem_giro") return !it.sales || (it.sales.qty365 === 0);
+      if (productFilter === "sem_catalogo") return !it.catalog;
+      if (productFilter === "sem_sku") return !it.skuNorm;
+      return true;
+    });
+    list = [...list].sort((a,b) => {
+      if (productSort === "valor_compra") return (b.total || 0) - (a.total || 0);
+      if (productSort === "valor_venda") return (b.sales?.valor90 || 0) - (a.sales?.valor90 || 0);
+      if (productSort === "ultima_venda") return (b.sales?.ultimaVenda || "").localeCompare(a.sales?.ultimaVenda || "");
+      return (b.sales?.qty90 || 0) - (a.sales?.qty90 || 0);
+    });
+    return list.slice(0, 150);
+  }, [allItems, productSearch, productFilter, productSort]);
+
+  const recompras = useMemo(() => {
+    // SKUs com giro nos últimos 90d que aparecem no catálogo/sistema, ordenados por giro.
+    const map = new Map<string, { sku: string; nome: string; image: string; qty90: number; qty365: number; ultimaVenda: string; compradoUsd: number; ultimaCompra: string; fornecedores: Set<string> }>();
+    for (const it of allItems) {
+      const k = it.skuNorm;
+      if (!k) continue;
+      const e = map.get(k) || { sku: it.sku || k, nome: it.catalog?.title || it.nome || k, image: it.catalog?.image || it.photo || "", qty90: it.sales?.qty90 || 0, qty365: it.sales?.qty365 || 0, ultimaVenda: it.sales?.ultimaVenda || "", compradoUsd: 0, ultimaCompra: "", fornecedores: new Set<string>() };
+      e.compradoUsd += it.total || 0;
+      e.fornecedores.add(it.fornecedor);
+      if (!e.image && (it.catalog?.image || it.photo)) e.image = it.catalog?.image || it.photo;
+      if (!e.nome || e.nome === k) e.nome = it.catalog?.title || it.nome || e.nome;
+      const dt = it.embarque || it.previsao || "";
+      if (dt && dt > e.ultimaCompra) e.ultimaCompra = dt;
+      map.set(k, e);
+    }
+    return Array.from(map.values())
+      .filter(x => x.qty90 >= 3)
+      .sort((a,b)=> b.qty90 - a.qty90)
+      .slice(0, 20);
+  }, [allItems]);
 
   const activeSupplier = useMemo(() => {
     const list = data?.suppliers || [];
@@ -604,6 +702,8 @@ export default function ComprasChinaPage() {
             {data?.source && <Badge variant="secondary" className="font-mono">modo {data.source.toUpperCase()}</Badge>}
             {data?.catalog?.length ? <Badge variant="secondary" className="font-mono">{data.catalog.length} produtos catálogo</Badge> : null}
             {data?.salesBySku ? <Badge variant="secondary" className="font-mono">{Object.keys(data.salesBySku).length} SKUs com vendas</Badge> : null}
+            {data?.fiscalBySku ? <Badge variant="secondary" className="font-mono">{Object.keys(data.fiscalBySku).length} SKUs fiscais</Badge> : null}
+            {data?.purchases?.length ? <Badge variant="secondary" className="font-mono">{data.purchases.length} compras (histórico)</Badge> : null}
             {data?.fetchedAt && <span>Atualizado: {new Date(data.fetchedAt).toLocaleString("pt-BR")}</span>}
             <a href={SHEET_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">Abrir planilha <ExternalLink className="w-3 h-3" /></a>
           </div>
@@ -744,23 +844,73 @@ export default function ComprasChinaPage() {
                 </CardContent>
               </Card>
             </div>
+
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><ShoppingCart className="w-4 h-4" />Recompra sugerida (giro real x compras)</CardTitle>
+                <p className="text-xs text-muted-foreground">Produtos com vendas nos últimos 90 dias que aparecem nas compras da China. Use para priorizar reposição e evitar ruptura.</p>
+              </CardHeader>
+              <CardContent>
+                <div className="overflow-auto border rounded-md max-h-[380px]">
+                  <table className="w-full text-[11px] min-w-[900px]">
+                    <thead className="bg-muted/40 sticky top-0"><tr>
+                      {["Produto","SKU","Vendas 90d","Vendas 365d","Última venda","Comprado (USD)","Última compra/embarque","Fornecedores"].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
+                    </tr></thead>
+                    <tbody>
+                      {recompras.length === 0 ? <tr><td colSpan={8} className="px-2 py-6 text-center text-muted-foreground">Sem dados suficientes para sugestão (precisa de match por SKU entre compras e vendas).</td></tr> :
+                        recompras.map((r) => (
+                          <tr key={r.sku} className="border-t align-top">
+                            <td className="px-2 py-2 min-w-[240px]">
+                              <div className="flex items-center gap-2">
+                                {r.image ? <img src={r.image} alt="" className="w-8 h-8 rounded object-cover border bg-white" onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} /> : <div className="w-8 h-8 rounded border bg-muted/40" />}
+                                <span className="font-medium line-clamp-2">{r.nome}</span>
+                              </div>
+                            </td>
+                            <td className="px-2 py-2 font-mono">{r.sku}</td>
+                            <td className="px-2 py-2 font-mono font-semibold text-emerald-700">{num(r.qty90)}</td>
+                            <td className="px-2 py-2 font-mono">{num(r.qty365)}</td>
+                            <td className="px-2 py-2 whitespace-nowrap">{r.ultimaVenda ? r.ultimaVenda.slice(0,10) : "—"}</td>
+                            <td className="px-2 py-2 font-mono">{money(r.compradoUsd)}</td>
+                            <td className="px-2 py-2 whitespace-nowrap">{r.ultimaCompra || "—"}</td>
+                            <td className="px-2 py-2 text-muted-foreground">{Array.from(r.fornecedores).slice(0,2).join(", ")}{r.fornecedores.size>2?` +${r.fornecedores.size-2}`:""}</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
           </TabsContent>
 
 
           <TabsContent value="produtos" className="space-y-4">
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2"><Boxes className="w-4 h-4" />Inteligência de produtos (compras x catálogo x vendas)</CardTitle>
-                <p className="text-xs text-muted-foreground">Cruza itens das abas de fornecedores com o catálogo (imagem/preço/SKU) e com as vendas do sistema (giro 90/365 dias). Use para decidir recompra, negociar preço e achar inconsistências.</p>
+                <CardTitle className="text-base flex items-center gap-2"><Boxes className="w-4 h-4" />Inteligência de produtos (compras x catálogo x vendas x fiscal)</CardTitle>
+                <p className="text-xs text-muted-foreground">Cruza itens das abas de fornecedores com o catálogo (imagem/preço/SKU), vendas do sistema (giro 90/365 dias) e base fiscal (NCM/custo). Use para decidir recompra, negociar preço e achar inconsistências.</p>
               </CardHeader>
               <CardContent className="space-y-3">
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
                   <div className="relative md:col-span-2">
                     <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                     <Input value={productSearch} onChange={(e) => setProductSearch(e.target.value)} placeholder="Buscar SKU, produto, fornecedor, invoice, marca..." className="pl-9" />
                   </div>
-                  <div className="text-xs text-muted-foreground flex items-center">Resultados: {productResults.length} (de {allItems.length} itens)</div>
-                  <div className="text-xs text-muted-foreground flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />{allItems.filter(i=>i.catalog).length} com match no catálogo</div>
+                  <select value={productFilter} onChange={(e) => setProductFilter(e.target.value as any)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
+                    <option value="all">Todos os itens</option>
+                    <option value="giro">Giro alto (90d)</option>
+                    <option value="sem_giro">Sem giro 365d</option>
+                    <option value="sem_catalogo">Sem vínculo catálogo</option>
+                    <option value="sem_sku">Sem SKU</option>
+                  </select>
+                  <select value={productSort} onChange={(e) => setProductSort(e.target.value as any)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
+                    <option value="giro90">Ordenar: giro 90d</option>
+                    <option value="valor_venda">Ordenar: venda 90d (R$)</option>
+                    <option value="valor_compra">Ordenar: valor compra USD</option>
+                    <option value="ultima_venda">Ordenar: última venda</option>
+                  </select>
+                  <div className="text-xs text-muted-foreground flex flex-col justify-center">
+                    <span>Resultados: {productResults.length} / {allItems.length}</span>
+                    <span className="text-emerald-600">{allItems.filter(i=>i.catalog).length} com match catálogo</span>
+                  </div>
                 </div>
                 <div className="overflow-auto border rounded-lg max-h-[620px]">
                   <table className="w-full text-[11px] min-w-[1300px]">
@@ -777,6 +927,7 @@ export default function ComprasChinaPage() {
                       ) : productResults.map((it, idx) => {
                         const cat = it.catalog;
                         const s = it.sales;
+                        const fiscal = data?.fiscalBySku?.[it.skuNorm];
                         const margem = (cat?.price && it.unit) ? ((cat.price - it.unit) / it.unit) * 100 : null;
                         const giroAlto = (s?.qty90 || 0) >= 10;
                         const semVenda = !s || (s.qty365 === 0);
@@ -784,12 +935,14 @@ export default function ComprasChinaPage() {
                         const sinalClass = !cat ? "bg-slate-100 text-slate-700" : semVenda ? "bg-amber-100 text-amber-800" : giroAlto ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800";
                         return (
                           <tr key={`${it.fornecedor}-${it.skuNorm}-${idx}`} className="border-t align-top hover:bg-muted/20">
-                            <td className="px-2 py-2 min-w-[260px]">
+                            <td className="px-2 py-2 min-w-[280px]">
                               <div className="flex items-center gap-2">
                                 {(cat?.image || it.photo) ? <img src={cat?.image || it.photo} alt="" className="w-10 h-10 rounded object-cover border bg-white" loading="lazy" onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} /> : <div className="w-10 h-10 rounded border bg-muted/40 flex items-center justify-center"><ImageOff className="w-4 h-4 text-muted-foreground" /></div>}
                                 <div className="min-w-0">
                                   <div className="font-medium line-clamp-2">{cat?.title || it.nome || "—"}</div>
                                   <div className="text-muted-foreground truncate">{cat?.brand || ""}{cat?.availability ? ` · ${cat.availability}` : ""}</div>
+                                  {fiscal?.ncm ? <div className="text-[10px] text-muted-foreground font-mono">NCM {fiscal.ncm}{fiscal.ipi ? ` · IPI ${fiscal.ipi}%` : ""}</div> : null}
+                                  {cat?.link ? <a href={cat.link} target="_blank" rel="noreferrer" className="text-[10px] text-primary hover:underline">ver no site</a> : null}
                                 </div>
                               </div>
                             </td>
@@ -799,7 +952,7 @@ export default function ComprasChinaPage() {
                             <td className="px-2 py-2 font-mono">{money(it.unit)}</td>
                             <td className="px-2 py-2 font-mono">{money(it.total)}</td>
                             <td className="px-2 py-2 whitespace-nowrap">{it.embarque || it.previsao || "—"}</td>
-                            <td className="px-2 py-2 font-mono">{cat?.price ? money(cat.price, "BRL") : "—"}{margem !== null ? <div className={`text-[10px] ${margem>=0?"text-emerald-600":"text-red-600"}`}>margem ref. {margem.toFixed(0)}%</div> : null}</td>
+                            <td className="px-2 py-2 font-mono">{cat?.price ? money(cat.price, "BRL") : "—"}{margem !== null ? <div className={`text-[10px] ${margem>=0?"text-emerald-600":"text-red-600"}`}>margem ref. {margem.toFixed(0)}%</div> : null}{fiscal?.valorVista ? <div className="text-[10px] text-muted-foreground">custo fisc. {money(fiscal.valorVista, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 font-mono">{s ? `${num(s.qty90)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor90, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 font-mono">{s ? `${num(s.qty365)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor365, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 whitespace-nowrap">{s?.ultimaVenda ? s.ultimaVenda.slice(0,10) : "—"}</td>
