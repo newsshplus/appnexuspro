@@ -193,6 +193,20 @@ const AbandonedCartsPage = () => {
     setLoading(cartsLoading);
   }, [hookCarts, cartsLoading]);
 
+  // "Atualizar Tudo" global: recarrega carrinhos
+  useEffect(() => {
+    const handler = () => { void refetchCarts(); };
+    window.addEventListener("global-data-refresh", handler);
+    window.addEventListener("nexus:force-refresh-all", handler);
+    window.addEventListener("nexus:system-sync-completed", handler);
+    return () => {
+      window.removeEventListener("global-data-refresh", handler);
+      window.removeEventListener("nexus:force-refresh-all", handler);
+      window.removeEventListener("nexus:system-sync-completed", handler);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refetchCarts]);
+
   const loadCarts = async () => {
     await refetchCarts();
   };

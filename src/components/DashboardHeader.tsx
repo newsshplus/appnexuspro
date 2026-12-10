@@ -214,20 +214,33 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
         "whatsapp-inboxes", "whatsapp-messages", "ai-models",
       ];
       allQueryKeys.forEach(k => queryClient.invalidateQueries({ queryKey: [k] }));
+      // Também marca como stale/refetch queries ativas que não usam as keys acima
+      queryClient.refetchQueries({ type: "active" }).catch(() => { /* noop */ });
 
       // 4. Bust useCachedData persistent timestamps so every stale page re-fetches
+      // (cobre páginas montadas e também as que serão abertas depois)
       const auxCacheKeys = [
         "metas_page", "relatorio_pagamento", "warroom_goals",
         "seller_goals_all", "commission_rates", "freight_sheet",
         "transportadoras_catalog", "whatsapp_inbox", "abandoned_carts",
+        "relatorios_sales_v5", "sales_stats_v5",
       ];
-      auxCacheKeys.forEach(k => setCacheString(`nexus_cache_v5_ts_${k}`, String(0)));
+      auxCacheKeys.forEach(k => setCacheString(`nexus_cache_v5_ts_${k}`, "0"));
+      // Bust dinâmico: qualquer chave de cache persistente (metas_v5_*, payment_v5_*, warroom_sales_v5_*, etc.)
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith("nexus_cache_v5_ts_")) {
+            localStorage.setItem(key, "0");
+          }
+        }
+      } catch { /* storage indisponível */ }
 
-      // 5. Broadcast to all open pages
-      window.dispatchEvent(new CustomEvent("nexus:system-sync-completed"));
-      window.dispatchEvent(new CustomEvent("nexus:sales-cache-updated"));
+      // 5. Broadcast to all open pages (antes e depois do invalidate para pegar listeners montados)
       window.dispatchEvent(new CustomEvent("nexus:force-refresh-all"));
       window.dispatchEvent(new CustomEvent("global-data-refresh"));
+      window.dispatchEvent(new CustomEvent("nexus:system-sync-completed"));
+      window.dispatchEvent(new CustomEvent("nexus:sales-cache-updated"));
       
       // Ler estado final para toast (setLogs é assíncrono; usamos updater p/ ler último valor)
       setLogs((prev) => {

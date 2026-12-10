@@ -51,7 +51,8 @@ const queryClient = new QueryClient({
       staleTime: 30 * 60 * 1000,
       gcTime: 2 * 60 * 60 * 1000,
       refetchOnWindowFocus: false,
-      refetchOnMount: false,
+      // true: refetch apenas quando stale (permite que "Atualizar Tudo" invalide e a aba atualize ao abrir)
+      refetchOnMount: true,
       refetchOnReconnect: false,
       retry: 1,
     },
