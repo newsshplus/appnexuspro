@@ -392,20 +392,29 @@ export async function generateCommercialIntelligence(
       const stock = product.quantityInStock ?? 0;
       const skuSales = salesData.filter((sale: any) => normSku(sale.sku) === product.sku && isCountableSale(sale));
       const now = Date.now();
-      const sales90d = skuSales.filter((sale: any) => sale.data_pedido && now - new Date(sale.data_pedido).getTime() <= 90 * 86400000).reduce((sum: number, sale: any) => sum + (Number(sale.quantidade) || 0), 0);
-      const sales365d = skuSales.filter((sale: any) => sale.data_pedido && now - new Date(sale.data_pedido).getTime() <= 365 * 86400000).reduce((sum: number, sale: any) => sum + (Number(sale.quantidade) || 0), 0);
-      const dailyAvg = sales365d / 365;
+      const cutoff90 = now - 90 * 86400000;
+      const cutoff365 = now - 365 * 86400000;
+      const validDatedSales = skuSales.filter((sale: any) => {
+        const timestamp = sale.data_pedido ? new Date(sale.data_pedido).getTime() : NaN;
+        return Number.isFinite(timestamp) && timestamp <= now;
+      });
+      const sumQuantity = (rows: any[]) => rows.reduce(
+        (sum: number, sale: any) => sum + Math.max(0, Number(sale.quantidade) || 0), 0
+      );
+      const sales90d = sumQuantity(validDatedSales.filter((sale: any) => new Date(sale.data_pedido).getTime() >= cutoff90));
+      const sales365d = sumQuantity(validDatedSales.filter((sale: any) => new Date(sale.data_pedido).getTime() >= cutoff365));
+      // O relatório só consultou historicalPeriodDays. Não dividir por 365 quando a janela pedida é menor.
+      const coveredDays = Math.min(365, Math.max(1, historicalPeriodDays));
+      const dailyAvg = sales365d / coveredDays;
       const daysOfStock = dailyAvg > 0 ? Math.round(stock / dailyAvg) : null;
-      const turnoverRate90d = stock > 0 ? sales90d / stock : 0;
-      const turnoverRate365d = stock > 0 ? sales365d / stock : 0;
-      
-      // Status baseado em dias de estoque
+      const turnoverRate90d = sales90d / Math.max(1, stock);
+      const turnoverRate365d = sales365d / Math.max(1, stock);
+
+      // Poucos dias de stock indicam risco; stock esgotado é sempre crítico.
       let status: "healthy" | "attention" | "critical" = "healthy";
-      if (daysOfStock !== null) {
-        if (daysOfStock <= 30) status = "healthy";
-        else if (daysOfStock <= 90) status = "attention";
-        else status = "critical";
-      }
+      if (stock <= 0) status = "critical";
+      else if (daysOfStock !== null && daysOfStock <= 7) status = "critical";
+      else if (daysOfStock !== null && daysOfStock <= 30) status = "attention";
       
       return {
         sku: product.sku,
@@ -465,7 +474,7 @@ export async function generateCommercialIntelligence(
   const ruptureRiskProducts = allProducts
     .filter(p => p.quantityInStock !== null && p.quantitySold > 0)
     .map(product => {
-      const dailySalesAvg = product.quantitySold / (historicalPeriodDays / 30); // vendas diárias médias
+      const dailySalesAvg = product.quantitySold / Math.max(1, historicalPeriodDays);
       const daysOfStock = product.quantityInStock / Math.max(0.01, dailySalesAvg);
       
       let risk: "none" | "low" | "medium" | "high" = "none";
