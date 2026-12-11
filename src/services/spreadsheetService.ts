@@ -126,7 +126,7 @@ function rowKeyForPurchase(row: Record<string, any>) {
   return [sku, date, qty, total, supplier].join("|");
 }
 
-function parsePtNumber(v: string): number {
+export function parsePtNumber(v: string): number {
   if (v == null || v === "") return 0;
   const s = String(v).trim().replace(/\s/g, "").replace(/R\$/g, "").replace(/USD/gi, "").replace(/\$/g, "");
   if (!s) return 0;
@@ -139,7 +139,7 @@ function parsePtNumber(v: string): number {
   return typeof n === "number" ? n : 0;
 }
 
-function parseDateToIso(v: string): string | null {
+export function parseDateToIso(v: string): string | null {
   if (!v) return null;
   const s = String(v).trim();
   // already ISO
@@ -296,7 +296,7 @@ export async function commitImport(input: CommitImportInput): Promise<CommitImpo
 
     if (type === ImportType.PURCHASE) {
       const rec: any = {
-        sku: String(base.sku || "").trim(),
+        sku,
         product_name: String(base.product_name || "").trim(),
         supplier: String(base.supplier || "").trim(),
         purchase_date: parseDateToIso(base.purchase_date) || null,
@@ -314,9 +314,19 @@ export async function commitImport(input: CommitImportInput): Promise<CommitImpo
       const valorTotal = parsePtNumber(base.valor_total);
       const valorFrete = parsePtNumber(base.valor_frete);
       const qty = Math.max(1, Math.round(parsePtNumber(base.quantidade || "1")) || 1);
+      const numeroPedido = String(base.numero_pedido || "").trim();
+      const sku = String(base.sku || "").trim();
+      const dataPedido = parseDateToIso(base.data_pedido);
+      // Não inventar número de pedido nem data actual: isso cria vendas falsas
+      // e pode contaminar faturamento, comissões e relatórios.
+      if (!numeroPedido || !sku || !dataPedido) {
+        errors++;
+        if (errors <= 10) warnings.push("Linha ignorada: número do pedido, SKU ou data inválidos/ausentes.");
+        continue;
+      }
       const rec: any = {
-        numero_pedido: String(base.numero_pedido || "-").trim() || "-",
-        data_pedido: parseDateToIso(base.data_pedido) || new Date().toISOString().slice(0, 10),
+        numero_pedido: numeroPedido,
+        data_pedido: dataPedido,
         nome_cliente: String(base.nome_cliente || "").trim(),
         sku: String(base.sku || "").trim(),
         descricao: String(base.descricao || "").trim(),
