@@ -245,7 +245,7 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
   },
   ["products_restock"]: {
     title: "Produtos com Necessidade de Reposição",
-    description: "Produtos com estoque baixo baseando-se no giro de 90 dias",
+    description: "Produtos com cobertura de estoque calculada pela média de vendas faturáveis dos últimos 365 dias",
     query_builder: (context) => {
       // Usar inteligência comercial
       return generateCommercialIntelligence({
@@ -307,11 +307,11 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
       if (!critical.length && !attention.length && !overstock.length) {
         lines.push("Não foram encontrados produtos nos limites de alerta definidos. Isto não substitui uma revisão de stock por fornecedor ou prazo de entrega.");
       }
-      return lines.join("\\n");
+      return lines.join("\n");
     },
     chart_config: {
       type: "bar",
-      title: "Giro de Estoque - Crítico vs Saudável",
+      title: "Cobertura de Estoque por SKU",
       x_axis: "SKU",
       y_axis: "Dias de Estoque",
     },
