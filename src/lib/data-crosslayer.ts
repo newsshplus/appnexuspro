@@ -10,24 +10,42 @@ import {
   ComprasChinaData,
 } from "@/pages/ComprasChinaPage";
 
-/** Parse number string, tratando separadores BR e US */
-const parseNumber = (v: any): number => {
-  if (v === null || v === undefined || v === "") return 0;
-  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
-  let s = String(v).trim();
-  if (!s) return 0;
-  // Remover moeda, percentual, espaços
-  s = s.replace(/[R$€£¥%]/g, "").replace(/[\s]/g, "");
-  // Tratar BR: 1.234,56 -> 1234.56
-  s = s.replace(/\./g, "").replace(",", ".");
-  // Tratar US: 1,234.56 -> 1234.56 (já que vírgulas foram removidas acima)
-  // Se sobrou mais de um ponto, inverter
-  if (s.split(".").length > 2) {
-    s = s.replace(/\./g, "").replace(",", ".");
+/** Converte valores monetários BR/US sem trocar milhares por decimais. */
+export const parseCrossLayerNumber = (value: unknown): number => {
+  if (value === null || value === undefined || value === "") return 0;
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+
+  let valueText = String(value).trim().replace(/[R$€£¥%\s]/g, "");
+  if (!valueText) return 0;
+  const comma = valueText.lastIndexOf(",");
+  const dot = valueText.lastIndexOf(".");
+
+  if (comma >= 0 && dot >= 0) {
+    // O último separador é o decimal: 1.234,56 ou 1,234.56.
+    const decimal = comma > dot ? "," : ".";
+    const thousands = decimal === "," ? /\./g : /,/g;
+    valueText = valueText.replace(thousands, "").replace(decimal, ".");
+  } else if (comma >= 0) {
+    const decimals = valueText.length - comma - 1;
+    valueText = decimals > 0 && decimals <= 2
+      ? valueText.replace(",", ".")
+      : valueText.replace(/,/g, "");
+  } else if (dot >= 0) {
+    const decimals = valueText.length - dot - 1;
+    if (decimals === 3 && /^-?\d{1,3}(\.\d{3})+$/.test(valueText)) {
+      valueText = valueText.replace(/\./g, "");
+    }
   }
-  const n = Number(s);
-  return Number.isFinite(n) ? n : 0;
+
+  const parsed = Number(valueText);
+  return Number.isFinite(parsed) ? parsed : 0;
 };
+
+const parseNumber = parseCrossLayerNumber;
+
+/** Normaliza espaços e caixa, preservando zeros à esquerda do SKU. */
+export const normalizeCrossLayerSku = (value: unknown): string =>
+  String(value ?? "").trim().toUpperCase().replace(/\s+/g, "");
 
 /** Níveis de correspondência de produto */
 export type MatchLevel = "confirmed" | "suggested" | "unconfirmed";
@@ -298,11 +316,11 @@ export async function crossMatchData(
 
   for (const [source, items] of Object.entries(sourceData)) {
     for (const item of items) {
-      const sku = item.sku.trim().toUpperCase().replace(/^0+/, "") || null;
+      const sku = normalizeCrossLayerSku(item.sku) || null;
       if (!sku) continue;
-      
-      // Normalizar: remover espaços, padronizar
-      const normalized = sku.replace(/\s+/g, "").toUpperCase();
+
+      // Preservar zeros à esquerda: 00123 e 123 podem ser códigos distintos.
+      const normalized = sku;
       
       if (!allSkus.has(normalized)) {
         allSkus.set(normalized, []);
