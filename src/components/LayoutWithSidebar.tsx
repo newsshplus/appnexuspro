@@ -26,10 +26,10 @@ const ProtectedLayout = ({ children }: ProtectedLayoutProps) => {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div className="flex h-screen min-w-0 overflow-hidden bg-background">
       <AppSidebar />
       <PdvApprovalWatcher />
-      <main className="flex-1 overflow-y-auto bg-background">
+      <main className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-background">
         {children || <Outlet />}
       </main>
     </div>
