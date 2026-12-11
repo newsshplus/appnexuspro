@@ -126,6 +126,8 @@ const navGroups: NavGroup[] = [
     items: [
       { icon: Brain, label: "Ferramentas IA", path: "/ia" },
       { icon: Sparkles, label: "Nexus Intelligence", path: "/nexus-intelligence" },
+      { icon: Ship, label: "Compras China", path: "/operacoes?tab=compras-china" },
+      { icon: Upload, label: "Importação Inteligente", path: "/operacoes?tab=importar" },
     ],
   },
   {
