@@ -211,8 +211,8 @@ export default function ImportHub() {
   const headers = currentSheet?.analysis.detectedHeaders || [];
 
   return (
-    <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-4 py-8 space-y-6">
+    <div className="min-w-0 bg-background">
+      <div className="mx-auto w-full max-w-[1680px] px-4 py-6 sm:px-6 lg:px-8 space-y-6">
         <div className="flex items-center gap-4">
           <Button variant="outline" size="sm" onClick={() => navigate(-1)}>
             <ArrowLeft className="w-4 h-4 mr-2" /> Voltar
