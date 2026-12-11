@@ -498,42 +498,8 @@ export async function generateCommercialIntelligence(
     });
 
   // 10. Análise de margem detalhada
-  const marginAnalysis: DetailedMargin[] = includeMargin ? [] : [];
-  
-  // Para cada SKU com dados de custo disponíveis
-  const skusWithCostData = new Set<string>();
-  
-  // Coletar custos da tabela fiscal quando disponível
-  const fiscalData: Record<string, { ncm: string; ipi: number | null; valor_vista: number | null }> = {};
-  from = 0;
-  while (true) {
-    const { data, error } = await supabase
-      .from("fiscal_items")
-      .select("sku,ncm,ipi_percent,valor_vista")
-      .range(from, from + 999);
-    if (error) break;
-    if (!data || data.length === 0) break;
-    for (const r of data) {
-      const sku = normSku(r.sku);
-      if (sku) {
-        fiscalData[sku] = {
-          ncm: toText(r.ncm),
-          ipi: parseNumber(r.ipi_percent),
-          valor_vista: parseNumber(r.valor_vista),
-        };
-        skusWithCostData.add(sku);
-      }
-    }
-    if (data.length < 999) break;
-    from += 999;
-  }
-
-  // Montar análise de margem para SKUs with cost data
-  if (includeMargin && skusWithCostData.size > 0) {
-    marginAnalysis.forEach((ma) => {
-      // ... implementation would go here
-    });
-  }
+  // Sem custo completo e conciliado por SKU, margem não é calculada nem estimada.
+  const marginAnalysis: DetailedMargin[] = [];
 
   // 11. Montar relatório resumo
   const productsWithSales = allProducts.filter(p => p.revenue > 0).length;
