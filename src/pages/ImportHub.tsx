@@ -99,8 +99,8 @@ export default function ImportHub() {
     if (!analysis || !currentSheet) return;
     const missingRequired = (type === ImportType.PURCHASE ? ["sku"] : ["numero_pedido", "sku"]).filter((f) => mapping[f] === undefined);
     if (missingRequired.length > 0) {
-      const ok = window.confirm(`Campos obrigatórios não mapeados: ${missingRequired.join(", ")}. Deseja importar mesmo assim? (registros sem chave podem ser ignorados)`);
-      if (!ok) return;
+      toast.error(`Importação bloqueada. Mapeie os campos obrigatórios: ${missingRequired.join(", ")}.`);
+      return;
     }
     if (currentSheet.duplicateCount > 0) {
       const ok = window.confirm(`Foram detectadas ${currentSheet.duplicateCount} possíveis duplicatas na planilha. Duplicatas serão ignoradas na importação. Continuar?`);

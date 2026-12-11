@@ -6,7 +6,7 @@ import {
   ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid
 } from "recharts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { startOfDay, endOfDay, subDays, startOfMonth, endOfMonth, subMonths, addMonths, format, parseISO, startOfQuarter, startOfYear, endOfYear, subYears } from "date-fns";
+import { startOfDay, endOfDay, subDays, startOfMonth, endOfMonth, subMonths, addMonths, format, parseISO, startOfQuarter, endOfQuarter, startOfYear, endOfYear, subYears } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,10 +15,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { useCommercialKpis } from "@/hooks/useCommercialKpis";
-import { isCountableSale, saleValue } from "@/lib/salesRules";
+import { isCountableSale, isReturnSale, saleValue, statusClass } from "@/lib/salesRules";
 import { crossMatchData, getManualValidationSkus, CrossMatchOptions } from "@/lib/data-crosslayer";
-import { toText, norm } from "@/pages/ComprasChinaPage";
+import { toText, norm, parseNumber } from "@/pages/ComprasChinaPage";
 import { supabase } from "@/integrations/supabase/client";
+import { Info } from "lucide-react";
 
 const COLORS = [
   "hsl(var(--primary))",
@@ -44,10 +45,10 @@ interface SalesDashboardProps {
 const tooltipStyle = {
   backgroundColor: "hsl(var(--card))",
   border: "1px solid hsl(var(--border))",
-  borderRadius: 6,
-  fontFamily: "JetBrains Mono",
+  borderRadius: 12,
+  fontFamily: "Inter, sans-serif",
   fontSize: 12,
-  boxShadow: "0 8px 32px -8px rgba(0,0,0,0.4)",
+  boxShadow: "0 14px 36px -12px rgba(0,0,0,0.5)",
 };
 
 const formatBrl = (n: number) =>
@@ -83,33 +84,34 @@ const DATA_SOURCES = [
   { value: "sheets", label: "Google Sheets" },
 ];
 
-/** Agrupa pedidos por seu número, removendo duplicatas */
+/** Deduplica apenas quando existe uma chave de pedido estável; sem chave não descarta linhas. */
 function deduplicateOrders(data: any[]): any[] {
-  const orderMap = new Map<string, any[]>();
-  
-  data.forEach((row: any) => {
-    const orderId = row.numero_pedido || row.nota || row.id || "";
-    if (!orderId) return;
-    
-    const key = orderId.toString().trim();
-    if (!orderMap.has(key)) {
-      orderMap.set(key, []);
-    }
-    orderMap.get(key)!.push(row);
+  const seen = new Set<string>();
+  return data.filter((row: any) => {
+    const orderId = String(row.numero_pedido ?? row.nota ?? "").trim();
+    const sku = String(row.sku ?? row.codigo_produto ?? row.product_sku ?? "").trim();
+    const lineId = String(row.id ?? row.item_id ?? row.line_id ?? "").trim();
+
+    // sales_orders pode ter várias linhas de produto para o mesmo pedido.
+    // Deduplicar por pedido + SKU preserva os itens distintos do mesmo pedido.
+    const key = orderId && sku
+      ? `order:${orderId}|sku:${sku}`
+      : lineId
+        ? `line:${lineId}`
+        : "";
+
+    // Sem identificador de linha fiável, preservar o registo em vez de o descartar.
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
   });
-  
-  // Retornar apenas um registro por pedido (o primeiro encontrado)
-  const deduped: any[] = [];
-  orderMap.forEach((rows, key) => {
-    deduped.push(rows[0]);
-  });
-  
-  return deduped;
 }
 
-/** Calcula totais consistentes com proteção contra duplicatas */
-function calculateConsistentTotals(data: any[]): {
+/** Separa valor bruto registado de faturamento oficialmente válido. */
+export function calculateConsistentTotals(data: any[]): {
   totalRevenue: number;
+  validRevenue: number;
   validSalesCount: number;
   orderCount: number;
   returnedCount: number;
@@ -119,60 +121,60 @@ function calculateConsistentTotals(data: any[]): {
   totalQuantity: number;
 } {
   const deduped = deduplicateOrders(data);
-  
   let totalRevenue = 0;
+  let validRevenue = 0;
   let totalQuantity = 0;
   let validSalesCount = 0;
   let orderCount = 0;
+  const allOrderKeys = new Set<string>();
+  const validOrderKeys = new Set<string>();
   let returnedCount = 0;
   let cancelledCount = 0;
-  const customerPurchases = new Map<string, number[]>(); // sku -> array of purchase quantities/dates
-  
+  const customerPurchases = new Map<string, Set<string>>();
+
   deduped.forEach((row: any) => {
+    const category = String(row.categoria ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    if (category === "interna") return;
+
+    // Total bruto: valor registado no pedido, incluindo pedidos posteriormente cancelados/devolvidos.
+    const grossRaw = row.valor_sem_frete ?? row.valorSemFrete ?? row.valor_total ?? row.valorTotal ?? row.valor_faturavel ?? 0;
+    totalRevenue += parseNumber(grossRaw) ?? 0;
+    const orderKey = String(row.numero_pedido || row.nota || row.id || "").trim();
+    if (orderKey) allOrderKeys.add(orderKey);
+
+    const state = statusClass(row);
+    if (isReturnSale(row)) returnedCount++;
+    if (state === "cancelada") cancelledCount++;
+
     if (!isCountableSale(row)) return;
-    
-    const val = saleValue(row);
-    const status = (row.status || "").toLowerCase();
-    const quantity = Number(row.quantidade || row.quantidade_total || 0);
-    const cliente = row.cliente || row.client || row.customer || "";
-    
-    totalRevenue += val;
-    orderCount++;
-    validSalesCount++;
-    
-    if (status.includes("devol") || status.includes("return")) {
-      returnedCount++;
-      validSalesCount--; // Remove devoluções do faturamento válido
+
+    const validValue = saleValue(row);
+    validRevenue += validValue;
+    if (orderKey) validOrderKeys.add(orderKey);
+    totalQuantity += Number(row.quantidade || row.quantidade_total || 0);
+
+    const customer = String(row.cliente || row.client || row.customer || "").trim();
+    if (customer && orderKey) {
+      const purchases = customerPurchases.get(customer) || new Set<string>();
+      purchases.add(orderKey);
+      customerPurchases.set(customer, purchases);
     }
-    
-    if (status.includes("cancel")) {
-      cancelledCount++;
-      validSalesCount--; // Remove cancelamentos do faturamento válido
-    }
-    
-    // Track customer purchase history
-    if (cliente) {
-      const existing = customerPurchases.get(cliente) || [];
-      existing.push(val);
-      customerPurchases.set(cliente, existing);
-    }
-    
-    totalQuantity += quantity;
   });
-  
-  // Customer logic: new = comprou apenas uma vez, recorrente = mais de uma compra
+
+  orderCount = allOrderKeys.size;
+  validSalesCount = validOrderKeys.size;
   let newCustomers = 0;
   let recurrentCustomers = 0;
-  
-  customerPurchases.forEach((purchases: number[]) => {
+  customerPurchases.forEach((purchases) => {
     if (purchases.length === 1) newCustomers++;
-    else recurrentCustomers++;
+    else if (purchases.length > 1) recurrentCustomers++;
   });
-  
+
   return {
     totalRevenue,
-    validSalesCount: Math.max(0, validSalesCount),
-    orderCount: Math.max(0, orderCount),
+    validRevenue,
+    validSalesCount,
+    orderCount,
     returnedCount,
     cancelledCount,
     newCustomers,
@@ -364,7 +366,7 @@ const SalesDashboard = ({
     return Object.entries(productSales)
       .sort(([, a], [, b]) => b.value - a.value)
       .slice(0, 20)
-      .map(([sku, data]) => ({ sku, name: String(name), value: data.value, quantity: data.quantity }));
+      .map(([sku, data]) => ({ sku, name: data.name || sku, value: data.value, quantity: data.quantity }));
   }, [filteredData]);
 
   // Top produtos por quantidade vendida
@@ -388,7 +390,7 @@ const SalesDashboard = ({
     return Object.entries(productSales)
       .sort(([, a], [, b]) => b.quantity - a.quantity)
       .slice(0, 20)
-      .map(([sku, data]) => ({ sku, name: String(name), value: data.value, quantity: data.quantity }));
+      .map(([sku, data]) => ({ sku, name: data.name || sku, value: data.value, quantity: data.quantity }));
   }, [filteredData]);
 
   // Vendas por categoria/setor
@@ -445,121 +447,85 @@ const SalesDashboard = ({
   }, [filteredData]);
 
   // Análise de margem (usando preço unitário e custo estimado)
-  const marginAnalysis = useMemo(() => {
-    const products: Array<{ sku: string; name: string; revenue: number; quantity: number; marginEstimada: number; marginPct: number }> = [];
-    
-    // Estimativa de margem: (revenue - custo estimado 60% do valor) / revenue
-    filteredData.forEach((row: any) => {
-      if (!isCountableSale(row)) return;
-      
-      const sku = row.sku || row.SKU || "";
-      const name = row.descricao || row.productName || sku;
-      const val = saleValue(row);
-      const qty = Number(row.quantidade || row.quantidade_total || 0);
-      
-      // Custo estimado: assumir 60% do valor como custo (margem 40%)
-      const estimatedCost = val * 0.6;
-      const estimatedMargin = val - estimatedCost;
-      const marginPct = val > 0 ? (estimatedMargin / val) * 100 : 0;
-      
-      if (sku) {
-        products.push({
-          sku,
-          name: name.substring(0, 30),
-          revenue: val,
-          quantity: qty,
-          marginEstimada: estimatedMargin,
-          marginPct: Math.max(0, Math.min(100, marginPct)),
-        });
-      }
-    });
-    
-    // Ordenar por margem percentual decrescente
-    products.sort((a, b) => b.marginPct - a.marginPct);
-    
-    return {
-      products: products.slice(0, 20),
-      avgMarginPct: products.length > 0 
-        ? products.reduce((sum, p) => sum + p.marginPct, 0) / products.length 
-        : 0,
-    };
-  }, [filteredData]);
+  // Não há custo completo conciliado por SKU nesta fonte.
+  // Nunca apresentar margem estimada como se fosse margem real.
+  const marginAnalysis = useMemo(() => ({
+    products: [] as Array<{ sku: string; name: string; revenue: number; quantity: number; marginEstimada: number; marginPct: number }>,
+    avgMarginPct: 0,
+  }), []);
 
   // Análise de tendência (crescimento vs período anterior)
   const trendAnalysis = useMemo(() => {
-    // Comparar período atual vs período anterior equivalente
     const now = new Date();
-    let currentPeriodStart: string | null = null;
-    let previousPeriodStart: string | null = null;
-    let currentPeriodEnd: string | null = null;
-    let previousPeriodEnd: string | null = null;
-    
-    if (period === "30d") {
-      currentPeriodStart = subDays(now, 30).toISOString().slice(0, 10);
-      currentPeriodEnd = now.toISOString().slice(0, 10);
-      previousPeriodStart = subDays(now, 60).toISOString().slice(0, 10);
-      previousPeriodEnd = subDays(now, 31).toISOString().slice(0, 10);
-    } else if (period === "mes-atual") {
-      currentPeriodStart = startOfMonth(now).toISOString().slice(0, 10);
-      currentPeriodEnd = endOfMonth(now).toISOString().slice(0, 10);
-      const prevMonth = subMonths(now, 1);
-      previousPeriodStart = startOfMonth(prevMonth).toISOString().slice(0, 10);
-      previousPeriodEnd = endOfMonth(prevMonth).toISOString().slice(0, 10);
-    } else if (period === "ano-atual") {
-      currentPeriodStart = startOfYear(now).toISOString().slice(0, 10);
-      currentPeriodEnd = endOfYear(now).toISOString().slice(0, 10);
-      previousPeriodStart = startOfYear(subYears(now, 1)).toISOString().slice(0, 10);
-      previousPeriodEnd = endOfYear(subYears(now, 1)).toISOString().slice(0, 10);
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    let currentStart = new Date(now);
+    let currentEnd = new Date(now);
+    let previousStart = new Date(now);
+    let previousEnd = new Date(now);
+
+    if (period === "hoje") {
+      currentStart = startOfDay(now); currentEnd = endOfDay(now);
+      previousStart = startOfDay(subDays(now, 1)); previousEnd = endOfDay(subDays(now, 1));
+    } else if (period === "ontem") {
+      currentStart = startOfDay(subDays(now, 1)); currentEnd = endOfDay(subDays(now, 1));
+      previousStart = startOfDay(subDays(now, 2)); previousEnd = endOfDay(subDays(now, 2));
+    } else if (["7d", "15d", "30d", "90d"].includes(period)) {
+      const days = Number(period.slice(0, -1));
+      currentStart = startOfDay(subDays(now, days - 1)); currentEnd = endOfDay(now);
+      previousEnd = endOfDay(subDays(currentStart, 1));
+      previousStart = startOfDay(subDays(previousEnd, days - 1));
+    } else if (period === "mes-atual" || period === "mes-anterior") {
+      const target = period === "mes-atual" ? now : subMonths(now, 1);
+      currentStart = startOfMonth(target); currentEnd = period === "mes-atual" ? endOfDay(now) : endOfMonth(target);
+      const previousMonth = subMonths(currentStart, 1);
+      previousStart = startOfMonth(previousMonth);
+      previousEnd = period === "mes-atual" ? endOfDay(new Date(previousMonth.getFullYear(), previousMonth.getMonth(), Math.min(now.getDate(), endOfMonth(previousMonth).getDate()))) : endOfMonth(previousMonth);
+    } else if (period === "trimestre-atual" || period === "trimestre-anterior") {
+      const target = period === "trimestre-atual" ? now : subMonths(now, 3);
+      currentStart = startOfQuarter(target); currentEnd = period === "trimestre-atual" ? endOfDay(now) : endOfMonth(subMonths(startOfQuarter(target), -2));
+      previousStart = startOfQuarter(subMonths(currentStart, 3));
+      previousEnd = period === "trimestre-atual" ? endOfDay(subDays(currentStart, 1)) : endOfQuarter(subMonths(target, 3));
+    } else if (period === "ano-atual" || period === "ano-anterior") {
+      const target = period === "ano-atual" ? now : subYears(now, 1);
+      currentStart = startOfYear(target); currentEnd = period === "ano-atual" ? endOfDay(now) : endOfYear(target);
+      previousStart = startOfYear(subYears(target, 1));
+      previousEnd = period === "ano-atual" ? endOfDay(new Date(now.getFullYear() - 1, now.getMonth(), now.getDate())) : endOfYear(subYears(target, 1));
+    } else if (period === "custom") {
+      currentStart = startOfDay(parseISO(dateRange.from));
+      currentEnd = endOfDay(parseISO(dateRange.to || dateRange.from));
+      const span = Math.max(1, Math.round((currentEnd.getTime() - currentStart.getTime()) / 86400000) + 1);
+      previousEnd = endOfDay(subDays(currentStart, 1));
+      previousStart = startOfDay(subDays(previousEnd, span - 1));
     }
-    
-    let currentRevenue = 0;
-    let previousRevenue = 0;
-    let currentCount = 0;
-    let previousCount = 0;
-    
-    if (currentPeriodStart && currentPeriodEnd) {
-      filteredData.forEach((row: any) => {
-        const d = (row.data || row.data_pedido)?.slice(0, 10);
-        if (!d) return;
-        
-        if (d >= currentPeriodStart && d <= currentPeriodEnd) {
-          if (isCountableSale(row)) {
-            currentRevenue += saleValue(row);
-            currentCount++;
-          }
-        }
-        
-        if (d >= previousPeriodStart && d <= previousPeriodEnd) {
-          if (isCountableSale(row)) {
-            previousRevenue += saleValue(row);
-            previousCount++;
-          }
-        }
-      });
-    }
-    
-    const revenueGrowth = currentRevenue > 0 || previousRevenue > 0 
-      ? ((currentRevenue - previousRevenue) / Math.max(previousRevenue, 1)) * 100 
-      : 0;
-    
-    const orderGrowth = currentCount > 0 || previousCount > 0
-      ? ((currentCount - previousCount) / Math.max(previousCount, 1)) * 100 
-      : 0;
-    
-    return {
-      currentRevenue,
-      previousRevenue,
-      currentCount,
-      previousCount,
-      revenueGrowth: Math.round(revenueGrowth * 100) / 100,
-      orderGrowth: Math.round(orderGrowth * 100) / 100,
-      isGrowing: revenueGrowth > 0,
-    };
-  }, [filteredData, period]);
+
+    const scoped = channel === "all" ? effectiveData : effectiveData.filter((row: any) => (row.canal || row.categoria || row.channel || "") === channel);
+    let currentRevenue = 0, previousRevenue = 0, currentCount = 0, previousCount = 0;
+    const currentFrom = day(currentStart), currentTo = day(currentEnd);
+    const previousFrom = day(previousStart), previousTo = day(previousEnd);
+    const currentRows = deduplicateOrders(scoped.filter((row: any) => {
+      const d = (row.data || row.data_pedido || row.created_at || "").slice(0, 10);
+      return d >= currentFrom && d <= currentTo && isCountableSale(row);
+    }));
+    const previousRows = deduplicateOrders(scoped.filter((row: any) => {
+      const d = (row.data || row.data_pedido || row.created_at || "").slice(0, 10);
+      return d >= previousFrom && d <= previousTo && isCountableSale(row);
+    }));
+    currentRevenue = currentRows.reduce((sum, row) => sum + saleValue(row), 0);
+    previousRevenue = previousRows.reduce((sum, row) => sum + saleValue(row), 0);
+    currentCount = currentRows.length; previousCount = previousRows.length;
+    const revenueGrowth = previousRevenue > 0 ? ((currentRevenue - previousRevenue) / previousRevenue) * 100 : null;
+    const orderGrowth = previousCount > 0 ? ((currentCount - previousCount) / previousCount) * 100 : null;
+    return { currentRevenue, previousRevenue, currentCount, previousCount,
+      revenueGrowth: revenueGrowth === null ? null : Math.round(revenueGrowth * 100) / 100,
+      orderGrowth: orderGrowth === null ? null : Math.round(orderGrowth * 100) / 100,
+      isGrowing: revenueGrowth !== null && revenueGrowth > 0,
+      hasRevenueBase: previousRevenue > 0, hasOrderBase: previousCount > 0,
+      currentFrom, currentTo, previousFrom, previousTo };
+  }, [effectiveData, period, channel, dateRange]);
 
   // Consistency check
   const consistency = useMemo(() => {
-    const expectedRevenue = kpis.totalRevenue;
+    const expectedRevenue = kpis.validRevenue;
     const chartDataRevenue = dailySales.reduce((sum, day) => sum + day.value, 0);
     const monthlyChartRevenue = monthlySales.reduce((sum, month) => sum + month.value, 0);
     
@@ -576,7 +542,7 @@ const SalesDashboard = ({
   }, [kpis, dailySales, monthlySales]);
 
   return (
-    <div className="space-y-6">
+    <div className="nexus-page space-y-6">
       {/* === FILTROS GLOBAIS === */}
       {showGlobalFilters && (
         <div className="grid grid-cols-1 sm:grid-cols-6 gap-4 mb-6">
@@ -631,18 +597,37 @@ const SalesDashboard = ({
         </div>
       )}
       
+      {/* Acompanhamento individual: metas semanais e mensais por vendedor */}
+      <section className="space-y-3">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="nexus-eyebrow">Desempenho da equipa</p>
+            <h2 className="text-lg font-semibold text-foreground">Vendas por vendedor</h2>
+            <p className="text-sm text-muted-foreground">Acompanhamento semanal e mensal, com realizado, meta, percentagem e valor em falta.</p>
+          </div>
+          <span className="text-xs text-muted-foreground">Semana e mês actuais</span>
+        </div>
+        <SellerPerformanceCards data={effectiveData} goals={goals || []} />
+      </section>
+
       {/* === LINHA DE KPIs PRINCIPAIS === */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 mb-6">
-        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Faturamento Total</p>
+        <AnimatedCard className="nexus-panel p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Faturamento Total (Bruto)</p>
           <p className="text-2xl font-mono font-bold text-primary">{formatBrl(kpis.totalRevenue)}</p>
-          <p className="text-xs text-muted-foreground mt-1">R$ {formatNumber(kpis.totalRevenue) || "0"}</p>
+          <p className="text-xs text-muted-foreground mt-1">Inclui pedidos cancelados e devolvidos</p>
+        </AnimatedCard>
+        
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Faturamento Válido</p>
+          <p className="text-2xl font-mono font-bold text-emerald-600">{formatBrl(kpis.validRevenue)}</p>
+          <p className="text-xs text-muted-foreground mt-1">Só vendas faturáveis, sem categorias internas</p>
         </AnimatedCard>
         
         <AnimatedCard className="rounded-lg border border-border bg-card p-5">
           <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Ticket Médio</p>
-          <p className="text-2xl font-mono font-bold text-foreground">{kpis.validSalesCount > 0 ? formatBrl(kpis.totalRevenue / kpis.validSalesCount) : "—"}</p>
-          <p className="text-xs text-muted-foreground mt-1">R$ {formatNumber(kpis.totalRevenue / Math.max(1, kpis.validSalesCount))}</p>
+          <p className="text-2xl font-mono font-bold text-foreground">{kpis.validSalesCount > 0 ? formatBrl(kpis.validRevenue / kpis.validSalesCount) : "—"}</p>
+          <p className="text-xs text-muted-foreground mt-1">R$ {formatNumber(kpis.validRevenue / Math.max(1, kpis.validSalesCount))}</p>
         </AnimatedCard>
         
         <AnimatedCard className="rounded-lg border border-border bg-card p-5">
@@ -676,34 +661,30 @@ const SalesDashboard = ({
         </AnimatedCard>
       </div>
       
-      {/* === LINHA DE INDICADORES ADICIONAIS === */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 mb-6">
+      {/* Indicadores de comparação, sem repetir o faturamento total */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 mb-6">
         <AnimatedCard className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Faturamento Válido</p>
-          <p className="text-2xl font-mono font-bold text-primary">{formatBrl(kpis.totalRevenue)}</p>
-          <p className="text-xs text-muted-foreground mt-1">{formatNumber(kpis.validSalesCount)} pedidos faturados</p>
-        </AnimatedCard>
-        
-        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Crescimento de Receita</p>
-          <p className={`text-2xl font-mono font-bold ${trendAnalysis.isGrowing ? "text-success" : "text-destructive"}`}>
-            {trendAnalysis.revenueGrowth > 0 ? "+" : ""}{trendAnalysis.revenueGrowth}%
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Variação da Receita</p>
+          <p className="text-2xl font-mono font-bold text-foreground">
+            {trendAnalysis.revenueGrowth === null ? "Sem base comparável" : `${trendAnalysis.revenueGrowth > 0 ? "+" : ""}${trendAnalysis.revenueGrowth.toFixed(2)}%`}
           </p>
-          <p className="text-xs text-muted-foreground mt-1">De {formatBrl(trendAnalysis.previousRevenue)} para {formatBrl(trendAnalysis.currentRevenue)}</p>
-        </AnimatedCard>
-        
-        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Margem Média Estimada</p>
-          <p className="text-2xl font-mono font-bold text-primary">{marginAnalysis.avgMarginPct.toFixed(1)}%</p>
-          <p className="text-xs text-muted-foreground mt-1">Margem por produto</p>
-        </AnimatedCard>
-        
-        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Crescimento de Pedidos</p>
-          <p className={`text-2xl font-mono font-bold ${trendAnalysis.isGrowing ? "text-success" : "text-destructive"}`}>
-            {trendAnalysis.orderGrowth > 0 ? "+" : ""}{trendAnalysis.orderGrowth}%
+          <p className="text-xs text-muted-foreground mt-1">
+            {formatBrl(trendAnalysis.currentRevenue)} no período actual · {formatBrl(trendAnalysis.previousRevenue)} no anterior
           </p>
-          <p className="text-xs text-muted-foreground mt-1">De {formatNumber(trendAnalysis.previousCount)} para {formatNumber(trendAnalysis.currentCount)} pedidos</p>
+        </AnimatedCard>
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Variação de Pedidos</p>
+          <p className="text-2xl font-mono font-bold text-foreground">
+            {trendAnalysis.orderGrowth === null ? "Sem base comparável" : `${trendAnalysis.orderGrowth > 0 ? "+" : ""}${trendAnalysis.orderGrowth.toFixed(2)}%`}
+          </p>
+          <p className="text-xs text-muted-foreground mt-1">
+            {formatNumber(trendAnalysis.currentCount)} pedidos · período anterior {formatNumber(trendAnalysis.previousCount)}
+          </p>
+        </AnimatedCard>
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Margem</p>
+          <p className="text-2xl font-mono font-bold text-foreground">Não disponível</p>
+          <p className="text-xs text-muted-foreground mt-1">Sem custo real por produto. Não estimamos margem com percentagens fictícias.</p>
         </AnimatedCard>
       </div>
       
@@ -720,11 +701,11 @@ const SalesDashboard = ({
                   <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              <CartesianGrid strokeDasharray="4 5" stroke="hsl(var(--border))" vertical={false} />
               <XAxis dataKey="dayLabel" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
               <YAxis tickFormatter={(v) => formatBrl(v)} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
               <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [formatBrl(value), "Faturado"]} />
-              <Area type="monotone" dataKey="value" stroke="hsl(var(--primary))" fill="url(#dailyGrad)" strokeWidth={2} name="Faturado" />
+              <Area type="monotone" dataKey="value" stroke="hsl(var(--primary))" fill="url(#dailyGrad)" strokeWidth={3} name="Faturamento válido" />
             </AreaChart>
           </ResponsiveContainer>
         </AnimatedCard>
@@ -738,7 +719,7 @@ const SalesDashboard = ({
               <XAxis dataKey="month" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
               <YAxis tickFormatter={(v) => formatBrl(v)} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
               <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [formatBrl(value), "Faturamento"]} />
-              <Bar dataKey="value" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="value" fill="hsl(var(--primary))" radius={[7, 7, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </AnimatedCard>
@@ -747,7 +728,7 @@ const SalesDashboard = ({
       {/* Vendas por Categoria / Setor */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         {salesByCategory.map((item, i) => (
-          <AnimatedCard key={i} className="rounded-lg border border-border bg-card p-3">
+          <AnimatedCard key={i} className="nexus-panel p-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-mono text-muted-foreground">{item.name}</span>
               <span className="text-xs font-mono font-bold">{formatBrl(item.value)}</span>
@@ -806,25 +787,17 @@ const SalesDashboard = ({
         </AnimatedCard>
       </div>
       
-      {/* Análise de Margem */}
-      <AnimatedCard className="rounded-lg border border-border bg-card p-5">
-        <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Análise de Margem por Produto</h3>
-        <div className="space-y-3">
-          {marginAnalysis.products.slice(0, 10).map((p, idx) => (
-            <div key={p.sku} className="flex items-center justify-between text-xs">
-              <span className="font-medium line-clamp-1">{p.name}...</span>
-              <div className="flex items-center gap-2">
-                <span className="text-success font-mono">{p.marginPct.toFixed(1)}%</span>
-                <div className="h-1.5 w-32 rounded bg-muted"><div className="h-1.5 rounded bg-success" style={{ width: `${Math.min(100, Math.max(0, p.marginPct))}%` }} /></div>
-              </div>
-            </div>
-          ))}
-          <div className="mt-3 text-xs text-muted-foreground">
-            Média geral: {marginAnalysis.avgMarginPct.toFixed(1)}%
+      {/* Margem real indisponível até existir custo completo por SKU */}
+      <AnimatedCard className="nexus-panel p-5">
+        <div className="flex items-start gap-3">
+          <div className="rounded-xl bg-muted p-3 text-muted-foreground"><Info className="h-5 w-5" /></div>
+          <div>
+            <h3 className="text-sm font-semibold text-foreground mb-1">Margem por Produto</h3>
+            <p className="text-sm text-muted-foreground">Ainda não disponível. Para calcular a margem real, precisamos conciliar custo de aquisição, frete, taxas e impostos por SKU. O sistema não apresenta estimativas como resultados reais.</p>
           </div>
         </div>
       </AnimatedCard>
-      
+
       {/* Análise de Tendência */}
       <AnimatedCard className="rounded-lg border border-border bg-card p-5">
         <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Análise de Tendência</h3>

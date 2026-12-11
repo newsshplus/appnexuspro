@@ -11,6 +11,71 @@ import { useMemo, useState, useCallback } from "react";
 
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
+async function loadAbandonedCartSummary(days: number, includeRecovery = false) {
+  const since = daysAgo(days).toISOString();
+  const { data: rows, error } = await supabase
+    .from("magento_abandoned_carts")
+    .select("id,quote_id,total_value,created_at,items,checkout_step")
+    .gte("created_at", since)
+    .lte("created_at", new Date().toISOString())
+    .order("created_at", { ascending: false });
+  if (error) return { data: null, error };
+  const carts = (rows || []).map((row: any) => ({
+    ...row, quoteId: row.quote_id ?? null, totalValue: Number(row.total_value) || 0, raw: row,
+  }));
+  const totalValue = carts.reduce((sum: number, cart: any) => sum + cart.totalValue, 0);
+  const summary: any = { data: carts, count: carts.length, totalValue, avgValue: carts.length ? totalValue / carts.length : 0 };
+  if (includeRecovery) {
+    const { data: paidOrders, error: ordersError } = await supabase
+      .from("pdv_orders")
+      .select("quote_id,status,source,total_value,created_at")
+      .eq("source", "abandoned_cart")
+      .eq("status", "paid")
+      .not("quote_id", "is", null)
+      .gte("created_at", since)
+      .order("created_at", { ascending: false });
+    if (ordersError) return { data: null, error: ordersError };
+    const paidByQuote = new Map<string, number>();
+    (paidOrders || []).forEach((order: any) => {
+      const quoteId = String(order.quote_id || "").trim();
+      if (quoteId && !paidByQuote.has(quoteId)) paidByQuote.set(quoteId, Number(order.total_value) || 0);
+    });
+    const recovered = carts.filter((cart: any) => cart.quoteId && paidByQuote.has(String(cart.quoteId)));
+    summary.recoveredCount = recovered.length;
+    summary.recoveredValue = recovered.reduce((sum: number, cart: any) => sum + (paidByQuote.get(String(cart.quoteId)) || 0), 0);
+    summary.recoveryRate = carts.length ? (recovered.length / carts.length) * 100 : 0;
+  }
+  return { data: summary, error: null };
+}
+
+function formatSectorTrend(data: any[], direction: "growth" | "decline"): string {
+  const now = Date.now();
+  const currentCutoff = now - 45 * 86400000;
+  const previousCutoff = now - 90 * 86400000;
+  const sectors = new Map<string, { current: number; previous: number }>();
+  (data || []).filter((row) => isCountableSale(row)).forEach((row) => {
+    const timestamp = row.data_pedido ? new Date(row.data_pedido).getTime() : NaN;
+    if (!Number.isFinite(timestamp) || timestamp > now || timestamp < previousCutoff) return;
+    const category = String(row.categoria || "Não informado").trim();
+    const values = sectors.get(category) || { current: 0, previous: 0 };
+    if (timestamp >= currentCutoff) values.current += saleValue(row);
+    else values.previous += saleValue(row);
+    sectors.set(category, values);
+  });
+  const comparable = [...sectors.entries()]
+    .filter(([, values]) => values.previous > 0)
+    .map(([category, values]) => ({
+      category, current: values.current, previous: values.previous,
+      change: ((values.current - values.previous) / values.previous) * 100,
+    }));
+  const ordered = comparable.sort((a, b) => direction === "growth" ? b.change - a.change : a.change - b.change).slice(0, 5);
+  if (!ordered.length) return "Não há histórico comparável suficiente por setor nos últimos 90 dias.";
+  const title = direction === "growth" ? "Setores com maior crescimento (45 dias vs 45 dias anteriores):" : "Setores com maior queda (45 dias vs 45 dias anteriores):";
+  return title + "\n" + ordered.map((item) =>
+    `- ${item.category}: ${item.change >= 0 ? "+" : ""}${item.change.toFixed(1)}% | actual R$ ${formatBrl(item.current)} | anterior R$ ${formatBrl(item.previous)}`
+  ).join("\n");
+}
+
 
 /** Tipos de intenção reconhecida */
 export type IntentType =
@@ -68,19 +133,18 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
   ["sales_daily"]: {
     title: "Faturamento de Hoje",
     description: "Total vendido no dia atual",
-    query_builder: (context) => {
-      const since = context.date_range?.from || startOfDay(new Date()).toISOString();
-      const to = context.date_range?.to || endOfDay(new Date()).toISOString();
+    query_builder: () => {
+      const today = new Date();
       return supabase
         .from("sales_orders")
-        .select("sku,quantidade,valor_total,data_pedido,status")
-        .gte("data_pedido", since)
-        .lte("data_pedido", to)
-        .maybeSingle();
+        .select("sku,quantidade,valor_total,valor_sem_frete,data_pedido,status,categoria")
+        .gte("data_pedido", startOfDay(today).toISOString())
+        .lte("data_pedido", endOfDay(today).toISOString());
     },
-    formatter: (data) => {
-      const value = data?.valor_total ? parseNumber(data.valor_total) : 0;
-      return `Vendeu R$ ${formatBrl(value)} hoje`;
+    formatter: (rows: any[]) => {
+      const validRows = (rows || []).filter((row) => isCountableSale(row));
+      const value = validRows.reduce((total, row) => total + saleValue(row), 0);
+      return `Faturamento válido de hoje: R$ ${formatBrl(value)} em ${validRows.length} registo(s).`;
     },
   },
   ["sales_best_day"]: {
@@ -91,21 +155,22 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
       const month_end = endOfMonth(new Date()).toISOString();
       return supabase
         .from("sales_orders")
-        .select("data_pedido, valor_total")
+        .select("data_pedido,valor_sem_frete,status,categoria")
         .gte("data_pedido", month_start)
         .lte("data_pedido", month_end);
     },
     formatter: (data: any[]) => {
-      if (!data || data.length === 0) return "Não há dados de vendas para este mês.";
-      const best = data.reduce((prev, current) => {
-        const prevVal = parseNumber(prev.valor_total) || 0;
-        const currVal = parseNumber(current.valor_total) || 0;
-        return currVal > prevVal ? current : prev;
+      const validRows = (data || []).filter((row: any) => isCountableSale(row) && row.data_pedido);
+      if (validRows.length === 0) return "Não há vendas faturáveis para este mês.";
+      const byDay = new Map<string, number>();
+      validRows.forEach((row: any) => {
+        const day = String(row.data_pedido).slice(0, 10);
+        byDay.set(day, (byDay.get(day) || 0) + saleValue(row));
       });
-      const bestVal = parseNumber(best?.valor_total) || 0;
-      return `O melhor dia foi ${new Date(best.data_pedido).toLocaleDateString(
+      const [bestDay, bestValue] = [...byDay.entries()].sort((a, b) => b[1] - a[1])[0];
+      return `O melhor dia foi ${new Date(`${bestDay}T12:00:00`).toLocaleDateString(
         "pt-BR"
-      )} com R$ ${formatBrl(bestVal)} faturados`;
+      )} com R$ ${formatBrl(bestValue)} em faturamento válido.`;
     },
   },
   ["top_products"]: {
@@ -115,21 +180,24 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
       // Usar dados cruzados ou vendas diretas
       return supabase
         .from("sales_orders")
-        .select("sku,quantidade,valor_total,data_pedido")
+        .select("sku,quantidade,valor_sem_frete,status,categoria,data_pedido")
         .gte("data_pedido", daysAgo(30).toISOString())
-        .order("quantidade", { ascending: false })
-        .limit(20);
+        .order("data_pedido", { ascending: false })
+        .limit(5000);
     },
     formatter: (data: any[]) => {
-      if (!data || data.length === 0) return "Não há produtos com vendas registradas.";
-      return data
-        .slice(0, 20)
-        .map(
-          (row: any, i: number) =>
-            `${i + 1}. ${row.sku || "Sem SKU"} - ${row.quantidade} unid - R$ ${
-              parseNumber(row.valor_total)
-            }`
-        )
+      const totals = new Map<string, { quantity: number; value: number }>();
+      (data || []).filter((row: any) => isCountableSale(row)).forEach((row: any) => {
+        const sku = String(row.sku || "").trim();
+        if (!sku) return;
+        const current = totals.get(sku) || { quantity: 0, value: 0 };
+        current.quantity += Math.max(0, Number(row.quantidade) || 0);
+        current.value += saleValue(row);
+        totals.set(sku, current);
+      });
+      if (totals.size === 0) return "Não há produtos com vendas faturáveis nos últimos 30 dias.";
+      return [...totals.entries()].sort((a, b) => b[1].quantity - a[1].quantity).slice(0, 20)
+        .map(([sku, total], i) => `${i + 1}. ${sku} | ${formatNumber(total.quantity)} un. | R$ ${formatBrl(total.value)}`)
         .join("\n");
     },
     chart_config: {
@@ -145,27 +213,11 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
     query_builder: (context) => {
       return supabase
         .from("sales_orders")
-        .select("categoria, sku,quantidade,valor_total,data_pedido")
-        .gte("data_pedido", daysAgo(90).toISOString());
+        .select("categoria,sku,quantidade,valor_sem_frete,status,data_pedido")
+        .gte("data_pedido", daysAgo(90).toISOString())
+        .limit(10000);
     },
-    formatter: (data: any[]) => {
-      if (!data || data.length === 0) return "Não há dados setoriais disponíveis.";
-      const sectors = data.reduce((acc: any, row) => {
-        const cat = row.categoria || "Não informado";
-        if (!acc[cat]) acc[cat] = { value: 0, count: 0 };
-        acc[cat].value += parseNumber(row.valor_total) || 0;
-        acc[cat].count++;
-        return acc;
-      }, {});
-      let response = "Crescimento por setor:\n";
-      Object.entries(sectors as Record<string, { value: number; count: number }>)
-        .sort(([, a], [, b]) => b.value - a.value)
-        .slice(0, 5)
-        .forEach(([cat, stats]) => {
-          response += `- ${cat}: R$ ${formatBrl(stats.value)} (${stats.count} pedidos)\n`;
-        });
-      return response;
-    },
+    formatter: (data: any[]) => formatSectorTrend(data, "growth"),
     chart_config: {
       type: "bar",
       title: "Faturamento por Setor (Últimos 90 dias)",
@@ -179,27 +231,11 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
     query_builder: (context) => {
       return supabase
         .from("sales_orders")
-        .select("categoria, sku,quantidade,valor_total,data_pedido")
-        .gte("data_pedido", daysAgo(90).toISOString());
+        .select("categoria,sku,quantidade,valor_sem_frete,status,data_pedido")
+        .gte("data_pedido", daysAgo(90).toISOString())
+        .limit(10000);
     },
-    formatter: (data: any[]) => {
-      if (!data || data.length === 0) return "Não há dados setoriais disponíveis.";
-      const sectors = data.reduce((acc: any, row) => {
-        const cat = row.categoria || "Não informado";
-        if (!acc[cat]) acc[cat] = { value: 0, count: 0 };
-        acc[cat].value += parseNumber(row.valor_total) || 0;
-        acc[cat].count++;
-        return acc;
-      }, {});
-      let response = "Análise de queda por setor:\n";
-      Object.entries(sectors as Record<string, { value: number; count: number }>)
-        .sort(([, a], [, b]) => a.value - b.value)
-        .slice(0, 5)
-        .forEach(([cat, stats]) => {
-          response += `- ${cat}: R$ ${formatBrl(stats.value)} (${stats.count} pedidos)\n`;
-        });
-      return response + "(Valores menores indicam pior desempenho)";
-    },
+    formatter: (data: any[]) => formatSectorTrend(data, "decline"),
     chart_config: {
       type: "bar",
       title: "Faturamento por Setor (Queda)",
@@ -273,19 +309,35 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
   ["china_products"]: {
     title: "Produtos China que ainda não venderam",
     description: "Produtos importados da China sem vendas registradas",
-    query_builder: (context) => {
-      // Buscar produtos do catálogo China que não têm vendas
-      return supabase
-        .from("google_feed_products")
-        .select("product_id,title,price,availability")
-        .gt("price", 0)
-        .maybeSingle();
+    query_builder: async () => {
+      const cross = await crossMatchData({ includeSources: ["compras-china", "sales"] });
+      const purchases = cross.sourceData["compras-china"] || [];
+      const soldSkus = new Set((cross.sourceData.sales || [])
+        .filter((sale: any) => Number(sale.quantity) > 0 || Number(sale.value) > 0)
+        .map((sale: any) => String(sale.sku || "").trim().toUpperCase()));
+      const purchasedBySku = new Map<string, any>();
+      purchases.filter((purchase: any) => purchase.source === "purchases").forEach((purchase: any) => {
+        const sku = String(purchase.sku || "").trim().toUpperCase();
+        if (sku && !purchasedBySku.has(sku)) purchasedBySku.set(sku, purchase);
+      });
+      const products = [...purchasedBySku.entries()]
+        .filter(([sku]) => !soldSkus.has(sku))
+        .map(([sku, purchase]) => ({
+          sku, name: purchase.productName || sku,
+          supplier: purchase.supplier || "Fornecedor não identificado",
+          quantity: Number(purchase.quantity) || 0,
+          purchaseDate: purchase.purchaseDate || null,
+        }));
+      return { products, totalPurchased: purchasedBySku.size, totalWithoutSales: products.length };
     },
     formatter: (data: any) => {
-      // Simplificado - em produção cruzaria com dados de vendas
-      return "Análise de produtos China sem vendas: requer cruzamento com dados de vendas reais";
-    },
-  },
+      const products = data?.products || [];
+      if (products.length === 0) return "Não foram encontrados produtos com compra registada na China sem vendas no período disponível.";
+      return `Produtos comprados sem vendas: ${products.length} de ${data.totalPurchased} SKUs comprados.\\n` +
+        products.slice(0, 20).map((product: any, index: number) =>
+          `${index + 1}. ${product.sku} | ${product.name} | fornecedor: ${product.supplier} | quantidade: ${product.quantity}${product.purchaseDate ? ` | compra: ${product.purchaseDate}` : ""}`
+        ).join("\\n");
+    },  },
   ["supplier_prices"]: {
     title: "Fornecedores com Melhores Preços",
     description: "Comparação de preços entre fornecedores",
@@ -303,14 +355,7 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
   ["abandoned_carts"]: {
     title: "Carrinhos Abandonados",
     description: "Total e valor dos carrinhos abandonados",
-    query_builder: (context) => {
-      // Usar o hook existente
-      return {
-        source: "magento",
-        from: daysAgo(30),
-        to: new Date(),
-      };
-    },
+    query_builder: () => loadAbandonedCartSummary(30),
     formatter: (data: any) => {
       const { data: carts, count, totalValue, avgValue } = data || {};
       if (!carts || carts.length === 0) return "Não há carrinhos abandonados registrados.";
@@ -326,30 +371,13 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
   ["abandoned_recovery"]: {
     title: "Recuperação de Carrinhos",
     description: "Valor recuperado e taxa de sucesso",
-    query_builder: (context) => {
-      return {
-        source: "magento",
-        from: daysAgo(90),
-        to: new Date(),
-        includeFollowUps: true,
-      };
-    },
+    query_builder: () => loadAbandonedCartSummary(90, true),
     formatter: (data: any) => {
       const { data: carts, count, totalValue, avgValue, loading } = data || {};
       if (loading || !carts || carts.length === 0)
         return "Não há dados de carrinhos abandonados disponíveis.";
       
-      // Calcular recuperados (com pedido correspondente)
-      const converted = carts.filter(
-        (c: any) => c.raw?.status === "paid" || c.raw?.recovered_at
-      );
-      const recoveredValue = converted.reduce(
-        (sum: number, c: any) => sum + (c.totalValue || 0),
-        0
-      );
-      const recoveryRate = totalValue > 0 ? (recoveredValue / totalValue) * 100 : 0;
-      
-      return `Total abandonado: R$ ${formatBrl(totalValue)}\n`;
+      return `Total abandonado: R$ ${formatBrl(totalValue)}\\nRecuperados: ${data.recoveredCount || 0} de ${count} carrinhos\\nValor recuperado: R$ ${formatBrl(data.recoveredValue || 0)}\\nTaxa de recuperação: ${(data.recoveryRate || 0).toFixed(1)}%`;
     },
     chart_config: {
       type: "pie",
@@ -435,7 +463,7 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
     query_builder: (context) => {
       return supabase
         .from("sales_orders")
-        .select("data_pedido,quantidade,valor_total,status")
+        .select("data_pedido,quantidade,valor_sem_frete,status,categoria")
         .gte("data_pedido", daysAgo(90).toISOString())
         .order("data_pedido", { ascending: true });
     },
@@ -443,11 +471,13 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
       if (!data || data.length === 0) return "Não há dados de vendas para os últimos 90 dias.";
       
       // Agrupar por dia
-      const daily = data.reduce((acc: any, row) => {
-        const date = new Date(row.data_pedido).toISOString().slice(0, 10);
+      const daily = data.filter((row: any) => isCountableSale(row)).reduce((acc: any, row) => {
+        const timestamp = row.data_pedido ? new Date(row.data_pedido).getTime() : NaN;
+        if (!Number.isFinite(timestamp) || timestamp > Date.now()) return acc;
+        const date = new Date(timestamp).toISOString().slice(0, 10);
         if (!acc[date]) acc[date] = { quantity: 0, value: 0 };
-        acc[date].quantity += parseNumber(row.quantidade) || 0;
-        acc[date].value += parseNumber(row.valor_total) || 0;
+        acc[date].quantity += Math.max(0, Number(row.quantidade) || 0);
+        acc[date].value += saleValue(row);
         return acc;
       }, {});
       
@@ -560,19 +590,20 @@ async function safeExecuteQuery(
       ...context,
     };
     
-    // Executar consulta com limite seguro
-    const { data, error } = await queryBuilder;
-    
+    // Suporta queries Supabase e funções que devolvem relatórios agregados.
+    const result = await queryBuilder;
+    const isQueryResult = result && typeof result === "object" &&
+      (Object.prototype.hasOwnProperty.call(result, "data") || Object.prototype.hasOwnProperty.call(result, "error"));
+    const data = isQueryResult ? result.data : result;
+    const error = isQueryResult ? result.error : null;
+
     if (error) {
       console.error("Erro na query segura:", error);
-      return { error: error.message, data: null };
+      return { error: error.message || String(error), data: null };
     }
-    
-    // Validar que temos dados
-    if (!data || data.length === 0) {
+    if (!data || (Array.isArray(data) && data.length === 0)) {
       return { error: "Nenhum dado encontrado para esta pergunta", data: [] };
     }
-    
     return { error: null, data };
   } catch (err: any) {
     console.error("Erro executando query segura:", err);
@@ -743,7 +774,39 @@ export async function runNexusIntelligence(
     };
   }
   
-  // 4. Construir e executar query
+  // 4. Autorizar a intenção antes de construir ou executar qualquer consulta.
+  const requiredSources: Partial<Record<IntentType, QuestionContext["allowed_sources"]>> = {
+    sales_daily: ["sales"],
+    sales_best_day: ["sales"],
+    top_products: ["sales"],
+    sector_growth: ["sales"],
+    sector_decline: ["sales"],
+    sales_evolution: ["sales"],
+    products_restock: ["sales", "inventory"],
+    china_products: ["compras-china", "google-feed"],
+    supplier_prices: ["compras-china", "fiscal"],
+    abandoned_carts: ["abandoned"],
+    abandoned_recovery: ["abandoned"],
+    pdv_performance: ["pdv"],
+    high_margin: ["sales", "inventory", "compras-china"],
+  };
+  const allowed = context.allowed_sources || ["sales", "inventory"];
+  const required = requiredSources[intent] || [];
+  if (required.length === 0 || !required.every((source) => allowed.includes(source))) {
+    return {
+      success: false,
+      answer: "Não tem permissão para consultar esta fonte de dados.",
+      intent,
+      data: [],
+      explanation: "A consulta foi bloqueada porque a função exige fontes que não estão autorizadas para este perfil.",
+      data_source: "Controlo de acesso NexusPro",
+      confidence: confidence * 100,
+      has_more: false,
+      suggestions: generateSuggestions(intent),
+    };
+  }
+
+  // 5. Construir contexto e executar query
   const queryContext: QuestionContext = {
     user_role: context.user_role || "viewer",
     allowed_sources: context.allowed_sources || ["magento", "google-feed", "sales", "inventory"],
@@ -796,7 +859,7 @@ export async function runNexusIntelligence(
     explanation: explanation || "Sem explicação disponível",
     data_source: dataSource,
     confidence: confidence * 100,
-    has_more: !!(data && !data.error && data.length > 0),
+    has_more: !!(data && !data.error && (Array.isArray(data) ? data.length > 0 : Object.keys(data).length > 0)),
     suggestions,
   };
 }

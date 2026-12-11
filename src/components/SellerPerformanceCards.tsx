@@ -76,7 +76,13 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
   weekEndRaw.setDate(wStart.getDate() + 5); // segunda a sábado
   const weekEndStr = formatYMD(weekEndRaw > mEnd ? mEnd : weekEndRaw);
 
-  const sales = (Array.isArray(data) ? data : []).filter((row: any) => isCountableSale(row) && (row.representante || row.vendedora));
+  const monthStartStr = formatYMD(mStart);
+  const todayStr = formatYMD(today);
+  const sales = (Array.isArray(data) ? data : []).filter((row: any) => {
+    if (!isCountableSale(row) || !(row.representante || row.vendedora)) return false;
+    const date = String(row.data || row.data_pedido || "").slice(0, 10);
+    return date >= monthStartStr && date <= todayStr;
+  });
   const sellerOf = (row: any) => String(row.representante || row.vendedora);
 
   // Metas únicas por vendedor+canal (mantém a maior quando há duplicidade) e só com valor.
@@ -108,7 +114,8 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
       const val = saleValue(row);
       const dia = String(row.data || row.data_pedido || "").slice(0, 10);
       mes += val;
-      orders.add(String(row.numero_pedido || row.nota || row.id || Math.random()));
+      const orderId = String(row.numero_pedido || row.nota || "").trim();
+      if (orderId) orders.add(orderId);
       if (dia && dia >= weekStartStr && dia <= weekEndStr) sem += val;
     });
     return { pedidos: orders.size, faturadoMes: mes, faturadoSemana: sem };
@@ -118,10 +125,14 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
     const metaMes = Number(g.meta_valor) || 0;
     const rows = sales.filter((row: any) => matchesGoal(row, g));
     const built = build(rows);
-    // Visões "atual" e "sem pendentes": meta, faixa de comissão e valor a receber (líquido de devoluções).
+    // As pendências e devoluções também ficam limitadas ao mês corrente.
     const pendRows = rows.filter((r: any) => pendingNfs.has(String(r.numero_pedido ?? "").trim()));
     const pendValor = pendRows.reduce((sum: number, r: any) => sum + saleValue(r), 0);
-    const devs = returnsTotal((Array.isArray(data) ? data : []).filter((r: any) => isReturnSale(r) && matchesGoal(r, g)));
+    const devs = returnsTotal((Array.isArray(data) ? data : []).filter((r: any) => {
+      if (!isReturnSale(r) || !matchesGoal(r, g)) return false;
+      const date = String(r.data || r.data_pedido || "").slice(0, 10);
+      return date >= monthStartStr && date <= todayStr;
+    }));
     const comm = findCommission(commissionRates, g.vendedor, String(g.canal || ""));
     const mk = (liquido: number) => { const t = tierFor(comm, liquido, metaMes, devs); return { liquido, pct: t.pctMeta, label: t.label, atingiu: t.atingiu, aReceber: t.valor, bate: t.bateMeta }; };
     const extra: Extra = {

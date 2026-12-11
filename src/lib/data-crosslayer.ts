@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
-import { toText, norm } from "@/pages/ComprasChinaPage";
+import { isCountableSale } from "@/lib/salesRules";
+import { toText, norm, loadComprasChina } from "@/pages/ComprasChinaPage";
 import {
   CatalogProduct,
   SalesAgg,
@@ -10,24 +11,42 @@ import {
   ComprasChinaData,
 } from "@/pages/ComprasChinaPage";
 
-/** Parse number string, tratando separadores BR e US */
-const parseNumber = (v: any): number => {
-  if (v === null || v === undefined || v === "") return 0;
-  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
-  let s = String(v).trim();
-  if (!s) return 0;
-  // Remover moeda, percentual, espaços
-  s = s.replace(/[R$€£¥%]/g, "").replace(/[\s]/g, "");
-  // Tratar BR: 1.234,56 -> 1234.56
-  s = s.replace(/\./g, "").replace(",", ".");
-  // Tratar US: 1,234.56 -> 1234.56 (já que vírgulas foram removidas acima)
-  // Se sobrou mais de um ponto, inverter
-  if (s.split(".").length > 2) {
-    s = s.replace(/\./g, "").replace(",", ".");
+/** Converte valores monetários BR/US sem trocar milhares por decimais. */
+export const parseCrossLayerNumber = (value: unknown): number => {
+  if (value === null || value === undefined || value === "") return 0;
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+
+  let valueText = String(value).trim().replace(/[R$€£¥%\s]/g, "");
+  if (!valueText) return 0;
+  const comma = valueText.lastIndexOf(",");
+  const dot = valueText.lastIndexOf(".");
+
+  if (comma >= 0 && dot >= 0) {
+    // O último separador é o decimal: 1.234,56 ou 1,234.56.
+    const decimal = comma > dot ? "," : ".";
+    const thousands = decimal === "," ? /\./g : /,/g;
+    valueText = valueText.replace(thousands, "").replace(decimal, ".");
+  } else if (comma >= 0) {
+    const decimals = valueText.length - comma - 1;
+    valueText = decimals > 0 && decimals <= 2
+      ? valueText.replace(",", ".")
+      : valueText.replace(/,/g, "");
+  } else if (dot >= 0) {
+    const decimals = valueText.length - dot - 1;
+    if (decimals === 3 && /^-?\d{1,3}(\.\d{3})+$/.test(valueText)) {
+      valueText = valueText.replace(/\./g, "");
+    }
   }
-  const n = Number(s);
-  return Number.isFinite(n) ? n : 0;
+
+  const parsed = Number(valueText);
+  return Number.isFinite(parsed) ? parsed : 0;
 };
+
+const parseNumber = parseCrossLayerNumber;
+
+/** Normaliza espaços e caixa, preservando zeros à esquerda do SKU. */
+export const normalizeCrossLayerSku = (value: unknown): string =>
+  String(value ?? "").trim().toUpperCase().replace(/\s+/g, "");
 
 /** Níveis de correspondência de produto */
 export type MatchLevel = "confirmed" | "suggested" | "unconfirmed";
@@ -141,8 +160,8 @@ export async function crossMatchData(
     return s.replace(/\s+/g, "");
   };
 
-  // Carregar catálogo Google Feed
-  try {
+  // Carregar catálogo Google Feed apenas quando solicitado.
+  if (includeSources.includes("google-feed")) try {
     let from = 0;
     while (from < 5000) {
       const { data, error } = await supabase
@@ -158,7 +177,7 @@ export async function crossMatchData(
             sku,
             title: toText(r.title),
             image: toText(r.image_link),
-            price: parseNumber(r.sale_price) ?? parseNumber(r.price),
+            price: parseNumber(r.sale_price) > 0 ? parseNumber(r.sale_price) : parseNumber(r.price),
             brand: toText(r.brand),
             availability: toText(r.availability),
             link: toText(r.link),
@@ -170,8 +189,8 @@ export async function crossMatchData(
     }
   } catch {}
 
-  // Carregar vendas agregadas
-  try {
+  // Carregar vendas apenas quando solicitadas.
+  if (includeSources.includes("sales")) try {
     const since = new Date();
     since.setDate(since.getDate() - 365);
     const sinceStr = since.toISOString().slice(0, 10);
@@ -180,7 +199,7 @@ export async function crossMatchData(
     while (from < 20000) {
       const { data, error } = await supabase
         .from("sales_orders")
-        .select("sku,quantidade,valor_total,data_pedido,status")
+        .select("sku,quantidade,valor_total,valor_sem_frete,data_pedido,status,categoria")
         .gte("data_pedido", sinceStr)
         .range(from, from + 999);
       if (error) break;
@@ -190,10 +209,11 @@ export async function crossMatchData(
         if (sku && sku.length >= 3) {
           sourceData["sales"].push({
             sku,
-            quantity: Number(r.quantidade) || 0,
-            value: Number(r.valor_total) || 0,
+            quantity: isCountableSale(r) ? Math.max(0, Number(r.quantidade) || 0) : 0,
+            value: isCountableSale(r) ? parseNumber(r.valor_sem_frete) : 0,
             orderDate: toText(r.data_pedido),
             status: toText(r.status),
+            category: toText(r.categoria),
           });
         }
       }
@@ -202,8 +222,8 @@ export async function crossMatchData(
     }
   } catch {}
 
-  // Carregar fiscal
-  try {
+  // Carregar dados fiscais apenas quando solicitados.
+  if (includeSources.includes("fiscal")) try {
     let from = 0;
     while (from < 5000) {
       const { data, error } = await supabase
@@ -229,8 +249,8 @@ export async function crossMatchData(
     }
   } catch {}
 
-  // Carregar inventário Magento
-  try {
+  // Carregar inventário apenas quando solicitado.
+  if (includeSources.includes("inventory")) try {
     let from = 0;
     while (from < 10000) {
       const { data, error } = await supabase
@@ -255,39 +275,54 @@ export async function crossMatchData(
     }
   } catch {}
 
-  // Carregar Compras China
-  try {
-    // Buscar cronograma
-    const { data: wb, error: wbError } = await supabase
-      .from("system_settings")
-      .select("key, value")
-      .in("key", ["sheets_url", "sheets_gid"]);
-    
-    const cronograma: CronogramaItem[] = [];
-    if (!wbError && wb) {
-      // Processar planilha - simplificado para usar dados existentes
-      // Em produção, usaria o fetchWorkbook + buildData já implementados
+  // Carregar Compras China apenas quando solicitado.
+  if (includeSources.includes("compras-china")) try {
+    const compras = await loadComprasChina();
+    const records: any[] = [];
+    for (const purchase of compras.purchases || []) {
+      const sku = normalizeSku(purchase.sku);
+      if (sku && sku.length >= 3) records.push({
+        sku, supplier: purchase.supplier, productName: purchase.productName,
+        quantity: purchase.qty, totalUsd: purchase.totalUsd,
+        unitBrl: purchase.unitBrl, purchaseDate: purchase.purchaseDate,
+        source: "purchases",
+      });
     }
-    
-    // Para agora - dados de compras China viriam do estado da aplicação
-    // sourceData["compras-china"] = cronograma.map(item => ({
-    //   sku: item.skuNorm || norm(item.fornecedor),
-    //   fornecedor: item.fornecedor,
-    //   valorTotalUsd: item.valorTotalUsd,
-    //   status: item.status,
-    // }));
-  } catch {}
+    for (const supplier of compras.suppliers || []) {
+      for (const quote of supplier.quotes || []) {
+        for (const item of quote.items || []) {
+          const rawSku = item["SKU"] || item["sku"] || item["CODIGO FABRICANTE"] ||
+            item["CÓDIGO FABRICANTE"] || item["REF"] || item["Barcode"] || item["BARCODE"] || "";
+          const sku = normalizeSku(rawSku);
+          if (!sku || sku.length < 3) continue;
+          records.push({
+            sku, supplier: supplier.name, productName: item["PRODUTO"] || item["Produto"] ||
+              item["ITEM"] || item["Descrição"] || item["DESCRIÇÃO"] || "",
+            quantity: Number(item["QTY"] || item["Qtd"] || item["QUANTIDADE"]) || 0,
+            unitPrice: item["VALOR DE COMPRA"] || item["VALOR UNITARIO"] ||
+              item["Valor Unitário"] || item["PREÇO UNITÁRIO"] || null,
+            total: item["TOTAL QTYxVALOR"] || item["TOTAL"] || item["VALOR TOTAL"] || null,
+            quote: quote.quote, invoice: quote.invoice, source: "supplier-sheet",
+          });
+        }
+      }
+    }
+    sourceData["compras-china"] = records;
+  } catch (error) {
+    // A falha desta fonte não deve esconder as restantes fontes de dados.
+    console.warn("Não foi possível carregar a fonte Compras China para cruzamento:", error);
+  }
 
   // 2. Coletar todos os SKUs de todas as fontes
   const allSkus = new Map<string, Array<{ source: string; data: any }>>();
 
   for (const [source, items] of Object.entries(sourceData)) {
     for (const item of items) {
-      const sku = item.sku.trim().toUpperCase().replace(/^0+/, "") || null;
+      const sku = normalizeCrossLayerSku(item.sku) || null;
       if (!sku) continue;
-      
-      // Normalizar: remover espaços, padronizar
-      const normalized = sku.replace(/\s+/g, "").toUpperCase();
+
+      // Preservar zeros à esquerda: 00123 e 123 podem ser códigos distintos.
+      const normalized = sku;
       
       if (!allSkus.has(normalized)) {
         allSkus.set(normalized, []);

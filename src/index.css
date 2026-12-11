@@ -106,110 +106,79 @@
 @layer base {
   /* ─── LIGHT: Off-white / warm taupe / deep navy ─── */
   :root, .light {
-    --background: 30 12% 97%;          /* warm off-white */
-    --foreground: 220 25% 14%;         /* deep charcoal-navy */
-
+    --background: 220 25% 97%;
+    --foreground: 222 38% 12%;
     --card: 0 0% 100%;
-    --card-foreground: 220 25% 14%;
-
+    --card-foreground: 222 38% 12%;
     --popover: 0 0% 100%;
-    --popover-foreground: 220 25% 14%;
-
-    /* Deep sapphire navy — quiet, analytical */
-    --primary: 218 45% 24%;
-    --primary-foreground: 30 20% 98%;
-
-    --secondary: 30 8% 93%;            /* soft taupe */
-    --secondary-foreground: 220 25% 18%;
-
-    --muted: 30 8% 94%;
-    --muted-foreground: 220 10% 42%;
-
-    /* Muted teal — restrained analytical accent */
-    --accent: 190 32% 38%;
-    --accent-foreground: 30 20% 98%;
-
-    --destructive: 5 55% 46%;
-    --destructive-foreground: 30 20% 98%;
-
-    --border: 30 8% 88%;
-    --input: 30 8% 88%;
-    --ring: 218 45% 24%;
-
-    --radius: 10px;
+    --popover-foreground: 222 38% 12%;
+    --primary: 218 82% 48%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 216 24% 93%;
+    --secondary-foreground: 222 32% 18%;
+    --muted: 216 24% 94%;
+    --muted-foreground: 218 14% 40%;
+    --accent: 174 72% 34%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 72% 52%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 216 20% 86%;
+    --input: 216 20% 86%;
+    --ring: 218 82% 48%;
+    --radius: 12px;
     --btn-radius: 10px;
-
-    --chart-up: 160 35% 38%;
-    --chart-down: 5 55% 50%;
-    --chart-neutral: 220 10% 45%;
-
-    --sidebar-background: 30 10% 96%;
-    --sidebar-foreground: 220 15% 30%;
-    --sidebar-primary: 218 45% 24%;
-    --sidebar-primary-foreground: 30 20% 98%;
-    --sidebar-accent: 30 8% 92%;
-    --sidebar-accent-foreground: 220 25% 14%;
-    --sidebar-border: 30 8% 88%;
-    --sidebar-ring: 218 45% 24%;
-
-    /* Diffuse, blurry premium shadows */
-    --shadow-sm: 0 1px 2px rgba(20, 25, 40, 0.04), 0 1px 3px rgba(20, 25, 40, 0.03);
-    --shadow-md: 0 4px 16px rgba(20, 25, 40, 0.06), 0 2px 6px rgba(20, 25, 40, 0.04);
-    --shadow-lg: 0 12px 32px rgba(20, 25, 40, 0.08), 0 4px 12px rgba(20, 25, 40, 0.05);
+    --chart-up: 158 64% 38%;
+    --chart-down: 0 72% 52%;
+    --chart-neutral: 218 14% 45%;
+    --sidebar-background: 222 38% 13%;
+    --sidebar-foreground: 216 22% 88%;
+    --sidebar-primary: 174 72% 48%;
+    --sidebar-primary-foreground: 222 38% 10%;
+    --sidebar-accent: 222 30% 20%;
+    --sidebar-accent-foreground: 0 0% 100%;
+    --sidebar-border: 222 24% 25%;
+    --sidebar-ring: 174 72% 48%;
+    --shadow-sm: 0 1px 3px rgba(15, 23, 42, .06);
+    --shadow-md: 0 8px 24px rgba(15, 23, 42, .08);
+    --shadow-lg: 0 18px 48px rgba(15, 23, 42, .12);
   }
 
-  /* ─── DARK: Slate / charcoal / soft sapphire ─── */
   .dark {
-    /* Deeper true-dark base with clearer surface elevation */
-    --background: 222 24% 7%;            /* near-black slate, less blue tint */
-    --foreground: 210 20% 97%;           /* crisp near-white for max readability */
-
-    --card: 222 20% 11%;                 /* elevated surface */
-    --card-foreground: 210 20% 97%;
-
-    --popover: 222 22% 9%;
-    --popover-foreground: 210 20% 97%;
-
-    /* Brighter sapphire — high contrast on dark, still refined */
-    --primary: 212 90% 72%;
-    --primary-foreground: 222 40% 8%;
-
-    --secondary: 222 16% 16%;
-    --secondary-foreground: 210 20% 97%;
-
-    --muted: 222 16% 15%;
-    --muted-foreground: 215 15% 76%;     /* was 62% — now clearly readable */
-
-    /* Vivid teal accent with real presence in dark */
-    --accent: 186 70% 62%;
+    --background: 222 38% 7%;
+    --foreground: 210 30% 96%;
+    --card: 222 32% 11%;
+    --card-foreground: 210 30% 96%;
+    --popover: 222 34% 10%;
+    --popover-foreground: 210 30% 96%;
+    --primary: 213 94% 68%;
+    --primary-foreground: 222 40% 9%;
+    --secondary: 222 25% 17%;
+    --secondary-foreground: 210 30% 95%;
+    --muted: 222 24% 16%;
+    --muted-foreground: 215 20% 72%;
+    --accent: 174 78% 48%;
     --accent-foreground: 222 40% 8%;
-
-    --destructive: 0 72% 62%;
-    --destructive-foreground: 210 20% 98%;
-
-    --border: 220 14% 24%;               /* +4% lightness — visible separators */
-    --input: 220 14% 24%;
-    --ring: 212 90% 72%;
-
-    --radius: 10px;
+    --destructive: 0 78% 64%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 22% 23%;
+    --input: 220 22% 23%;
+    --ring: 213 94% 68%;
+    --radius: 12px;
     --btn-radius: 10px;
-
-    --chart-up: 158 65% 62%;
-    --chart-down: 0 72% 65%;
-    --chart-neutral: 215 15% 72%;
-
-    --sidebar-background: 222 26% 6%;
-    --sidebar-foreground: 215 15% 82%;
-    --sidebar-primary: 212 90% 72%;
+    --chart-up: 158 68% 55%;
+    --chart-down: 0 78% 65%;
+    --chart-neutral: 215 20% 72%;
+    --sidebar-background: 222 42% 6%;
+    --sidebar-foreground: 215 25% 86%;
+    --sidebar-primary: 174 78% 52%;
     --sidebar-primary-foreground: 222 40% 8%;
-    --sidebar-accent: 222 18% 13%;
-    --sidebar-accent-foreground: 210 20% 97%;
-    --sidebar-border: 220 14% 20%;
-    --sidebar-ring: 212 90% 72%;
-
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.35);
-    --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
-    --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.7), 0 6px 16px rgba(0, 0, 0, 0.5);
+    --sidebar-accent: 222 30% 13%;
+    --sidebar-accent-foreground: 210 30% 96%;
+    --sidebar-border: 220 22% 18%;
+    --sidebar-ring: 174 78% 52%;
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, .28);
+    --shadow-md: 0 10px 28px rgba(0, 0, 0, .34);
+    --shadow-lg: 0 20px 52px rgba(0, 0, 0, .42);
   }
 }
 
@@ -425,4 +394,19 @@ main :where(.rounded-lg.border:hover, .rounded-xl.border:hover) {
     animation-iteration-count: 1 !important;
     transition-duration: .01ms !important;
   }
+}
+
+/* NexusPro 2027: legibilidade e hierarquia visual consistentes */
+@layer components {
+  .nexus-page { min-height: 100%; color: hsl(var(--foreground)); }
+  .nexus-panel {
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--border));
+    border-radius: 16px;
+    box-shadow: var(--shadow-sm);
+  }
+  .nexus-panel:hover { border-color: hsl(var(--primary) / .32); box-shadow: var(--shadow-md); }
+  .nexus-eyebrow { color: hsl(var(--muted-foreground)); font-size: .68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+  .nexus-chart-grid { stroke: hsl(var(--border)); stroke-dasharray: 4 5; }
+  .nexus-chart-axis { fill: hsl(var(--muted-foreground)); font-size: 11px; }
 }

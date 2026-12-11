@@ -126,12 +126,13 @@ function rowKeyForPurchase(row: Record<string, any>) {
   return [sku, date, qty, total, supplier].join("|");
 }
 
-function parsePtNumber(v: string): number {
+export function parsePtNumber(v: string): number {
   if (v == null || v === "") return 0;
   const s = String(v).trim().replace(/\s/g, "").replace(/R\$/g, "").replace(/USD/gi, "").replace(/\$/g, "");
   if (!s) return 0;
-  // pt-BR: 1.234,56
+  // pt-BR: 1.234,56 ou 2.500 (milhar sem casas decimais)
   if (/^-?\d{1,3}(\.\d{3})+,\d+$/.test(s)) return Number(s.replace(/\./g, "").replace(",", ".")) || 0;
+  if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) return Number(s.replace(/\./g, "")) || 0;
   if (/^-?\d+,\d+$/.test(s)) return Number(s.replace(",", ".")) || 0;
   if (/^-?\d+(\.\d+)?$/.test(s)) return Number(s) || 0;
   // fallback
@@ -139,25 +140,27 @@ function parsePtNumber(v: string): number {
   return typeof n === "number" ? n : 0;
 }
 
-function parseDateToIso(v: string): string | null {
+export function parseDateToIso(v: string): string | null {
   if (!v) return null;
   const s = String(v).trim();
-  // already ISO
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-  const br = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})/);
+  const toValidIso = (year: number, month: number, day: number): string | null => {
+    if (year < 1991 || year > 2099 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  };
+
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/);
+  if (iso) return toValidIso(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+
+  // Em contexto português, datas com barras são interpretadas como DD/MM/AAAA.
+  const br = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
   if (br) {
-    const y = br[3].length === 2 ? `20${br[3]}` : br[3];
-    return `${y}-${br[2].padStart(2, "0")}-${br[1].padStart(2, "0")}`;
+    const year = br[3].length === 2 ? Number(`20${br[3]}`) : Number(br[3]);
+    return toValidIso(year, Number(br[2]), Number(br[1]));
   }
-  const us = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
-  if (us) {
-    // ambiguous - prefer DMY by default (pt-BR context)
-    const y = us[3];
-    return `${y}-${us[2].padStart(2, "0")}-${us[1].padStart(2, "0")}`;
-  }
-  // excel serial handled earlier as string sometimes; try Date
-  const d = new Date(s);
-  if (!isNaN(d.getTime()) && d.getFullYear() > 1990 && d.getFullYear() < 2100) return d.toISOString().slice(0, 10);
+
+  // Não interpretar formatos desconhecidos com Date(), pois isso pode trocar dia e mês.
   return null;
 }
 
@@ -296,7 +299,7 @@ export async function commitImport(input: CommitImportInput): Promise<CommitImpo
 
     if (type === ImportType.PURCHASE) {
       const rec: any = {
-        sku: String(base.sku || "").trim(),
+        sku,
         product_name: String(base.product_name || "").trim(),
         supplier: String(base.supplier || "").trim(),
         purchase_date: parseDateToIso(base.purchase_date) || null,
@@ -314,9 +317,19 @@ export async function commitImport(input: CommitImportInput): Promise<CommitImpo
       const valorTotal = parsePtNumber(base.valor_total);
       const valorFrete = parsePtNumber(base.valor_frete);
       const qty = Math.max(1, Math.round(parsePtNumber(base.quantidade || "1")) || 1);
+      const numeroPedido = String(base.numero_pedido || "").trim();
+      const sku = String(base.sku || "").trim();
+      const dataPedido = parseDateToIso(base.data_pedido);
+      // Não inventar número de pedido nem data actual: isso cria vendas falsas
+      // e pode contaminar faturamento, comissões e relatórios.
+      if (!numeroPedido || !sku || !dataPedido) {
+        errors++;
+        if (errors <= 10) warnings.push("Linha ignorada: número do pedido, SKU ou data inválidos/ausentes.");
+        continue;
+      }
       const rec: any = {
-        numero_pedido: String(base.numero_pedido || "-").trim() || "-",
-        data_pedido: parseDateToIso(base.data_pedido) || new Date().toISOString().slice(0, 10),
+        numero_pedido: numeroPedido,
+        data_pedido: dataPedido,
         nome_cliente: String(base.nome_cliente || "").trim(),
         sku: String(base.sku || "").trim(),
         descricao: String(base.descricao || "").trim(),
