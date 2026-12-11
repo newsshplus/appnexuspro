@@ -362,7 +362,7 @@ const SalesDashboard = ({
     return Object.entries(productSales)
       .sort(([, a], [, b]) => b.value - a.value)
       .slice(0, 20)
-      .map(([sku, data]) => ({ sku, name: String(name), value: data.value, quantity: data.quantity }));
+      .map(([sku, data]) => ({ sku, name: data.name || sku, value: data.value, quantity: data.quantity }));
   }, [filteredData]);
 
   // Top produtos por quantidade vendida
@@ -386,7 +386,7 @@ const SalesDashboard = ({
     return Object.entries(productSales)
       .sort(([, a], [, b]) => b.quantity - a.quantity)
       .slice(0, 20)
-      .map(([sku, data]) => ({ sku, name: String(name), value: data.value, quantity: data.quantity }));
+      .map(([sku, data]) => ({ sku, name: data.name || sku, value: data.value, quantity: data.quantity }));
   }, [filteredData]);
 
   // Vendas por categoria/setor
@@ -443,45 +443,12 @@ const SalesDashboard = ({
   }, [filteredData]);
 
   // Análise de margem (usando preço unitário e custo estimado)
-  const marginAnalysis = useMemo(() => {
-    const products: Array<{ sku: string; name: string; revenue: number; quantity: number; marginEstimada: number; marginPct: number }> = [];
-    
-    // Estimativa de margem: (revenue - custo estimado 60% do valor) / revenue
-    filteredData.forEach((row: any) => {
-      if (!isCountableSale(row)) return;
-      
-      const sku = row.sku || row.SKU || "";
-      const name = row.descricao || row.productName || sku;
-      const val = saleValue(row);
-      const qty = Number(row.quantidade || row.quantidade_total || 0);
-      
-      // Custo estimado: assumir 60% do valor como custo (margem 40%)
-      const estimatedCost = val * 0.6;
-      const estimatedMargin = val - estimatedCost;
-      const marginPct = val > 0 ? (estimatedMargin / val) * 100 : 0;
-      
-      if (sku) {
-        products.push({
-          sku,
-          name: name.substring(0, 30),
-          revenue: val,
-          quantity: qty,
-          marginEstimada: estimatedMargin,
-          marginPct: Math.max(0, Math.min(100, marginPct)),
-        });
-      }
-    });
-    
-    // Ordenar por margem percentual decrescente
-    products.sort((a, b) => b.marginPct - a.marginPct);
-    
-    return {
-      products: products.slice(0, 20),
-      avgMarginPct: products.length > 0 
-        ? products.reduce((sum, p) => sum + p.marginPct, 0) / products.length 
-        : 0,
-    };
-  }, [filteredData]);
+  // Não há custo completo conciliado por SKU nesta fonte.
+  // Nunca apresentar margem estimada como se fosse margem real.
+  const marginAnalysis = useMemo(() => ({
+    products: [] as Array<{ sku: string; name: string; revenue: number; quantity: number; marginEstimada: number; marginPct: number }>,
+    avgMarginPct: 0,
+  }), []);
 
   // Análise de tendência (crescimento vs período anterior)
   const trendAnalysis = useMemo(() => {
@@ -571,7 +538,7 @@ const SalesDashboard = ({
   }, [kpis, dailySales, monthlySales]);
 
   return (
-    <div className="space-y-6">
+    <div className="nexus-page space-y-6">
       {/* === FILTROS GLOBAIS === */}
       {showGlobalFilters && (
         <div className="grid grid-cols-1 sm:grid-cols-6 gap-4 mb-6">
@@ -628,7 +595,7 @@ const SalesDashboard = ({
       
       {/* === LINHA DE KPIs PRINCIPAIS === */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 mb-6">
-        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+        <AnimatedCard className="nexus-panel p-5">
           <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Faturamento Total (Bruto)</p>
           <p className="text-2xl font-mono font-bold text-primary">{formatBrl(kpis.totalRevenue)}</p>
           <p className="text-xs text-muted-foreground mt-1">Inclui pedidos cancelados e devolvidos</p>
@@ -744,7 +711,7 @@ const SalesDashboard = ({
       {/* Vendas por Categoria / Setor */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         {salesByCategory.map((item, i) => (
-          <AnimatedCard key={i} className="rounded-lg border border-border bg-card p-3">
+          <AnimatedCard key={i} className="nexus-panel p-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-mono text-muted-foreground">{item.name}</span>
               <span className="text-xs font-mono font-bold">{formatBrl(item.value)}</span>
