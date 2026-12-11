@@ -594,6 +594,19 @@ const SalesDashboard = ({
         </div>
       )}
       
+      {/* Acompanhamento individual: metas semanais e mensais por vendedor */}
+      <section className="space-y-3">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="nexus-eyebrow">Desempenho da equipa</p>
+            <h2 className="text-lg font-semibold text-foreground">Vendas por vendedor</h2>
+            <p className="text-sm text-muted-foreground">Acompanhamento semanal e mensal, com realizado, meta, percentagem e valor em falta.</p>
+          </div>
+          <span className="text-xs text-muted-foreground">Semana e mês actuais</span>
+        </div>
+        <SellerPerformanceCards data={effectiveData} goals={goals || []} />
+      </section>
+
       {/* === LINHA DE KPIs PRINCIPAIS === */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 mb-6">
         <AnimatedCard className="nexus-panel p-5">
