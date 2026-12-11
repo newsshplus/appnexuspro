@@ -415,8 +415,7 @@ export async function generateCommercialIntelligence(
       );
       const sales90d = sumQuantity(validDatedSales.filter((sale: any) => new Date(sale.data_pedido).getTime() >= cutoff90));
       const sales365d = sumQuantity(validDatedSales.filter((sale: any) => new Date(sale.data_pedido).getTime() >= cutoff365));
-      // O relatório só consultou historicalPeriodDays. Não dividir por 365 quando a janela pedida é menor.
-      const coveredDays = Math.min(365, Math.max(1, historicalPeriodDays));
+      // A consulta carrega 365 dias completos; usar a média anual real para cobertura.
       const dailyAvg = sales365d / 365;
       const daysOfStock = dailyAvg > 0 ? Math.round(stock / dailyAvg) : null;
       const turnoverRate90d = sales90d / Math.max(1, stock);
@@ -434,8 +433,8 @@ export async function generateCommercialIntelligence(
         quantitySoldLast90d: sales90d,
         quantitySoldLast365d: sales365d,
         averageStock: stock,
-        turnoverRate90d: Math.max(0.01, turnoverRate90d),
-        turnoverRate365d: Math.max(0.01, turnoverRate365d),
+        turnoverRate90d,
+        turnoverRate365d,
         daysOfStock,
         status,
       };
@@ -509,7 +508,7 @@ export async function generateCommercialIntelligence(
         sku: product.sku,
         name: product.name,
         currentStock: product.quantityInStock,
-        dailySalesAvg: Math.round(dailySalesAvg),
+        dailySalesAvg: Number(dailySalesAvg.toFixed(2)),
         daysOfStock: Math.round(daysOfStock || 0),
         ruptureRisk: risk,
       };
