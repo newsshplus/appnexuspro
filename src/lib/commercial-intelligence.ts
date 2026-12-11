@@ -155,10 +155,15 @@ export async function generateCommercialIntelligence(
     focusSkus,
   } = options;
 
-  // 1. Coletar dados de vendas do Supabase (últimos 365 dias)
-  const since = new Date();
-  since.setDate(since.getDate() - historicalPeriodDays);
-  const sinceStr = since.toISOString().slice(0, 10);
+  // 1. Carregar sempre 365 dias: o giro e a cobertura de stock precisam
+  // de uma janela anual completa, mesmo quando o relatório principal pede menos dias.
+  const now = new Date();
+  const stockHistorySince = new Date(now);
+  stockHistorySince.setDate(stockHistorySince.getDate() - 365);
+  const stockHistorySinceStr = stockHistorySince.toISOString().slice(0, 10);
+  const analysisSince = new Date(now);
+  analysisSince.setDate(analysisSince.getDate() - Math.max(1, historicalPeriodDays));
+  const analysisSinceStr = analysisSince.toISOString().slice(0, 10);
 
   let from = 0;
   const salesData: any[] = [];
@@ -166,7 +171,7 @@ export async function generateCommercialIntelligence(
     const { data, error } = await supabase
       .from("sales_orders")
       .select("sku,quantidade,valor_total,valor_sem_frete,data_pedido,status,categoria,cliente")
-      .gte("data_pedido", sinceStr)
+      .gte("data_pedido", stockHistorySinceStr)
       .range(from, from + 999);
     if (error) break;
     if (!data || data.length === 0) break;
@@ -174,6 +179,13 @@ export async function generateCommercialIntelligence(
     if (data.length < 1000) break;
     from += 1000;
   }
+
+  // As métricas gerais continuam limitadas ao período escolhido pelo utilizador.
+  // O histórico anual completo fica reservado ao cálculo de giro/cobertura.
+  const analysisSalesData = salesData.filter((sale: any) => {
+    const date = sale.data_pedido ? new Date(sale.data_pedido).getTime() : NaN;
+    return Number.isFinite(date) && date >= analysisSince.getTime() && date <= now.getTime();
+  });
 
   // 2. Coletar dados de estoque do Magento
   const inventoryData: Record<string, { qty: number | null; isInStock: boolean | null }> = {};
@@ -252,7 +264,7 @@ export async function generateCommercialIntelligence(
     categories: Set<string>;
   }>();
 
-  salesData.forEach((sale: any) => {
+  analysisSalesData.forEach((sale: any) => {
     if (!isCountableSale(sale)) return;
     const sku = normSku(sale.sku);
     if (!sku) return;
@@ -405,7 +417,7 @@ export async function generateCommercialIntelligence(
       const sales365d = sumQuantity(validDatedSales.filter((sale: any) => new Date(sale.data_pedido).getTime() >= cutoff365));
       // O relatório só consultou historicalPeriodDays. Não dividir por 365 quando a janela pedida é menor.
       const coveredDays = Math.min(365, Math.max(1, historicalPeriodDays));
-      const dailyAvg = sales365d / coveredDays;
+      const dailyAvg = sales365d / 365;
       const daysOfStock = dailyAvg > 0 ? Math.round(stock / dailyAvg) : null;
       const turnoverRate90d = sales90d / Math.max(1, stock);
       const turnoverRate365d = sales365d / Math.max(1, stock);
@@ -440,12 +452,12 @@ export async function generateCommercialIntelligence(
 
   // Products in decline/growth - comparar vendas recentes vs período anterior
   const halfPeriod = Math.floor(historicalPeriodDays / 2);
-  const recentSales = salesData.filter((s: any) => {
+  const recentSales = analysisSalesData.filter((s: any) => {
     const saleDate = s.data_pedido;
     return saleDate && new Date(saleDate) >= new Date(subDays(new Date(), halfPeriod).toISOString().slice(0, 10));
   });
   
-  const previousSales = salesData.filter((s: any) => {
+  const previousSales = analysisSalesData.filter((s: any) => {
     const saleDate = s.data_pedido;
     return saleDate && new Date(saleDate) < new Date(subDays(new Date(), halfPeriod).toISOString().slice(0, 10)) && 
            new Date(saleDate) >= new Date(subDays(new Date(), historicalPeriodDays).toISOString().slice(0, 10));
@@ -468,7 +480,7 @@ export async function generateCommercialIntelligence(
     .map((item) => {
       const product = allProducts.find((candidate) => candidate.sku === item.sku);
       const stock = product?.quantityInStock ?? 0;
-      const dailyDemand = item.quantitySoldLast365d / Math.min(365, Math.max(1, historicalPeriodDays));
+      const dailyDemand = item.quantitySoldLast365d / 365;
       const targetStock = dailyDemand * 90;
       return {
         sku: item.sku,
