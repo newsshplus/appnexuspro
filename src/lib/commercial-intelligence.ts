@@ -171,8 +171,8 @@ export async function generateCommercialIntelligence(
     if (error) break;
     if (!data || data.length === 0) break;
     salesData.push(...data);
-    if (data.length < 999) break;
-    from += 999;
+    if (data.length < 1000) break;
+    from += 1000;
   }
 
   // 2. Coletar dados de estoque do Magento
@@ -194,8 +194,8 @@ export async function generateCommercialIntelligence(
         };
       }
     }
-    if (data.length < 999) break;
-    from += 999;
+    if (data.length < 1000) break;
+    from += 1000;
   }
 
   // 3. Coletar catálogo de produtos
@@ -214,13 +214,13 @@ export async function generateCommercialIntelligence(
         catalogData.push({
           sku,
           title: toText(r.title),
-          price: saleValue(r),
+          price: (parseNumber(r.sale_price) ?? 0) > 0 ? (parseNumber(r.sale_price) ?? 0) : (parseNumber(r.price) ?? 0),
           brand: toText(r.brand),
           image: "", availability: toText(r.availability), link: "",
         });
       }
     }
-    if (data.length < 999) break;
+    if (data.length < 1000) break;
     from += 1000;
   }
 
@@ -461,15 +461,23 @@ export async function generateCommercialIntelligence(
   const productsInGrowth = allProducts.flatMap((p) => { const previous = previousBySku.get(p.sku) || 0; const recent = recentBySku.get(p.sku) || 0; return previous > 0 && recent > previous * 1.2 ? [{ sku: p.sku, name: p.name, revenueGrowthPct: (((recent / previous) - 1) * 100).toFixed(1) }] : []; });
   const productsInDecline = allProducts.flatMap((p) => { const previous = previousBySku.get(p.sku) || 0; const recent = recentBySku.get(p.sku) || 0; return previous > 0 && recent < previous * 0.8 ? [{ sku: p.sku, name: p.name, revenueDeclinePct: (((previous - recent) / previous) * 100).toFixed(1) }] : []; });
 
-  const overstockedProducts = allProducts
-    .filter(p => p.quantityInStock !== null && p.quantityInStock > 0 && p.quantitySold < p.quantityInStock * 0.3)
-    .map(p => ({
-      sku: p.sku,
-      name: p.name,
-      stock: p.quantityInStock,
-      sold: p.quantitySold,
-      overstockPct: ((p.quantityInStock - p.quantitySold) / p.quantityInStock * 100).toFixed(1),
-    }));
+  // Excesso de stock é avaliado pela cobertura de dias, não comparando stock actual
+  // com o total vendido ao longo de um período que pode variar entre 90 e 365 dias.
+  const overstockedProducts = stockTurnover
+    .filter((item) => item.daysOfStock !== null && item.daysOfStock > 90)
+    .map((item) => {
+      const product = allProducts.find((candidate) => candidate.sku === item.sku);
+      const stock = product?.quantityInStock ?? 0;
+      const dailyDemand = item.quantitySoldLast365d / Math.min(365, Math.max(1, historicalPeriodDays));
+      const targetStock = dailyDemand * 90;
+      return {
+        sku: item.sku,
+        name: item.name,
+        stock,
+        sold: item.quantitySoldLast365d,
+        overstockPct: targetStock > 0 ? ((stock - targetStock) / targetStock * 100).toFixed(1) : "0.0",
+      };
+    });
 
   const ruptureRiskProducts = allProducts
     .filter(p => p.quantityInStock !== null && p.quantitySold > 0)
