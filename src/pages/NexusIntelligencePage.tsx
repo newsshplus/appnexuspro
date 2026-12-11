@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { Tabs as LucideTabs, TrendingUp, TrendingDown, FileText, AlertCircle, Loader2, Search, Mic } from "lucide-react";
-import { useNexusIntelligence, IntentType, QuestionContext } from "@/lib/nexus-intelligence";
+import { runNexusIntelligence, IntentType, QuestionContext } from "@/lib/nexus-intelligence";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -88,7 +88,7 @@ export default function NexusIntelligencePage() {
     };
 
     // Executar consulta de inteligência
-    const result = await useNexusIntelligence(input.trim(), context);
+    const result = await runNexusIntelligence(input.trim(), context);
 
     setMessages((prev) => [
       ...prev,
