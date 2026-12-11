@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { toText, norm, normSku, loadComprasChina } from "@/pages/ComprasChinaPage";
+import { toText, norm, loadComprasChina } from "@/pages/ComprasChinaPage";
 import {
   CatalogProduct,
   SalesAgg,
