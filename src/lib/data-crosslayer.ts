@@ -159,8 +159,8 @@ export async function crossMatchData(
     return s.replace(/\s+/g, "");
   };
 
-  // Carregar catálogo Google Feed
-  try {
+  // Carregar catálogo Google Feed apenas quando solicitado.
+  if (includeSources.includes("google-feed")) try {
     let from = 0;
     while (from < 5000) {
       const { data, error } = await supabase
@@ -188,8 +188,8 @@ export async function crossMatchData(
     }
   } catch {}
 
-  // Carregar vendas agregadas
-  try {
+  // Carregar vendas apenas quando solicitadas.
+  if (includeSources.includes("sales")) try {
     const since = new Date();
     since.setDate(since.getDate() - 365);
     const sinceStr = since.toISOString().slice(0, 10);
@@ -198,7 +198,7 @@ export async function crossMatchData(
     while (from < 20000) {
       const { data, error } = await supabase
         .from("sales_orders")
-        .select("sku,quantidade,valor_total,data_pedido,status")
+        .select("sku,quantidade,valor_total,valor_sem_frete,data_pedido,status,categoria")
         .gte("data_pedido", sinceStr)
         .range(from, from + 999);
       if (error) break;
@@ -209,9 +209,10 @@ export async function crossMatchData(
           sourceData["sales"].push({
             sku,
             quantity: Number(r.quantidade) || 0,
-            value: Number(r.valor_total) || 0,
+            value: isCountableSale(r) ? parseNumber(r.valor_sem_frete) : 0,
             orderDate: toText(r.data_pedido),
             status: toText(r.status),
+            category: toText(r.categoria),
           });
         }
       }
@@ -220,8 +221,8 @@ export async function crossMatchData(
     }
   } catch {}
 
-  // Carregar fiscal
-  try {
+  // Carregar dados fiscais apenas quando solicitados.
+  if (includeSources.includes("fiscal")) try {
     let from = 0;
     while (from < 5000) {
       const { data, error } = await supabase
@@ -247,8 +248,8 @@ export async function crossMatchData(
     }
   } catch {}
 
-  // Carregar inventário Magento
-  try {
+  // Carregar inventário apenas quando solicitado.
+  if (includeSources.includes("inventory")) try {
     let from = 0;
     while (from < 10000) {
       const { data, error } = await supabase
@@ -273,8 +274,8 @@ export async function crossMatchData(
     }
   } catch {}
 
-  // Carregar dados reais de Compras China (planilha, fornecedores e compras registadas)
-  try {
+  // Carregar Compras China apenas quando solicitado.
+  if (includeSources.includes("compras-china")) try {
     const compras = await loadComprasChina();
     const records: any[] = [];
     for (const purchase of compras.purchases || []) {
