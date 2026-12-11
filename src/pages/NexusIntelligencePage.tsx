@@ -1,10 +1,8 @@
-import { useState, useMemo, useCallback } from "react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useState, useCallback } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Table, TableBody, TableCell, TableHead, TableRow } from "@/components/ui/table";
-import { Tabs as LucideTabs, TrendingUp, TrendingDown, FileText, AlertCircle, Loader2, Search, Mic } from "lucide-react";
+import { MessageSquare, Loader2, Sparkles } from "lucide-react";
 import { runNexusIntelligence, IntentType, QuestionContext } from "@/lib/nexus-intelligence";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
@@ -53,15 +51,14 @@ const NEUX_INTELLIGENCE_NO_DATA =
   "Não foram encontrados dados para esta pergunta. Tente reformular ou escolher outro período.";
 
 export default function NexusIntelligencePage() {
-  const { user: authUser, isAdmin: authIsAdmin } = useAuth();
+  const { isAdmin: authIsAdmin } = useAuth();
   const [input, setInput] = useState<string>("");
   const [messages, setMessages] = useState<
     Array<{ role: "user" | "assistant"; content: string; intent?: IntentType }>()
   >([]);
   const [loading, setLoading] = useState(false);
-  const [selectedSource, setSelectedSource] = useState<string[]>(["all"]);
   const [dateRange, setDateRange] = useState<{ from: string; to: string }>(
-    { from: new Date().subDays(30).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10) }
+    { from: new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10) }
   );
 
   // Obter contexto de usuário
@@ -72,12 +69,13 @@ export default function NexusIntelligencePage() {
 
   // Processar pergunta
   const handleSend = useCallback(async (question: string) => {
-    if (!input.trim()) return;
+    const prompt = question.trim();
+    if (!prompt || loading) return;
 
     setLoading(true);
     setMessages((prev) => [
       ...prev,
-      { role: "user", content: input.trim(), intent: null },
+      { role: "user", content: prompt, intent: undefined },
     ]);
 
     // Contexto do usuário
@@ -88,7 +86,8 @@ export default function NexusIntelligencePage() {
     };
 
     // Executar consulta de inteligência
-    const result = await runNexusIntelligence(input.trim(), context);
+    try {
+    const result = await runNexusIntelligence(prompt, context);
 
     setMessages((prev) => [
       ...prev,
@@ -99,18 +98,25 @@ export default function NexusIntelligencePage() {
       },
     ]);
 
-    setLoading(false);
-  }, [input, dateRange]);
+    } catch (error) {
+      console.error("[Nexus Intelligence]", error);
+      toast.error(NEUX_INTELLIGENCE_ERROR);
+      setMessages((prev) => [...prev, { role: "assistant", content: NEUX_INTELLIGENCE_ERROR }]);
+    } finally {
+      setLoading(false);
+    }
+  }, [loading, userRole, dateRange]);
 
   // Processar quando Enter for pressionado
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (e.key === "Enter") {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
         handleSend(input);
         setInput("");
       }
     },
-    [input],
+    [input, handleSend],
   );
 
   // Limpar input após envio
@@ -119,32 +125,42 @@ export default function NexusIntelligencePage() {
   }, []);
 
   // Sugerir perguntas ao carregar
-  useMemo(() => {
-    // Não fazer nada aqui - as sugestões aparecem no UI
-  }, []);
+
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="p-4 bg-primary/10 border-b border-primary/20">
-        <h1 className="text-xl font-bold text-primary">
-          <FileText className="mr-2 w-4 h-4" /> Nexus Intelligence
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Assistente de IA do NexusPro - Pergunte sobre o seu negócio
-        </p>
-      </div>
+      <section className="relative overflow-hidden rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/10 via-card to-accent/10 p-5 sm:p-7 shadow-sm">
+        <div className="flex items-start gap-4">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-md">
+            <Sparkles className="h-6 w-6" />
+          </div>
+          <div className="min-w-0">
+            <Badge variant="outline" className="mb-2">NEXUSPRO INTELLIGENCE</Badge>
+            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">Inteligência do negócio</h1>
+            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Faça perguntas sobre vendas, produtos, compras, estoque, PDV e recuperação. As respostas dependem dos dados e das fontes autorizadas.</p>
+          </div>
+        </div>
+      </section>
 
       {/* Estatísticas rápidas (linha superior) */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
         {[IntentType.sales_daily, IntentType.top_products, IntentType.abandoned_carts, IntentType.pdv_performance].map(
           (intent) => {
             const desc = INTENT_DESCRIPTIONS[intent];
             return (
               <div
                 key={intent}
-                className="p-3 rounded-lg bg-card hover:bg-primary/5 transition-colors cursor-pointer"
-                onClick={() => setInput(BASE_QUESTIONS.find((q) => INTENT_DESCRIPTIONS[q as IntentType] === desc) || "")}
+                className="group rounded-xl border border-border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:shadow-md transition-all cursor-pointer"
+                onClick={() => setInput(INITIAL_QUESTIONS.find((q) => {
+                  const intentQuestions: Partial<Record<IntentType, string>> = {
+                    [IntentType.sales_daily]: "Quanto vendemos hoje?",
+                    [IntentType.top_products]: "Quais os 20 produtos mais vendidos?",
+                    [IntentType.abandoned_carts]: "Quanto temos em carrinhos abandonados?",
+                    [IntentType.pdv_performance]: "Qual é o desempenho do PDV?",
+                  };
+                  return q === intentQuestions[intent];
+                }) || INITIAL_QUESTIONS[0])}
               >
                 <div className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-1">
                   {intent}
@@ -157,12 +173,14 @@ export default function NexusIntelligencePage() {
       </div>
 
       {/* Área de mensagens */}
-      <div className="h-[400px] overflow-y-auto space-y-4 p-4 bg-card rounded-lg">
+      <div className="min-h-[320px] max-h-[560px] overflow-y-auto space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-sm">
         {/* Mensagens anteriores */}
         {messages.length === 0 && (
-          <p className="text-sm text-muted-foreground text-center">
-            {NEUX_INTELLIGENCE_EMPTY}
-          </p>
+          <div className="flex min-h-[220px] flex-col items-center justify-center text-center">
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary"><MessageSquare className="h-6 w-6" /></div>
+            <p className="font-medium text-foreground">{NEUX_INTELLIGENCE_WELCOME}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{NEUX_INTELLIGENCE_EMPTY}</p>
+          </div>
         )}
 
         {messages.map((msg, idx) => (
@@ -177,8 +195,8 @@ export default function NexusIntelligencePage() {
             <div className="flex items-start">
               <div className="w-8 h-8 rounded-md flex items-center justify-center flex-shrink-0">
                 {msg.role === "user"
-                  ? <LucideTabs className="text-primary" />
-                  : <Loader2 className="text-secondary" />}
+                  ? <MessageSquare className="text-primary" />
+                  : <Sparkles className="text-primary" />}
               </div>
               <div className="ml-3 flex-1 min-w-0">
                 <p className={`font-medium ${msg.role === "user" ? "text-primary" : "text-foreground"}`}>
@@ -207,8 +225,8 @@ export default function NexusIntelligencePage() {
       </div>
 
       {/* Área de entrada */}
-      <div className="p-4 bg-border border-t border-border">
-        <div className="grid grid-cols-6 gap-2">
+      <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 shadow-sm">
+        <div className="flex flex-col sm:flex-row gap-2">
           <Input
             placeholder="Faça uma pergunta sobre o seu negócio..."
             value={input}
@@ -218,7 +236,7 @@ export default function NexusIntelligencePage() {
             className="flex-1 rounded-lg border border-border p-3"
           />
           <Button
-            onClick={() => handleSend(input)}
+            onClick={() => { handleSend(input); setInput(""); }}
             disabled={loading || !input.trim()}
             className="rounded-lg border border-primary px-4 py-2 text-sm font-medium text-primary hover:bg-primary/5"
           >
@@ -229,12 +247,12 @@ export default function NexusIntelligencePage() {
 
       {/* Sugestões rápidas abaixo */}
       {/** Sugestões rápidas */}
-      <div className="p-4 bg-card rounded-lg mt-4">
+      <div className="rounded-2xl border border-border bg-card p-4 mt-4 shadow-sm">
         <h4 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">
           Perguntas sugeridas
         </h4>
         <div className="grid grid-cols-2 gap-2">
-          {baseQuestions.map((q) => (
+          {INITIAL_QUESTIONS.map((q) => (
             <Button
               key={q}
               className="text-xs text-primary hover:text-primary-600 rounded-sm py-1.5 px-3 transition-colors"
