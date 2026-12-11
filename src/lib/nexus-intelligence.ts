@@ -11,6 +11,34 @@ import { useMemo, useState, useCallback } from "react";
 
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
+function formatSectorTrend(data: any[], direction: "growth" | "decline"): string {
+  const now = Date.now();
+  const currentCutoff = now - 45 * 86400000;
+  const previousCutoff = now - 90 * 86400000;
+  const sectors = new Map<string, { current: number; previous: number }>();
+  (data || []).filter((row) => isCountableSale(row)).forEach((row) => {
+    const timestamp = row.data_pedido ? new Date(row.data_pedido).getTime() : NaN;
+    if (!Number.isFinite(timestamp) || timestamp > now || timestamp < previousCutoff) return;
+    const category = String(row.categoria || "Não informado").trim();
+    const values = sectors.get(category) || { current: 0, previous: 0 };
+    if (timestamp >= currentCutoff) values.current += saleValue(row);
+    else values.previous += saleValue(row);
+    sectors.set(category, values);
+  });
+  const comparable = [...sectors.entries()]
+    .filter(([, values]) => values.previous > 0)
+    .map(([category, values]) => ({
+      category, current: values.current, previous: values.previous,
+      change: ((values.current - values.previous) / values.previous) * 100,
+    }));
+  const ordered = comparable.sort((a, b) => direction === "growth" ? b.change - a.change : a.change - b.change).slice(0, 5);
+  if (!ordered.length) return "Não há histórico comparável suficiente por setor nos últimos 90 dias.";
+  const title = direction === "growth" ? "Setores com maior crescimento (45 dias vs 45 dias anteriores):" : "Setores com maior queda (45 dias vs 45 dias anteriores):";
+  return title + "\n" + ordered.map((item) =>
+    `- ${item.category}: ${item.change >= 0 ? "+" : ""}${item.change.toFixed(1)}% | actual R$ ${formatBrl(item.current)} | anterior R$ ${formatBrl(item.previous)}`
+  ).join("\n");
+}
+
 
 /** Tipos de intenção reconhecida */
 export type IntentType =
@@ -152,24 +180,7 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
         .gte("data_pedido", daysAgo(90).toISOString())
         .limit(10000);
     },
-    formatter: (data: any[]) => {
-      if (!data || data.length === 0) return "Não há dados setoriais disponíveis.";
-      const sectors = data.reduce((acc: any, row) => {
-        const cat = row.categoria || "Não informado";
-        if (!acc[cat]) acc[cat] = { value: 0, count: 0 };
-        acc[cat].value += parseNumber(row.valor_total) || 0;
-        acc[cat].count++;
-        return acc;
-      }, {});
-      let response = "Crescimento por setor:\n";
-      Object.entries(sectors as Record<string, { value: number; count: number }>)
-        .sort(([, a], [, b]) => b.value - a.value)
-        .slice(0, 5)
-        .forEach(([cat, stats]) => {
-          response += `- ${cat}: R$ ${formatBrl(stats.value)} (${stats.count} pedidos)\n`;
-        });
-      return response;
-    },
+    formatter: (data: any[]) => formatSectorTrend(data, "growth"),
     chart_config: {
       type: "bar",
       title: "Faturamento por Setor (Últimos 90 dias)",
@@ -183,27 +194,11 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
     query_builder: (context) => {
       return supabase
         .from("sales_orders")
-        .select("categoria, sku,quantidade,valor_total,data_pedido")
-        .gte("data_pedido", daysAgo(90).toISOString());
+        .select("categoria,sku,quantidade,valor_sem_frete,status,data_pedido")
+        .gte("data_pedido", daysAgo(90).toISOString())
+        .limit(10000);
     },
-    formatter: (data: any[]) => {
-      if (!data || data.length === 0) return "Não há dados setoriais disponíveis.";
-      const sectors = data.reduce((acc: any, row) => {
-        const cat = row.categoria || "Não informado";
-        if (!acc[cat]) acc[cat] = { value: 0, count: 0 };
-        acc[cat].value += parseNumber(row.valor_total) || 0;
-        acc[cat].count++;
-        return acc;
-      }, {});
-      let response = "Análise de queda por setor:\n";
-      Object.entries(sectors as Record<string, { value: number; count: number }>)
-        .sort(([, a], [, b]) => a.value - b.value)
-        .slice(0, 5)
-        .forEach(([cat, stats]) => {
-          response += `- ${cat}: R$ ${formatBrl(stats.value)} (${stats.count} pedidos)\n`;
-        });
-      return response + "(Valores menores indicam pior desempenho)";
-    },
+    formatter: (data: any[]) => formatSectorTrend(data, "decline"),
     chart_config: {
       type: "bar",
       title: "Faturamento por Setor (Queda)",
