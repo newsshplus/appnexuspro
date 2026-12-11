@@ -434,7 +434,7 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
     query_builder: (context) => {
       return supabase
         .from("sales_orders")
-        .select("data_pedido,quantidade,valor_total,status")
+        .select("data_pedido,quantidade,valor_sem_frete,status,categoria")
         .gte("data_pedido", daysAgo(90).toISOString())
         .order("data_pedido", { ascending: true });
     },
@@ -442,11 +442,13 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
       if (!data || data.length === 0) return "Não há dados de vendas para os últimos 90 dias.";
       
       // Agrupar por dia
-      const daily = data.reduce((acc: any, row) => {
-        const date = new Date(row.data_pedido).toISOString().slice(0, 10);
+      const daily = data.filter((row: any) => isCountableSale(row)).reduce((acc: any, row) => {
+        const timestamp = row.data_pedido ? new Date(row.data_pedido).getTime() : NaN;
+        if (!Number.isFinite(timestamp) || timestamp > Date.now()) return acc;
+        const date = new Date(timestamp).toISOString().slice(0, 10);
         if (!acc[date]) acc[date] = { quantity: 0, value: 0 };
-        acc[date].quantity += parseNumber(row.quantidade) || 0;
-        acc[date].value += parseNumber(row.valor_total) || 0;
+        acc[date].quantity += Math.max(0, Number(row.quantidade) || 0);
+        acc[date].value += saleValue(row);
         return acc;
       }, {});
       
