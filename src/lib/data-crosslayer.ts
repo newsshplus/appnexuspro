@@ -209,7 +209,7 @@ export async function crossMatchData(
         if (sku && sku.length >= 3) {
           sourceData["sales"].push({
             sku,
-            quantity: Number(r.quantidade) || 0,
+            quantity: isCountableSale(r) ? Math.max(0, Number(r.quantidade) || 0) : 0,
             value: isCountableSale(r) ? parseNumber(r.valor_sem_frete) : 0,
             orderDate: toText(r.data_pedido),
             status: toText(r.status),
