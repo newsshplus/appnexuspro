@@ -56,7 +56,14 @@ export default function NexusIntelligencePage() {
   const { isAdmin: authIsAdmin } = useAuth();
   const [input, setInput] = useState<string>("");
   const [messages, setMessages] = useState<
-    Array<{ role: "user" | "assistant"; content: string; intent?: IntentType }>()
+    Array<{
+      role: "user" | "assistant";
+      content: string;
+      intent?: IntentType;
+      explanation?: string;
+      dataSource?: string;
+      confidence?: number;
+    }>()
   >([]);
   const [loading, setLoading] = useState(false);
   const [dateRange, setDateRange] = useState<{ from: string; to: string }>(
@@ -97,6 +104,9 @@ export default function NexusIntelligencePage() {
         role: "assistant",
         content: result.answer,
         intent: result.intent,
+        explanation: result.explanation,
+        dataSource: result.data_source,
+        confidence: result.confidence,
       },
     ]);
 
@@ -212,6 +222,23 @@ export default function NexusIntelligencePage() {
                 <p className={`text-sm mt-1 break-words whitespace-pre-wrap ${msg.role === "user" ? "text-muted-foreground" : "text-foreground"}`}>
                   {msg.content}
                 </p>
+                {msg.role === "assistant" && (msg.dataSource || msg.explanation) && (
+                  <div className="mt-3 space-y-1 border-t border-border/60 pt-2">
+                    {msg.dataSource && (
+                      <p className="text-xs text-muted-foreground">
+                        <span className="font-medium text-foreground">Fonte:</span> {msg.dataSource}
+                      </p>
+                    )}
+                    {msg.explanation && (
+                      <p className="text-xs text-muted-foreground">{msg.explanation}</p>
+                    )}
+                    {typeof msg.confidence === "number" && (
+                      <p className="text-xs text-muted-foreground">
+                        Confiança da interpretação: {Math.round(msg.confidence)}%
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>
