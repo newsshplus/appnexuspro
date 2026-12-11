@@ -3,7 +3,7 @@ import { read, utils as XLSXUtils } from "xlsx";
 import {
   AlertCircle, ExternalLink, Package, RefreshCw, Search, Ship, Wallet,
   TrendingUp, TrendingDown, AlertTriangle, BarChart3, Boxes, Clock, ImageOff,
-  BadgeDollarSign, CalendarDays, ArrowUpDown, CheckCircle2, XCircle, Factory, ShoppingCart
+  BadgeDollarSign, CalendarDays, ArrowUpDown, CheckCircle2, XCircle, Factory, ShoppingCart, FileText
 } from "lucide-react";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { AnimatedCard, AnimatedPage } from "@/components/AnimatedComponents";
@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableHeader, TableBody, TableRow, TableHead as TableHeaderCell, TableCell } from "@/components/ui/table";
 import { useCachedData } from "@/hooks/useCachedData";
 import { sheetUrlToCsv } from "@/lib/google-sheets";
 import { supabase } from "@/integrations/supabase/client";
@@ -1316,6 +1317,7 @@ export default function ComprasChinaPage() {
                     const salesBySku = data?.salesBySku || {};
                     const inventoryBySku = data?.inventoryBySku || {};
                     const purchases = data?.purchases || [];
+                    const catalog = data?.catalog || [];
                     const recompras = Object.keys(salesBySku).map(sku => {
                       const sales = salesBySku[sku];
                       const inv = inventoryBySku[sku];
