@@ -150,9 +150,10 @@ export default function NexusIntelligencePage() {
           (intent) => {
             const desc = INTENT_DESCRIPTIONS[intent];
             return (
-              <div
+              <button
                 key={intent}
-                className="group rounded-xl border border-border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:shadow-md transition-all cursor-pointer"
+                type="button"
+                className="group rounded-xl border border-border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-all"
                 onClick={() => setInput(INITIAL_QUESTIONS.find((q) => {
                   const intentQuestions: Partial<Record<IntentType, string>> = {
                     ["sales_daily"]: "Quanto vendemos hoje?",
@@ -163,11 +164,12 @@ export default function NexusIntelligencePage() {
                   return q === intentQuestions[intent];
                 }) || INITIAL_QUESTIONS[0])}
               >
-                <div className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-1">
+                <span className="block text-xs font-mono uppercase tracking-widest text-muted-foreground mb-1">
                   {intent}
-                </div>
-                <p className="text-sm">{desc}</p>
-              </div>
+                </span>
+                <span className="block text-sm text-foreground">{desc}</span>
+                <span className="mt-2 block text-xs text-primary">Usar esta pergunta</span>
+              </button>
             );
           }
         )}
