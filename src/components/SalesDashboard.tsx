@@ -15,7 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { useCommercialKpis } from "@/hooks/useCommercialKpis";
-import { isCountableSale, saleValue } from "@/lib/salesRules";
+import { isCountableSale, isReturnSale, saleValue, statusClass } from "@/lib/salesRules";
 import { crossMatchData, getManualValidationSkus, CrossMatchOptions } from "@/lib/data-crosslayer";
 import { toText, norm } from "@/pages/ComprasChinaPage";
 import { supabase } from "@/integrations/supabase/client";
@@ -83,33 +83,23 @@ const DATA_SOURCES = [
   { value: "sheets", label: "Google Sheets" },
 ];
 
-/** Agrupa pedidos por seu número, removendo duplicatas */
+/** Deduplica apenas quando existe uma chave de pedido estável; sem chave não descarta linhas. */
 function deduplicateOrders(data: any[]): any[] {
-  const orderMap = new Map<string, any[]>();
-  
-  data.forEach((row: any) => {
-    const orderId = row.numero_pedido || row.nota || row.id || "";
-    if (!orderId) return;
-    
-    const key = orderId.toString().trim();
-    if (!orderMap.has(key)) {
-      orderMap.set(key, []);
-    }
-    orderMap.get(key)!.push(row);
+  const seen = new Set<string>();
+  return data.filter((row: any) => {
+    const rawId = row.numero_pedido ?? row.nota ?? row.id;
+    if (rawId === null || rawId === undefined || String(rawId).trim() === "") return true;
+    const key = String(rawId).trim();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
   });
-  
-  // Retornar apenas um registro por pedido (o primeiro encontrado)
-  const deduped: any[] = [];
-  orderMap.forEach((rows, key) => {
-    deduped.push(rows[0]);
-  });
-  
-  return deduped;
 }
 
-/** Calcula totais consistentes com proteção contra duplicatas */
-function calculateConsistentTotals(data: any[]): {
+/** Separa valor bruto registado de faturamento oficialmente válido. */
+export function calculateConsistentTotals(data: any[]): {
   totalRevenue: number;
+  validRevenue: number;
   validSalesCount: number;
   orderCount: number;
   returnedCount: number;
@@ -119,60 +109,57 @@ function calculateConsistentTotals(data: any[]): {
   totalQuantity: number;
 } {
   const deduped = deduplicateOrders(data);
-  
   let totalRevenue = 0;
+  let validRevenue = 0;
   let totalQuantity = 0;
   let validSalesCount = 0;
   let orderCount = 0;
   let returnedCount = 0;
   let cancelledCount = 0;
-  const customerPurchases = new Map<string, number[]>(); // sku -> array of purchase quantities/dates
-  
+  const customerPurchases = new Map<string, number[]>();
+
   deduped.forEach((row: any) => {
-    if (!isCountableSale(row)) return;
-    
-    const val = saleValue(row);
-    const status = (row.status || "").toLowerCase();
-    const quantity = Number(row.quantidade || row.quantidade_total || 0);
-    const cliente = row.cliente || row.client || row.customer || "";
-    
-    totalRevenue += val;
+    const category = String(row.categoria ?? "").trim().toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "");
+    if (category === "interna") return;
+
+    // Total bruto: valor registado no pedido, incluindo pedidos posteriormente cancelados/devolvidos.
+    const grossValue = Number(
+      row.valor_sem_frete ?? row.valorSemFrete ?? row.valor_total ?? row.valorTotal ?? row.valor_faturavel ?? 0
+    ) || 0;
+    totalRevenue += grossValue;
     orderCount++;
+
+    const state = statusClass(row);
+    if (isReturnSale(row)) returnedCount++;
+    if (state === "cancelada") cancelledCount++;
+
+    if (!isCountableSale(row)) return;
+
+    const validValue = saleValue(row);
+    validRevenue += validValue;
     validSalesCount++;
-    
-    if (status.includes("devol") || status.includes("return")) {
-      returnedCount++;
-      validSalesCount--; // Remove devoluções do faturamento válido
+    totalQuantity += Number(row.quantidade || row.quantidade_total || 0);
+
+    const customer = String(row.cliente || row.client || row.customer || "").trim();
+    if (customer) {
+      const purchases = customerPurchases.get(customer) || [];
+      purchases.push(validValue);
+      customerPurchases.set(customer, purchases);
     }
-    
-    if (status.includes("cancel")) {
-      cancelledCount++;
-      validSalesCount--; // Remove cancelamentos do faturamento válido
-    }
-    
-    // Track customer purchase history
-    if (cliente) {
-      const existing = customerPurchases.get(cliente) || [];
-      existing.push(val);
-      customerPurchases.set(cliente, existing);
-    }
-    
-    totalQuantity += quantity;
   });
-  
-  // Customer logic: new = comprou apenas uma vez, recorrente = mais de uma compra
+
   let newCustomers = 0;
   let recurrentCustomers = 0;
-  
-  customerPurchases.forEach((purchases: number[]) => {
+  customerPurchases.forEach((purchases) => {
     if (purchases.length === 1) newCustomers++;
-    else recurrentCustomers++;
+    else if (purchases.length > 1) recurrentCustomers++;
   });
-  
+
   return {
     totalRevenue,
-    validSalesCount: Math.max(0, validSalesCount),
-    orderCount: Math.max(0, orderCount),
+    validRevenue,
+    validSalesCount,
+    orderCount,
     returnedCount,
     cancelledCount,
     newCustomers,
@@ -556,7 +543,7 @@ const SalesDashboard = ({
 
   // Consistency check
   const consistency = useMemo(() => {
-    const expectedRevenue = kpis.totalRevenue;
+    const expectedRevenue = kpis.validRevenue;
     const chartDataRevenue = dailySales.reduce((sum, day) => sum + day.value, 0);
     const monthlyChartRevenue = monthlySales.reduce((sum, month) => sum + month.value, 0);
     
@@ -631,15 +618,21 @@ const SalesDashboard = ({
       {/* === LINHA DE KPIs PRINCIPAIS === */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 mb-6">
         <AnimatedCard className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Faturamento Total</p>
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Faturamento Total (Bruto)</p>
           <p className="text-2xl font-mono font-bold text-primary">{formatBrl(kpis.totalRevenue)}</p>
-          <p className="text-xs text-muted-foreground mt-1">R$ {formatNumber(kpis.totalRevenue) || "0"}</p>
+          <p className="text-xs text-muted-foreground mt-1">Inclui pedidos cancelados e devolvidos</p>
+        </AnimatedCard>
+        
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Faturamento Válido</p>
+          <p className="text-2xl font-mono font-bold text-emerald-600">{formatBrl(kpis.validRevenue)}</p>
+          <p className="text-xs text-muted-foreground mt-1">Só vendas faturáveis, sem categorias internas</p>
         </AnimatedCard>
         
         <AnimatedCard className="rounded-lg border border-border bg-card p-5">
           <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Ticket Médio</p>
-          <p className="text-2xl font-mono font-bold text-foreground">{kpis.validSalesCount > 0 ? formatBrl(kpis.totalRevenue / kpis.validSalesCount) : "—"}</p>
-          <p className="text-xs text-muted-foreground mt-1">R$ {formatNumber(kpis.totalRevenue / Math.max(1, kpis.validSalesCount))}</p>
+          <p className="text-2xl font-mono font-bold text-foreground">{kpis.validSalesCount > 0 ? formatBrl(kpis.validRevenue / kpis.validSalesCount) : "—"}</p>
+          <p className="text-xs text-muted-foreground mt-1">R$ {formatNumber(kpis.validRevenue / Math.max(1, kpis.validSalesCount))}</p>
         </AnimatedCard>
         
         <AnimatedCard className="rounded-lg border border-border bg-card p-5">
