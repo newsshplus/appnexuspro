@@ -487,75 +487,72 @@ const SalesDashboard = ({
 
   // Análise de tendência (crescimento vs período anterior)
   const trendAnalysis = useMemo(() => {
-    // Comparar período atual vs período anterior equivalente
     const now = new Date();
-    let currentPeriodStart: string | null = null;
-    let previousPeriodStart: string | null = null;
-    let currentPeriodEnd: string | null = null;
-    let previousPeriodEnd: string | null = null;
-    
-    if (period === "30d") {
-      currentPeriodStart = subDays(now, 30).toISOString().slice(0, 10);
-      currentPeriodEnd = now.toISOString().slice(0, 10);
-      previousPeriodStart = subDays(now, 60).toISOString().slice(0, 10);
-      previousPeriodEnd = subDays(now, 31).toISOString().slice(0, 10);
-    } else if (period === "mes-atual") {
-      currentPeriodStart = startOfMonth(now).toISOString().slice(0, 10);
-      currentPeriodEnd = endOfMonth(now).toISOString().slice(0, 10);
-      const prevMonth = subMonths(now, 1);
-      previousPeriodStart = startOfMonth(prevMonth).toISOString().slice(0, 10);
-      previousPeriodEnd = endOfMonth(prevMonth).toISOString().slice(0, 10);
-    } else if (period === "ano-atual") {
-      currentPeriodStart = startOfYear(now).toISOString().slice(0, 10);
-      currentPeriodEnd = endOfYear(now).toISOString().slice(0, 10);
-      previousPeriodStart = startOfYear(subYears(now, 1)).toISOString().slice(0, 10);
-      previousPeriodEnd = endOfYear(subYears(now, 1)).toISOString().slice(0, 10);
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    let currentStart = new Date(now);
+    let currentEnd = new Date(now);
+    let previousStart = new Date(now);
+    let previousEnd = new Date(now);
+
+    if (period === "hoje") {
+      currentStart = startOfDay(now); currentEnd = endOfDay(now);
+      previousStart = startOfDay(subDays(now, 1)); previousEnd = endOfDay(subDays(now, 1));
+    } else if (period === "ontem") {
+      currentStart = startOfDay(subDays(now, 1)); currentEnd = endOfDay(subDays(now, 1));
+      previousStart = startOfDay(subDays(now, 2)); previousEnd = endOfDay(subDays(now, 2));
+    } else if (["7d", "15d", "30d", "90d"].includes(period)) {
+      const days = Number(period.slice(0, -1));
+      currentStart = startOfDay(subDays(now, days - 1)); currentEnd = endOfDay(now);
+      previousEnd = endOfDay(subDays(currentStart, 1));
+      previousStart = startOfDay(subDays(previousEnd, days - 1));
+    } else if (period === "mes-atual" || period === "mes-anterior") {
+      const target = period === "mes-atual" ? now : subMonths(now, 1);
+      currentStart = startOfMonth(target); currentEnd = period === "mes-atual" ? endOfDay(now) : endOfMonth(target);
+      const previousMonth = subMonths(currentStart, 1);
+      previousStart = startOfMonth(previousMonth);
+      previousEnd = period === "mes-atual" ? endOfDay(new Date(previousMonth.getFullYear(), previousMonth.getMonth(), Math.min(now.getDate(), endOfMonth(previousMonth).getDate()))) : endOfMonth(previousMonth);
+    } else if (period === "trimestre-atual" || period === "trimestre-anterior") {
+      const target = period === "trimestre-atual" ? now : subMonths(now, 3);
+      currentStart = startOfQuarter(target); currentEnd = period === "trimestre-atual" ? endOfDay(now) : endOfMonth(subMonths(startOfQuarter(target), -2));
+      previousStart = startOfQuarter(subMonths(currentStart, 3));
+      previousEnd = period === "trimestre-atual" ? endOfDay(subDays(currentStart, 1)) : endOfQuarter(subMonths(target, 3));
+    } else if (period === "ano-atual" || period === "ano-anterior") {
+      const target = period === "ano-atual" ? now : subYears(now, 1);
+      currentStart = startOfYear(target); currentEnd = period === "ano-atual" ? endOfDay(now) : endOfYear(target);
+      previousStart = startOfYear(subYears(target, 1));
+      previousEnd = period === "ano-atual" ? endOfDay(new Date(now.getFullYear() - 1, now.getMonth(), now.getDate())) : endOfYear(subYears(target, 1));
+    } else if (period === "custom") {
+      currentStart = startOfDay(parseISO(dateRange.from));
+      currentEnd = endOfDay(parseISO(dateRange.to || dateRange.from));
+      const span = Math.max(1, Math.round((currentEnd.getTime() - currentStart.getTime()) / 86400000) + 1);
+      previousEnd = endOfDay(subDays(currentStart, 1));
+      previousStart = startOfDay(subDays(previousEnd, span - 1));
     }
-    
-    let currentRevenue = 0;
-    let previousRevenue = 0;
-    let currentCount = 0;
-    let previousCount = 0;
-    
-    if (currentPeriodStart && currentPeriodEnd) {
-      filteredData.forEach((row: any) => {
-        const d = (row.data || row.data_pedido)?.slice(0, 10);
-        if (!d) return;
-        
-        if (d >= currentPeriodStart && d <= currentPeriodEnd) {
-          if (isCountableSale(row)) {
-            currentRevenue += saleValue(row);
-            currentCount++;
-          }
-        }
-        
-        if (d >= previousPeriodStart && d <= previousPeriodEnd) {
-          if (isCountableSale(row)) {
-            previousRevenue += saleValue(row);
-            previousCount++;
-          }
-        }
-      });
-    }
-    
-    const revenueGrowth = currentRevenue > 0 || previousRevenue > 0 
-      ? ((currentRevenue - previousRevenue) / Math.max(previousRevenue, 1)) * 100 
-      : 0;
-    
-    const orderGrowth = currentCount > 0 || previousCount > 0
-      ? ((currentCount - previousCount) / Math.max(previousCount, 1)) * 100 
-      : 0;
-    
-    return {
-      currentRevenue,
-      previousRevenue,
-      currentCount,
-      previousCount,
-      revenueGrowth: Math.round(revenueGrowth * 100) / 100,
-      orderGrowth: Math.round(orderGrowth * 100) / 100,
-      isGrowing: revenueGrowth > 0,
-    };
-  }, [filteredData, period]);
+
+    const scoped = channel === "all" ? effectiveData : effectiveData.filter((row: any) => (row.canal || row.categoria || row.channel || "") === channel);
+    let currentRevenue = 0, previousRevenue = 0, currentCount = 0, previousCount = 0;
+    const currentFrom = day(currentStart), currentTo = day(currentEnd);
+    const previousFrom = day(previousStart), previousTo = day(previousEnd);
+    const currentRows = deduplicateOrders(scoped.filter((row: any) => {
+      const d = (row.data || row.data_pedido || row.created_at || "").slice(0, 10);
+      return d >= currentFrom && d <= currentTo && isCountableSale(row);
+    }));
+    const previousRows = deduplicateOrders(scoped.filter((row: any) => {
+      const d = (row.data || row.data_pedido || row.created_at || "").slice(0, 10);
+      return d >= previousFrom && d <= previousTo && isCountableSale(row);
+    }));
+    currentRevenue = currentRows.reduce((sum, row) => sum + saleValue(row), 0);
+    previousRevenue = previousRows.reduce((sum, row) => sum + saleValue(row), 0);
+    currentCount = currentRows.length; previousCount = previousRows.length;
+    const revenueGrowth = previousRevenue > 0 ? ((currentRevenue - previousRevenue) / previousRevenue) * 100 : null;
+    const orderGrowth = previousCount > 0 ? ((currentCount - previousCount) / previousCount) * 100 : null;
+    return { currentRevenue, previousRevenue, currentCount, previousCount,
+      revenueGrowth: revenueGrowth === null ? null : Math.round(revenueGrowth * 100) / 100,
+      orderGrowth: orderGrowth === null ? null : Math.round(orderGrowth * 100) / 100,
+      isGrowing: revenueGrowth !== null && revenueGrowth > 0,
+      hasRevenueBase: previousRevenue > 0, hasOrderBase: previousCount > 0,
+      currentFrom, currentTo, previousFrom, previousTo };
+  }, [effectiveData, period, channel, dateRange]);
 
   // Consistency check
   const consistency = useMemo(() => {
@@ -676,34 +673,30 @@ const SalesDashboard = ({
         </AnimatedCard>
       </div>
       
-      {/* === LINHA DE INDICADORES ADICIONAIS === */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 mb-6">
+      {/* Indicadores de comparação, sem repetir o faturamento total */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 mb-6">
         <AnimatedCard className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Faturamento Válido</p>
-          <p className="text-2xl font-mono font-bold text-primary">{formatBrl(kpis.totalRevenue)}</p>
-          <p className="text-xs text-muted-foreground mt-1">{formatNumber(kpis.validSalesCount)} pedidos faturados</p>
-        </AnimatedCard>
-        
-        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Crescimento de Receita</p>
-          <p className={`text-2xl font-mono font-bold ${trendAnalysis.isGrowing ? "text-success" : "text-destructive"}`}>
-            {trendAnalysis.revenueGrowth > 0 ? "+" : ""}{trendAnalysis.revenueGrowth}%
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Variação da Receita</p>
+          <p className="text-2xl font-mono font-bold text-foreground">
+            {trendAnalysis.revenueGrowth === null ? "Sem base comparável" : `${trendAnalysis.revenueGrowth > 0 ? "+" : ""}${trendAnalysis.revenueGrowth.toFixed(2)}%`}
           </p>
-          <p className="text-xs text-muted-foreground mt-1">De {formatBrl(trendAnalysis.previousRevenue)} para {formatBrl(trendAnalysis.currentRevenue)}</p>
-        </AnimatedCard>
-        
-        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Margem Média Estimada</p>
-          <p className="text-2xl font-mono font-bold text-primary">{marginAnalysis.avgMarginPct.toFixed(1)}%</p>
-          <p className="text-xs text-muted-foreground mt-1">Margem por produto</p>
-        </AnimatedCard>
-        
-        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Crescimento de Pedidos</p>
-          <p className={`text-2xl font-mono font-bold ${trendAnalysis.isGrowing ? "text-success" : "text-destructive"}`}>
-            {trendAnalysis.orderGrowth > 0 ? "+" : ""}{trendAnalysis.orderGrowth}%
+          <p className="text-xs text-muted-foreground mt-1">
+            {formatBrl(trendAnalysis.currentRevenue)} no período actual · {formatBrl(trendAnalysis.previousRevenue)} no anterior
           </p>
-          <p className="text-xs text-muted-foreground mt-1">De {formatNumber(trendAnalysis.previousCount)} para {formatNumber(trendAnalysis.currentCount)} pedidos</p>
+        </AnimatedCard>
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Variação de Pedidos</p>
+          <p className="text-2xl font-mono font-bold text-foreground">
+            {trendAnalysis.orderGrowth === null ? "Sem base comparável" : `${trendAnalysis.orderGrowth > 0 ? "+" : ""}${trendAnalysis.orderGrowth.toFixed(2)}%`}
+          </p>
+          <p className="text-xs text-muted-foreground mt-1">
+            {formatNumber(trendAnalysis.currentCount)} pedidos · período anterior {formatNumber(trendAnalysis.previousCount)}
+          </p>
+        </AnimatedCard>
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Margem</p>
+          <p className="text-2xl font-mono font-bold text-foreground">Não disponível</p>
+          <p className="text-xs text-muted-foreground mt-1">Sem custo real por produto. Não estimamos margem com percentagens fictícias.</p>
         </AnimatedCard>
       </div>
       
