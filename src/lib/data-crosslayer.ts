@@ -307,7 +307,7 @@ export async function crossMatchData(
   };
 
   // Para cada SKU que aparece em múltiplas fontes
-  for (const [sku, entries] of Object.entries(allSkus)) {
+  for (const [sku, entries] of allSkus.entries()) {
     if (entries.length <= 1) continue; // Precisa de múltiplas fontes para match
     
     // Agrupar por nível de confiança
@@ -372,7 +372,7 @@ export async function crossMatchData(
   const confirmedSkus: Array<{ sku: string; sources: string[]; matchCount: number }> = [];
   const suggestedSkus: Array<{ sku: string; sources: string[]; level: MatchLevel }> = [];
   
-  for (const [sku, entries] of Object.entries(allSkus)) {
+  for (const [sku, entries] of allSkus.entries()) {
     const uniqueSources = new Set(entries.map(e => e.source));
     const sourceList = Array.from(uniqueSources);
     
@@ -382,7 +382,7 @@ export async function crossMatchData(
       isolatedSkus.push({
         sku,
         sources: sourceList,
-        level: criticalCritical ? "unconfirmed" : "isolated",
+        level: "unconfirmed",
       });
     } else if (uniqueSources.size >= 3) {
       confirmedSkus.push({
@@ -404,7 +404,7 @@ export async function crossMatchData(
   
   // Comparar dados entre fontes para o mesmo SKU
   const skuGroups: Record<string, Array<{ source: string; data: any }>> = {};
-  for (const [sku, entries] of Object.entries(allSkus)) {
+  for (const [sku, entries] of allSkus.entries()) {
     skuGroups[sku] = entries;
   }
   
@@ -582,7 +582,7 @@ export function getManualValidationSkus(result: CrossMatchResult): Array<{ sku: 
   for (const dup of result.qualityReport.potentialDuplicates.slice(0, 10)) {
     manual.push({
       sku: dup.sku,
-      reason: `Possível duplicata: ${item.differences.length > 0 ? item.differences[0] : 'dados inconsistentes'}`,
+      reason: `Possível duplicata: ${dup.differences.length > 0 ? dup.differences[0] : 'dados inconsistentes'}`,
       sources: [dup.source1, dup.source2],
     });
   }
@@ -597,7 +597,7 @@ export function getActiveSkus(result: CrossMatchResult): Array<{ sku: string; ha
   // Mapear SKUs com estoque
   const skusWithStock = new Set<string>();
   for (const item of result.sourceData.inventory || []) {
-    if (item.data.qty && item.data.qty > 0) {
+    if (item.qty && item.qty > 0) {
       skusWithStock.add(item.sku);
     }
   }
@@ -617,7 +617,3 @@ export function getActiveSkus(result: CrossMatchResult): Array<{ sku: string; ha
   
   return active;
 }
-
-// Export types for use in components
-export type { MatchLevel, ProductMatch, CrossQualityReport, CrossMatchOptions, CrossMatchResult };
-export { crossMatchData, formatQualityReport, getManualValidationSkus };

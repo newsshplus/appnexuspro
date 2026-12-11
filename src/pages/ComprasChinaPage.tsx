@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { read, utils as XLSXUtils } from "xlsx";
 import {
-  AlertCircle, ExternalLink, Package, RefreshCw, Search, Ship, Wallet,
+  FileText, AlertCircle, ExternalLink, Package, RefreshCw, Search, Ship, Wallet,
   TrendingUp, TrendingDown, AlertTriangle, BarChart3, Boxes, Clock, ImageOff,
   BadgeDollarSign, CalendarDays, ArrowUpDown, CheckCircle2, XCircle, Factory, ShoppingCart
 } from "lucide-react";
@@ -10,6 +10,7 @@ import { AnimatedCard, AnimatedPage } from "@/components/AnimatedComponents";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Table, TableHeader, TableHead, TableRow, TableBody, TableCell } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCachedData } from "@/hooks/useCachedData";
@@ -899,13 +900,13 @@ export default function ComprasChinaPage() {
                     <tbody>
                       {recompras.length === 0 ? <tr><td colSpan={9} className="px-2 py-6 text-center text-muted-foreground">Sem dados suficientes para sugestão (precisa de match por SKU entre compras e vendas).</td></tr> :
                         recompras.map((r) => {
-                          const inv = data?.inventoryBySku?.[r.skuNorm];
+                          const inv = data?.inventoryBySku?.[normSku(r.sku)];
                           const qt = inv?.qty ?? 0;
                           const emStock = inv?.isInStock ?? false;
                           const estoqueMin = Math.max(1, Math.ceil((r.qty90 || 0) * 1.5));
-                          const falta = qt < estoqueMin ? qt - estoqueMin : 0;
+                          const falta = Math.max(0, estoqueMin - qt);
                           const sugere = falta > 0 || (r.qty90 > 0 && !emStock) ? "RECOMPRAR" : "Revisar";
-                          const sugClass = falta > 0 || (r.qty90 > 0 && !emStock) ? "bg-red-500 text-white" : "bg-emerald-600 text-white";
+                          const sugClass = falta > 0 || (r.qty90 > 0 && !emStock) ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground";
                           return (
                             <tr key={r.sku} className="border-t align-top">
                               <td className="px-2 py-2 min-w-[240px]">
@@ -914,6 +915,7 @@ export default function ComprasChinaPage() {
                                   <span className="font-medium line-clamp-2">{r.nome}</span>
                                 </div>
                               </td>
+                              <td className="px-2 py-2 font-mono">{r.sku}</td>
                               <td className="px-2 py-2 font-mono">{qt !== null ? num(qt) : "—"}</td>
                               <td className="px-2 py-2 font-mono">{num(estoqueMin)}</td>
                               <td className="px-2 py-2 font-mono font-semibold text-emerald-700">{num(r.qty90)}</td>
@@ -1231,8 +1233,8 @@ export default function ComprasChinaPage() {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHeaderCell>Item</TableHeaderCell>
-                          <TableHeaderCell className="text-right">Valor (USD)</TableHeaderCell>
+                          <TableHead>Item</TableHead>
+                          <TableHead className="text-right">Valor (USD)</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -1275,11 +1277,11 @@ export default function ComprasChinaPage() {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHeaderCell>Data</TableHeaderCell>
-                          <TableHeaderCell>Fornecedor</TableHeaderCell>
-                          <TableHeaderCell className="text-right">Qtde</TableHeaderCell>
-                          <TableHeaderCell className="text-right">Total USD</TableHeaderCell>
-                          <TableHeaderCell>SKU</TableHeaderCell>
+                          <TableHead>Data</TableHead>
+                          <TableHead>Fornecedor</TableHead>
+                          <TableHead className="text-right">Qtde</TableHead>
+                          <TableHead className="text-right">Total USD</TableHead>
+                          <TableHead>SKU</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -1319,10 +1321,10 @@ export default function ComprasChinaPage() {
                       const estoqueMin = Math.max(1, Math.ceil(qty90 * 1.5));
                       const falta = estoqueAtual < estoqueMin;
                       const sugerir = qty90 > 0 && falta ? "RECOMPRAR" : "Revisar";
-                      const classe = falta ? "bg-red-500 text-white" : "bg-emerald-600 text-white";
+                      const classe = falta ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground";
                       return {
                         sku,
-                        nome: sales.title || "—",
+                        nome: catalogBySku.get(sku)?.title || lastPurchase?.productName || sku,
                         qty90,
                         estoqueAtual,
                         estoqueMin,
@@ -1331,7 +1333,7 @@ export default function ComprasChinaPage() {
                         classe,
                         ultimaCompra: lastPurchase?.purchaseDate || "—",
                         ultimoPreco: lastPurchase?.totalUsd > 0 ? money(lastPurchase.totalUsd / Math.max(1, lastPurchase.qty)) : "—",
-                        matchCatalog: !!catalog.find(c => c.sku === sku),
+                        matchCatalog: catalogBySku.has(sku),
                       };
                     }).filter(r => r.qty90 > 0 || r.estoqueAtual < 20);
 
@@ -1343,13 +1345,13 @@ export default function ComprasChinaPage() {
                           <Table>
                             <TableHeader>
                               <TableRow>
-                                <TableHeaderCell>SKU</TableHeaderCell>
-                                <TableHeaderCell>Produto</TableHeaderCell>
-                                <TableHeaderCell className="text-right">Giro 90d</TableHeaderCell>
-                                <TableHeaderCell className="text-right">Estoque Atual</TableHeaderCell>
-                                <TableHeaderCell className="text-right">Estoque Mín.</TableHeaderCell>
-                                <TableHeaderCell>Status</TableHeaderCell>
-                                <TableHeaderCell className="text-right">Ação</TableHeaderCell>
+                                <TableHead>SKU</TableHead>
+                                <TableHead>Produto</TableHead>
+                                <TableHead className="text-right">Giro 90d</TableHead>
+                                <TableHead className="text-right">Estoque Atual</TableHead>
+                                <TableHead className="text-right">Estoque Mín.</TableHead>
+                                <TableHead>Status</TableHead>
+                                <TableHead className="text-right">Última compra</TableHead>
                               </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -1361,6 +1363,7 @@ export default function ComprasChinaPage() {
                                   <TableCell className="text-right font-mono">{num(r.estoqueAtual)}</TableCell>
                                   <TableCell className="text-right font-mono">{num(r.estoqueMin)}</TableCell>
                                                                     <TableCell className={`font-mono ${r.classe}`}>{r.sugerir}</TableCell>
+                                  <TableCell className="text-right">{r.ultimaCompra}</TableCell>
                                 </TableRow>
                               ))}
                             </TableBody>

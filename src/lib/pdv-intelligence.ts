@@ -2,6 +2,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAbandonedCartsPeriod } from "@/hooks/useAbandonedCartsPeriod";
 import { toText, norm } from "@/pages/ComprasChinaPage";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
+import { useQuery } from "@tanstack/react-query";
+import { subDays } from "date-fns";
 import { useMemo } from "react";
 
 /** Tipos de fonte de carrinho abandonado */
@@ -52,6 +54,7 @@ export interface PdvOrder {
 /** Resultado da análise de carrinhos abandonados */
 export interface AbandonedCartAnalysis {
   totalAbandoned: number;
+  totalValue: number;
   totalRecovered: number;
   recoveryRate: number; // percentage
   productsAbandoned: Array<{ sku: string; name: string; count: number; value: number }>;
@@ -237,10 +240,10 @@ function calculateAbandonedCartAnalysis(
     });
   });
   
-  const categoriesAbandoned = Array.from(categoryCounts.values())
-    .sort((a, b) => b.count - a.count)
+  const categoriesAbandoned = Array.from(categoryCounts.entries())
+    .sort(([, a], [, b]) => b.count - a.count)
     .slice(0, 10)
-    .map((c) => ({ category: c[0], count: c[1], value: c[2] }));
+    .map(([category, c]) => ({ category, count: c.count, value: c.value }));
   
   // Clientes recorrentes (que têm mais de um carrinho abandonado)
   const customerCounts = new Map<string, { count: number; value: number; name: string }>();
@@ -255,11 +258,11 @@ function calculateAbandonedCartAnalysis(
     existing.value += cart.totalValue;
   });
   
-  const recurrentCustomers = Array.from(customerCounts.values())
-    .filter((c) => c.count > 1)
-    .sort((a, b) => b.count - a.a)
+  const recurrentCustomers = Array.from(customerCounts.entries())
+    .filter(([, c]) => c.count > 1)
+    .sort(([, a], [, b]) => b.count - a.count)
     .slice(0, 5)
-    .map((c) => ({ customerId: c[0], name: c[2], orderCount: c[1] }));
+    .map(([customerId, c]) => ({ customerId, name: c.name, orderCount: c.count }));
   
   // Motivos de abandono (baseado no checkout step e status raw)
   const reasonCounts = new Map<string, number>();
@@ -314,6 +317,7 @@ function calculateAbandonedCartAnalysis(
   
   return {
     totalAbandoned,
+    totalValue,
     totalRecovered,
     recoveryRate,
     productsAbandoned,
@@ -412,7 +416,7 @@ function calculatePdvAnalysis(
     totalValue: totalValueAll,
     convertedValue,
     ticketMedio,
-    productsSold: Array.from(productCounts.values()).map(p => ({ ...p, sku: p.sku || "desconhecido" })),
+    productsSold: Array.from(productsSold.entries()).map(([sku, p]) => ({ ...p, sku })),
     paymentForms: Array.from(paymentForms.entries()).map(([form, data]) => ({ form, count: data.count, value: data.value })),
     checkoutLinks: Array.from(checkoutLinks.entries()).map(([link, data]) => ({ link, status: data.status, count: data.count, value: data.value })),
     conversionRate,
@@ -499,13 +503,21 @@ export function usePdvCartIntelligence(opts: {
   const defaultFrom = to ? subDays(to, 30) : undefined;
   const defaultTo = to;
   
-  const { data: pdvOrdersData, error: pdvError } = await supabase
-    .from("pdv_orders")
-    .select("id, seller_id, seller_name, customer_name, customer_email, customer_phone, total_value, status, source, payment_link, sent_via_whatsapp_at, created_at")
-    .gte("created_at", defaultFrom?.toISOString() || undefined)
-    .lte("created_at", defaultTo?.toISOString() || undefined)
-    .order("created_at", { ascending: false });
-  
+  const { data: pdvOrdersData, error: pdvError, isLoading: pdvLoading, refetch: refetchPdv } = useQuery({
+    queryKey: ["pdv-cart-intelligence", from?.toISOString(), to?.toISOString()],
+    queryFn: async () => {
+      let query = supabase.from("pdv_orders")
+        .select("id, seller_id, seller_name, customer_name, customer_email, customer_phone, total_value, status, source, payment_link, sent_via_whatsapp_at, created_at")
+        .order("created_at", { ascending: false });
+      const start = from || defaultFrom;
+      if (start) query = query.gte("created_at", start.toISOString());
+      if (defaultTo) query = query.lte("created_at", defaultTo.toISOString());
+      const { data, error } = await query;
+      if (error) throw error;
+      return data;
+    },
+  });
+
   const pdvOrders = pdvOrdersData ? pdvOrdersData.map((r: any) => ({
     id: r.id,
     seller_id: r.seller_id,
@@ -550,9 +562,9 @@ export function usePdvCartIntelligence(opts: {
     dashboard,
     
     // Metadados
-    loading: cartHook.loading || pdvError ? true : false,
+    loading: cartHook.loading || pdvLoading,
     error: cartHook.error || pdvError?.message,
-    refetch: cartHook.refetch,
+    refetch: () => { void cartHook.refetch(); void refetchPdv(); },
     
     // Métodos auxiliares
     getCartBySource: (src: AbandonedCartsSource) => 
@@ -627,15 +639,4 @@ function validatePdvCartConsistency(
   };
 }
 
-export { 
-  useNormalizedAbandonedCarts, 
-  calculateAbandonedCartAnalysis, 
-  calculatePdvAnalysis, 
-  calculateCombinedDashboard,
-  formatPdvCartReport,
-  validatePdvCartConsistency,
-  AbandonedCartNormalized,
-  PdvOrder,
-  PdvAnalysis,
-  AbandonedCartAnalysis,
-};
+export { calculateAbandonedCartAnalysis, calculatePdvAnalysis, calculateCombinedDashboard, validatePdvCartConsistency };

@@ -126,7 +126,7 @@ export function analyzeSheet(
   );
 
   // Normalizar headers
-  const normalizedHeaders = detectedHeaders.map(h => normalizeHeader(h));
+  const normalizedHeaders = detectedHeaders.map(h => normalizeHeaderForMap(h));
 
   // Análise de confiança
   const confidence = calculateConfidence(detectedHeaders, dataRows, locale);
@@ -250,7 +250,7 @@ function detectIssues(
 /**
  * Normaliza header para mapeamento - remove acentos, lowercase, underscore
  */
-function normalizeHeaderForMap(header: string): string {
+export function normalizeHeaderForMap(header: string): string {
   return String(header)
     .trim()
     .toLowerCase()
@@ -302,7 +302,7 @@ export interface IntelligentImportDetails {
 }
 
 /** Detecta formato de data em uma string */
-export function detectDateFormat(dateStr: string): { format: "dd/MM/yyyy" | "MM/dd/yyyy" | "yyyy-MM-dd" | "unknown"; locale: "pt-BR" | "en-US" } {
+export function detectDateFormat(dateStr: string): { format: "dd/MM/yyyy" | "MM/dd/yyyy" | "yyyy-MM-dd" | "dd/MM/yy" | "dd/MM/yyyy ou MM/dd/yyyy" | "MM/dd/yyyy ou DD/MM/yyyy" | "unknown"; locale: "pt-BR" | "en-US" | "auto" } {
   const s = String(dateStr).trim();
   if (!s) return { format: "unknown", locale: "pt-BR" };
 
@@ -348,7 +348,7 @@ export function parseValueSmart(
   if (!s) return null;
 
   // Remover moeda, percentual, espaços
-  s = s.replace(/[R$€£¥]/g).replace(/[%]/g).replace(/\s/g, "");
+  s = s.replace(/[R$€£¥]/g, "").replace(/[%]/g, "").replace(/\s/g, "");
 
   if (locale === "pt-BR") {
     // Formato brasileiro: 1.234,56 -> 1234.56
@@ -357,7 +357,7 @@ export function parseValueSmart(
   } else {
     // Formato americano/euros: 1,234.56 -> 1234.56
     // Remover vírgulas de milhar, ponto é decimal
-    s = s.replace(/,/g, "").replace(".", ",");
+    s = s.replace(/,/g, "");
     // Se após remover vírgulas sobrou dois pontos, inverter
     if (s.split(",").length > 2) {
       s = s.replace(/\./g, "").replace(",", ".");

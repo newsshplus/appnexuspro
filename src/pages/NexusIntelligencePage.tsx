@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableRow } from "@/components/ui/table";
-import { Tabs as LucideTabs, TrendingUp, TrendingDown, FileText, AlertCircle, Loader2, Search, Mic } from "lucide-react";
+import { UserRound as LucideTabs, TrendingUp, TrendingDown, FileText, AlertCircle, Loader2, Search, Mic } from "lucide-react";
 import { runNexusIntelligence, IntentType, QuestionContext } from "@/lib/nexus-intelligence";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
@@ -24,20 +24,20 @@ const INITIAL_QUESTIONS = [
 ];
 
 const INTENT_DESCRIPTIONS: Record<IntentType, string> = {
-  [IntentType.sales_daily]: "Faturamento do dia atual",
-  [IntentType.sales_best_day]: "Melhor dia com maior faturamento",
-  [IntentType.top_products]: "Ranking de produtos mais vendidos",
-  [IntentType.sector_growth]: "Setor com crescimento de vendas",
-  [IntentType.sector_decline]: "Setor com queda de vendas",
-  [IntentType.products_restock]: "Produtos que necessitam de reposição",
-  [IntentType.china_products]: "Produtos China sem vendas registradas",
-  [IntentType.supplier_prices]: "Fornecedores com melhores preços",
-  [IntentType.abandoned_carts]: "Carrinhos abandonados totais",
-  [IntentType.abandoned_recovery]: "Recuperação de carrinhos abandonados",
-  [IntentType.pdv_performance]: "Desempenho do PDV (propostas e conversões)",
-  [IntentType.high_margin]: "Produtos com maior margem de lucro",
-  [IntentType.sales_evolution]: "Evolução das vendas nos últimos 90 dias",
-  [IntentType.custom]: "Consulta personalizada",
+  ["sales_daily"]: "Faturamento do dia atual",
+  ["sales_best_day"]: "Melhor dia com maior faturamento",
+  ["top_products"]: "Ranking de produtos mais vendidos",
+  ["sector_growth"]: "Setor com crescimento de vendas",
+  ["sector_decline"]: "Setor com queda de vendas",
+  ["products_restock"]: "Produtos que necessitam de reposição",
+  ["china_products"]: "Produtos China sem vendas registradas",
+  ["supplier_prices"]: "Fornecedores com melhores preços",
+  ["abandoned_carts"]: "Carrinhos abandonados totais",
+  ["abandoned_recovery"]: "Recuperação de carrinhos abandonados",
+  ["pdv_performance"]: "Desempenho do PDV (propostas e conversões)",
+  ["high_margin"]: "Produtos com maior margem de lucro",
+  ["sales_evolution"]: "Evolução das vendas nos últimos 90 dias",
+  ["custom"]: "Consulta personalizada",
 };
 
 const NEUX_INTELLIGENCE_WELCOME =
@@ -56,7 +56,7 @@ export default function NexusIntelligencePage() {
   const { user: authUser, isAdmin: authIsAdmin } = useAuth();
   const [input, setInput] = useState<string>("");
   const [messages, setMessages] = useState<
-    Array<{ role: "user" | "assistant"; content: string; intent?: IntentType }>()
+    Array<{ role: "user" | "assistant"; content: string; intent?: IntentType }>
   >([]);
   const [loading, setLoading] = useState(false);
   const [selectedSource, setSelectedSource] = useState<string[]>(["all"]);
@@ -66,18 +66,18 @@ export default function NexusIntelligencePage() {
 
   // Obter contexto de usuário
   const userRole = authIsAdmin ? "admin" : "viewer";
-  const allowedSources = authIsAdmin
+  const allowedSources: QuestionContext["allowed_sources"] = authIsAdmin
     ? ["magento", "google-feed", "compras-china", "fiscal", "sales", "inventory", "pdv", "abandoned"]
     : ["sales", "inventory"];
 
   // Processar pergunta
   const handleSend = useCallback(async (question: string) => {
-    if (!input.trim()) return;
+    if (!question.trim() || loading) return;
 
     setLoading(true);
     setMessages((prev) => [
       ...prev,
-      { role: "user", content: input.trim(), intent: null },
+      { role: "user", content: question.trim() },
     ]);
 
     // Contexto do usuário
@@ -88,7 +88,7 @@ export default function NexusIntelligencePage() {
     };
 
     // Executar consulta de inteligência
-    const result = await runNexusIntelligence(input.trim(), context);
+    const result = await runNexusIntelligence(question.trim(), context);
 
     setMessages((prev) => [
       ...prev,
@@ -137,14 +137,14 @@ export default function NexusIntelligencePage() {
 
       {/* Estatísticas rápidas (linha superior) */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4">
-        {[IntentType.sales_daily, IntentType.top_products, IntentType.abandoned_carts, IntentType.pdv_performance].map(
+        {["sales_daily", "top_products", "abandoned_carts", "pdv_performance"].map(
           (intent) => {
-            const desc = INTENT_DESCRIPTIONS[intent];
+            const desc = INTENT_DESCRIPTIONS[intent as IntentType];
             return (
               <div
                 key={intent}
                 className="p-3 rounded-lg bg-card hover:bg-primary/5 transition-colors cursor-pointer"
-                onClick={() => setInput(BASE_QUESTIONS.find((q) => INTENT_DESCRIPTIONS[q as IntentType] === desc) || "")}
+                onClick={() => setInput(INITIAL_QUESTIONS[{ sales_daily: 0, top_products: 1, abandoned_carts: 5, pdv_performance: 6 }[intent] ?? 0])}
               >
                 <div className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-1">
                   {intent}
@@ -212,7 +212,7 @@ export default function NexusIntelligencePage() {
           <Input
             placeholder="Faça uma pergunta sobre o seu negócio..."
             value={input}
-            onChange={onInputChange}
+            onChange={(event) => onInputChange(event.target.value)}
             onKeyDown={onKeyDown}
             disabled={loading}
             className="flex-1 rounded-lg border border-border p-3"

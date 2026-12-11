@@ -6,13 +6,13 @@ import {
   ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid
 } from "recharts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { startOfDay, endOfDay, subDays, startOfMonth, endOfMonth, subMonths, addMonths, format, parseISO } from "date-fns";
+import { startOfDay, endOfDay, subDays, startOfMonth, endOfMonth, subMonths, addMonths, format, parseISO, startOfQuarter, startOfYear, endOfYear, subYears } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Table, TableBody, TableCell, TableHead, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { useCommercialKpis } from "@/hooks/useCommercialKpis";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
@@ -37,7 +37,7 @@ interface SalesDashboardProps {
   goals?: any[];
   dateFrom?: string;
   dateTo?: string;
-  dataSources?: ("magento" | "pdv" | "sheets")[];
+  dataSources?: ("all" | "magento" | "pdv" | "sheets")[];
   showGlobalFilters?: boolean;
 }
 
@@ -121,6 +121,7 @@ function calculateConsistentTotals(data: any[]): {
   const deduped = deduplicateOrders(data);
   
   let totalRevenue = 0;
+  let totalQuantity = 0;
   let validSalesCount = 0;
   let orderCount = 0;
   let returnedCount = 0;
@@ -363,7 +364,7 @@ const SalesDashboard = ({
     return Object.entries(productSales)
       .sort(([, a], [, b]) => b.value - a.value)
       .slice(0, 20)
-      .map(([sku, data]) => ({ sku, name, value: data.value, quantity: data.quantity }));
+      .map(([sku, data]) => ({ sku, name: String(name), value: data.value, quantity: data.quantity }));
   }, [filteredData]);
 
   // Top produtos por quantidade vendida
@@ -387,7 +388,7 @@ const SalesDashboard = ({
     return Object.entries(productSales)
       .sort(([, a], [, b]) => b.quantity - a.quantity)
       .slice(0, 20)
-      .map(([sku, data]) => ({ sku, name, value: data.value, quantity: data.quantity }));
+      .map(([sku, data]) => ({ sku, name: String(name), value: data.value, quantity: data.quantity }));
   }, [filteredData]);
 
   // Vendas por categoria/setor
@@ -412,7 +413,7 @@ const SalesDashboard = ({
     return Object.entries(byCategory)
       .sort(([, a], [, b]) => b.value - a.value)
       .slice(0, 12)
-      .map(([name, data]) => ({ name, value: data.value, quantity: data.quantity, count: data.count }));
+      .map(([name, data]) => ({ name: String(name), value: data.value, quantity: data.quantity, count: data.count }));
   }, [filteredData]);
 
   // Clientes novos vs recorrentes (baseado no data cross-layer logic)
@@ -581,7 +582,7 @@ const SalesDashboard = ({
         <div className="grid grid-cols-1 sm:grid-cols-6 gap-4 mb-6">
           <div>
             <label className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Período</label>
-            <Select value={period} onValueChange={setPeriod} className="w-full">
+            <Select value={period} onValueChange={setPeriod}>
               <SelectTrigger className="bg-card w-full">
                 <SelectValue placeholder="Selecione o período" />
               </SelectTrigger>
@@ -597,7 +598,7 @@ const SalesDashboard = ({
           
           <div>
             <label className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Fonte de Dados</label>
-            <Select value={selectedSource} onValueChange={setSelectedSource} className="w-full">
+            <Select value={selectedSource} onValueChange={setSelectedSource}>
               <SelectTrigger className="bg-card w-full">
                 <SelectValue placeholder="Selecionar fonte" />
               </SelectTrigger>
@@ -614,7 +615,7 @@ const SalesDashboard = ({
           
           <div>
             <label className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">Canal</label>
-            <Select value={channel} onValueChange={setChannel} className="w-full">
+            <Select value={channel} onValueChange={setChannel}>
               <SelectTrigger className="bg-card w-full">
                 <SelectValue placeholder="Selecionar canal" />
               </SelectTrigger>
@@ -712,7 +713,7 @@ const SalesDashboard = ({
         <AnimatedCard className="rounded-lg border border-border bg-card p-5">
           <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Faturamento Diário — clique para filtrar</h3>
           <ResponsiveContainer width="100%" height={240}>
-            <AreaChart data={dailySales} onClick={handleDayClick} className="cursor-pointer">
+            <AreaChart data={dailySales} onClick={(event) => { const day = event?.activePayload?.[0]?.payload?.day; if (day) { setPeriod("custom"); setDateRange({ from: day, to: day }); } }} className="cursor-pointer">
               <defs>
                 <linearGradient id="dailyGrad" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.3} />
@@ -764,9 +765,9 @@ const SalesDashboard = ({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHeaderCell className="text-[10px]">Produto</TableHeaderCell>
-                <TableHeaderCell className="text-right text-[10px]">Faturamento</TableHeaderCell>
-                <TableHeaderCell className="text-right text-[10px]">Qtde</TableHeaderCell>
+                <TableHead className="text-[10px]">Produto</TableHead>
+                <TableHead className="text-right text-[10px]">Faturamento</TableHead>
+                <TableHead className="text-right text-[10px]">Qtde</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -787,9 +788,9 @@ const SalesDashboard = ({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHeaderCell className="text-[10px]">Produto</TableHeaderCell>
-                <TableHeaderCell className="text-right text-[10px]">Faturamento</TableHeaderCell>
-                <TableHeaderCell className="text-right text-[10px]">Qtde</TableHeaderCell>
+                <TableHead className="text-[10px]">Produto</TableHead>
+                <TableHead className="text-right text-[10px]">Faturamento</TableHead>
+                <TableHead className="text-right text-[10px]">Qtde</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

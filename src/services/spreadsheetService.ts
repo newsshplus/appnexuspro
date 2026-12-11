@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { read, utils as XLSXUtils } from "xlsx";
 import {
   analyzeSheet,
+  normalizeHeaderForMap,
   ProcessedImportResult,
   SheetAnalysis,
   ProcessedImportResult as ImportResult,
@@ -142,7 +143,7 @@ export async function processIntelligentSpreadsheet(
       mappedRows = mapRowsGeneral(rawRows, analysis);
     }
 
-    confidenceAverage = analysis.confidence;
+
 
     details = {
       ...details,
@@ -195,7 +196,7 @@ function mapRowsForSale(
   ];
 
   // Build reverse map from detected headers to target fields
-  const fieldMap: Record<string, string> = {};
+  const fieldMap: Record<string, number> = {};
   analysis.detectedHeaders.forEach((header, idx) => {
     const normalized = header.toLowerCase();
     // Mapeamento heurístico baseado em keywords
@@ -228,7 +229,7 @@ function mapRowsForSale(
 
   if (unmappedCritical.length > 0 && rows.length > 0) {
     // Fallback: usar posições conhecidas (colunas E=4, G=6, etc. do google-sheets)
-    warnings.push("Mapeamento heurístico incompleto - aplicando fallback posicional");
+    analysis.warnings.push("Mapeamento heurístico incompleto - aplicando fallback posicional");
     
     if (fieldMap["data"] === undefined && rows[0]?.length > 4) fieldMap["data"] = 4;
     if (fieldMap["nota"] === undefined && rows[0]?.length > 7) fieldMap["nota"] = 7;
@@ -265,7 +266,7 @@ function mapRowsForSale(
       const normalizedHeader = analysis.detectedHeaders?.[idx];
       if (normalizedHeader) {
         const matchIdx = analysis.detectedHeaders.findIndex(
-          h => normalizeHeader(h) === normalizeHeader(normalizedHeader)
+          h => normalizeHeaderForMap(h) === normalizeHeaderForMap(normalizedHeader)
         );
         if (matchIdx !== undefined && matchIdx < row.length) {
           return row[matchIdx];
@@ -277,7 +278,7 @@ function mapRowsForSale(
     record.data = parseValueSmart(getValue("data"), locale);
     record.nota = String(getValue("nota") || "").trim();
     record.cliente = String(getValue("cliente") || "").trim();
-    record.sku = extractSku(String(getValue("sku") || "")).trim();
+    record.sku = (extractSku(String(getValue("sku") || "")) || "").trim();
     record.descricao = String(getValue("descricao") || "").trim();
     
     const qtyVal = parseValueSmart(getValue("quantidade"), locale);
@@ -348,7 +349,7 @@ function mapRowsForPurchase(
       return "";
     };
 
-    record.sku = extractSku(String(getValue("sku") || "")).trim() || String(getValue("sku") || "").trim();
+    record.sku = (extractSku(String(getValue("sku") || "")) || "").trim() || String(getValue("sku") || "").trim();
     record.product_name = String(getValue("product_name") || "").trim();
     record.supplier = String(getValue("supplier") || "").trim();
     
