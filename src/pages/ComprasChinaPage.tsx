@@ -144,9 +144,9 @@ export interface ComprasChinaData {
   inventoryBySku: Record<string, InventoryInfo>;
 }
 
-const toText = (v: unknown) => String(v ?? "").trim();
-const norm = (v: unknown) => toText(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
-const normSku = (v: unknown) => toText(v).toUpperCase().replace(/\s+/g, "").replace(/^0+/, "") || toText(v).toUpperCase();
+export const toText = (v: unknown) => String(v ?? "").trim();
+export const norm = (v: unknown) => toText(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+export const normSku = (v: unknown) => toText(v).toUpperCase().replace(/\s+/g, "").replace(/^0+/, "") || toText(v).toUpperCase();
 
 function parseNumber(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null;
@@ -496,7 +496,7 @@ function buildData(rowsBySheet: Record<string, string[][]>, source: "xlsx" | "cs
   return { fetchedAt: new Date().toISOString(), source, cronograma, suppliers, aux, ignored, warnings, catalog, salesBySku, fiscalBySku, purchases, inventoryBySku };
 }
 
-async function loadComprasChina(): Promise<ComprasChinaData> {
+export async function loadComprasChina(): Promise<ComprasChinaData> {
   const [wb, catalog, salesBySku, fiscalBySku, purchases, inventoryBySku] = await Promise.all([fetchWorkbook(), loadCatalog(), loadSalesAgg(), loadFiscalMap(), loadPurchases(), loadInventoryMap()]);
   return buildData(wb.rowsBySheet, wb.source, wb.warnings, catalog, salesBySku, fiscalBySku, purchases, inventoryBySku);
 }
