@@ -61,7 +61,7 @@ export default function NexusIntelligencePage() {
   const [loading, setLoading] = useState(false);
   const [selectedSource, setSelectedSource] = useState<string[]>(["all"]);
   const [dateRange, setDateRange] = useState<{ from: string; to: string }>(
-    { from: new Date().subDays(30).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10) }
+    { from: new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10) }
   );
 
   // Obter contexto de usuário
@@ -72,12 +72,13 @@ export default function NexusIntelligencePage() {
 
   // Processar pergunta
   const handleSend = useCallback(async (question: string) => {
-    if (!input.trim()) return;
+    const prompt = question.trim();
+    if (!prompt || loading) return;
 
     setLoading(true);
     setMessages((prev) => [
       ...prev,
-      { role: "user", content: input.trim(), intent: null },
+      { role: "user", content: prompt, intent: undefined },
     ]);
 
     // Contexto do usuário
@@ -88,7 +89,8 @@ export default function NexusIntelligencePage() {
     };
 
     // Executar consulta de inteligência
-    const result = await runNexusIntelligence(input.trim(), context);
+    try {
+    const result = await runNexusIntelligence(prompt, context);
 
     setMessages((prev) => [
       ...prev,
@@ -99,13 +101,20 @@ export default function NexusIntelligencePage() {
       },
     ]);
 
-    setLoading(false);
-  }, [input, dateRange]);
+    } catch (error) {
+      console.error("[Nexus Intelligence]", error);
+      toast.error(NEUX_INTELLIGENCE_ERROR);
+      setMessages((prev) => [...prev, { role: "assistant", content: NEUX_INTELLIGENCE_ERROR }]);
+    } finally {
+      setLoading(false);
+    }
+  }, [loading, userRole, allowedSources, dateRange]);
 
   // Processar quando Enter for pressionado
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (e.key === "Enter") {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
         handleSend(input);
         setInput("");
       }
@@ -119,9 +128,7 @@ export default function NexusIntelligencePage() {
   }, []);
 
   // Sugerir perguntas ao carregar
-  useMemo(() => {
-    // Não fazer nada aqui - as sugestões aparecem no UI
-  }, []);
+
 
   return (
     <div className="space-y-6">
@@ -218,7 +225,7 @@ export default function NexusIntelligencePage() {
             className="flex-1 rounded-lg border border-border p-3"
           />
           <Button
-            onClick={() => handleSend(input)}
+            onClick={() => { handleSend(input); setInput(""); }}
             disabled={loading || !input.trim()}
             className="rounded-lg border border-primary px-4 py-2 text-sm font-medium text-primary hover:bg-primary/5"
           >
