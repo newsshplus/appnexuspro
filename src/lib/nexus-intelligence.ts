@@ -68,19 +68,18 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
   ["sales_daily"]: {
     title: "Faturamento de Hoje",
     description: "Total vendido no dia atual",
-    query_builder: (context) => {
-      const since = context.date_range?.from || startOfDay(new Date()).toISOString();
-      const to = context.date_range?.to || endOfDay(new Date()).toISOString();
+    query_builder: () => {
+      const today = new Date();
       return supabase
         .from("sales_orders")
-        .select("sku,quantidade,valor_total,data_pedido,status")
-        .gte("data_pedido", since)
-        .lte("data_pedido", to)
-        .maybeSingle();
+        .select("sku,quantidade,valor_total,valor_sem_frete,data_pedido,status,categoria")
+        .gte("data_pedido", startOfDay(today).toISOString())
+        .lte("data_pedido", endOfDay(today).toISOString());
     },
-    formatter: (data) => {
-      const value = data?.valor_total ? parseNumber(data.valor_total) : 0;
-      return `Vendeu R$ ${formatBrl(value)} hoje`;
+    formatter: (rows: any[]) => {
+      const validRows = (rows || []).filter((row) => isCountableSale(row));
+      const value = validRows.reduce((total, row) => total + saleValue(row), 0);
+      return `Faturamento válido de hoje: R$ ${formatBrl(value)} em ${validRows.length} registo(s).`;
     },
   },
   ["sales_best_day"]: {
@@ -743,7 +742,39 @@ export async function runNexusIntelligence(
     };
   }
   
-  // 4. Construir e executar query
+  // 4. Autorizar a intenção antes de construir ou executar qualquer consulta.
+  const requiredSources: Partial<Record<IntentType, QuestionContext["allowed_sources"]>> = {
+    sales_daily: ["sales"],
+    sales_best_day: ["sales"],
+    top_products: ["sales"],
+    sector_growth: ["sales"],
+    sector_decline: ["sales"],
+    sales_evolution: ["sales"],
+    products_restock: ["sales", "inventory"],
+    china_products: ["compras-china", "google-feed"],
+    supplier_prices: ["compras-china", "fiscal"],
+    abandoned_carts: ["abandoned"],
+    abandoned_recovery: ["abandoned"],
+    pdv_performance: ["pdv"],
+    high_margin: ["sales", "inventory", "compras-china"],
+  };
+  const allowed = context.allowed_sources || ["sales", "inventory"];
+  const required = requiredSources[intent] || [];
+  if (required.length === 0 || !required.every((source) => allowed.includes(source))) {
+    return {
+      success: false,
+      answer: "Não tem permissão para consultar esta fonte de dados.",
+      intent,
+      data: [],
+      explanation: "A consulta foi bloqueada porque a função exige fontes que não estão autorizadas para este perfil.",
+      data_source: "Controlo de acesso NexusPro",
+      confidence: confidence * 100,
+      has_more: false,
+      suggestions: generateSuggestions(intent),
+    };
+  }
+
+  // 5. Construir contexto e executar query
   const queryContext: QuestionContext = {
     user_role: context.user_role || "viewer",
     allowed_sources: context.allowed_sources || ["magento", "google-feed", "sales", "inventory"],
