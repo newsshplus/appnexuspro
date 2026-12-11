@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { isCountableSale } from "@/lib/salesRules";
 import { toText, norm, loadComprasChina } from "@/pages/ComprasChinaPage";
 import {
   CatalogProduct,
@@ -176,7 +177,7 @@ export async function crossMatchData(
             sku,
             title: toText(r.title),
             image: toText(r.image_link),
-            price: parseNumber(r.sale_price) ?? parseNumber(r.price),
+            price: parseNumber(r.sale_price) > 0 ? parseNumber(r.sale_price) : parseNumber(r.price),
             brand: toText(r.brand),
             availability: toText(r.availability),
             link: toText(r.link),
