@@ -499,28 +499,41 @@ const SalesDashboard = ({
     }
 
     const scoped = channel === "all" ? effectiveData : effectiveData.filter((row: any) => (row.canal || row.categoria || row.channel || "") === channel);
-    let currentRevenue = 0, previousRevenue = 0, currentCount = 0, previousCount = 0;
     const currentFrom = day(currentStart), currentTo = day(currentEnd);
     const previousFrom = day(previousStart), previousTo = day(previousEnd);
-    const currentRows = deduplicateOrders(scoped.filter((row: any) => {
-      const d = (row.data || row.data_pedido || row.created_at || "").slice(0, 10);
-      return d >= currentFrom && d <= currentTo && isCountableSale(row);
+    // Mesma janela de calendário no ano anterior, sem comparar acumulados de durações diferentes.
+    const yearStart = subYears(currentStart, 1);
+    const yearEnd = subYears(currentEnd, 1);
+    const yearFrom = day(yearStart), yearTo = day(yearEnd);
+    const rowsInRange = (from: string, to: string) => deduplicateOrders(scoped.filter((row: any) => {
+      const rawDate = row.data || row.data_pedido || row.created_at || "";
+      const d = String(rawDate).slice(0, 10);
+      return d.length === 10 && d >= from && d <= to && isCountableSale(row);
     }));
-    const previousRows = deduplicateOrders(scoped.filter((row: any) => {
-      const d = (row.data || row.data_pedido || row.created_at || "").slice(0, 10);
-      return d >= previousFrom && d <= previousTo && isCountableSale(row);
-    }));
-    currentRevenue = currentRows.reduce((sum, row) => sum + saleValue(row), 0);
-    previousRevenue = previousRows.reduce((sum, row) => sum + saleValue(row), 0);
-    currentCount = currentRows.length; previousCount = previousRows.length;
-    const revenueGrowth = previousRevenue > 0 ? ((currentRevenue - previousRevenue) / previousRevenue) * 100 : null;
-    const orderGrowth = previousCount > 0 ? ((currentCount - previousCount) / previousCount) * 100 : null;
-    return { currentRevenue, previousRevenue, currentCount, previousCount,
-      revenueGrowth: revenueGrowth === null ? null : Math.round(revenueGrowth * 100) / 100,
-      orderGrowth: orderGrowth === null ? null : Math.round(orderGrowth * 100) / 100,
+    const currentRows = rowsInRange(currentFrom, currentTo);
+    const previousRows = rowsInRange(previousFrom, previousTo);
+    const yearRows = rowsInRange(yearFrom, yearTo);
+    const sumRevenue = (rows: any[]) => rows.reduce((sum, row) => sum + saleValue(row), 0);
+    const currentRevenue = sumRevenue(currentRows);
+    const previousRevenue = sumRevenue(previousRows);
+    const yearRevenue = sumRevenue(yearRows);
+    const currentCount = currentRows.length;
+    const previousCount = previousRows.length;
+    const yearCount = yearRows.length;
+    const growth = (current: number, base: number) => base > 0 ? Math.round(((current - base) / base) * 10000) / 100 : null;
+    const revenueGrowth = growth(currentRevenue, previousRevenue);
+    const orderGrowth = growth(currentCount, previousCount);
+    const yearRevenueGrowth = growth(currentRevenue, yearRevenue);
+    const yearOrderGrowth = growth(currentCount, yearCount);
+    return {
+      currentRevenue, previousRevenue, currentCount, previousCount,
+      yearRevenue, yearCount, yearFrom, yearTo, yearRevenueGrowth, yearOrderGrowth,
+      revenueGrowth, orderGrowth,
       isGrowing: revenueGrowth !== null && revenueGrowth > 0,
       hasRevenueBase: previousRevenue > 0, hasOrderBase: previousCount > 0,
-      currentFrom, currentTo, previousFrom, previousTo };
+      hasYearRevenueBase: yearRevenue > 0, hasYearOrderBase: yearCount > 0,
+      currentFrom, currentTo, previousFrom, previousTo,
+    };
   }, [effectiveData, period, channel, dateRange]);
 
   // Consistency check
@@ -662,24 +675,34 @@ const SalesDashboard = ({
       </section>
 
       {/* Indicadores de comparação, sem repetir o faturamento total */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
         <AnimatedCard className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Variação da Receita</p>
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Comparação com período anterior</p>
           <p className="text-2xl font-mono font-bold text-foreground">
             {trendAnalysis.revenueGrowth === null ? "Sem base comparável" : `${trendAnalysis.revenueGrowth > 0 ? "+" : ""}${trendAnalysis.revenueGrowth.toFixed(2)}%`}
           </p>
           <p className="text-xs text-muted-foreground mt-1">
-            {formatBrl(trendAnalysis.currentRevenue)} no período actual · {formatBrl(trendAnalysis.previousRevenue)} no anterior
+            {formatBrl(trendAnalysis.currentRevenue)} no período actual · {formatBrl(trendAnalysis.previousRevenue)} no período imediatamente anterior
           </p>
         </AnimatedCard>
         <AnimatedCard className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Variação de Pedidos</p>
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Pedidos vs período anterior</p>
           <p className="text-2xl font-mono font-bold text-foreground">
             {trendAnalysis.orderGrowth === null ? "Sem base comparável" : `${trendAnalysis.orderGrowth > 0 ? "+" : ""}${trendAnalysis.orderGrowth.toFixed(2)}%`}
           </p>
           <p className="text-xs text-muted-foreground mt-1">
             {formatNumber(trendAnalysis.currentCount)} pedidos · período anterior {formatNumber(trendAnalysis.previousCount)}
           </p>
+        </AnimatedCard>
+        <AnimatedCard className="rounded-lg border border-border bg-card p-5">
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Comparação Anual</p>
+          <p className={`text-2xl font-mono font-bold ${trendAnalysis.yearRevenueGrowth === null ? "text-muted-foreground" : trendAnalysis.yearRevenueGrowth >= 0 ? "text-emerald-600" : "text-destructive"}`}>
+            {trendAnalysis.yearRevenueGrowth === null ? "Sem base no ano anterior" : `${trendAnalysis.yearRevenueGrowth > 0 ? "+" : ""}${trendAnalysis.yearRevenueGrowth.toFixed(2)}%`}
+          </p>
+          <p className="text-xs text-muted-foreground mt-1">
+            {formatBrl(trendAnalysis.currentRevenue)} agora · {formatBrl(trendAnalysis.yearRevenue)} no mesmo período do ano anterior
+          </p>
+          <p className="text-xs text-muted-foreground mt-1">{trendAnalysis.yearFrom} a {trendAnalysis.yearTo} · {formatNumber(trendAnalysis.yearCount)} pedidos</p>
         </AnimatedCard>
         <AnimatedCard className="rounded-lg border border-border bg-card p-5">
           <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Margem</p>
