@@ -1468,7 +1468,23 @@ const WarRoomPage = () => {
   return (
     <div className="min-w-0 overflow-x-hidden p-3 sm:p-6 lg:p-8">
       <AnimatedPage>
-        <DashboardHeader title="War Room" subtitle="Painel estratégico de vendas em tempo real" />
+        <DashboardHeader title="War Room" subtitle="Centro de comando comercial · vendas, equipa e operação" />
+        <section className="mb-5 rounded-2xl border border-border bg-gradient-to-r from-card via-card to-primary/5 p-4 sm:p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-[10px] font-mono uppercase tracking-[0.22em] text-muted-foreground">Visão de gestão</p>
+              <h2 className="mt-1 text-lg font-semibold text-foreground">A operação comercial, num só lugar</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Acompanha faturação, actividade diária, desempenho da equipa e sincronização das fontes.</p>
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <span className="rounded-full border border-border bg-background px-3 py-1.5 text-muted-foreground">{rankingPeriodLabel}</span>
+              <span className="rounded-full border border-border bg-background px-3 py-1.5 text-muted-foreground">{selectedSeller === "__all__" ? "Todos os vendedores" : selectedSeller}</span>
+              <span className={cn("rounded-full border px-3 py-1.5", syncing || sheetSyncing || magentoSyncing ? "border-amber-500/30 bg-amber-500/10 text-amber-700" : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700")}>
+                {syncing || sheetSyncing || magentoSyncing ? "Sincronização em curso" : "Dados carregados"}
+              </span>
+            </div>
+          </div>
+        </section>
 
         {/* Filters */}
         <div className="flex flex-col md:flex-row gap-4 mb-6 items-end bg-card p-4 rounded-xl border border-border shadow-sm">
