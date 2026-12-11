@@ -114,7 +114,7 @@ function normalizeCartCrm(row: any): AbandonedCartNormalized {
     totalValue: Number(row.total_value || 0),
     itemsCount: Number(row.items_count ?? items.length ?? 0),
     items,
-    createdAt: row.updated_at ?? null,
+    createdAt: row.created_at ?? row.updated_at ?? null,
     updatedAt: row.updated_at ?? null,
     checkoutStep: null,
     raw: row,
@@ -296,23 +296,25 @@ function calculateAbandonedCartAnalysis(
     .map(([reason, count]) => ({ reason, count }))
     .sort((a, b) => b.count - a.count);
   
-  // Tempo até recuperação (dias entre criação e atualização/paid status)
+  // Tempo de recuperação só é calculado com pedido pago ligado ao quote_id.
+  // updated_at do carrinho não representa necessariamente o momento da conversão.
   let totalDaysToRecovery = 0;
   let recoveryCount = 0;
-  carts.forEach((cart) => {
-    if (cart.updatedAt && cart.createdAt) {
-      const created = new Date(cart.createdAt).getTime();
-      const updated = new Date(cart.updatedAt).getTime();
-      const days = Math.round((updated - created) / 86400000);
-      if (days > 0) {
-        totalDaysToRecovery += days;
-        recoveryCount++;
-      }
-    }
+  convertedCarts.forEach((cart) => {
+    const paidOrder = pdvOrders.find((order) =>
+      order.source === "abandoned_cart" &&
+      order.status === "paid" &&
+      order.quote_id === cart.quoteId
+    );
+    if (!cart.createdAt || !paidOrder?.created_at) return;
+    const created = new Date(cart.createdAt).getTime();
+    const paid = new Date(paidOrder.created_at).getTime();
+    if (!Number.isFinite(created) || !Number.isFinite(paid) || paid < created) return;
+    totalDaysToRecovery += (paid - created) / 86400000;
+    recoveryCount++;
   });
-  
   const avgTimeToRecovery = recoveryCount > 0 ? totalDaysToRecovery / recoveryCount : null;
-  
+
   // Conversões confirmadas (pedido correspondente)
   const confirmedConversions = convertedCarts.length;
   
@@ -460,11 +462,11 @@ function calculateCombinedDashboard(
   
   if (recoveryRate > pdvConversionRate) {
     combinedInsights.push(
-      "Taxa de recuperação de carrinhos (${recoveryRate.toFixed(1)}%) supera taxa de conversão do PDV (${pdvConversionRate.toFixed(1)}%)"
+      `Taxa de recuperação de carrinhos (${recoveryRate.toFixed(1)}%) supera taxa de conversão do PDV (${pdvConversionRate.toFixed(1)}%)`
     );
   } else {
     combinedInsights.push(
-      "Taxa de conversão do PDV (${pdvConversionRate.toFixed(1)}%) é maior que taxa de recuperação de carrinhos (${recoveryRate.toFixed(1)}%)"
+      `Taxa de conversão do PDV (${pdvConversionRate.toFixed(1)}%) é maior que taxa de recuperação de carrinhos (${recoveryRate.toFixed(1)}%)`
     );
   }
   
