@@ -416,7 +416,7 @@ export async function generateCommercialIntelligence(
 
   // 8. Análise de giro de estoque
   const stockTurnover: StockTurnover[] = allProducts
-    .filter(p => p.quantitySold > 0 && p.quantityInStock !== null)
+    .filter(p => (stockSalesBySku.get(p.sku)?.sales365d || 0) > 0 && p.quantityInStock !== null)
     .map(product => {
       const stock = product.quantityInStock ?? 0;
       const skuSales = stockSalesBySku.get(product.sku) || { sales90d: 0, sales365d: 0 };
@@ -498,10 +498,11 @@ export async function generateCommercialIntelligence(
     });
 
   const ruptureRiskProducts = allProducts
-    .filter(p => p.quantityInStock !== null && p.quantitySold > 0)
+    .filter(p => p.quantityInStock !== null && (stockSalesBySku.get(p.sku)?.sales365d || 0) > 0)
     .map(product => {
-      const dailySalesAvg = product.quantitySold / Math.max(1, historicalPeriodDays);
-      const daysOfStock = product.quantityInStock / Math.max(0.01, dailySalesAvg);
+      const sales365d = stockSalesBySku.get(product.sku)?.sales365d || 0;
+      const dailySalesAvg = sales365d / 365;
+      const daysOfStock = dailySalesAvg > 0 ? (product.quantityInStock ?? 0) / dailySalesAvg : 0;
       
       let risk: "none" | "low" | "medium" | "high" = "none";
       if (daysOfStock !== null) {
