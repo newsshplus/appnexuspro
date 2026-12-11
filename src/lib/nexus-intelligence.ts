@@ -11,6 +11,43 @@ import { useMemo, useState, useCallback } from "react";
 
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
+async function loadAbandonedCartSummary(days: number, includeRecovery = false) {
+  const since = daysAgo(days).toISOString();
+  const { data: rows, error } = await supabase
+    .from("magento_abandoned_carts")
+    .select("id,quote_id,total_value,created_at,items,checkout_step")
+    .gte("created_at", since)
+    .lte("created_at", new Date().toISOString())
+    .order("created_at", { ascending: false });
+  if (error) return { data: null, error };
+  const carts = (rows || []).map((row: any) => ({
+    ...row, quoteId: row.quote_id ?? null, totalValue: Number(row.total_value) || 0, raw: row,
+  }));
+  const totalValue = carts.reduce((sum: number, cart: any) => sum + cart.totalValue, 0);
+  const summary: any = { data: carts, count: carts.length, totalValue, avgValue: carts.length ? totalValue / carts.length : 0 };
+  if (includeRecovery) {
+    const { data: paidOrders, error: ordersError } = await supabase
+      .from("pdv_orders")
+      .select("quote_id,status,source,total_value,created_at")
+      .eq("source", "abandoned_cart")
+      .eq("status", "paid")
+      .not("quote_id", "is", null)
+      .gte("created_at", since)
+      .order("created_at", { ascending: false });
+    if (ordersError) return { data: null, error: ordersError };
+    const paidByQuote = new Map<string, number>();
+    (paidOrders || []).forEach((order: any) => {
+      const quoteId = String(order.quote_id || "").trim();
+      if (quoteId && !paidByQuote.has(quoteId)) paidByQuote.set(quoteId, Number(order.total_value) || 0);
+    });
+    const recovered = carts.filter((cart: any) => cart.quoteId && paidByQuote.has(String(cart.quoteId)));
+    summary.recoveredCount = recovered.length;
+    summary.recoveredValue = recovered.reduce((sum: number, cart: any) => sum + (paidByQuote.get(String(cart.quoteId)) || 0), 0);
+    summary.recoveryRate = carts.length ? (recovered.length / carts.length) * 100 : 0;
+  }
+  return { data: summary, error: null };
+}
+
 function formatSectorTrend(data: any[], direction: "growth" | "decline"): string {
   const now = Date.now();
   const currentCutoff = now - 45 * 86400000;
@@ -302,14 +339,7 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
   ["abandoned_carts"]: {
     title: "Carrinhos Abandonados",
     description: "Total e valor dos carrinhos abandonados",
-    query_builder: (context) => {
-      // Usar o hook existente
-      return {
-        source: "magento",
-        from: daysAgo(30),
-        to: new Date(),
-      };
-    },
+    query_builder: () => loadAbandonedCartSummary(30),
     formatter: (data: any) => {
       const { data: carts, count, totalValue, avgValue } = data || {};
       if (!carts || carts.length === 0) return "Não há carrinhos abandonados registrados.";
@@ -325,30 +355,13 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
   ["abandoned_recovery"]: {
     title: "Recuperação de Carrinhos",
     description: "Valor recuperado e taxa de sucesso",
-    query_builder: (context) => {
-      return {
-        source: "magento",
-        from: daysAgo(90),
-        to: new Date(),
-        includeFollowUps: true,
-      };
-    },
+    query_builder: () => loadAbandonedCartSummary(90, true),
     formatter: (data: any) => {
       const { data: carts, count, totalValue, avgValue, loading } = data || {};
       if (loading || !carts || carts.length === 0)
         return "Não há dados de carrinhos abandonados disponíveis.";
       
-      // Calcular recuperados (com pedido correspondente)
-      const converted = carts.filter(
-        (c: any) => c.raw?.status === "paid" || c.raw?.recovered_at
-      );
-      const recoveredValue = converted.reduce(
-        (sum: number, c: any) => sum + (c.totalValue || 0),
-        0
-      );
-      const recoveryRate = totalValue > 0 ? (recoveredValue / totalValue) * 100 : 0;
-      
-      return `Total abandonado: R$ ${formatBrl(totalValue)}\n`;
+      return `Total abandonado: R$ ${formatBrl(totalValue)}\\nRecuperados: ${data.recoveredCount || 0} de ${count} carrinhos\\nValor recuperado: R$ ${formatBrl(data.recoveredValue || 0)}\\nTaxa de recuperação: ${(data.recoveryRate || 0).toFixed(1)}%`;
     },
     chart_config: {
       type: "pie",
@@ -561,19 +574,20 @@ async function safeExecuteQuery(
       ...context,
     };
     
-    // Executar consulta com limite seguro
-    const { data, error } = await queryBuilder;
-    
+    // Suporta queries Supabase e funções que devolvem relatórios agregados.
+    const result = await queryBuilder;
+    const isQueryResult = result && typeof result === "object" &&
+      (Object.prototype.hasOwnProperty.call(result, "data") || Object.prototype.hasOwnProperty.call(result, "error"));
+    const data = isQueryResult ? result.data : result;
+    const error = isQueryResult ? result.error : null;
+
     if (error) {
       console.error("Erro na query segura:", error);
-      return { error: error.message, data: null };
+      return { error: error.message || String(error), data: null };
     }
-    
-    // Validar que temos dados
-    if (!data || data.length === 0) {
+    if (!data || (Array.isArray(data) && data.length === 0)) {
       return { error: "Nenhum dado encontrado para esta pergunta", data: [] };
     }
-    
     return { error: null, data };
   } catch (err: any) {
     console.error("Erro executando query segura:", err);
@@ -829,7 +843,7 @@ export async function runNexusIntelligence(
     explanation: explanation || "Sem explicação disponível",
     data_source: dataSource,
     confidence: confidence * 100,
-    has_more: !!(data && !data.error && data.length > 0),
+    has_more: !!(data && !data.error && (Array.isArray(data) ? data.length > 0 : Object.keys(data).length > 0)),
     suggestions,
   };
 }
