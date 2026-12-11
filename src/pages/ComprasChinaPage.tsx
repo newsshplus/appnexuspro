@@ -148,7 +148,7 @@ export const toText = (v: unknown) => String(v ?? "").trim();
 export const norm = (v: unknown) => toText(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 export const normSku = (v: unknown) => toText(v).toUpperCase().replace(/\s+/g, "").replace(/^0+/, "") || toText(v).toUpperCase();
 
-function parseNumber(v: unknown): number | null {
+export function parseNumber(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null;
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
   let s = String(v).trim();
