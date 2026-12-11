@@ -9,9 +9,10 @@ import { CheckCircle, TrendingUp, Clock } from "lucide-react";
 export interface SellerPerformanceCardsProps {
   data: any[];
   goals?: any[];
+  variant?: "overview" | "detailed";
 }
 
-export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCardsProps) => {
+export const SellerPerformanceCards = ({ data, goals = [], variant = "detailed" }: SellerPerformanceCardsProps) => {
   const pendingNfs = usePendingNfs(data);
   const commissionRates = useCommissionRates();
   const formatCurrency = (val: number) => {
@@ -172,6 +173,40 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
   }).sort((a, b) => (a.semMeta === b.semMeta ? b.faturadoMes - a.faturadoMes : a.semMeta ? 1 : -1));
 
   if (sellerStats.length === 0) return null;
+
+  if (variant === "overview") {
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+        {sellerStats.map((seller) => (
+          <div key={`${seller.name}::${seller.canal}`} className="nexus-panel rounded-xl p-4">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="min-w-0">
+                <h3 className="font-semibold text-sm text-foreground truncate">{seller.name}</h3>
+                <p className="text-xs text-muted-foreground truncate">{seller.canal}{seller.semMeta ? " · sem meta definida" : ""}</p>
+              </div>
+              <span className="text-xs rounded-full bg-secondary px-2 py-1 text-muted-foreground">{seller.pedidos} pedidos</span>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Esta semana</p>
+                <p className="mt-1 text-base font-semibold font-mono text-foreground">{formatCurrency(seller.faturadoSemana)}</p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Este mês</p>
+                <p className="mt-1 text-base font-semibold font-mono text-foreground">{formatCurrency(seller.faturadoMes)}</p>
+              </div>
+            </div>
+            <div className="mt-3 pt-3 border-t border-border flex items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">Meta mensal atingida</span>
+              <span className={`text-sm font-bold font-mono ${seller.pctMes >= 100 ? "text-emerald-600" : "text-primary"}`}>
+                {seller.metaMes > 0 ? `${seller.pctMes.toFixed(1)}%` : "Sem meta"}
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   const getColorClass = (pct: number, expectedPct: number) => {
     if (pct >= 100) return { bg: "[&>div]:!bg-emerald-500", text: "text-emerald-500", icon: CheckCircle, title: "Meta Batida!" };
