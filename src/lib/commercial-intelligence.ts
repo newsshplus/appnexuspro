@@ -397,24 +397,31 @@ export async function generateCommercialIntelligence(
     });
   });
 
+  // Agregação única do histórico por SKU para reduzir o custo da análise em catálogos grandes.
+  const stockNow = Date.now();
+  const stockCutoff90 = stockNow - 90 * 86400000;
+  const stockCutoff365 = stockNow - 365 * 86400000;
+  const stockSalesBySku = new Map<string, { sales90d: number; sales365d: number }>();
+  salesData.forEach((sale: any) => {
+    if (!isCountableSale(sale)) return;
+    const sku = normSku(sale.sku);
+    const timestamp = sale.data_pedido ? new Date(sale.data_pedido).getTime() : NaN;
+    if (!sku || !Number.isFinite(timestamp) || timestamp > stockNow || timestamp < stockCutoff365) return;
+    const totals = stockSalesBySku.get(sku) || { sales90d: 0, sales365d: 0 };
+    const quantity = Math.max(0, Number(sale.quantidade) || 0);
+    totals.sales365d += quantity;
+    if (timestamp >= stockCutoff90) totals.sales90d += quantity;
+    stockSalesBySku.set(sku, totals);
+  });
+
   // 8. Análise de giro de estoque
   const stockTurnover: StockTurnover[] = allProducts
     .filter(p => p.quantitySold > 0 && p.quantityInStock !== null)
     .map(product => {
       const stock = product.quantityInStock ?? 0;
-      const skuSales = salesData.filter((sale: any) => normSku(sale.sku) === product.sku && isCountableSale(sale));
-      const now = Date.now();
-      const cutoff90 = now - 90 * 86400000;
-      const cutoff365 = now - 365 * 86400000;
-      const validDatedSales = skuSales.filter((sale: any) => {
-        const timestamp = sale.data_pedido ? new Date(sale.data_pedido).getTime() : NaN;
-        return Number.isFinite(timestamp) && timestamp <= now;
-      });
-      const sumQuantity = (rows: any[]) => rows.reduce(
-        (sum: number, sale: any) => sum + Math.max(0, Number(sale.quantidade) || 0), 0
-      );
-      const sales90d = sumQuantity(validDatedSales.filter((sale: any) => new Date(sale.data_pedido).getTime() >= cutoff90));
-      const sales365d = sumQuantity(validDatedSales.filter((sale: any) => new Date(sale.data_pedido).getTime() >= cutoff365));
+      const skuSales = stockSalesBySku.get(product.sku) || { sales90d: 0, sales365d: 0 };
+      const sales90d = skuSales.sales90d;
+      const sales365d = skuSales.sales365d;
       // A consulta carrega 365 dias completos; usar a média anual real para cobertura.
       const dailyAvg = sales365d / 365;
       const daysOfStock = dailyAvg > 0 ? Math.round(stock / dailyAvg) : null;
