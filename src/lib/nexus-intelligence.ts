@@ -1,12 +1,16 @@
+import { startOfDay, endOfDay, startOfMonth, endOfMonth } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import { toText, norm, normSku } from "@/pages/ComprasChinaPage";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
 import { crossMatchData, ProductMatch, MatchLevel } from "@/lib/data-crosslayer";
 import { generateCommercialIntelligence } from "@/lib/commercial-intelligence";
 import { useAbandonedCartsPeriod } from "@/hooks/useAbandonedCartsPeriod";
-import { parseNumber } from "@/lib/intelligent-motor";
+import { parseNumber } from "@/pages/ComprasChinaPage";
 import { formatBrl, formatNumber } from "@/lib/utils";
 import { useMemo, useState, useCallback } from "react";
+
+
+const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
 
 /** Tipos de intenção reconhecida */
 export type IntentType =
@@ -49,7 +53,7 @@ export interface QuestionContext {
 }
 
 /** Mapeamento de intenções para consultas */
-const INTENT_MAPPING: Record<IntentType, {
+const INTENT_MAPPING: Partial<Record<IntentType, {
   title: string;
   description: string;
   query_builder: (context: QuestionContext) => any;
@@ -60,13 +64,13 @@ const INTENT_MAPPING: Record<IntentType, {
     x_axis: string;
     y_axis: string;
   };
-}> = {
-  [IntentType.sales_daily]: {
+}>> = {
+  ["sales_daily"]: {
     title: "Faturamento de Hoje",
     description: "Total vendido no dia atual",
     query_builder: (context) => {
-      const since = context.date_range?.from || new Date().startOf("day").toISOString();
-      const to = context.date_range?.to || new Date().endOf("day").toISOString();
+      const since = context.date_range?.from || startOfDay(new Date()).toISOString();
+      const to = context.date_range?.to || endOfDay(new Date()).toISOString();
       return supabase
         .from("sales_orders")
         .select("sku,quantidade,valor_total,data_pedido,status")
@@ -79,12 +83,12 @@ const INTENT_MAPPING: Record<IntentType, {
       return `Vendeu R$ ${formatBrl(value)} hoje`;
     },
   },
-  [IntentType.sales_best_day]: {
+  ["sales_best_day"]: {
     title: "Melhor Dia do Mês",
     description: "Dia com maior faturamento no mês atual",
     query_builder: (context) => {
-      const month_start = new Date().startOf("month").toISOString();
-      const month_end = new Date().endOf("month").toISOString();
+      const month_start = startOfMonth(new Date()).toISOString();
+      const month_end = endOfMonth(new Date()).toISOString();
       return supabase
         .from("sales_orders")
         .select("data_pedido, valor_total")
@@ -104,7 +108,7 @@ const INTENT_MAPPING: Record<IntentType, {
       )} com R$ ${formatBrl(bestVal)} faturados`;
     },
   },
-  [IntentType.top_products]: {
+  ["top_products"]: {
     title: "Top 20 Produtos Mais Vendidos",
     description: "Ranking de produtos por quantidade vendida",
     query_builder: (context) => {
@@ -112,7 +116,7 @@ const INTENT_MAPPING: Record<IntentType, {
       return supabase
         .from("sales_orders")
         .select("sku,quantidade,valor_total,data_pedido")
-        .gte("data_pedido", new Date().subDays(30).toISOString())
+        .gte("data_pedido", daysAgo(30).toISOString())
         .order("quantidade", { ascending: false })
         .limit(20);
     },
@@ -135,14 +139,14 @@ const INTENT_MAPPING: Record<IntentType, {
       y_axis: "Quantidade Vendida",
     },
   },
-  [IntentType.sector_growth]: {
+  ["sector_growth"]: {
     title: "Setor em Crescimento",
     description: "Setor com maior crescimento de vendas",
     query_builder: (context) => {
       return supabase
         .from("sales_orders")
         .select("categoria, sku,quantidade,valor_total,data_pedido")
-        .gte("data_pedido", new Date().subDays(90).toISOString());
+        .gte("data_pedido", daysAgo(90).toISOString());
     },
     formatter: (data: any[]) => {
       if (!data || data.length === 0) return "Não há dados setoriais disponíveis.";
@@ -154,8 +158,8 @@ const INTENT_MAPPING: Record<IntentType, {
         return acc;
       }, {});
       let response = "Crescimento por setor:\n";
-      Object.entries(sectors)
-        .sort(([a], [b]) => b.value - a.value)
+      Object.entries(sectors as Record<string, { value: number; count: number }>)
+        .sort(([, a], [, b]) => b.value - a.value)
         .slice(0, 5)
         .forEach(([cat, stats]) => {
           response += `- ${cat}: R$ ${formatBrl(stats.value)} (${stats.count} pedidos)\n`;
@@ -169,14 +173,14 @@ const INTENT_MAPPING: Record<IntentType, {
       y_axis: "Faturamento (R$)",
     },
   },
-  [IntentType.sector_decline]: {
+  ["sector_decline"]: {
     title: "Setor com Queda de Vendas",
     description: "Setor com maior diminuição de vendas",
     query_builder: (context) => {
       return supabase
         .from("sales_orders")
         .select("categoria, sku,quantidade,valor_total,data_pedido")
-        .gte("data_pedido", new Date().subDays(90).toISOString());
+        .gte("data_pedido", daysAgo(90).toISOString());
     },
     formatter: (data: any[]) => {
       if (!data || data.length === 0) return "Não há dados setoriais disponíveis.";
@@ -188,8 +192,8 @@ const INTENT_MAPPING: Record<IntentType, {
         return acc;
       }, {});
       let response = "Análise de queda por setor:\n";
-      Object.entries(sectors)
-        .sort(([a], [b]) => a.value - b.value)
+      Object.entries(sectors as Record<string, { value: number; count: number }>)
+        .sort(([, a], [, b]) => a.value - b.value)
         .slice(0, 5)
         .forEach(([cat, stats]) => {
           response += `- ${cat}: R$ ${formatBrl(stats.value)} (${stats.count} pedidos)\n`;
@@ -203,7 +207,7 @@ const INTENT_MAPPING: Record<IntentType, {
       y_axis: "Faturamento (R$)",
     },
   },
-  [IntentType.products_restock]: {
+  ["products_restock"]: {
     title: "Produtos com Necessidade de Reposição",
     description: "Produtos com estoque baixo baseando-se no giro de 90 dias",
     query_builder: (context) => {
@@ -266,7 +270,7 @@ const INTENT_MAPPING: Record<IntentType, {
       y_axis: "Dias de Estoque",
     },
   },
-  [IntentType.china_products]: {
+  ["china_products"]: {
     title: "Produtos China que ainda não venderam",
     description: "Produtos importados da China sem vendas registradas",
     query_builder: (context) => {
@@ -282,7 +286,7 @@ const INTENT_MAPPING: Record<IntentType, {
       return "Análise de produtos China sem vendas: requer cruzamento com dados de vendas reais";
     },
   },
-  [IntentType.supplier_prices]: {
+  ["supplier_prices"]: {
     title: "Fornecedores com Melhores Preços",
     description: "Comparação de preços entre fornecedores",
     query_builder: (context) => {
@@ -296,16 +300,16 @@ const INTENT_MAPPING: Record<IntentType, {
       return "Análise de preços por fornecedor: requer dados completos de fornecedores";
     },
   },
-  [IntentType.abandoned_carts]: {
+  ["abandoned_carts"]: {
     title: "Carrinhos Abandonados",
     description: "Total e valor dos carrinhos abandonados",
     query_builder: (context) => {
       // Usar o hook existente
-      return useAbandonedCartsPeriod({
+      return {
         source: "magento",
-        from: new Date().subDays(30),
+        from: daysAgo(30),
         to: new Date(),
-      });
+      };
     },
     formatter: (data: any) => {
       const { data: carts, count, totalValue, avgValue } = data || {};
@@ -319,16 +323,16 @@ const INTENT_MAPPING: Record<IntentType, {
       y_axis: "Quantidade",
     },
   },
-  [IntentType.abandoned_recovery]: {
+  ["abandoned_recovery"]: {
     title: "Recuperação de Carrinhos",
     description: "Valor recuperado e taxa de sucesso",
     query_builder: (context) => {
-      return useAbandonedCartsPeriod({
+      return {
         source: "magento",
-        from: new Date().subDays(90),
+        from: daysAgo(90),
         to: new Date(),
         includeFollowUps: true,
-      });
+      };
     },
     formatter: (data: any) => {
       const { data: carts, count, totalValue, avgValue, loading } = data || {};
@@ -354,11 +358,11 @@ const INTENT_MAPPING: Record<IntentType, {
       y_axis: "Valor (R$)",
     },
   },
-  [IntentType.pdv_performance]: {
+  ["pdv_performance"]: {
     title: "Desempenho do PDV",
     description: "Indicadores do PDV: propostas, conversões, ticket médio",
     query_builder: (context) => {
-      const since = new Date().subDays(30).toISOString();
+      const since = daysAgo(30).toISOString();
       return supabase
         .from("pdv_orders")
         .select(
@@ -392,7 +396,7 @@ const INTENT_MAPPING: Record<IntentType, {
       y_axis: "Quantidade",
     },
   },
-  [IntentType.high_margin]: {
+  ["high_margin"]: {
     title: "Produtos com Maior Margem",
     description: "Produtos com maior margem de lucro",
     query_builder: (context) => {
@@ -425,14 +429,14 @@ const INTENT_MAPPING: Record<IntentType, {
       y_axis: "Margem %",
     },
   },
-  [IntentType.sales_evolution]: {
+  ["sales_evolution"]: {
     title: "Evolução das Vendas (90 dias)",
     description: "Evolução diária/semanal/mensal das vendas",
     query_builder: (context) => {
       return supabase
         .from("sales_orders")
         .select("data_pedido,quantidade,valor_total,status")
-        .gte("data_pedido", new Date().subDays(90).toISOString())
+        .gte("data_pedido", daysAgo(90).toISOString())
         .order("data_pedido", { ascending: true });
     },
     formatter: (data: any[]) => {
@@ -487,34 +491,34 @@ function classifyIntent(question: string): {
     weight: number;
   }> = [
     // Quanto vendemos hoje?
-    { regex: /^quanto\s+vende(m|os|nós)?\s*hoje/i, intent: IntentType.sales_daily, weight: 0.95 },
+    { regex: /^quanto\s+vende(m|os|nós)?\s*hoje/i, intent: "sales_daily", weight: 0.95 },
     // Qual foi o melhor dia?
-    { regex: /^qual\s+fue?\s+o\s+melhor\s+dia(i)?\s*deste?\s*mês/i, intent: IntentType.sales_best_day, weight: 0.9 },
+    { regex: /^qual\s+fue?\s+o\s+melhor\s+dia(i)?\s*deste?\s*mês/i, intent: "sales_best_day", weight: 0.9 },
     // Top 20 produtos
-    { regex: /^quais?\s+os?\s+20\s+produtos\s+mais\s+vendidos/i, intent: IntentType.top_products, weight: 0.95 },
+    { regex: /^quais?\s+os?\s+20\s+produtos\s+mais\s+vendidos/i, intent: "top_products", weight: 0.95 },
     // Setor crescendo
-    { regex: /^qual\s+setor\.?\s*está\s*a\s*crescer/i, intent: IntentType.sector_growth, weight: 0.85 },
+    { regex: /^qual\s+setor\.?\s*está\s*a\s*crescer/i, intent: "sector_growth", weight: 0.85 },
     // Setor caindo
-    { regex: /^qual\s+setor\.?\s*está\s*a\s*perder\s+vendas|caindo/i, intent: IntentType.sector_decline, weight: 0.85 },
+    { regex: /^qual\s+setor\.?\s*está\s*a\s*perder\s+vendas|caindo/i, intent: "sector_decline", weight: 0.85 },
     // Produtos de reposição
-    { regex: /^quais?\s+produtos\s*precisam?\s*de?\s*reposição/i, intent: IntentType.products_restock, weight: 0.9 },
+    { regex: /^quais?\s+produtos\s*precisam?\s*de?\s*reposição/i, intent: "products_restock", weight: 0.9 },
     // Produtos China sem vendas
-    { regex: /^quais?\s+produtos\s+comprados\s+na?\s*china\s+ainda\s*não\s*vieram| venderam/i, intent: IntentType.china_products, weight: 0.85 },
+    { regex: /^quais?\s+produtos\s+comprados\s+na?\s*china\s+ainda\s*não\s*vieram| venderam/i, intent: "china_products", weight: 0.85 },
     // Fornecedores preços
-    { regex: /^quais?\s+fornecedor(es)?\s*têm?\s*melhores?\s*preço(s)?/i, intent: IntentType.supplier_prices, weight: 0.7 },
+    { regex: /^quais?\s+fornecedor(es)?\s*têm?\s*melhores?\s*preço(s)?/i, intent: "supplier_prices", weight: 0.7 },
     // Carrinhos abandonados
-    { regex: /^quantos?\s+carrinhos?\s*abandonad(o|os)?/i, intent: IntentType.abandoned_carts, weight: 0.9 },
+    { regex: /^quantos?\s+carrinhos?\s*abandonad(o|os)?/i, intent: "abandoned_carts", weight: 0.9 },
     // Recuperação carrinhos
-    { regex: /^quanto\s+recuperam|recuperei| recuperado/i, intent: IntentType.abandoned_recovery, weight: 0.85 },
+    { regex: /^quanto\s+recuperam|recuperei| recuperado/i, intent: "abandoned_recovery", weight: 0.85 },
     // Desempenho PDV
-    { regex: /^qual\s+é\s+o\s+desempenho\s+do\s+PDV|PDV/i, intent: IntentType.pdv_performance, weight: 0.8 },
+    { regex: /^qual\s+é\s+o\s+desempenho\s+do\s+PDV|PDV/i, intent: "pdv_performance", weight: 0.8 },
     // Maior margem
-    { regex: /^quais?\s+produtos\s*tenham?\s*maior?\s*margin(em)?/i, intent: IntentType.high_margin, weight: 0.85 },
+    { regex: /^quais?\s+produtos\s*tenham?\s*maior?\s*margin(em)?/i, intent: "high_margin", weight: 0.85 },
     // Evolução 90 dias
-    { regex: /^qual\s+foi?\s+a?\s+evoluc(ã|ão)\s+das?\s+vendas?\s*dos?\s*últimos?\s*90?\s*dias/i, intent: IntentType.sales_evolution, weight: 0.9 },
+    { regex: /^qual\s+foi?\s+a?\s+evoluc(ã|ão)\s+das?\s+vendas?\s*dos?\s*últimos?\s*90?\s*dias/i, intent: "sales_evolution", weight: 0.9 },
   ];
   
-  let bestMatch: { intent: IntentType; confidence: number } = { intent: IntentType.custom, confidence: 0 };
+  let bestMatch: { intent: IntentType; confidence: number } = { intent: "custom", confidence: 0 };
   
   for (const pattern of patterns) {
     if (pattern.regex.test(question)) {
@@ -585,7 +589,7 @@ function formatResponse(
   const formatter = INTENT_MAPPING[intent]?.formatter;
   const chartConfig = INTENT_MAPPING[intent]?.chart_config;
   
-  let answer = formatter ? formatter(data) : "Resposta formatada";
+  const answer = formatter ? formatter(data) : "Resposta formatada";
   let charts;
   let table;
   
@@ -609,7 +613,7 @@ function formatResponse(
     }));
   }
   
-  const explanation = generateExplanation(intent, data, extracted);
+  const explanation = generateExplanation(intent, data, config.extracted || {});
   
   return { answer, charts, table, explanation };
 }
@@ -623,22 +627,22 @@ function generateExplanation(
   let explanation = "";
   
   switch (intent) {
-    case IntentType.sales_daily:
+    case "sales_daily":
       explanation = "Baseado nas vendas registradas na tabela sales_orders para hoje.";
       break;
-    case IntentType.products_restock:
+    case "products_restock":
       explanation = "Baseado em análise de giro de estoque dos últimos 90 dias. Produtos com estoque baixo relativo ao histórico de vendas.";
       break;
-    case IntentType.sales_evolution:
+    case "sales_evolution":
       explanation = "Mostra a evolução diária das vendas dos últimos 90 dias a partir da tabela sales_orders.";
       break;
-    case IntentType.abandoned_carts:
+    case "abandoned_carts":
       explanation = "Baseado na tabela magento_abandoned_carts ou abandoned_carts, dependendo da fonte configurada.";
       break;
-    case IntentType.abandoned_recovery:
+    case "abandoned_recovery":
       explanation = "Taxa de recuperação baseada em carrinhos com status 'paid' ou recuperados recentemente.";
       break;
-    case IntentType.sector_growth:
+    case "sector_growth":
       explanation = "Análise de faturamento por categoria nos últimos 90 dias a partir de sales_orders.";
       break;
     default:
@@ -662,32 +666,32 @@ function generateSuggestions(intent: IntentType): string[] {
   ];
   
   // Adicionar sugestões específicas por tipo
-  const specificSuggestions: Record<IntentType, string[]> = {
-    [IntentType.sales_daily]: [
+  const specificSuggestions: Partial<Record<IntentType, string[]>> = {
+    ["sales_daily"]: [
       "Quanto vendemos esta semana?",
       "Qual foi o melhor dia da semana?",
     ],
-    [IntentType.top_products]: [
+    ["top_products"]: [
       "Top 5 produtos por faturamento?",
       "Produtos com maior margem?",
     ],
-    [IntentType.sector_growth]: [
+    ["sector_growth"]: [
       "Setor mais lucrativo?",
       "Setor com melhor margem?",
     ],
-    [IntentType.products_restock]: [
+    ["products_restock"]: [
       "Quantos produtos estão com estoque baixo?",
       "Qual o giro médio de estoque?",
     ],
-    [IntentType.abandoned_carts]: [
+    ["abandoned_carts"]: [
       "Qual a taxa de recuperação?",
       "Quais produtos são mais abandonados?",
     ],
-    [IntentType.pdv_performance]: [
+    ["pdv_performance"]: [
       "Taxa de conversão do PDV?",
       "Quantas propostas estão pendentes?",
     ],
-    [IntentType.sales_evolution]: [
+    ["sales_evolution"]: [
       "Evolução do mês passado?",
       "Comparação trimestral?",
     ],
@@ -699,10 +703,10 @@ function generateSuggestions(intent: IntentType): string[] {
 }
 
 /** Hook principal: Nexus Intelligence */
-export function useNexusIntelligence(
+export async function runNexusIntelligence(
   question: string,
-  context: QuestionContext = {}
-): NexusResponse {
+  context: Partial<QuestionContext> = {}
+): Promise<NexusResponse> {
   // 1. Classificar intenção
   const { intent, confidence, extracted } = classifyIntent(question);
   
@@ -712,13 +716,13 @@ export function useNexusIntelligence(
     return {
       success: false,
       answer: "Não consegui entender completamente a sua pergunta. Poderia reformular?",
-      intent: IntentType.custom,
+      intent: "custom",
       data: [],
       explanation: "Confiança baixa na interpretação da linguagem natural.",
       data_source: "Desconhecido",
       confidence: confidence * 100,
       has_more: false,
-      suggestions: generateSuggestions(IntentType.custom),
+      suggestions: generateSuggestions("custom"),
     };
   }
   
@@ -729,13 +733,13 @@ export function useNexusIntelligence(
     return {
       success: false,
       answer: "Tipo de pergunta não suportado ainda. Tente reformular.",
-      intent: IntentType.custom,
+      intent: "custom",
       data: [],
       explanation: "Intenção não mapeada no sistema.",
       data_source: "Desconhecido",
       confidence: 0,
       has_more: false,
-      suggestions: generateSuggestions(IntentType.custom),
+      suggestions: generateSuggestions("custom"),
     };
   }
   
@@ -766,25 +770,25 @@ export function useNexusIntelligence(
   let dataSource = "Fontes autorizadas do NexusPro";
   if (intentConfig) {
     // Mapeamento simplificado
-    const sourceMap: Record<IntentType, string> = {
-      [IntentType.sales_daily]: "sales_orders",
-      [IntentType.top_products]: "sales_orders",
-      [IntentType.sector_growth]: "sales_orders",
-      [IntentType.products_restock]: "commercial-intelligence",
-      [IntentType.china_products]: "google_feed_products",
-      [IntentType.supplier_prices]: "fiscal_items",
-      [IntentType.abandoned_carts]: "abandoned_carts/magento_abandoned_carts",
-      [IntentType.abandoned_recovery]: "abandoned_carts",
-      [IntentType.pdv_performance]: "pdv_orders",
-      [IntentType.high_margin]: "commercial-intelligence",
-      [IntentType.sales_evolution]: "sales_orders",
+    const sourceMap: Partial<Record<IntentType, string>> = {
+      ["sales_daily"]: "sales_orders",
+      ["top_products"]: "sales_orders",
+      ["sector_growth"]: "sales_orders",
+      ["products_restock"]: "commercial-intelligence",
+      ["china_products"]: "google_feed_products",
+      ["supplier_prices"]: "fiscal_items",
+      ["abandoned_carts"]: "abandoned_carts/magento_abandoned_carts",
+      ["abandoned_recovery"]: "abandoned_carts",
+      ["pdv_performance"]: "pdv_orders",
+      ["high_margin"]: "commercial-intelligence",
+      ["sales_evolution"]: "sales_orders",
     };
     dataSource = sourceMap[intent] || "Fontes autorizadas do NexusPro";
   }
   
   return {
-    success: !data || data.error,
-    answer: data && !data.error ? answer : "Desculpe, não foi possível obter os dados solicitados. Por favor, tente novamente mais tarde.",
+    success: !error,
+    answer: !error ? answer : "Desculpe, não foi possível obter os dados solicitados. Por favor, tente novamente mais tarde.",
     intent,
     data: data || [],
     charts,
@@ -798,6 +802,5 @@ export function useNexusIntelligence(
 }
 
 /** Export types and main function */
-export type { IntentType, NexusResponse, QuestionContext };
+
 export { classifyIntent, safeExecuteQuery, formatResponse, generateExplanation, generateSuggestions };
-export { useNexusIntelligence };

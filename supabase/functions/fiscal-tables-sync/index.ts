@@ -28,7 +28,7 @@ const ncmTipi = (v: unknown) => { const d = digits(v); return d.length === 8 ? `
 
 // ---------- leitura de arquivo ----------
 function decode(buf: ArrayBuffer): string {
-  try { return new TextDecoder("utf-8", { fatal: true }).decode(buf).replace(/^﻿/, ""); }
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(buf).replace(/^\uFEFF/, ""); }
   catch { return new TextDecoder("windows-1252").decode(buf); }
 }
 

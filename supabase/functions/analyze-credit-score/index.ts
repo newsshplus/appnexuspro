@@ -109,7 +109,7 @@ const PROMPT_INSTRUCTIONS_MARKER = "## INSTRUÇÕES DE ANÁLISE";
 // renderiza, entao viram frases corridas aqui.
 function humanizeAnalysis(text: string): string {
   const out: string[] = [];
-  const emoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu;
+  const emoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu;
   for (const raw of String(text || '').replace(emoji, '').split('\n')) {
     const line = raw.trim();
     if (/^[-_*=|:\s]{3,}$/.test(line)) continue;

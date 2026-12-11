@@ -66,7 +66,7 @@ export function analyzeSheet(
   // Detectar o header escaneando as primeiras linhas
   let headerRowIndex = -1;
   let detectedHeaders: string[] = [];
-  let columnMap: Record<string, number> = {};
+  const columnMap: Record<string, number> = {};
 
   // Estratégia 1: Header na linha skipRows (se especificado e existir)
   if (skipRows >= 0 && skipRows < rawData.length) {
@@ -126,7 +126,7 @@ export function analyzeSheet(
   );
 
   // Normalizar headers
-  const normalizedHeaders = detectedHeaders.map(h => normalizeHeader(h));
+  const normalizedHeaders = detectedHeaders.map(h => normalizeHeaderForMap(h));
 
   // Análise de confiança
   const confidence = calculateConfidence(detectedHeaders, dataRows, locale);
@@ -224,8 +224,8 @@ function detectIssues(
       for (const cell of row) {
         const s = String(cell).trim();
         if (!s) continue;
-        const brMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
-        const usMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+        const brMatch = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+        const usMatch = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
         if (brMatch) brDates++;
         if (usMatch) usDates++;
       }
@@ -250,7 +250,7 @@ function detectIssues(
 /**
  * Normaliza header para mapeamento - remove acentos, lowercase, underscore
  */
-function normalizeHeaderForMap(header: string): string {
+export function normalizeHeaderForMap(header: string): string {
   return String(header)
     .trim()
     .toLowerCase()
@@ -302,7 +302,7 @@ export interface IntelligentImportDetails {
 }
 
 /** Detecta formato de data em uma string */
-export function detectDateFormat(dateStr: string): { format: "dd/MM/yyyy" | "MM/dd/yyyy" | "yyyy-MM-dd" | "unknown"; locale: "pt-BR" | "en-US" } {
+export function detectDateFormat(dateStr: string): { format: "dd/MM/yyyy" | "MM/dd/yyyy" | "yyyy-MM-dd" | "dd/MM/yy" | "dd/MM/yyyy ou MM/dd/yyyy" | "MM/dd/yyyy ou DD/MM/yyyy" | "unknown"; locale: "pt-BR" | "en-US" | "auto" } {
   const s = String(dateStr).trim();
   if (!s) return { format: "unknown", locale: "pt-BR" };
 
@@ -310,7 +310,7 @@ export function detectDateFormat(dateStr: string): { format: "dd/MM/yyyy" | "MM/
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return { format: "yyyy-MM-dd", locale: "en-US" };
 
   // Brasileiro: DD/MM/AAAA ou DD/MM/YYYY
-  const brMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+  const brMatch = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
   if (brMatch) {
     const [, d, m, y] = brMatch;
     // Se mês > 12, então deve ser dia (DD/MM/YYYY)
@@ -324,7 +324,7 @@ export function detectDateFormat(dateStr: string): { format: "dd/MM/yyyy" | "MM/
   }
 
   // Americano: MM/DD/AAAA
-  const usMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+  const usMatch = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
   if (usMatch) {
     const [, m, d, y] = usMatch;
     if (Number(m) > 12) return { format: "dd/MM/yyyy", locale: "pt-BR" }; // Dia > 12, então é brasileiro
@@ -348,7 +348,7 @@ export function parseValueSmart(
   if (!s) return null;
 
   // Remover moeda, percentual, espaços
-  s = s.replace(/[R$€£¥]/g).replace(/[%]/g).replace(/\s/g, "");
+  s = s.replace(/[R$€£¥]/g, "").replace(/[%]/g, "").replace(/\s/g, "");
 
   if (locale === "pt-BR") {
     // Formato brasileiro: 1.234,56 -> 1234.56
@@ -357,7 +357,7 @@ export function parseValueSmart(
   } else {
     // Formato americano/euros: 1,234.56 -> 1234.56
     // Remover vírgulas de milhar, ponto é decimal
-    s = s.replace(/,/g, "").replace(".", ",");
+    s = s.replace(/,/g, "");
     // Se após remover vírgulas sobrou dois pontos, inverter
     if (s.split(",").length > 2) {
       s = s.replace(/\./g, "").replace(",", ".");
@@ -388,13 +388,10 @@ export function extractSku(cellValue: string): string | null {
   }
 
   // Se célula já parece um SKU (apenas letras/num sem espaços)
-  if (/^[A-Z0-9\s\-]{3,30}$/.test(s) && !s.includes(" ") && s.length >= 3) {
+  if (/^[A-Z0-9\s-]{3,30}$/.test(s) && !s.includes(" ") && s.length >= 3) {
     return s;
   }
 
   return null;
 }
 
-// Export types for use in components
-export type { SheetAnalysis, ProcessedImportResult };
-export type { IntelligentImportOptions, IntelligentImportDetails };

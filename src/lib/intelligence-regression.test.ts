@@ -1,0 +1,42 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
+
+import { calculateAbandonedCartAnalysis, calculatePdvAnalysis, type AbandonedCartNormalized } from "./pdv-intelligence";
+import { parseValueSmart, normalizeHeaderForMap } from "./intelligent-motor";
+import { classifyIntent, runNexusIntelligence } from "./nexus-intelligence";
+
+describe("regressões da atualização de inteligência", () => {
+  it("soma os carrinhos e preserva categoria e cliente no agrupamento", () => {
+    const cart: AbandonedCartNormalized = {
+      id: "1", quoteId: "10", customerName: "Cliente", customerEmail: "cliente@example.test",
+      customerPhone: null, totalValue: 150, itemsCount: 1,
+      items: [{ sku: "ZT-053", name: "Ferramenta", category: "Ferramentas", quantity: 2, value: 150 }],
+      createdAt: null, updatedAt: null, checkoutStep: null, raw: {}, source: "magento",
+    };
+    const result = calculateAbandonedCartAnalysis([cart, { ...cart, id: "2" }], []);
+    expect(result.totalValue).toBe(300);
+    expect(result.categoriesAbandoned).toEqual([{ category: "Ferramentas", count: 2, value: 300 }]);
+    expect(result.recurrentCustomers).toEqual([{ customerId: "cliente@example.test", name: "Cliente", orderCount: 2 }]);
+  });
+
+  it("analisa PDV vazio sem acessar uma variável inexistente", () => {
+    const result = calculatePdvAnalysis([]);
+    expect(result.totalProposals).toBe(0);
+    expect(result.productsSold).toEqual([]);
+    expect(result.conversionRate).toBe(0);
+  });
+
+  it("interpreta valores brasileiros e americanos sem erro de substituição", () => {
+    expect(parseValueSmart("R$ 1.234,56", "pt-BR")).toBe(1234.56);
+    expect(parseValueSmart("$1,234.56", "en-US")).toBe(1234.56);
+    expect(normalizeHeaderForMap("Descrição do Produto")).toBe("descricao_do_produto");
+  });
+
+  it("carrega o classificador e retorna uma resposta segura para consulta desconhecida", async () => {
+    expect(classifyIntent("Quais os 20 produtos mais vendidos?").intent).toBe("top_products");
+    const result = await runNexusIntelligence("consulta sem intenção reconhecida");
+    expect(result.success).toBe(false);
+    expect(result.intent).toBe("custom");
+  });
+});

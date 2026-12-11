@@ -1,10 +1,20 @@
+import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { crossMatchData, formatQualityReport, getManualValidationSkus, CrossMatchOptions } from "@/lib/data-crosslayer";
+import { crossMatchData, formatQualityReport, getManualValidationSkus, CrossMatchOptions, CrossMatchResult, getActiveSkus } from "@/lib/data-crosslayer";
 import { ComprasChinaData } from "@/pages/ComprasChinaPage";
 
 /** Hook para executar cruzamento de dados e gerar relatórios */
 export function useCrossDataMatch(options: CrossMatchOptions = {}) {
-  const result = useMemo(() => crossMatchData(options), [options]);
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ["cross-data-match", options],
+    queryFn: () => crossMatchData(options),
+  });
+  const emptyResult: CrossMatchResult = {
+    productMatches: [], sourceData: {},
+    qualityReport: { isolatedSkus: [], confirmedSkus: [], suggestedSkus: [], potentialDuplicates: [], potentialDuplicateOrders: [], missingFromCritical: [] },
+    statistics: { totalSkusAnalyzed: 0, skusWithMatches: 0, skusConfirmed: 0, skusSuggested: 0, skusIsolated: 0, potentialDuplicates: 0, potentialDuplicateOrders: 0 },
+  };
+  const result = data || emptyResult;
   const reportText = useMemo(() => formatQualityReport(result.qualityReport), [result.qualityReport]);
   const manualValidation = useMemo(() => getManualValidationSkus(result), [result]);
   
@@ -24,20 +34,9 @@ export function useCrossDataMatch(options: CrossMatchOptions = {}) {
     sourceData: result.sourceData,
     
     // Métodos auxiliares
-    getActiveSkus: () => {
-      const skusWithStock = new Set<string>();
-      (result.sourceData.inventory || []).forEach(item => {
-        if (item.data.qty && item.data.qty > 0) skusWithStock.add(item.sku);
-      });
-      const skusWithSales = new Set<string>();
-      (result.sourceData.sales || []).forEach(item => {
-        if (item.quantity && item.quantity > 0) skusWithSales.add(item.sku);
-      });
-      // Combinar com matches
-      const active: Array<{ sku: string; hasStock: boolean; hasSales: boolean }> = [];
-      return active;
-    },
-    
+    getActiveSkus: () => getActiveSkus(result),
+    loading: isLoading, error, refetch,
+
     // Relatório executado em
     lastRun: new Date().toISOString(),
     
@@ -97,6 +96,6 @@ export function useProductMatches(options: CrossMatchOptions = {}) {
     skuLevelMap: productMatches.reduce((acc, match) => {
       acc[match.sku] = match.level;
       return acc;
-    } as Record<string, "confirmed" | "suggested" | "unconfirmed">, {}),
+    }, {} as Record<string, "confirmed" | "suggested" | "unconfirmed">),
   };
 }

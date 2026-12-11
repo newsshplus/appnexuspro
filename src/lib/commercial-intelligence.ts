@@ -1,3 +1,5 @@
+import { subDays } from "date-fns";
+import { formatBrl } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { toText, norm, normSku } from "@/pages/ComprasChinaPage";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
@@ -111,6 +113,11 @@ export interface CommercialIntelligenceReport {
   customerRFM: RFMScore[];
   marginAnalysis: DetailedMargin[];
   predictiveForecasts: PredictiveForecast[];
+  productsWithoutSales: Array<{ sku: string; name: string; reason: string }>;
+  productsInGrowth: Array<{ sku: string; name: string; revenueGrowthPct: string }>;
+  productsInDecline: Array<{ sku: string; name: string; revenueDeclinePct: string }>;
+  overstockedProducts: Array<{ sku: string; name: string; stock: number; sold: number; overstockPct: string }>;
+  ruptureRiskProducts: Array<{ sku: string; name: string; currentStock: number; dailySalesAvg: number; daysOfStock: number; ruptureRisk: "none" | "low" | "medium" | "high" }>;
   summary: {
     totalProducts: number;
     productsWithSales: number;
@@ -140,7 +147,7 @@ export interface IntelligenceOptions {
 
 /** Função principal: gerar relatório completo de inteligência comercial */
 export async function generateCommercialIntelligence(
-  options: IntelligenceOptions = {}
+  options: Partial<IntelligenceOptions> = {}
 ): Promise<CommercialIntelligenceReport> {
   const {
     historicalPeriodDays = 365,
@@ -174,7 +181,7 @@ export async function generateCommercialIntelligence(
   }
 
   // 2. Coletar dados de estoque do Magento
-  let inventoryData: Record<string, { qty: number | null; isInStock: boolean | null }> = {};
+  const inventoryData: Record<string, { qty: number | null; isInStock: boolean | null }> = {};
   from = 0;
   while (true) {
     const { data, error } = await supabase
@@ -197,7 +204,7 @@ export async function generateCommercialIntelligence(
   }
 
   // 3. Coletar catálogo de produtos
-  let catalogData: CatalogProduct[] = [];
+  const catalogData: CatalogProduct[] = [];
   from = 0;
   while (true) {
     const { data, error } = await supabase
@@ -214,6 +221,7 @@ export async function generateCommercialIntelligence(
           title: toText(r.title),
           price: saleValue(r),
           brand: toText(r.brand),
+          image: "", availability: toText(r.availability), link: "",
         });
       }
     }
@@ -329,7 +337,7 @@ export async function generateCommercialIntelligence(
   const revenueRanking = allProducts
     .filter(p => p.revenue > 0)
     .sort((a, b) => b.revenue - a.revenue)
-    .map((product, index) => ({
+    .map((product, index): ProductRanking => ({
       sku: product.sku,
       name: product.name,
       value: product.revenue,
@@ -341,7 +349,7 @@ export async function generateCommercialIntelligence(
   const quantityRanking = allProducts
     .filter(p => p.quantitySold > 0)
     .sort((a, b) => b.quantitySold - a.quantitySold)
-    .map((product, index) => ({
+    .map((product, index): ProductRanking => ({
       sku: product.sku,
       name: product.name,
       value: product.quantitySold,
@@ -381,7 +389,7 @@ export async function generateCommercialIntelligence(
   const stockTurnover: StockTurnover[] = allProducts
     .filter(p => p.quantitySold > 0 && p.quantityInStock !== null)
     .map(product => {
-      const stock = product.quantityInStock!;
+      const stock = product.quantityInStock ?? 0;
       const vendas90d = product.quantitySold; // simplification - would need date filtering
       const vendas365d = product.quantitySold; // simplification
       
@@ -496,7 +504,7 @@ export async function generateCommercialIntelligence(
   const skusWithCostData = new Set<string>();
   
   // Coletar custos da tabela fiscal quando disponível
-  let fiscalData: Record<string, { ncm: string; ipi: number | null; valor_vista: number | null }> = {};
+  const fiscalData: Record<string, { ncm: string; ipi: number | null; valor_vista: number | null }> = {};
   from = 0;
   while (true) {
     const { data, error } = await supabase
@@ -511,7 +519,7 @@ export async function generateCommercialIntelligence(
         fiscalData[sku] = {
           ncm: toText(r.ncm),
           ipi: parseNumber(r.ipi_percent),
-          valorVista: parseNumber(r.valor_vista),
+          valor_vista: parseNumber(r.valor_vista),
         };
         skusWithCostData.add(sku);
       }
@@ -529,9 +537,9 @@ export async function generateCommercialIntelligence(
 
   // 11. Montar relatório resumo
   const productsWithSales = allProducts.filter(p => p.revenue > 0).length;
-  const productsWithoutSales = allProducts.filter(p => p.revenue === 0).length;
+  const productsWithoutSalesCount = productsWithoutSales.length;
   
-  const topProduct = revenueRanking.length > 0 ? revenueRanking[0] : {
+  const topProduct: ProductRanking = revenueRanking.length > 0 ? revenueRanking[0] : {
     sku: "", name: "", value: 0, rank: 0, level: "low",
   };
 
@@ -549,7 +557,8 @@ export async function generateCommercialIntelligence(
 
   // 12. Retornar relatório completo
   return {
-    productRankings: [...revenueRanking, ...quantityRanking],
+    customerRFM: [],
+    predictiveForecasts: [],
     abcCurve,
     stockTurnover,
     productRankings: revenueRanking, // alias
@@ -562,9 +571,9 @@ export async function generateCommercialIntelligence(
     summary: {
       totalProducts: allProducts.length,
       productsWithSales,
-      productsWithoutSales,
+      productsWithoutSales: productsWithoutSalesCount,
       topProduct,
-      worstProduct: worstProduct || null,
+      worstProduct: worstProduct ? { sku: worstProduct.sku, name: worstProduct.name, value: worstProduct.revenue, rank: revenueRanking.length, level: "low" } : null,
       totalRevenue,
       averageMarginPct,
     },
@@ -734,24 +743,3 @@ export function validateDataConsistency(report: CommercialIntelligenceReport): {
     recommendations,
   };
 }
-
-// Export types and main functions
-export type { 
-  ProductAnalysisData, 
-  ProductRanking, 
-  ABCItem, 
-  StockTurnover, 
-  RFMScore, 
-  MarginComponent, 
-  DetailedMargin, 
-  PredictiveForecast, 
-  CommercialIntelligenceReport, 
-  IntelligenceOptions 
-};
-export { 
-  generateCommercialIntelligence, 
-  formatIntelligenceReport, 
-  getCriticalSkus, 
-  getExecutiveSummary, 
-  validateDataConsistency 
-};

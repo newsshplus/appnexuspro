@@ -185,7 +185,7 @@ async function createCheckoutLink(body: any) {
   const totals = totalsResp.ok ? await totalsResp.json() : { grand_total: body?.totals?.grand_total || 0 };
 
   // 5. Cliente existente (apenas registro; o link usa o carrinho guest)
-  let linkedCustomerId: number | null = customer.customer_id ?? null;
+  const linkedCustomerId: number | null = customer.customer_id ?? null;
 
   // 6. Comentário com identificação do vendedor + cupom (módulos de order comment)
   const comment = [
