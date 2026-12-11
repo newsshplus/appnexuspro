@@ -217,20 +217,19 @@ const SalesDashboard = ({
     };
   });
 
-  // Aplicar fonte selecionada
+  // Aplicar a restrição de fontes recebida pelo componente e o filtro escolhido no ecrã.
+  // O filtro visível não pode ficar apenas decorativo: deve afectar todos os KPIs e gráficos.
   const effectiveData = useMemo(() => {
-    if (dataSources && dataSources.includes("all")) return data;
-    
-    // Filtrar por fonte baseada nos dados disponíveis
-    const filtered: any[] = [];
-    data.forEach((row: any) => {
-      const sources = (row.fonte || row.source || row.dataSource || "").toString().toLowerCase();
-      if (dataSources.includes("all") || dataSources.some(s => sources.includes(s))) {
-        filtered.push(row);
-      }
+    const allowedSources = dataSources || ["all"];
+    return data.filter((row: any) => {
+      const source = String(row.fonte || row.source || row.dataSource || "").trim().toLowerCase();
+      const allowedByProps = allowedSources.includes("all") ||
+        allowedSources.some((item) => source.includes(item.toLowerCase()));
+      const allowedBySelection = selectedSource === "all" ||
+        source.includes(selectedSource.toLowerCase());
+      return allowedByProps && allowedBySelection;
     });
-    return filtered;
-  }, [data, dataSources]);
+  }, [data, dataSources, selectedSource]);
 
   // Aplicar filtro de período
   const filteredData = useMemo(() => {
