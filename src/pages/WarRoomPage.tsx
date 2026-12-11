@@ -1466,7 +1466,7 @@ const WarRoomPage = () => {
   }, [rankingByChannel, rankingVendasFiltered, pendingNfs, commissionRates, allData, rankingDateFromStr, rankingDateToStr]);
 
   return (
-    <div className="min-w-0 overflow-x-hidden p-3 sm:p-6 lg:p-8">
+    <div className="nexus-page min-w-0 overflow-x-hidden p-3 sm:p-6 lg:p-8">
       <AnimatedPage>
         <DashboardHeader title="War Room" subtitle="Centro de comando comercial · vendas, equipa e operação" />
         <section className="mb-5 rounded-2xl border border-border bg-gradient-to-r from-card via-card to-primary/5 p-4 sm:p-5">
@@ -1648,7 +1648,7 @@ const WarRoomPage = () => {
           </TabsList>
 
           <TabsContent value="overview" className="space-y-6">
-            <AnimatedCard className="rounded-xl border border-border bg-card p-5">
+            <AnimatedCard className="nexus-panel p-5">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                 <h3 className="text-sm font-bold">Vendas por setor</h3>
                 <span className="text-xs text-muted-foreground">{periodLabel}</span>
@@ -1706,7 +1706,7 @@ const WarRoomPage = () => {
                 <div className="h-[300px]">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={byDia}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+                      <CartesianGrid strokeDasharray="4 5" vertical={false} stroke="hsl(var(--border))" />
                       <XAxis dataKey="day" tick={{ fontSize: 12 }} />
                       <YAxis tickFormatter={(val) => `R$${val/1000}k`} tick={{ fontSize: 12 }} />
                       <Tooltip contentStyle={tooltipStyle} formatter={(val: number) => formatCurrency(val)} />
