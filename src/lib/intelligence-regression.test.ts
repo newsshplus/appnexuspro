@@ -17,6 +17,7 @@ describe("regressões da atualização de inteligência", () => {
     const result = calculateAbandonedCartAnalysis([cart, { ...cart, id: "2" }], []);
     expect(result.totalValue).toBe(300);
     expect(result.categoriesAbandoned).toEqual([{ category: "Ferramentas", count: 2, value: 300 }]);
+    expect(result.productsAbandoned).toEqual([{ sku: "ZT-053", name: "Ferramenta", count: 4, value: 300 }]);
     expect(result.recurrentCustomers).toEqual([{ customerId: "cliente@example.test", name: "Cliente", orderCount: 2 }]);
   });
 
