@@ -206,27 +206,35 @@ function calculateAbandonedCartAnalysis(
   const recoveryRate = totalAbandoned > 0 ? (convertedCarts.length / totalAbandoned) * 100 : 0;
   
   // Produtos mais abandonados (contar itens em todos os carrinhos)
-  const productCounts = new Map<string, { count: number; value: number; name: string }>();
+  const productCounts = new Map<string, { sku: string; count: number; value: number; name: string }>();
   carts.forEach((cart) => {
     cart.items.forEach((item: any) => {
-      const sku = item.sku || item.productSku || item.id;
+      const sku = String(item.sku || item.productSku || item.id || "").trim();
+      const key = sku || String(item.name || item.productName || "produto-sem-identificador").trim();
       const name = item.name || item.productName || "Produto sem nome";
-      const qty = item.quantity || 1;
-      const value = item.value || item.price || 0;
-      
-      if (!productCounts.has(sku)) {
-        productCounts.set(sku, { count: 0, value: 0, name });
+      const parsedQty = Number(item.quantity);
+      const qty = Number.isFinite(parsedQty) && parsedQty > 0 ? parsedQty : 1;
+      const parsedValue = Number(item.value ?? item.price ?? 0);
+      const value = Number.isFinite(parsedValue) ? parsedValue : 0;
+
+      if (!productCounts.has(key)) {
+        productCounts.set(key, { sku, count: 0, value: 0, name });
       }
-      const existing = productCounts.get(sku)!;
+      const existing = productCounts.get(key)!;
       existing.count += qty;
       existing.value += value;
     });
   });
-  
+
   const productsAbandoned = Array.from(productCounts.values())
     .sort((a, b) => b.count - a.count)
     .slice(0, 10)
-    .map((p) => ({ sku: p.name.startsWith("SKU") ? p.name : "", name: p.name, count: p.count, value: p.value }));
+    .map((product) => ({
+      sku: product.sku,
+      name: product.name,
+      count: product.count,
+      value: product.value,
+    }));
   
   // Categorias mais abandonadas
   const categoryCounts = new Map<string, { count: number; value: number }>();
