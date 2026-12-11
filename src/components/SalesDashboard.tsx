@@ -238,7 +238,8 @@ const SalesDashboard = ({
     
     const now = new Date();
     let fromDate: string | null = null;
-    
+    let toDate: string | null = null;
+
     if (period === "hoje") {
       fromDate = format(now, "yyyy-MM-dd");
     } else if (period === "ontem") {
@@ -267,6 +268,7 @@ const SalesDashboard = ({
       fromDate = format(startOfYear(subYears(now, 1)), "yyyy-MM-dd");
     } else if (period === "custom") {
       fromDate = dateRange.from;
+      toDate = dateRange.to || dateRange.from;
     }
     
     let result = effectiveData;
@@ -274,10 +276,10 @@ const SalesDashboard = ({
     if (fromDate) {
       result = result.filter((row: any) => {
         const d = (row.data || row.data_pedido || row.created_at)?.slice(0, 10);
-        return d && d >= fromDate;
+        return d && d >= fromDate && (!toDate || d <= toDate);
       });
     }
-    
+
     if (channel !== "all") {
       result = result.filter((row: any) => {
         const c = row.canal || row.categoria || row.channel || "";
