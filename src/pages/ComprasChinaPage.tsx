@@ -679,9 +679,8 @@ export default function ComprasChinaPage() {
     const factoryCost = cronograma.reduce((s, r) => s + (r.factoryCost || 0), 0);
     const freightUsd = cronograma.reduce((s, r) => s + (r.freteUsd || 0), 0);
     const taxes = cronograma.reduce((s, r) => s + (parseNumber(r.impostos) || 0), 0);
-    const exchangeRate = 5; // default USD->BRL
     const otherCosts = cronograma.reduce((s, r) => s + (r.otherCosts || 0), 0);
-    return { total, saldoHf, saldoHorus, pend70, emTransito, emProducao, concluidos, alertasAltos, monthly, topSuppliers, factoryCost, freightUsd, taxes, exchangeRate, otherCosts };
+    return { total, saldoHf, saldoHorus, pend70, emTransito, emProducao, concluidos, alertasAltos, monthly, topSuppliers, factoryCost, freightUsd, taxes, otherCosts };
   }, [cronograma, issues]);
 
   const productResults = useMemo(() => {
@@ -898,19 +897,17 @@ export default function ComprasChinaPage() {
                   <table className="w-full text-[11px] min-w-[920px]">
                     <thead className="bg-muted/40 sticky top-0">
                       <tr>
-                        {["Produto", "SKU", "Estoque", "Estoque mín.", "Vendas 90d", "Vendas 365d", "Comprado (USD)", "Última compra", "Sugestão"].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
+                        {["Produto", "SKU", "Estoque", "Cobertura (dias)", "Vendas 90d", "Vendas 365d", "Comprado (USD)", "Última compra", "Sinal"].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
                       </tr>
                     </thead>
                     <tbody>
                       {recompras.length === 0 ? <tr><td colSpan={9} className="px-2 py-6 text-center text-muted-foreground">Sem dados suficientes para sugestão (precisa de match por SKU entre compras e vendas).</td></tr> :
                         recompras.map((r) => {
                           const inv = data?.inventoryBySku?.[r.skuNorm];
-                          const qt = inv?.qty ?? 0;
-                          const emStock = inv?.isInStock ?? false;
-                          const estoqueMin = Math.max(1, Math.ceil((r.qty90 || 0) * 1.5));
-                          const falta = qt < estoqueMin ? qt - estoqueMin : 0;
-                          const sugere = falta > 0 || (r.qty90 > 0 && !emStock) ? "RECOMPRAR" : "Revisar";
-                          const sugClass = falta > 0 || (r.qty90 > 0 && !emStock) ? "bg-red-500 text-white" : "bg-emerald-600 text-white";
+                          const qt = inv?.qty ?? null;
+                          const coberturaDias = qt !== null && r.qty90 > 0 ? Math.round(qt / (r.qty90 / 90)) : null;
+                          const sugere = qt === null ? "Sem dado de estoque" : qt <= 0 && r.qty90 > 0 ? "Sem estoque" : coberturaDias !== null && coberturaDias <= 30 ? "Cobertura baixa" : "Acompanhar";
+                          const sugClass = qt === null ? "bg-slate-100 text-slate-700" : qt <= 0 && r.qty90 > 0 ? "bg-red-500 text-white" : coberturaDias !== null && coberturaDias <= 30 ? "bg-amber-500 text-white" : "bg-emerald-600 text-white";
                           return (
                             <tr key={r.sku} className="border-t align-top">
                               <td className="px-2 py-2 min-w-[240px]">
@@ -919,8 +916,9 @@ export default function ComprasChinaPage() {
                                   <span className="font-medium line-clamp-2">{r.nome}</span>
                                 </div>
                               </td>
+                              <td className="px-2 py-2 font-mono">{r.sku || "—"}</td>
                               <td className="px-2 py-2 font-mono">{qt !== null ? num(qt) : "—"}</td>
-                              <td className="px-2 py-2 font-mono">{num(estoqueMin)}</td>
+                              <td className="px-2 py-2 font-mono">{coberturaDias !== null ? `${num(coberturaDias)} dias` : "—"}</td>
                               <td className="px-2 py-2 font-mono font-semibold text-emerald-700">{num(r.qty90)}</td>
                               <td className="px-2 py-2 font-mono">{num(r.qty365)}</td>
                               <td className="px-2 py-2 font-mono">{money(r.compradoUsd)}</td>
@@ -1255,10 +1253,7 @@ export default function ComprasChinaPage() {
                           <TableCell>Impostos</TableCell>
                           <TableCell className="text-right">{money(ceo.taxes || 0)}</TableCell>
                         </TableRow>
-                        <TableRow>
-                          <TableCell>Câmbio (média)</TableCell>
-                          <TableCell className="text-right">{money(ceo.exchangeRate)}</TableCell>
-                        </TableRow>
+                        <TableRow><TableCell>Câmbio USD/BRL</TableCell><TableCell className="text-right text-muted-foreground">Não configurado</TableCell></TableRow>
                         <TableRow>
                           <TableCell>Outros Custos</TableCell>
                           <TableCell className="text-right">{money(ceo.otherCosts || 0)}</TableCell>
@@ -1323,17 +1318,17 @@ export default function ComprasChinaPage() {
                       const inv = inventoryBySku[sku];
                       const lastPurchase = purchases.find(p => p.sku === sku);
                       const qty90 = sales.qty90;
-                      const estoqueAtual = inv?.qty ?? 0;
-                      const estoqueMin = Math.max(1, Math.ceil(qty90 * 1.5));
-                      const falta = estoqueAtual < estoqueMin;
-                      const sugerir = qty90 > 0 && falta ? "RECOMPRAR" : "Revisar";
-                      const classe = falta ? "bg-red-500 text-white" : "bg-emerald-600 text-white";
+                      const estoqueAtual = inv?.qty ?? null;
+                      const coberturaDias = estoqueAtual !== null && qty90 > 0 ? Math.round(estoqueAtual / (qty90 / 90)) : null;
+                      const falta = estoqueAtual !== null && qty90 > 0 && (estoqueAtual <= 0 || (coberturaDias !== null && coberturaDias <= 30));
+                      const sugerir = estoqueAtual === null ? "Sem dado de estoque" : qty90 <= 0 ? "Sem vendas recentes" : estoqueAtual <= 0 ? "Sem estoque" : coberturaDias !== null && coberturaDias <= 30 ? "Cobertura baixa" : "Acompanhar";
+                      const classe = estoqueAtual === null ? "bg-slate-100 text-slate-700" : falta ? "bg-amber-500 text-white" : "bg-emerald-600 text-white";
                       return {
                         sku,
                         nome: sales.title || "—",
                         qty90,
                         estoqueAtual,
-                        estoqueMin,
+                        coberturaDias,
                         falta,
                         sugerir,
                         classe,
@@ -1355,7 +1350,7 @@ export default function ComprasChinaPage() {
                                 <TableHeaderCell>Produto</TableHeaderCell>
                                 <TableHeaderCell className="text-right">Giro 90d</TableHeaderCell>
                                 <TableHeaderCell className="text-right">Estoque Atual</TableHeaderCell>
-                                <TableHeaderCell className="text-right">Estoque Mín.</TableHeaderCell>
+                                <TableHeaderCell className="text-right">Cobertura (dias)</TableHeaderCell>
                                 <TableHeaderCell>Status</TableHeaderCell>
                                 <TableHeaderCell className="text-right">Ação</TableHeaderCell>
                               </TableRow>
@@ -1367,7 +1362,7 @@ export default function ComprasChinaPage() {
                                   <TableCell>{r.nome}</TableCell>
                                   <TableCell className="text-right font-mono">{num(r.qty90)}</TableCell>
                                   <TableCell className="text-right font-mono">{num(r.estoqueAtual)}</TableCell>
-                                  <TableCell className="text-right font-mono">{num(r.estoqueMin)}</TableCell>
+                                  <TableCell className="text-right font-mono">{r.coberturaDias !== null ? `${num(r.coberturaDias)} dias` : "—"}</TableCell>
                                   <TableCell className={r.falta ? "text-red-600" : "text-emerald-600"} font-mono>{r.sugerir}</TableCell>
                                   <TableCell className={r.classe} font-mono>{r.sugerir}</TableCell>
                                 </TableRow>
@@ -1379,7 +1374,7 @@ export default function ComprasChinaPage() {
                     );
                   })()}
                 </div>
-                <p className="text-[10px] text-muted-foreground mt-2">Quando qty90 &gt; 0 e estoque &lt; qty90 * 1.5 → RECOMPRAR. Quando qty90 &gt; 0 e estoque &gt;= qty90 * 1.5 → Revisar.</p>
+                <p className="text-[10px] text-muted-foreground mt-2">A cobertura é estimada pelo estoque actual dividido pela média diária de vendas dos últimos 90 dias. O sinal de cobertura baixa usa um alerta operacional de até 30 dias, não substitui a definição de stock de segurança. Sem dados de estoque, a página não presume ruptura.</p>
               </CardContent>
             </Card>
           </TabsContent>
