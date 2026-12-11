@@ -170,7 +170,7 @@ export async function generateCommercialIntelligence(
   while (true) {
     const { data, error } = await supabase
       .from("sales_orders")
-      .select("sku,quantidade,valor_total,data_pedido,status,cliente")
+      .select("sku,quantidade,valor_total,valor_sem_frete,data_pedido,status,categoria,cliente")
       .gte("data_pedido", sinceStr)
       .range(from, from + 999);
     if (error) break;
@@ -258,6 +258,7 @@ export async function generateCommercialIntelligence(
   }>();
 
   salesData.forEach((sale: any) => {
+    if (!isCountableSale(sale)) return;
     const sku = normSku(sale.sku);
     if (!sku) return;
 
@@ -293,7 +294,11 @@ export async function generateCommercialIntelligence(
 
   // 6. Combinar com map de produtos
   skuMetrics.forEach((metrics, sku) => {
-    const product = productMap.get(sku);
+    let product = productMap.get(sku);
+    if (!product) {
+      product = { sku, name: sku, quantitySold: 0, revenue: 0, quantityInStock: inventoryData[sku]?.qty ?? null, sellThroughRate: 0, lastSale: null, daysSinceLastSale: null, category: "", brand: "" };
+      productMap.set(sku, product);
+    }
     if (product) {
       product.quantitySold = metrics.quantitySold;
       product.revenue = metrics.revenue;
@@ -390,16 +395,14 @@ export async function generateCommercialIntelligence(
     .filter(p => p.quantitySold > 0 && p.quantityInStock !== null)
     .map(product => {
       const stock = product.quantityInStock ?? 0;
-      const vendas90d = product.quantitySold; // simplification - would need date filtering
-      const vendas365d = product.quantitySold; // simplification
-      
-      // Days of stock = estoque / vendas diárias médias
-      const dailyAvg = product.quantitySold / (historicalPeriodDays / 30); // vendas mensais médias
+      const skuSales = salesData.filter((sale: any) => normSku(sale.sku) === product.sku && isCountableSale(sale));
+      const now = Date.now();
+      const sales90d = skuSales.filter((sale: any) => sale.data_pedido && now - new Date(sale.data_pedido).getTime() <= 90 * 86400000).reduce((sum: number, sale: any) => sum + (Number(sale.quantidade) || 0), 0);
+      const sales365d = skuSales.filter((sale: any) => sale.data_pedido && now - new Date(sale.data_pedido).getTime() <= 365 * 86400000).reduce((sum: number, sale: any) => sum + (Number(sale.quantidade) || 0), 0);
+      const dailyAvg = sales365d / 365;
       const daysOfStock = dailyAvg > 0 ? Math.round(stock / dailyAvg) : null;
-      
-      // Taxa de giro
-      const turnoverRate90d = dailyAvg > 0 ? (stock / dailyAvg) : 0; // estoque / vendas diárias
-      const turnoverRate365d = historicalPeriodDays > 0 ? (stock / (product.quantitySold / (historicalPeriodDays / 30))) : 0;
+      const turnoverRate90d = stock > 0 ? sales90d / stock : 0;
+      const turnoverRate365d = stock > 0 ? sales365d / stock : 0;
       
       // Status baseado em dias de estoque
       let status: "healthy" | "attention" | "critical" = "healthy";
@@ -412,8 +415,8 @@ export async function generateCommercialIntelligence(
       return {
         sku: product.sku,
         name: product.name,
-        quantitySoldLast90d: product.quantitySold, // simplification
-        quantitySoldLast365d: product.quantitySold,
+        quantitySoldLast90d: sales90d,
+        quantitySoldLast365d: sales365d,
         averageStock: stock,
         turnoverRate90d: Math.max(0.01, turnoverRate90d),
         turnoverRate365d: Math.max(0.01, turnoverRate365d),
@@ -444,24 +447,15 @@ export async function generateCommercialIntelligence(
            new Date(saleDate) >= new Date(subDays(new Date(), historicalPeriodDays).toISOString().slice(0, 10));
   });
   
-  const recentRevenue = recentSales.reduce((sum: number, s: any) => sum + (saleValue(s) || 0), 0);
-  const previousRevenue = previousSales.reduce((sum: number, s: any) => sum + (saleValue(s) || 0), 0);
-  
-  const productsInGrowth = allProducts
-    .filter(p => p.revenue > 0 && previousRevenue > 0 && p.revenue > previousRevenue * 1.2)
-    .map(p => ({
-      sku: p.sku,
-      name: p.name,
-      revenueGrowthPct: ((p.revenue / (previousRevenue / allProducts.length)) * 100 - 100).toFixed(1),
-    }));
-
-  const productsInDecline = allProducts
-    .filter(p => p.revenue > 0 && previousRevenue > 0 && p.revenue < previousRevenue * 0.8)
-    .map(p => ({
-      sku: p.sku,
-      name: p.name,
-      revenueDeclinePct: ((previousRevenue / (allProducts.length) / p.revenue) * 100 - 100).toFixed(1),
-    }));
+  const revenueBySku = (rows: any[]) => {
+    const totals = new Map<string, number>();
+    rows.forEach((sale) => { if (!isCountableSale(sale)) return; const sku = normSku(sale.sku); if (sku) totals.set(sku, (totals.get(sku) || 0) + saleValue(sale)); });
+    return totals;
+  };
+  const recentBySku = revenueBySku(recentSales);
+  const previousBySku = revenueBySku(previousSales);
+  const productsInGrowth = allProducts.flatMap((p) => { const previous = previousBySku.get(p.sku) || 0; const recent = recentBySku.get(p.sku) || 0; return previous > 0 && recent > previous * 1.2 ? [{ sku: p.sku, name: p.name, revenueGrowthPct: (((recent / previous) - 1) * 100).toFixed(1) }] : []; });
+  const productsInDecline = allProducts.flatMap((p) => { const previous = previousBySku.get(p.sku) || 0; const recent = recentBySku.get(p.sku) || 0; return previous > 0 && recent < previous * 0.8 ? [{ sku: p.sku, name: p.name, revenueDeclinePct: (((previous - recent) / previous) * 100).toFixed(1) }] : []; });
 
   const overstockedProducts = allProducts
     .filter(p => p.quantityInStock !== null && p.quantityInStock > 0 && p.quantitySold < p.quantityInStock * 0.3)
@@ -515,11 +509,7 @@ export async function generateCommercialIntelligence(
     .at(0);
 
   const totalRevenue = allProducts.reduce((sum, p) => sum + p.revenue, 0);
-  const averageMarginPct = allProducts.filter(p => p.revenue > 0).length > 0
-    ? (totalRevenue / allProducts.filter(p => p.revenue > 0).length) > 0
-      ? 25 // placeholder - seria calculado com margens reais
-      : 0
-    : 0;
+  const averageMarginPct = 0; // Margem indisponível enquanto não houver custo completo.
 
   // 12. Retornar relatório completo
   return {
@@ -571,7 +561,7 @@ export function formatIntelligenceReport(report: CommercialIntelligenceReport): 
   reportText += `Com Vendas: ${report.summary.productsWithSales}\n`;
   reportText += `Sem Vendas: ${report.summary.productsWithoutSales}\n`;
   reportText += `Faturamento Total: ${formatBrl(report.summary.totalRevenue)}\n`;
-  reportText += `Margem Média: ${report.summary.averageMarginPct.toFixed(1)}%\n\n`;
+  reportText += `Margem Média: ${report.marginAnalysis.length ? `${report.summary.averageMarginPct.toFixed(1)}%` : "Não disponível (custo completo não conciliado)"}\n\n`;
   
   reportText += `Top Product: ${report.summary.topProduct.sku} - ${formatBrl(report.summary.topProduct.value)}\n\n`;
   
