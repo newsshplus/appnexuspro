@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { toText, norm } from "@/pages/ComprasChinaPage";
+import { toText, norm, normSku, loadComprasChina } from "@/pages/ComprasChinaPage";
 import {
   CatalogProduct,
   SalesAgg,
@@ -255,28 +255,43 @@ export async function crossMatchData(
     }
   } catch {}
 
-  // Carregar Compras China
+  // Carregar dados reais de Compras China (planilha, fornecedores e compras registadas)
   try {
-    // Buscar cronograma
-    const { data: wb, error: wbError } = await supabase
-      .from("system_settings")
-      .select("key, value")
-      .in("key", ["sheets_url", "sheets_gid"]);
-    
-    const cronograma: CronogramaItem[] = [];
-    if (!wbError && wb) {
-      // Processar planilha - simplificado para usar dados existentes
-      // Em produção, usaria o fetchWorkbook + buildData já implementados
+    const compras = await loadComprasChina();
+    const records: any[] = [];
+    for (const purchase of compras.purchases || []) {
+      const sku = normalizeSku(purchase.sku);
+      if (sku && sku.length >= 3) records.push({
+        sku, supplier: purchase.supplier, productName: purchase.productName,
+        quantity: purchase.qty, totalUsd: purchase.totalUsd,
+        unitBrl: purchase.unitBrl, purchaseDate: purchase.purchaseDate,
+        source: "purchases",
+      });
     }
-    
-    // Para agora - dados de compras China viriam do estado da aplicação
-    // sourceData["compras-china"] = cronograma.map(item => ({
-    //   sku: item.skuNorm || norm(item.fornecedor),
-    //   fornecedor: item.fornecedor,
-    //   valorTotalUsd: item.valorTotalUsd,
-    //   status: item.status,
-    // }));
-  } catch {}
+    for (const supplier of compras.suppliers || []) {
+      for (const quote of supplier.quotes || []) {
+        for (const item of quote.items || []) {
+          const rawSku = item["SKU"] || item["sku"] || item["CODIGO FABRICANTE"] ||
+            item["CÓDIGO FABRICANTE"] || item["REF"] || item["Barcode"] || item["BARCODE"] || "";
+          const sku = normalizeSku(rawSku);
+          if (!sku || sku.length < 3) continue;
+          records.push({
+            sku, supplier: supplier.name, productName: item["PRODUTO"] || item["Produto"] ||
+              item["ITEM"] || item["Descrição"] || item["DESCRIÇÃO"] || "",
+            quantity: Number(item["QTY"] || item["Qtd"] || item["QUANTIDADE"]) || 0,
+            unitPrice: item["VALOR DE COMPRA"] || item["VALOR UNITARIO"] ||
+              item["Valor Unitário"] || item["PREÇO UNITÁRIO"] || null,
+            total: item["TOTAL QTYxVALOR"] || item["TOTAL"] || item["VALOR TOTAL"] || null,
+            quote: quote.quote, invoice: quote.invoice, source: "supplier-sheet",
+          });
+        }
+      }
+    }
+    sourceData["compras-china"] = records;
+  } catch (error) {
+    // A falha desta fonte não deve esconder as restantes fontes de dados.
+    console.warn("Não foi possível carregar a fonte Compras China para cruzamento:", error);
+  }
 
   // 2. Coletar todos os SKUs de todas as fontes
   const allSkus = new Map<string, Array<{ source: string; data: any }>>();
