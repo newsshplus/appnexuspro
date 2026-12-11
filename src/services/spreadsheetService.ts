@@ -130,8 +130,9 @@ export function parsePtNumber(v: string): number {
   if (v == null || v === "") return 0;
   const s = String(v).trim().replace(/\s/g, "").replace(/R\$/g, "").replace(/USD/gi, "").replace(/\$/g, "");
   if (!s) return 0;
-  // pt-BR: 1.234,56
+  // pt-BR: 1.234,56 ou 2.500 (milhar sem casas decimais)
   if (/^-?\d{1,3}(\.\d{3})+,\d+$/.test(s)) return Number(s.replace(/\./g, "").replace(",", ".")) || 0;
+  if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) return Number(s.replace(/\./g, "")) || 0;
   if (/^-?\d+,\d+$/.test(s)) return Number(s.replace(",", ".")) || 0;
   if (/^-?\d+(\.\d+)?$/.test(s)) return Number(s) || 0;
   // fallback
