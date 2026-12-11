@@ -3,7 +3,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { MessageSquare, Loader2, Sparkles } from "lucide-react";
-import { runNexusIntelligence, IntentType, QuestionContext } from "@/lib/nexus-intelligence";
+import { runNexusIntelligence } from "@/lib/nexus-intelligence";
+import type { IntentType, QuestionContext } from "@/lib/nexus-intelligence";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -22,20 +23,20 @@ const INITIAL_QUESTIONS = [
 ];
 
 const INTENT_DESCRIPTIONS: Record<IntentType, string> = {
-  [IntentType.sales_daily]: "Faturamento do dia atual",
-  [IntentType.sales_best_day]: "Melhor dia com maior faturamento",
-  [IntentType.top_products]: "Ranking de produtos mais vendidos",
-  [IntentType.sector_growth]: "Setor com crescimento de vendas",
-  [IntentType.sector_decline]: "Setor com queda de vendas",
-  [IntentType.products_restock]: "Produtos que necessitam de reposição",
-  [IntentType.china_products]: "Produtos China sem vendas registradas",
-  [IntentType.supplier_prices]: "Fornecedores com melhores preços",
-  [IntentType.abandoned_carts]: "Carrinhos abandonados totais",
-  [IntentType.abandoned_recovery]: "Recuperação de carrinhos abandonados",
-  [IntentType.pdv_performance]: "Desempenho do PDV (propostas e conversões)",
-  [IntentType.high_margin]: "Produtos com maior margem de lucro",
-  [IntentType.sales_evolution]: "Evolução das vendas nos últimos 90 dias",
-  [IntentType.custom]: "Consulta personalizada",
+  ["sales_daily"]: "Faturamento do dia atual",
+  ["sales_best_day"]: "Melhor dia com maior faturamento",
+  ["top_products"]: "Ranking de produtos mais vendidos",
+  ["sector_growth"]: "Setor com crescimento de vendas",
+  ["sector_decline"]: "Setor com queda de vendas",
+  ["products_restock"]: "Produtos que necessitam de reposição",
+  ["china_products"]: "Produtos China sem vendas registradas",
+  ["supplier_prices"]: "Fornecedores com melhores preços",
+  ["abandoned_carts"]: "Carrinhos abandonados totais",
+  ["abandoned_recovery"]: "Recuperação de carrinhos abandonados",
+  ["pdv_performance"]: "Desempenho do PDV (propostas e conversões)",
+  ["high_margin"]: "Produtos com maior margem de lucro",
+  ["sales_evolution"]: "Evolução das vendas nos últimos 90 dias",
+  ["custom"]: "Consulta personalizada",
 };
 
 const NEUX_INTELLIGENCE_WELCOME =
@@ -145,7 +146,7 @@ export default function NexusIntelligencePage() {
 
       {/* Estatísticas rápidas (linha superior) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
-        {[IntentType.sales_daily, IntentType.top_products, IntentType.abandoned_carts, IntentType.pdv_performance].map(
+        {["sales_daily", "top_products", "abandoned_carts", "pdv_performance"].map(
           (intent) => {
             const desc = INTENT_DESCRIPTIONS[intent];
             return (
@@ -154,10 +155,10 @@ export default function NexusIntelligencePage() {
                 className="group rounded-xl border border-border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:shadow-md transition-all cursor-pointer"
                 onClick={() => setInput(INITIAL_QUESTIONS.find((q) => {
                   const intentQuestions: Partial<Record<IntentType, string>> = {
-                    [IntentType.sales_daily]: "Quanto vendemos hoje?",
-                    [IntentType.top_products]: "Quais os 20 produtos mais vendidos?",
-                    [IntentType.abandoned_carts]: "Quanto temos em carrinhos abandonados?",
-                    [IntentType.pdv_performance]: "Qual é o desempenho do PDV?",
+                    ["sales_daily"]: "Quanto vendemos hoje?",
+                    ["top_products"]: "Quais os 20 produtos mais vendidos?",
+                    ["abandoned_carts"]: "Quanto temos em carrinhos abandonados?",
+                    ["pdv_performance"]: "Qual é o desempenho do PDV?",
                   };
                   return q === intentQuestions[intent];
                 }) || INITIAL_QUESTIONS[0])}
