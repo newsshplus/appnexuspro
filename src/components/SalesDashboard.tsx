@@ -212,8 +212,8 @@ const SalesDashboard = ({
     const now = new Date();
     const thirtyDaysAgo = subDays(now, 30);
     return {
-      from: thirtyDaysAgo.toISOString().slice(0, 10),
-      to: now.toISOString().slice(0, 10),
+      from: format(thirtyDaysAgo, "yyyy-MM-dd"),
+      to: format(now, "yyyy-MM-dd"),
     };
   });
 
@@ -240,31 +240,31 @@ const SalesDashboard = ({
     let fromDate: string | null = null;
     
     if (period === "hoje") {
-      fromDate = now.toISOString().slice(0, 10);
+      fromDate = format(now, "yyyy-MM-dd");
     } else if (period === "ontem") {
-      fromDate = subDays(now, 1).toISOString().slice(0, 10);
+      fromDate = format(subDays(now, 1), "yyyy-MM-dd");
     } else if (period === "7d") {
-      fromDate = subDays(now, 7).toISOString().slice(0, 10);
+      fromDate = format(subDays(now, 7), "yyyy-MM-dd");
     } else if (period === "15d") {
-      fromDate = subDays(now, 15).toISOString().slice(0, 10);
+      fromDate = format(subDays(now, 15), "yyyy-MM-dd");
     } else if (period === "30d") {
-      fromDate = subDays(now, 30).toISOString().slice(0, 10);
+      fromDate = format(subDays(now, 30), "yyyy-MM-dd");
     } else if (period === "90d") {
-      fromDate = subDays(now, 90).toISOString().slice(0, 10);
+      fromDate = format(subDays(now, 90), "yyyy-MM-dd");
     } else if (period === "mes-atual") {
-      fromDate = startOfMonth(now).toISOString().slice(0, 10);
+      fromDate = format(startOfMonth(now), "yyyy-MM-dd");
     } else if (period === "mes-anterior") {
       const firstOfCurrent = startOfMonth(now);
       const lastOfPrevious = subMonths(firstOfCurrent, 1);
-      fromDate = startOfMonth(lastOfPrevious).toISOString().slice(0, 10);
+      fromDate = format(startOfMonth(lastOfPrevious), "yyyy-MM-dd");
     } else if (period === "trimestre-atual") {
-      fromDate = startOfQuarter(now).toISOString().slice(0, 10);
+      fromDate = format(startOfQuarter(now), "yyyy-MM-dd");
     } else if (period === "trimestre-anterior") {
-      fromDate = startOfQuarter(subMonths(now, 3)).toISOString().slice(0, 10);
+      fromDate = format(startOfQuarter(subMonths(now, 3)), "yyyy-MM-dd");
     } else if (period === "ano-atual") {
-      fromDate = startOfYear(now).toISOString().slice(0, 10);
+      fromDate = format(startOfYear(now), "yyyy-MM-dd");
     } else if (period === "ano-anterior") {
-      fromDate = startOfYear(subYears(now, 1)).toISOString().slice(0, 10);
+      fromDate = format(startOfYear(subYears(now, 1)), "yyyy-MM-dd");
     } else if (period === "custom") {
       fromDate = dateRange.from;
     }
@@ -457,7 +457,7 @@ const SalesDashboard = ({
   // Análise de tendência (crescimento vs período anterior)
   const trendAnalysis = useMemo(() => {
     const now = new Date();
-    const day = (d: Date) => d.toISOString().slice(0, 10);
+    const day = (d: Date) => format(d, "yyyy-MM-dd");
     let currentStart = new Date(now);
     let currentEnd = new Date(now);
     let previousStart = new Date(now);
