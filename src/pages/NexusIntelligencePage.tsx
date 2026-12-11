@@ -1,4 +1,5 @@
 import { useState, useCallback } from "react";
+import { format, subDays } from "date-fns";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -59,7 +60,7 @@ export default function NexusIntelligencePage() {
   >([]);
   const [loading, setLoading] = useState(false);
   const [dateRange, setDateRange] = useState<{ from: string; to: string }>(
-    { from: new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10) }
+    { from: format(subDays(new Date(), 30), "yyyy-MM-dd"), to: format(new Date(), "yyyy-MM-dd") }
   );
 
   // Obter contexto de usuário
