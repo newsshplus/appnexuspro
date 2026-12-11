@@ -47,6 +47,7 @@ export interface PdvOrder {
   status: PdvStatus;
   source: "pdv" | "abandoned_cart" | "whatsapp";
   payment_link: string | null;
+  quote_id: string | null;
   sent_via_whatsapp_at: string | null;
   created_at: string;
 }
@@ -184,9 +185,10 @@ function isCartConverted(cart: AbandonedCartNormalized, pdvOrders: PdvOrder[]): 
   if (!cart.quoteId) return false;
   
   // Verificar se existe um pedido PDV com o quoteId correspondente
-  return pdvOrders.some((order) => 
-    order.source === "abandoned_cart" && 
-    order.payment_link === cart.quoteId
+  return pdvOrders.some((order) =>
+    order.source === "abandoned_cart" &&
+    order.status === "paid" &&
+    order.quote_id === cart.quoteId
   );
 }
 
@@ -201,7 +203,7 @@ function calculateAbandonedCartAnalysis(
   // Identificar carrinhos convertidos (com pedido correspondente)
   const convertedCarts = carts.filter((cart) => isCartConverted(cart, pdvOrders));
   const totalRecovered = convertedCarts.reduce((sum, cart) => sum + cart.totalValue, 0);
-  const recoveryRate = totalAbandoned > 0 ? (totalRecovered / totalValue) * 100 : 0;
+  const recoveryRate = totalAbandoned > 0 ? (convertedCarts.length / totalAbandoned) * 100 : 0;
   
   // Produtos mais abandonados (contar itens em todos os carrinhos)
   const productCounts = new Map<string, { count: number; value: number; name: string }>();
@@ -507,7 +509,7 @@ export function usePdvCartIntelligence(opts: {
     queryKey: ["pdv-cart-intelligence", from?.toISOString(), to?.toISOString()],
     queryFn: async () => {
       let query = supabase.from("pdv_orders")
-        .select("id, seller_id, seller_name, customer_name, customer_email, customer_phone, total_value, status, source, payment_link, sent_via_whatsapp_at, created_at")
+        .select("id, seller_id, seller_name, customer_name, customer_email, customer_phone, total_value, status, source, payment_link, quote_id, sent_via_whatsapp_at, created_at")
         .order("created_at", { ascending: false });
       const start = from || defaultFrom;
       if (start) query = query.gte("created_at", start.toISOString());
@@ -529,6 +531,7 @@ export function usePdvCartIntelligence(opts: {
     status: r.status as PdvStatus,
     source: r.source as "pdv" | "abandoned_cart" | "whatsapp",
     payment_link: r.payment_link,
+    quote_id: r.quote_id,
     sent_via_whatsapp_at: r.sent_via_whatsapp_at,
     created_at: r.created_at,
   })) : [];
@@ -623,7 +626,7 @@ function validatePdvCartConsistency(
   
   // Verificar se carrinhos convertidos realmente têm pedido correspondente
   const convertedCarts = carts.filter((c) => c.quoteId !== null);
-  const confirmedOrders = pdvOrders.filter((o) => o.source === "abandoned_cart" && o.payment_link !== null);
+  const confirmedOrders = pdvOrders.filter((o) => o.source === "abandoned_cart" && o.status === "paid" && o.quote_id !== null);
   
   if (convertedCarts.length > confirmedOrders.length) {
     issues.push(
