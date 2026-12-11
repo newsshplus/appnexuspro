@@ -101,6 +101,7 @@ const navGroups: NavGroup[] = [
     items: [
       { icon: Sparkles, label: "Intelig?ncia de Vendas", path: "/vendas?tab=inteligencia" },
       { icon: Brain, label: "Nexus Intelligence", path: "/nexus-intelligence" },
+      { icon: Sparkles, label: "Centro de Oportunidades", path: "/opportunities" },
     ],
   },
   {
