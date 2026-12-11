@@ -87,9 +87,20 @@ const DATA_SOURCES = [
 function deduplicateOrders(data: any[]): any[] {
   const seen = new Set<string>();
   return data.filter((row: any) => {
-    const rawId = row.numero_pedido ?? row.nota ?? row.id;
-    if (rawId === null || rawId === undefined || String(rawId).trim() === "") return true;
-    const key = String(rawId).trim();
+    const orderId = String(row.numero_pedido ?? row.nota ?? "").trim();
+    const sku = String(row.sku ?? row.codigo_produto ?? row.product_sku ?? "").trim();
+    const lineId = String(row.id ?? row.item_id ?? row.line_id ?? "").trim();
+
+    // sales_orders pode ter várias linhas de produto para o mesmo pedido.
+    // Deduplicar por pedido + SKU preserva os itens distintos do mesmo pedido.
+    const key = orderId && sku
+      ? `order:${orderId}|sku:${sku}`
+      : lineId
+        ? `line:${lineId}`
+        : "";
+
+    // Sem identificador de linha fiável, preservar o registo em vez de o descartar.
+    if (!key) return true;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
