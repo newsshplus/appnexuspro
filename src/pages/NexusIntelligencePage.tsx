@@ -145,8 +145,10 @@ export default function NexusIntelligencePage() {
         </div>
       </section>
 
-      {/* Estatísticas rápidas (linha superior) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
+      {/* Consultas rápidas: atalhos para perguntas, não indicadores numéricos */}
+      <section aria-labelledby="nexus-quick-questions">
+        <h2 id="nexus-quick-questions" className="mb-3 text-sm font-semibold text-foreground">Consultas rápidas</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
         {["sales_daily", "top_products", "abandoned_carts", "pdv_performance"].map(
           (intent) => {
             const desc = INTENT_DESCRIPTIONS[intent];
@@ -174,7 +176,8 @@ export default function NexusIntelligencePage() {
             );
           }
         )}
-      </div>
+        </div>
+      </section>
 
       {/* Área de mensagens */}
       <div className="min-h-[320px] max-h-[560px] overflow-y-auto space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-sm">
@@ -222,10 +225,6 @@ export default function NexusIntelligencePage() {
           </div>
         )}
 
-        {/* Fallback quando não há mensagens */}
-        {messages.length === 0 && !loading && (
-          <p className="text-sm text-muted-foreground text-center">{NEUX_INTELLIGENCE_EMPTY}</p>
-        )}
       </div>
 
       {/* Área de entrada */}
@@ -270,17 +269,3 @@ export default function NexusIntelligencePage() {
     </div>
   );
 }
-
-// Base questions array - needs to be defined
-const baseQuestions: string[] = [
-  "Quanto vendemos hoje?",
-  "Quais os 20 produtos mais vendidos?",
-  "Qual foi o melhor dia deste mês?",
-  "Qual setor está a crescer?",
-  "Quais produtos precisam de reposição?",
-  "Quanto temos em carrinhos abandonados?",
-  "Qual é o desempenho do PDV?",
-  "Quais produtos têm maior margem?",
-  "Qual foi a evolução das vendas nos últimos 90 dias?",
-  "Quais fornecedores têm melhores preços?",
-];
