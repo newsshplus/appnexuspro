@@ -19,6 +19,7 @@ import { isCountableSale, isReturnSale, saleValue, statusClass } from "@/lib/sal
 import { crossMatchData, getManualValidationSkus, CrossMatchOptions } from "@/lib/data-crosslayer";
 import { toText, norm } from "@/pages/ComprasChinaPage";
 import { supabase } from "@/integrations/supabase/client";
+import { Info } from "lucide-react";
 
 const COLORS = [
   "hsl(var(--primary))",
@@ -44,10 +45,10 @@ interface SalesDashboardProps {
 const tooltipStyle = {
   backgroundColor: "hsl(var(--card))",
   border: "1px solid hsl(var(--border))",
-  borderRadius: 6,
-  fontFamily: "JetBrains Mono",
+  borderRadius: 12,
+  fontFamily: "Inter, sans-serif",
   fontSize: 12,
-  boxShadow: "0 8px 32px -8px rgba(0,0,0,0.4)",
+  boxShadow: "0 14px 36px -12px rgba(0,0,0,0.5)",
 };
 
 const formatBrl = (n: number) =>
@@ -684,11 +685,11 @@ const SalesDashboard = ({
                   <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              <CartesianGrid strokeDasharray="4 5" stroke="hsl(var(--border))" vertical={false} />
               <XAxis dataKey="dayLabel" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
               <YAxis tickFormatter={(v) => formatBrl(v)} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
               <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [formatBrl(value), "Faturado"]} />
-              <Area type="monotone" dataKey="value" stroke="hsl(var(--primary))" fill="url(#dailyGrad)" strokeWidth={2} name="Faturado" />
+              <Area type="monotone" dataKey="value" stroke="hsl(var(--primary))" fill="url(#dailyGrad)" strokeWidth={3} name="Faturamento válido" />
             </AreaChart>
           </ResponsiveContainer>
         </AnimatedCard>
@@ -702,7 +703,7 @@ const SalesDashboard = ({
               <XAxis dataKey="month" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
               <YAxis tickFormatter={(v) => formatBrl(v)} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
               <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [formatBrl(value), "Faturamento"]} />
-              <Bar dataKey="value" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="value" fill="hsl(var(--primary))" radius={[7, 7, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </AnimatedCard>
