@@ -309,19 +309,35 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
   ["china_products"]: {
     title: "Produtos China que ainda não venderam",
     description: "Produtos importados da China sem vendas registradas",
-    query_builder: (context) => {
-      // Buscar produtos do catálogo China que não têm vendas
-      return supabase
-        .from("google_feed_products")
-        .select("product_id,title,price,availability")
-        .gt("price", 0)
-        .maybeSingle();
+    query_builder: async () => {
+      const cross = await crossMatchData({ includeSources: ["compras-china", "sales"] });
+      const purchases = cross.sourceData["compras-china"] || [];
+      const soldSkus = new Set((cross.sourceData.sales || [])
+        .filter((sale: any) => Number(sale.quantity) > 0 || Number(sale.value) > 0)
+        .map((sale: any) => String(sale.sku || "").trim().toUpperCase()));
+      const purchasedBySku = new Map<string, any>();
+      purchases.filter((purchase: any) => purchase.source === "purchases").forEach((purchase: any) => {
+        const sku = String(purchase.sku || "").trim().toUpperCase();
+        if (sku && !purchasedBySku.has(sku)) purchasedBySku.set(sku, purchase);
+      });
+      const products = [...purchasedBySku.entries()]
+        .filter(([sku]) => !soldSkus.has(sku))
+        .map(([sku, purchase]) => ({
+          sku, name: purchase.productName || sku,
+          supplier: purchase.supplier || "Fornecedor não identificado",
+          quantity: Number(purchase.quantity) || 0,
+          purchaseDate: purchase.purchaseDate || null,
+        }));
+      return { products, totalPurchased: purchasedBySku.size, totalWithoutSales: products.length };
     },
     formatter: (data: any) => {
-      // Simplificado - em produção cruzaria com dados de vendas
-      return "Análise de produtos China sem vendas: requer cruzamento com dados de vendas reais";
-    },
-  },
+      const products = data?.products || [];
+      if (products.length === 0) return "Não foram encontrados produtos com compra registada na China sem vendas no período disponível.";
+      return `Produtos comprados sem vendas: ${products.length} de ${data.totalPurchased} SKUs comprados.\\n` +
+        products.slice(0, 20).map((product: any, index: number) =>
+          `${index + 1}. ${product.sku} | ${product.name} | fornecedor: ${product.supplier} | quantidade: ${product.quantity}${product.purchaseDate ? ` | compra: ${product.purchaseDate}` : ""}`
+        ).join("\\n");
+    },  },
   ["supplier_prices"]: {
     title: "Fornecedores com Melhores Preços",
     description: "Comparação de preços entre fornecedores",
