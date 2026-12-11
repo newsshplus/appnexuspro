@@ -142,22 +142,24 @@ export function parsePtNumber(v: string): number {
 export function parseDateToIso(v: string): string | null {
   if (!v) return null;
   const s = String(v).trim();
-  // already ISO
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-  const br = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})/);
+  const toValidIso = (year: number, month: number, day: number): string | null => {
+    if (year < 1991 || year > 2099 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  };
+
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/);
+  if (iso) return toValidIso(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+
+  // Em contexto português, datas com barras são interpretadas como DD/MM/AAAA.
+  const br = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
   if (br) {
-    const y = br[3].length === 2 ? `20${br[3]}` : br[3];
-    return `${y}-${br[2].padStart(2, "0")}-${br[1].padStart(2, "0")}`;
+    const year = br[3].length === 2 ? Number(`20${br[3]}`) : Number(br[3]);
+    return toValidIso(year, Number(br[2]), Number(br[1]));
   }
-  const us = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
-  if (us) {
-    // ambiguous - prefer DMY by default (pt-BR context)
-    const y = us[3];
-    return `${y}-${us[2].padStart(2, "0")}-${us[1].padStart(2, "0")}`;
-  }
-  // excel serial handled earlier as string sometimes; try Date
-  const d = new Date(s);
-  if (!isNaN(d.getTime()) && d.getFullYear() > 1990 && d.getFullYear() < 2100) return d.toISOString().slice(0, 10);
+
+  // Não interpretar formatos desconhecidos com Date(), pois isso pode trocar dia e mês.
   return null;
 }
 
