@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { useCommercialKpis } from "@/hooks/useCommercialKpis";
 import { isCountableSale, isReturnSale, saleValue, statusClass } from "@/lib/salesRules";
 import { crossMatchData, getManualValidationSkus, CrossMatchOptions } from "@/lib/data-crosslayer";
-import { toText, norm } from "@/pages/ComprasChinaPage";
+import { toText, norm, parseNumber } from "@/pages/ComprasChinaPage";
 import { supabase } from "@/integrations/supabase/client";
 import { Info } from "lucide-react";
 
@@ -126,20 +126,21 @@ export function calculateConsistentTotals(data: any[]): {
   let totalQuantity = 0;
   let validSalesCount = 0;
   let orderCount = 0;
+  const allOrderKeys = new Set<string>();
+  const validOrderKeys = new Set<string>();
   let returnedCount = 0;
   let cancelledCount = 0;
-  const customerPurchases = new Map<string, number[]>();
+  const customerPurchases = new Map<string, Set<string>>();
 
   deduped.forEach((row: any) => {
-    const category = String(row.categoria ?? "").trim().toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "");
+    const category = String(row.categoria ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     if (category === "interna") return;
 
     // Total bruto: valor registado no pedido, incluindo pedidos posteriormente cancelados/devolvidos.
-    const grossValue = Number(
-      row.valor_sem_frete ?? row.valorSemFrete ?? row.valor_total ?? row.valorTotal ?? row.valor_faturavel ?? 0
-    ) || 0;
-    totalRevenue += grossValue;
-    orderCount++;
+    const grossRaw = row.valor_sem_frete ?? row.valorSemFrete ?? row.valor_total ?? row.valorTotal ?? row.valor_faturavel ?? 0;
+    totalRevenue += parseNumber(grossRaw) ?? 0;
+    const orderKey = String(row.numero_pedido || row.nota || row.id || "").trim();
+    if (orderKey) allOrderKeys.add(orderKey);
 
     const state = statusClass(row);
     if (isReturnSale(row)) returnedCount++;
@@ -149,17 +150,19 @@ export function calculateConsistentTotals(data: any[]): {
 
     const validValue = saleValue(row);
     validRevenue += validValue;
-    validSalesCount++;
+    if (orderKey) validOrderKeys.add(orderKey);
     totalQuantity += Number(row.quantidade || row.quantidade_total || 0);
 
     const customer = String(row.cliente || row.client || row.customer || "").trim();
-    if (customer) {
-      const purchases = customerPurchases.get(customer) || [];
-      purchases.push(validValue);
+    if (customer && orderKey) {
+      const purchases = customerPurchases.get(customer) || new Set<string>();
+      purchases.add(orderKey);
       customerPurchases.set(customer, purchases);
     }
   });
 
+  orderCount = allOrderKeys.size;
+  validSalesCount = validOrderKeys.size;
   let newCustomers = 0;
   let recurrentCustomers = 0;
   customerPurchases.forEach((purchases) => {
