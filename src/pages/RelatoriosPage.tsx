@@ -633,8 +633,8 @@ const RelatoriosPage = () => {
   }, [accessReady, user, tablePagedValidationKey]);
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <main className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
+    <div className="min-w-0 bg-background">
+      <main className="min-w-0 w-full overflow-x-hidden p-3 sm:p-6 lg:p-8">
         <AnimatedPage>
           <DashboardHeader title="Dashboard & Relatórios" subtitle="Visão geral e relatórios de vendas" />
 
