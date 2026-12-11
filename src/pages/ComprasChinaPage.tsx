@@ -735,7 +735,7 @@ export default function ComprasChinaPage() {
 
   return (
     <AnimatedPage>
-      <div className="space-y-6">
+      <div className="min-w-0 space-y-6 overflow-x-hidden">
         <DashboardHeader title="Compras China" subtitle="Inteligência de compras: planilha (somente leitura) + catálogo + vendas do sistema, tudo cruzado em uma visão executiva" />
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

@@ -385,3 +385,44 @@
   /* Signature area compact */
   .grid-cols-3 .border-t { margin-top: 8px !important; }
 }
+
+/* NexusPro 2027: refined application shell and shared BI surfaces */
+:root {
+  --app-content-max: 1680px;
+  --app-page-gutter: clamp(1rem, 2vw, 2rem);
+}
+
+#root { min-height: 100vh; }
+
+/* Consistent readable text and safe horizontal layouts */
+main > * { min-width: 0; }
+main :where(.container) { max-width: var(--app-content-max); }
+main :where(table) { border-collapse: separate; border-spacing: 0; }
+main :where(th) { white-space: nowrap; }
+main :where(td) { overflow-wrap: anywhere; }
+main :where(input, select, textarea) { color: hsl(var(--foreground)); }
+main :where(.bg-card) { color: hsl(var(--card-foreground)); }
+
+/* Shared premium BI card treatment; avoids changing business component logic. */
+main :where(.rounded-lg.border, .rounded-xl.border) {
+  border-color: hsl(var(--border) / .82);
+  box-shadow: var(--shadow-sm);
+}
+main :where(.rounded-lg.border:hover, .rounded-xl.border:hover) {
+  box-shadow: var(--shadow-md);
+  transition: box-shadow .18s ease, border-color .18s ease;
+}
+
+/* Accessible focus rings and motion preferences. */
+:where(button, a, input, select, textarea, [role="tab"], [role="menuitem"]):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}

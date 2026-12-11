@@ -115,9 +115,9 @@ const navGroups: NavGroup[] = [
   {
     key: "compras-china",
     label: "Compras China",
-    icon: Ship,
+    icon: Package,
     items: [
-      { icon: Ship, label: "Compras China", path: "/operacoes?tab=compras-china" },
+      { icon: Package, label: "Compras China", path: "/operacoes?tab=compras-china" },
       { icon: Truck, label: "Transportadoras", path: "/operacoes?tab=transportadoras" },
     ],
   },
