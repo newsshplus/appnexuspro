@@ -9,6 +9,7 @@ import { useCachedData } from "@/hooks/useCachedData";
 import { format, startOfMonth, endOfMonth, getDaysInMonth, getDate, startOfWeek, addDays, parseISO } from "date-fns";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
+import { SellerPerformanceCards } from "@/components/SellerPerformanceCards";
 import BusinessHealthCard from "@/components/BusinessHealthCard";
 import { supabase } from "@/integrations/supabase/client";
 import { streamEdge } from "@/lib/edge-functions";
@@ -1469,6 +1470,17 @@ const WarRoomPage = () => {
     <div className="nexus-page min-w-0 overflow-x-hidden p-3 sm:p-6 lg:p-8">
       <AnimatedPage>
         <DashboardHeader title="War Room" subtitle="Centro de comando comercial · vendas, equipa e operação" />
+        <section className="mb-6 space-y-3">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="nexus-eyebrow">Desempenho da equipa</p>
+              <h2 className="text-lg font-semibold text-foreground">Vendas por vendedor</h2>
+              <p className="text-sm text-muted-foreground">Vendas desta semana e deste mês, separadas por canal/plataforma, com percentagem de cada meta.</p>
+            </div>
+            <span className="text-xs text-muted-foreground">Dados actualizados da War Room</span>
+          </div>
+          <SellerPerformanceCards data={allData} goals={rankingGoals} />
+        </section>
         <section className="mb-5 rounded-2xl border border-border bg-gradient-to-r from-card via-card to-primary/5 p-4 sm:p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
