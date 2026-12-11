@@ -90,21 +90,22 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
       const month_end = endOfMonth(new Date()).toISOString();
       return supabase
         .from("sales_orders")
-        .select("data_pedido, valor_total")
+        .select("data_pedido,valor_sem_frete,status,categoria")
         .gte("data_pedido", month_start)
         .lte("data_pedido", month_end);
     },
     formatter: (data: any[]) => {
-      if (!data || data.length === 0) return "Não há dados de vendas para este mês.";
-      const best = data.reduce((prev, current) => {
-        const prevVal = parseNumber(prev.valor_total) || 0;
-        const currVal = parseNumber(current.valor_total) || 0;
-        return currVal > prevVal ? current : prev;
+      const validRows = (data || []).filter((row: any) => isCountableSale(row) && row.data_pedido);
+      if (validRows.length === 0) return "Não há vendas faturáveis para este mês.";
+      const byDay = new Map<string, number>();
+      validRows.forEach((row: any) => {
+        const day = String(row.data_pedido).slice(0, 10);
+        byDay.set(day, (byDay.get(day) || 0) + saleValue(row));
       });
-      const bestVal = parseNumber(best?.valor_total) || 0;
-      return `O melhor dia foi ${new Date(best.data_pedido).toLocaleDateString(
+      const [bestDay, bestValue] = [...byDay.entries()].sort((a, b) => b[1] - a[1])[0];
+      return `O melhor dia foi ${new Date(`${bestDay}T12:00:00`).toLocaleDateString(
         "pt-BR"
-      )} com R$ ${formatBrl(bestVal)} faturados`;
+      )} com R$ ${formatBrl(bestValue)} em faturamento válido.`;
     },
   },
   ["top_products"]: {
@@ -114,21 +115,24 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
       // Usar dados cruzados ou vendas diretas
       return supabase
         .from("sales_orders")
-        .select("sku,quantidade,valor_total,data_pedido")
+        .select("sku,quantidade,valor_sem_frete,status,categoria,data_pedido")
         .gte("data_pedido", daysAgo(30).toISOString())
-        .order("quantidade", { ascending: false })
-        .limit(20);
+        .order("data_pedido", { ascending: false })
+        .limit(5000);
     },
     formatter: (data: any[]) => {
-      if (!data || data.length === 0) return "Não há produtos com vendas registradas.";
-      return data
-        .slice(0, 20)
-        .map(
-          (row: any, i: number) =>
-            `${i + 1}. ${row.sku || "Sem SKU"} - ${row.quantidade} unid - R$ ${
-              parseNumber(row.valor_total)
-            }`
-        )
+      const totals = new Map<string, { quantity: number; value: number }>();
+      (data || []).filter((row: any) => isCountableSale(row)).forEach((row: any) => {
+        const sku = String(row.sku || "").trim();
+        if (!sku) return;
+        const current = totals.get(sku) || { quantity: 0, value: 0 };
+        current.quantity += Math.max(0, Number(row.quantidade) || 0);
+        current.value += saleValue(row);
+        totals.set(sku, current);
+      });
+      if (totals.size === 0) return "Não há produtos com vendas faturáveis nos últimos 30 dias.";
+      return [...totals.entries()].sort((a, b) => b[1].quantity - a[1].quantity).slice(0, 20)
+        .map(([sku, total], i) => `${i + 1}. ${sku} | ${formatNumber(total.quantity)} un. | R$ ${formatBrl(total.value)}`)
         .join("\n");
     },
     chart_config: {
@@ -144,8 +148,9 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
     query_builder: (context) => {
       return supabase
         .from("sales_orders")
-        .select("categoria, sku,quantidade,valor_total,data_pedido")
-        .gte("data_pedido", daysAgo(90).toISOString());
+        .select("categoria,sku,quantidade,valor_sem_frete,status,data_pedido")
+        .gte("data_pedido", daysAgo(90).toISOString())
+        .limit(10000);
     },
     formatter: (data: any[]) => {
       if (!data || data.length === 0) return "Não há dados setoriais disponíveis.";
