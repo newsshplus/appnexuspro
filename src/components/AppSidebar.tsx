@@ -146,7 +146,7 @@ const navGroups: NavGroup[] = [
   },
   {
     key: "relatorios",
-    label: "Relat?rios",
+    label: "Relatórios",
     icon: FileText,
     items: [
       { icon: TrendingUp, label: "Relatórios Avançados (E-commerce)", path: "/operacoes?tab=ecommerce&sub=auditoria" },
