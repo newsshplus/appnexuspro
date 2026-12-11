@@ -151,10 +151,7 @@ export async function generateCommercialIntelligence(
 ): Promise<CommercialIntelligenceReport> {
   const {
     historicalPeriodDays = 365,
-    includePredictive = true,
     includeABC = true,
-    includeRFM = true,
-    includeMargin = true,
     focusSkus,
   } = options;
 
@@ -162,8 +159,6 @@ export async function generateCommercialIntelligence(
   const since = new Date();
   since.setDate(since.getDate() - historicalPeriodDays);
   const sinceStr = since.toISOString().slice(0, 10);
-  const cutoff90 = historicalPeriodDays - 90;
-  const cutoff365 = historicalPeriodDays - 365;
 
   let from = 0;
   const salesData: any[] = [];
