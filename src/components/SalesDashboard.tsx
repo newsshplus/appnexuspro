@@ -770,25 +770,17 @@ const SalesDashboard = ({
         </AnimatedCard>
       </div>
       
-      {/* Análise de Margem */}
-      <AnimatedCard className="rounded-lg border border-border bg-card p-5">
-        <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Análise de Margem por Produto</h3>
-        <div className="space-y-3">
-          {marginAnalysis.products.slice(0, 10).map((p, idx) => (
-            <div key={p.sku} className="flex items-center justify-between text-xs">
-              <span className="font-medium line-clamp-1">{p.name}...</span>
-              <div className="flex items-center gap-2">
-                <span className="text-success font-mono">{p.marginPct.toFixed(1)}%</span>
-                <div className="h-1.5 w-32 rounded bg-muted"><div className="h-1.5 rounded bg-success" style={{ width: `${Math.min(100, Math.max(0, p.marginPct))}%` }} /></div>
-              </div>
-            </div>
-          ))}
-          <div className="mt-3 text-xs text-muted-foreground">
-            Média geral: {marginAnalysis.avgMarginPct.toFixed(1)}%
+      {/* Margem real indisponível até existir custo completo por SKU */}
+      <AnimatedCard className="nexus-panel p-5">
+        <div className="flex items-start gap-3">
+          <div className="rounded-xl bg-muted p-3 text-muted-foreground"><Info className="h-5 w-5" /></div>
+          <div>
+            <h3 className="text-sm font-semibold text-foreground mb-1">Margem por Produto</h3>
+            <p className="text-sm text-muted-foreground">Ainda não disponível. Para calcular a margem real, precisamos conciliar custo de aquisição, frete, taxas e impostos por SKU. O sistema não apresenta estimativas como resultados reais.</p>
           </div>
         </div>
       </AnimatedCard>
-      
+
       {/* Análise de Tendência */}
       <AnimatedCard className="rounded-lg border border-border bg-card p-5">
         <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Análise de Tendência</h3>
