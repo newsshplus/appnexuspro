@@ -35,6 +35,7 @@ const AIInsightsPage = lazy(() => import("./pages/AIInsightsPage"));
 const WhatsAppPage = lazy(() => import("./pages/WhatsAppPage"));
 const WhatsAppInboxPage = lazy(() => import("./pages/WhatsAppInboxPage"));
 const AuditToolsPage = lazy(() => import("./pages/AuditToolsPage"));
+const NexusIntelligencePage = lazy(() => import("./pages/NexusIntelligencePage"));
 
 // Dev-only preview (revisão visual isolada)
 const ModuleCardPreview = lazy(() => import("./pages/dev/ModuleCardPreview"));
@@ -111,6 +112,7 @@ const AppRoutes = () => (
           <Route path="/whatsapp" element={<WhatsAppPage />} />
           <Route path="/whatsapp-inbox" element={<WhatsAppInboxPage />} />
           <Route path="/audit-tools" element={<AuditToolsPage />} />
+          <Route path="/nexus-intelligence" element={<NexusIntelligencePage />} />
 
           {/* Dev-only: preview isolado de componentes */}
           <Route path="/dev/module-card-preview" element={<ModuleCardPreview />} />

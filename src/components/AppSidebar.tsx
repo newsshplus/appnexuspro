@@ -123,7 +123,10 @@ const navGroups: NavGroup[] = [
     key: "ia",
     label: "Ferramentas IA",
     icon: Brain,
-    items: [{ icon: Brain, label: "Ferramentas IA", path: "/ia" }],
+    items: [
+      { icon: Brain, label: "Ferramentas IA", path: "/ia" },
+      { icon: Sparkles, label: "Nexus Intelligence", path: "/nexus-intelligence" },
+    ],
   },
   {
     key: "integracoes",
