@@ -181,10 +181,10 @@ export default function NexusIntelligencePage() {
                   : <Loader2 className="text-secondary" />}
               </div>
               <div className="ml-3 flex-1 min-w-0">
-                <p className="font-medium {msg.role === "user" ? "text-primary" : "text-secondary"}">
+                <p className={`font-medium ${msg.role === "user" ? "text-primary" : "text-foreground"}`}>
                   {msg.role === "user" ? "Você" : "Nexus"}
                 </p>
-                <p className="text-sm mt-1 break-all {msg.role === "user" ? "text-primary-foreground" : "text-secondary-foreground"}">
+                <p className={`text-sm mt-1 break-words whitespace-pre-wrap ${msg.role === "user" ? "text-muted-foreground" : "text-foreground"}`}>
                   {msg.content}
                 </p>
               </div>

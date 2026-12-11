@@ -889,10 +889,17 @@ export default function ComprasChinaPage() {
             </div>
 
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><ShoppingCart className="w-4 h-4" /><table className="w-full text-[11px] min-w-[920px]">
-                    <thead className="bg-muted/40 sticky top-0"><tr>
-                      {[ "Produto","SKU","Estoque","Estoque min.","Vendas 90d","Vendas 365d","Comprado (USD)","Última compra","Sugestão" ].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
-                    </tr></thead>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm flex items-center gap-2"><ShoppingCart className="w-4 h-4" />Sugestão de recompra</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="overflow-auto max-h-[520px]">
+                  <table className="w-full text-[11px] min-w-[920px]">
+                    <thead className="bg-muted/40 sticky top-0">
+                      <tr>
+                        {["Produto", "SKU", "Estoque", "Estoque mín.", "Vendas 90d", "Vendas 365d", "Comprado (USD)", "Última compra", "Sugestão"].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
+                      </tr>
+                    </thead>
                     <tbody>
                       {recompras.length === 0 ? <tr><td colSpan={9} className="px-2 py-6 text-center text-muted-foreground">Sem dados suficientes para sugestão (precisa de match por SKU entre compras e vendas).</td></tr> :
                         recompras.map((r) => {
@@ -907,7 +914,7 @@ export default function ComprasChinaPage() {
                             <tr key={r.sku} className="border-t align-top">
                               <td className="px-2 py-2 min-w-[240px]">
                                 <div className="flex items-center gap-2">
-                                  {r.image ? <img src={r.image} alt="" className="w-8 h-8 rounded object-cover border bg-white" onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} /> : <div className="w-8 h-8 rounded border bg-muted/40" />}
+                                  {r.image ? <img src={r.image} alt="" className="w-8 h-8 rounded object-cover border bg-white" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} /> : <div className="w-8 h-8 rounded border bg-muted/40" />}
                                   <span className="font-medium line-clamp-2">{r.nome}</span>
                                 </div>
                               </td>
@@ -917,10 +924,12 @@ export default function ComprasChinaPage() {
                               <td className="px-2 py-2 font-mono">{num(r.qty365)}</td>
                               <td className="px-2 py-2 font-mono">{money(r.compradoUsd)}</td>
                               <td className="px-2 py-2 whitespace-nowrap">{r.ultimaCompra || "—"}</td>
-                              <td className="px-2 py-2 text-{sugClass === 'bg-red-500 text-white' ? 'white' : 'emerald-600'} font-mono">{sug}</td>
+                              <td className="px-2 py-2 font-mono"><span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-semibold ${sugClass}`}>{sugere}</span></td>
                             </tr>
                           );
-                        })}</tbody></table>
+                        })}
+                    </tbody>
+                  </table>
                 </div>
               </CardContent>
             </Card>
@@ -1368,9 +1377,9 @@ export default function ComprasChinaPage() {
                     );
                   })()}
                 </div>
-                <p className="text-[10px] text-muted-foreground mt-2">Quando qty90 > 0 e estoque < qty90 * 1.5 → RECOMPRAR. Quando qty90 > 0 e estoque >= qty90 * 1.5 → Revisar.</p>
+                <p className="text-[10px] text-muted-foreground mt-2">Quando qty90 &gt; 0 e estoque &lt; qty90 * 1.5 → RECOMPRAR. Quando qty90 &gt; 0 e estoque &gt;= qty90 * 1.5 → Revisar.</p>
               </CardContent>
-            </div>
+            </Card>
           </TabsContent>
         </Tabs>
       </div>

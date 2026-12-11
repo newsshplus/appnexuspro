@@ -685,7 +685,7 @@ const SalesDashboard = ({
         
         <AnimatedCard className="rounded-lg border border-border bg-card p-5">
           <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Crescimento de Receita</p>
-          <p className="text-2xl font-mono font-bold text-{trendAnalysis.isGrowing ? "success" : "destructive"}">
+          <p className={`text-2xl font-mono font-bold ${trendAnalysis.isGrowing ? "text-emerald-600" : "text-red-500"}`}>
             {trendAnalysis.revenueGrowth > 0 ? "+" : ""}{trendAnalysis.revenueGrowth}%
           </p>
           <p className="text-xs text-muted-foreground mt-1">De {formatBrl(trendAnalysis.previousRevenue)} para {formatBrl(trendAnalysis.currentRevenue)}</p>
@@ -699,7 +699,7 @@ const SalesDashboard = ({
         
         <AnimatedCard className="rounded-lg border border-border bg-card p-5">
           <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Crescimento de Pedidos</p>
-          <p className="text-2xl font-mono font-bold text-{trendAnalysis.isGrowing ? "success" : "destructive"}">
+          <p className={`text-2xl font-mono font-bold ${trendAnalysis.isGrowing ? "text-emerald-600" : "text-red-500"}`}>
             {trendAnalysis.orderGrowth > 0 ? "+" : ""}{trendAnalysis.orderGrowth}%
           </p>
           <p className="text-xs text-muted-foreground mt-1">De {formatNumber(trendAnalysis.previousCount)} para {formatNumber(trendAnalysis.currentCount)} pedidos</p>
@@ -823,8 +823,8 @@ const SalesDashboard = ({
           <div className="mt-3 text-xs text-muted-foreground">
             Média geral: {marginAnalysis.avgMarginPct.toFixed(1)}%
           </div>
+        </div>
         </AnimatedCard>
-      </AnimatedCard>
       
       {/* Análise de Tendência */}
       <AnimatedCard className="rounded-lg border border-border bg-card p-5">
@@ -841,7 +841,7 @@ const SalesDashboard = ({
             <p className="text-xs text-muted-foreground">{formatNumber(trendAnalysis.previousCount)} pedidos</p>
           </div>
         </div>
-        <p className="text-xl font-medium text-{trendAnalysis.isGrowing ? "success" : "destructive"} mt-2">
+        <p className={`text-xl font-medium ${trendAnalysis.isGrowing ? "text-emerald-600" : "text-red-500"} mt-2`}>
           {trendAnalysis.revenueGrowth > 0 ? "Crescimento" : "Queda"} de {Math.abs(trendAnalysis.revenueGrowth)}%
         </p>
       </AnimatedCard>
