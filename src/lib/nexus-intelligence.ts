@@ -258,46 +258,56 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
       });
     },
     formatter: (data: any) => {
-      const { productRankings, abcCurve, stockTurnover } = data;
-      let response = "Produtos que necessitam de reposição:\n\n";
+      const stockTurnover = Array.isArray(data?.stockTurnover) ? data.stockTurnover : [];
+      if (stockTurnover.length === 0) {
+        return "Não há dados suficientes de vendas faturáveis e estoque atual para avaliar a necessidade de reposição. Confirme se as fontes de vendas e inventário estão sincronizadas.";
+      }
 
-      // Produtos com giro baixo e estoque baixo
       const critical = stockTurnover
-        .filter((s) => s.status === "critical")
-        .slice(0, 5);
-      if (critical.length > 0) {
-        response += "🔴 Crítico (estoque insuficiente):\n";
-        critical.forEach((p) => {
-          response += `- ${p.sku}: estoque ${p.daysOfStock}d, vendas 90d: ${p.quantitySoldLast90d}\n`;
-        });
-        response += "\n";
-      }
-
-      // Produtos com estoque excessivo (não são de reposição, mas merecem atenção)
+        .filter((item: any) => item.status === "critical")
+        .sort((a: any, b: any) => (a.daysOfStock ?? 0) - (b.daysOfStock ?? 0))
+        .slice(0, 10);
+      const attention = stockTurnover
+        .filter((item: any) => item.status === "attention")
+        .sort((a: any, b: any) => (a.daysOfStock ?? 0) - (b.daysOfStock ?? 0))
+        .slice(0, 10);
       const overstock = stockTurnover
-        .filter((s) => s.status === "healthy" && s.daysOfStock > 90)
-        .slice(0, 3);
-      if (overstock.length > 0) {
-        response += "⚠️ Estoque excessivo (>90 dias):\n";
-        overstock.forEach((p) => {
-          response += `- ${p.sku}: ${p.daysOfStock}d de estoque\n`;
-        });
-        response += "\n";
-      }
+        .filter((item: any) => item.daysOfStock !== null && item.daysOfStock > 90)
+        .sort((a: any, b: any) => (b.daysOfStock ?? 0) - (a.daysOfStock ?? 0))
+        .slice(0, 5);
 
-      // Do ranking, produtos na posição baixa da ABC
-      const classC = abcCurve.filter((c) => c.class === "C").slice(0, 3);
-      if (classC.length > 0) {
-        response += "📉 Classe C (baixo faturamento, atenção ao estoque):\n";
-        classC.forEach((c) => {
-          response += `- ${c.sku}: faturamento R$ ${c.revenue.toFixed(0)}, classe ${c.class}\n`;
-        });
-      }
+      const lines = [
+        "ANÁLISE DE REPOSIÇÃO",
+        "Base: vendas faturáveis dos últimos 365 dias e stock atual disponível.",
+        "Critérios operacionais: crítico até 7 dias de cobertura; atenção de 8 a 30 dias. Estes limites são alertas de acompanhamento, não uma regra oficial de stock de segurança.",
+        "",
+      ];
 
-      if (response.trim() === "") {
-        response = "Não foram identificados produtos com sinais de necessidade de reposição imediata.";
+      if (critical.length) {
+        lines.push("CRÍTICO · até 7 dias de cobertura");
+        critical.forEach((item: any) => lines.push(
+          `- ${item.sku} | ${item.name} | stock: ${formatNumber(item.averageStock ?? 0)} | cobertura: ${item.daysOfStock ?? 0} dias | vendas 365d: ${formatNumber(item.quantitySoldLast365d)} un.`
+        ));
+        lines.push("");
       }
-      return response;
+      if (attention.length) {
+        lines.push("ATENÇÃO · 8 a 30 dias de cobertura");
+        attention.forEach((item: any) => lines.push(
+          `- ${item.sku} | ${item.name} | stock: ${formatNumber(item.averageStock ?? 0)} | cobertura: ${item.daysOfStock ?? 0} dias | vendas 365d: ${formatNumber(item.quantitySoldLast365d)} un.`
+        ));
+        lines.push("");
+      }
+      if (overstock.length) {
+        lines.push("COBERTURA SUPERIOR A 90 DIAS · avaliar compra futura");
+        overstock.forEach((item: any) => lines.push(
+          `- ${item.sku} | ${item.name} | cobertura: ${item.daysOfStock} dias | stock atual: ${formatNumber(item.averageStock ?? 0)}`
+        ));
+        lines.push("");
+      }
+      if (!critical.length && !attention.length && !overstock.length) {
+        lines.push("Não foram encontrados produtos nos limites de alerta definidos. Isto não substitui uma revisão de stock por fornecedor ou prazo de entrega.");
+      }
+      return lines.join("\\n");
     },
     chart_config: {
       type: "bar",
