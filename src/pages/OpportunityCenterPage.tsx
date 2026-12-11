@@ -53,7 +53,6 @@ export default function OpportunityCenterPage() {
   const [checkedAt, setCheckedAt] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    if (loading) return;
     setLoading(true);
     try {
       const entries = await Promise.all(OPPORTUNITIES.map(async (item) => {
@@ -74,11 +73,11 @@ export default function OpportunityCenterPage() {
     } finally {
       setLoading(false);
     }
-  }, [isAdmin, loading]);
+  }, [isAdmin]);
 
   useEffect(() => {
     void refresh();
-  }, []);
+  }, [refresh]);
 
   return (
     <main className="space-y-6">
