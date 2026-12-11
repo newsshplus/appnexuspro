@@ -80,7 +80,7 @@ interface NavGroup {
 const navGroups: NavGroup[] = [
   {
     key: "visao-geral",
-    label: "Vis?o Geral",
+    label: "Visão Geral",
     icon: LayoutDashboard,
     items: [{ icon: LayoutDashboard, label: "Dashboard Executivo", path: "/" }],
   },
@@ -89,17 +89,17 @@ const navGroups: NavGroup[] = [
     label: "Vendas",
     icon: BarChart3,
     items: [
-      { icon: BarChart3, label: "Relat?rios de Vendas", path: "/vendas?tab=relatorios" },
+      { icon: BarChart3, label: "Relatórios de Vendas", path: "/vendas?tab=relatorios" },
       { icon: Target, label: "Metas", path: "/vendas?tab=metas" },
-      { icon: CreditCard, label: "Relat?rio de Pagamento", path: "/vendas?tab=pagamento" },
+      { icon: CreditCard, label: "Relatório de Pagamento", path: "/vendas?tab=pagamento" },
     ],
   },
   {
     key: "inteligencia-comercial",
-    label: "Intelig?ncia Comercial",
+    label: "Inteligência Comercial",
     icon: Sparkles,
     items: [
-      { icon: Sparkles, label: "Intelig?ncia de Vendas", path: "/vendas?tab=inteligencia" },
+      { icon: Sparkles, label: "Inteligência de Vendas", path: "/vendas?tab=inteligencia" },
       { icon: Brain, label: "Nexus Intelligence", path: "/nexus-intelligence" },
       { icon: Sparkles, label: "Centro de Oportunidades", path: "/opportunities" },
     ],
@@ -109,8 +109,8 @@ const navGroups: NavGroup[] = [
     label: "Produtos e Estoque",
     icon: Package,
     items: [
-      { icon: Package, label: "Cat?logo & Estoque", path: "/operacoes?tab=catalogo" },
-      { icon: Search, label: "Auditoria SEO / Cat?logo AI", path: "/catalog-ai" },
+      { icon: Package, label: "Catálogo & Estoque", path: "/operacoes?tab=catalogo" },
+      { icon: Search, label: "Auditoria SEO / Catálogo IA", path: "/catalog-ai" },
     ],
   },
   {
@@ -129,7 +129,7 @@ const navGroups: NavGroup[] = [
     items: [
       { icon: ShoppingCart, label: "PDV Assistido", path: "/operacoes?tab=catalogo&sub=pdv" },
       { icon: Send, label: "Propostas PDV", path: "/vendas?tab=propostas" },
-      { icon: ShieldCheck, label: "Aprova??es de Desconto", path: "/vendas?tab=aprovacoes", adminOnly: true },
+      { icon: ShieldCheck, label: "Aprovações de Desconto", path: "/vendas?tab=aprovacoes", adminOnly: true },
     ],
   },
   {
@@ -140,17 +140,17 @@ const navGroups: NavGroup[] = [
   },
   {
     key: "importacao",
-    label: "Importa??o de Dados",
+    label: "Importação de Dados",
     icon: Upload,
-    items: [{ icon: Upload, label: "Importa??o Inteligente", path: "/operacoes?tab=importar" }],
+    items: [{ icon: Upload, label: "Importação Inteligente", path: "/operacoes?tab=importar" }],
   },
   {
     key: "relatorios",
     label: "Relat?rios",
     icon: FileText,
     items: [
-      { icon: TrendingUp, label: "Relat?rios Avan?ados (E-commerce)", path: "/operacoes?tab=ecommerce&sub=auditoria" },
-      { icon: Activity, label: "Sa?de E-commerce", path: "/operacoes?tab=ecommerce&sub=visao" },
+      { icon: TrendingUp, label: "Relatórios Avançados (E-commerce)", path: "/operacoes?tab=ecommerce&sub=auditoria" },
+      { icon: Activity, label: "Saúde E-commerce", path: "/operacoes?tab=ecommerce&sub=visao" },
     ],
   },
   {
@@ -161,14 +161,14 @@ const navGroups: NavGroup[] = [
   },
   {
     key: "administracao",
-    label: "Administra??o",
+    label: "Administração",
     icon: Shield,
     items: [
       { icon: Receipt, label: "Fiscal", path: "/fiscal" },
       { icon: Brain, label: "Ferramentas IA", path: "/ia" },
       { icon: MessageSquare, label: "WhatsApp", path: "/whatsapp-inbox" },
       { icon: BarChart3, label: "AI Insights / Auditoria", path: "/ai-insights" },
-      { icon: Settings2, label: "Configura??es", path: "/admin?tab=configuracoes" },
+      { icon: Settings2, label: "Configurações", path: "/admin?tab=configuracoes" },
       { icon: Shield, label: "Painel Admin", path: "/admin", adminOnly: true },
     ],
   },
