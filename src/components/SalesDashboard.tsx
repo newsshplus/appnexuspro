@@ -588,7 +588,6 @@ const SalesDashboard = ({
                     {s.label}
                   </SelectItem>
                 ))}
-                <SelectItem value="all">Outras</SelectItem>
               </SelectContent>
             </Select>
           </div>
