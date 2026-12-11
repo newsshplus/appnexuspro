@@ -20,6 +20,32 @@ describe("regressões da atualização de inteligência", () => {
     expect(result.recurrentCustomers).toEqual([{ customerId: "cliente@example.test", name: "Cliente", orderCount: 2 }]);
   });
 
+  it("só conta carrinho como recuperado quando existe pedido pago com o mesmo quote_id", () => {
+    const cart: AbandonedCartNormalized = {
+      id: "cart-1", quoteId: "quote-10", customerName: "Cliente", customerEmail: "cliente@example.test",
+      customerPhone: null, totalValue: 150, itemsCount: 1, items: [],
+      createdAt: null, updatedAt: null, checkoutStep: null, raw: {}, source: "magento",
+    };
+    const orders = [
+      {
+        id: "order-paid", seller_id: null, seller_name: null, customer_name: "Cliente",
+        customer_email: null, customer_phone: null, total_value: 150, status: "paid" as const,
+        source: "abandoned_cart" as const, payment_link: null, quote_id: "quote-10",
+        sent_via_whatsapp_at: null, created_at: "2026-12-01T10:00:00Z",
+      },
+      {
+        id: "order-pending", seller_id: null, seller_name: null, customer_name: "Cliente",
+        customer_email: null, customer_phone: null, total_value: 200, status: "awaiting_payment" as const,
+        source: "abandoned_cart" as const, payment_link: "https://checkout.test",
+        quote_id: "quote-20", sent_via_whatsapp_at: null, created_at: "2026-12-01T10:00:00Z",
+      },
+    ];
+    const result = calculateAbandonedCartAnalysis([cart, { ...cart, id: "cart-2", quoteId: "quote-20" }], orders);
+    expect(result.confirmedConversions).toBe(1);
+    expect(result.totalRecovered).toBe(150);
+    expect(result.recoveryRate).toBe(50);
+  });
+
   it("analisa PDV vazio sem acessar uma variável inexistente", () => {
     const result = calculatePdvAnalysis([]);
     expect(result.totalProposals).toBe(0);
