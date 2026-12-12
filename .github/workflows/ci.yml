@@ -15,6 +15,7 @@ jobs:
   quality:
     name: Lint, tipos, testes e build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
@@ -37,8 +38,8 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Testes
-        run: npm run test
+      - name: Testes isolados por ficheiro
+        run: npm run test:ci
 
       - name: Build
         run: npm run build

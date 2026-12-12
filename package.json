@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run --maxWorkers=1 --no-file-parallelism",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:ci": "bash scripts/run-tests-ci.sh"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
