@@ -1013,22 +1013,37 @@ export default function ComprasChinaPage() {
     // não apenas para os itens que já entraram num grupo de comparação.
     const skuList = Array.from(new Set(
       allItems.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean)
-    )).slice(0, 500);
+    ));
     if (!skuList.length) { setMagentoImages({}); return; }
     const loadMagentoImages = async () => {
       const images: Record<string, string> = {};
-      for (let offset = 0; offset < skuList.length; offset += 50) {
-        const batch = skuList.slice(offset, offset + 50);
-        const { data: result, error: invokeError } = await supabase.functions.invoke("magento-products", {
-          body: { sku_list: batch, page: 1, pageSize: 1000 },
-        });
-        if (invokeError || !result || !Array.isArray(result.products)) continue;
-        for (const product of result.products) {
-          const key = normalizeCrossMatchSku(product?.sku);
-          const image = toText(product?.image_url);
-          if (key && image.startsWith("http")) images[key] = image;
+      const batches = Array.from({ length: Math.ceil(skuList.length / 50) }, (_, index) =>
+        skuList.slice(index * 50, (index + 1) * 50)
+      );
+      // A função Magento aceita até 50 SKUs por chamada. Processar todos os
+      // lotes com concorrência limitada evita truncar a lista em 500 produtos
+      // sem disparar dezenas de pedidos simultâneos ao Magento.
+      let nextBatch = 0;
+      const worker = async () => {
+        while (!cancelled) {
+          const batchIndex = nextBatch++;
+          if (batchIndex >= batches.length) return;
+          try {
+            const { data: result, error: invokeError } = await supabase.functions.invoke("magento-products", {
+              body: { sku_list: batches[batchIndex], page: 1, pageSize: 1000 },
+            });
+            if (invokeError || !result || !Array.isArray(result.products)) continue;
+            for (const product of result.products) {
+              const key = normalizeCrossMatchSku(product?.sku);
+              const image = toText(product?.image_url);
+              if (key && image.startsWith("http")) images[key] = image;
+            }
+          } catch (error) {
+            console.warn("Falha ao carregar imagens Magento para um lote de SKUs:", error);
+          }
         }
-      }
+      };
+      await Promise.all(Array.from({ length: Math.min(3, batches.length) }, worker));
       if (!cancelled) setMagentoImages(images);
     };
     void loadMagentoImages();
