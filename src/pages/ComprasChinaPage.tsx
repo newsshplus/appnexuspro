@@ -299,46 +299,60 @@ function parseImportacoes(rows: string[][]): CronogramaItem[] {
 
 function parseSupplierSheet(name: string, rows: string[][]): SupplierSheet {
   const quotes: SupplierQuote[] = [];
-  let i = 0;
-  while (i < rows.length) {
-    const r = (rows[i] || []).map(toText);
-    const c0 = norm(r[0]);
-    const c1 = norm(r[1]);
-    const isQuoteHeader = c0 === "quote" && (c1.includes("importador") || norm(r[2]).includes("pagamento"));
-    if (!isQuoteHeader) { i++; continue; }
-    const meta = (rows[i + 1] || []).map(toText);
-    const meta2 = (rows[i + 2] || []).map(toText);
-    let itemHeaderIdx = -1;
-    for (let j = i + 1; j < Math.min(i + 8, rows.length); j++) {
-      const cells = (rows[j] || []).map((c) => norm(c));
-      const score = ["produto", "qty", "valor", "sku", "codigo", "barcode", "ncm"].filter((k) => cells.some((c) => c.includes(k))).length;
-      if (score >= 2) { itemHeaderIdx = j; break; }
+  const isQuoteHeader = (row: string[]) => {
+    const first = norm(row?.[0]);
+    const second = norm(row?.[1]);
+    return first === "quote" && (second.includes("importador") || norm(row?.[2]).includes("pagamento"));
+  };
+  const findHeader = (from: number, to: number) => {
+    for (let index = from; index < Math.min(to, rows.length); index++) {
+      const cells = (rows[index] || []).map(norm);
+      const hasProduct = cells.some(value => /produto|product|descricao|description|item name|nome/.test(value));
+      const hasIdentifier = cells.some(value => /sku|codigo|code|referencia|reference|barcode|ean|gtin/.test(value));
+      const hasMeasure = cells.some(value => /qty|qtd|quantidade|quantity|valor|price|preco|total/.test(value));
+      if ((hasProduct || hasIdentifier) && hasMeasure) return index;
     }
-    const header = itemHeaderIdx >= 0 ? (rows[itemHeaderIdx] || []).map(toText) : [];
+    return -1;
+  };
+  const findColumn = (header: string[], patterns: RegExp[]) => header.findIndex(value => patterns.some(pattern => pattern.test(norm(value))));
+  let cursor = 0;
+  while (cursor < rows.length) {
+    while (cursor < rows.length && !isQuoteHeader(rows[cursor] || [])) cursor++;
+    if (cursor >= rows.length) break;
+    const quoteRow = (rows[cursor] || []).map(toText);
+    const nextQuote = (() => {
+      for (let index = cursor + 1; index < rows.length; index++) if (isQuoteHeader(rows[index] || [])) return index;
+      return rows.length;
+    })();
+    const meta = (rows[cursor + 1] || []).map(toText);
+    const meta2 = (rows[cursor + 2] || []).map(toText);
+    const itemHeaderIdx = findHeader(cursor + 1, nextQuote);
     const items: AnyRow[] = [];
     if (itemHeaderIdx >= 0) {
-      for (let k = itemHeaderIdx + 1; k < rows.length; k++) {
-        const row = rows[k] || [];
-        const rowNorm0 = norm(row[0]);
-        const joined = row.map(toText).join(" ").trim();
-        if (!joined) continue;
-        if (rowNorm0 === "quote") break;
-        const isSummary = !toText(row[1]) && (parseNumber(row[3]) !== null || parseNumber(row[5]) !== null);
-        if (isSummary && !toText(row[2]) && !toText(row[6])) continue;
+      const header = (rows[itemHeaderIdx] || []).map(toText);
+      const productIdx = findColumn(header, [/produto/, /product/, /descricao/, /description/, /product name/, /^item$/]);
+      const identifierIdx = findColumn(header, [/sku/, /codigo/, /code/, /referencia/, /reference/, /barcode/, /ean/, /gtin/]);
+      const qtyIdx = findColumn(header, [/^qty$/, /qtd/, /quantidade/, /quantity/]);
+      const valueIdx = findColumn(header, [/unit.*price/, /price/, /valor.*unit/, /preco.*unit/, /valor de compra/]);
+      const totalIdx = findColumn(header, [/total/]);
+      const imageIdx = findColumn(header, [/foto/, /imagem/, /image/, /photo/, /picture/]);
+      for (let rowIdx = itemHeaderIdx + 1; rowIdx < nextQuote; rowIdx++) {
+        const row = (rows[rowIdx] || []).map(toText);
+        if (!row.some(Boolean)) continue;
         const obj: AnyRow = {};
-        header.forEach((h, idx) => { if (h) obj[h] = toText(row[idx]); });
-        const hasProduct = toText(row[1]).length > 1;
-        const hasQty = parseNumber(row[3]) !== null;
-        const hasValue = parseNumber(row[4]) !== null || parseNumber(row[5]) !== null;
-        if (hasProduct && (hasQty || hasValue || toText(row[6]) || toText(row[7]))) items.push(obj);
+        header.forEach((column, index) => { if (column) obj[column] = row[index] || ""; });
+        const product = productIdx >= 0 ? row[productIdx] : "";
+        const identifier = identifierIdx >= 0 ? row[identifierIdx] : "";
+        const hasCommercialData = [qtyIdx, valueIdx, totalIdx].some(index => index >= 0 && parseNumber(row[index]) !== null);
+        const hasImage = imageIdx >= 0 && /^https?:\/\//i.test(row[imageIdx] || "");
+        if ((product || identifier) && (hasCommercialData || hasImage || Object.values(obj).some(value => /^https?:\/\//i.test(toText(value))))) items.push(obj);
       }
     }
-    const quoteNo = toText(meta[0]) || toText(r[0]);
-    const importador = toText(meta[1]);
-    const totalUsd = parseNumber(meta[2]) ?? parseNumber(meta2[2]) ?? items.reduce((s, it) => s + (parseNumber(it["TOTAL QTYxVALOR"] ?? it["TOTAL"] ?? it["VALOR TOTAL"]) || 0), 0);
+    const quoteNo = toText(meta[0]) || toText(quoteRow[0]);
+    const totalUsd = parseNumber(meta[2]) ?? parseNumber(meta2[2]) ?? items.reduce((sum, item) => sum + (parseNumber(getCellByHeader(item, ["TOTAL QTYxVALOR", "TOTAL", "VALOR TOTAL", "TOTAL VALUE"])) || 0), 0);
     const pagamentos = [toText(meta[4]), toText(meta[5]), toText(meta[7]), toText(meta[8])].filter(Boolean).join(" | ");
     quotes.push({
-      quote: quoteNo, importador, totalUsd: totalUsd ?? null, pagamentos,
+      quote: quoteNo, importador: toText(meta[1]), totalUsd: totalUsd ?? null, pagamentos,
       pesoKg: parseNumber(meta[9]) ?? parseNumber(meta2[9]),
       cbm: parseNumber(meta[10]) ?? parseNumber(meta2[10]),
       qty: toText(meta[11]) || toText(meta2[11]),
@@ -349,10 +363,10 @@ function parseSupplierSheet(name: string, rows: string[][]): SupplierSheet {
       previsaoNavio: parseDateText(meta[19]) || parseDateText(meta2[19]),
       items,
     });
-    i = itemHeaderIdx >= 0 ? itemHeaderIdx + Math.max(items.length, 1) + 1 : i + 2;
+    cursor = nextQuote;
   }
-  const totalUsd = quotes.reduce((s, q) => s + (q.totalUsd || 0), 0);
-  const itemCount = quotes.reduce((s, q) => s + q.items.length, 0);
+  const totalUsd = quotes.reduce((sum, quote) => sum + (quote.totalUsd || 0), 0);
+  const itemCount = quotes.reduce((sum, quote) => sum + quote.items.length, 0);
   return { name, quotes, itemCount, totalUsd };
 }
 
