@@ -699,21 +699,22 @@ export default function ComprasChinaPage() {
   const allItems = useMemo(() => {
     const out: Array<{
       fornecedor: string; quote: string; invoice: string; trade: string; embarque: string; previsao: string;
-      sku: string; skuNorm: string; nome: string; qty: number | null; unit: number | null; total: number | null;
+      sku: string; skuNorm: string; codigoFabricante: string; nome: string; qty: number | null; unit: number | null; total: number | null;
       photo: string; catalog?: CatalogProduct; sales?: SalesAgg;
     }> = [];
     for (const s of data?.suppliers || []) {
       for (const q of s.quotes) {
         for (const it of q.items) {
           const sku = getItemSku(it);
-          const skuNorm = normSku(sku);
+          const codigoFabricante = getCellByHeader(it, ["CODIGO FABRICANTE", "CÓDIGO FABRICANTE", "MANUFACTURER CODE", "FACTORY CODE", "MFR CODE"]);
+          const skuNorm = normSku(sku || codigoFabricante);
           const nome = getItemName(it);
           const cat = findCatalogProduct(sku, nome);
           const sales = skuNorm ? data?.salesBySku?.[skuNorm] : undefined;
           out.push({
             fornecedor: s.name, quote: q.quote, invoice: q.invoice, trade: q.trade,
             embarque: q.embarqueChina, previsao: q.previsaoNavio,
-            sku, skuNorm, nome, qty: getItemQty(it), unit: getItemUnit(it), total: getItemTotal(it),
+            sku: sku || codigoFabricante, skuNorm, codigoFabricante, nome, qty: getItemQty(it), unit: getItemUnit(it), total: getItemTotal(it),
             photo: getItemPhoto(it) || cat?.image || "",
             catalog: cat, sales,
           });
@@ -814,7 +815,7 @@ export default function ComprasChinaPage() {
       if (productMatchFilter === "sem_catalogo" && it.catalog) return false;
       if (productMatchFilter === "com_sku" && !it.skuNorm) return false;
       if (productMatchFilter === "sem_sku" && it.skuNorm) return false;
-      if (q && ![it.sku, it.nome, it.fornecedor, it.invoice, it.catalog?.title, it.catalog?.brand].some(v => norm(v).includes(q))) return false;
+      if (q && ![it.sku, it.codigoFabricante, it.nome, it.fornecedor, it.invoice, it.quote, it.catalog?.title, it.catalog?.brand].some(v => norm(v).includes(q))) return false;
       if (productFilter === "giro") return (it.sales?.qty90 || 0) >= 5;
       if (productFilter === "sem_giro") return !it.sales || (it.sales.qty365 === 0);
       if (productFilter === "sem_catalogo") return !it.catalog;
@@ -1186,7 +1187,7 @@ export default function ComprasChinaPage() {
                     <option value="giro">Giro alto (90d)</option>
                     <option value="sem_giro">Sem giro 365d</option>
                     <option value="sem_catalogo">Sem vínculo catálogo</option>
-                    <option value="sem_sku">Sem SKU</option>
+                    <option value="sem_sku">Sem SKU/código fabricante</option>
                   </select>
                   <select value={productSort} onChange={(e) => setProductSort(e.target.value as any)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
                     <option value="giro90">Ordenar: giro 90d</option>
@@ -1202,7 +1203,7 @@ export default function ComprasChinaPage() {
                     <option value="all">Todos os vínculos</option>
                     <option value="catalogo">Com produto no catálogo</option>
                     <option value="sem_catalogo">Sem produto no catálogo</option>
-                    <option value="com_sku">Com SKU</option>
+                    <option value="com_sku">Com SKU ou código fabricante</option>
                     <option value="sem_sku">Sem SKU</option>
                   </select>
                   <div className="text-xs text-muted-foreground flex flex-col justify-center">
@@ -1214,12 +1215,12 @@ export default function ComprasChinaPage() {
                   <table className="w-full text-[11px] min-w-[1300px]">
                     <thead className="bg-muted/40 sticky top-0 z-10">
                       <tr className="text-left">
-                        {["Produto","SKU compra","Fornecedor / Quote","Qtd compra","Valor unit.","Total USD","Data embarque","Preço venda (catálogo)","Vendas 90d","Vendas 365d","Última venda","Sinal"].map(h => <th key={h} className="px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
+                        {["Produto","SKU / Código fabricante","Fornecedor / Quote","Qtd compra","Valor unit.","Total USD","Importações","Data embarque","Preço venda (catálogo)","Vendas 90d","Vendas 365d","Última venda","Sinal"].map(h => <th key={h} className="px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
                       </tr>
                     </thead>
                     <tbody>
                       {loading && !data ? (
-                        <tr><td colSpan={12} className="px-3 py-10 text-center text-muted-foreground">Carregando e cruzando dados...</td></tr>
+                        <tr><td colSpan={13} className="px-3 py-10 text-center text-muted-foreground">Carregando e cruzando dados...</td></tr>
                       ) : productResults.length === 0 ? (
                         <tr><td colSpan={12} className="px-3 py-10 text-center text-muted-foreground">Nenhum item encontrado.</td></tr>
                       ) : productResults.slice(0, 250).map((it, idx) => {
@@ -1244,11 +1245,12 @@ export default function ComprasChinaPage() {
                                 </div>
                               </div>
                             </td>
-                            <td className="px-2 py-2 font-mono whitespace-nowrap">{it.sku || <span className="text-amber-600">sem SKU</span>}</td>
+                            <td className="px-2 py-2 font-mono whitespace-nowrap">{it.sku || <span className="text-amber-600">sem SKU/código</span>}{it.codigoFabricante && it.codigoFabricante !== it.sku ? <div className="text-[10px] text-muted-foreground">Fab.: {it.codigoFabricante}</div> : null}</td>
                             <td className="px-2 py-2 min-w-[180px]"><div className="font-medium">{it.fornecedor}</div><div className="text-muted-foreground">Q:{it.quote || "—"} · Inv:{it.invoice || "—"}</div></td>
                             <td className="px-2 py-2 font-mono">{num(it.qty)}</td>
                             <td className="px-2 py-2 font-mono">{money(it.unit)}</td>
                             <td className="px-2 py-2 font-mono">{money(it.total)}</td>
+                            <td className="px-2 py-2 text-[10px] min-w-[150px]"><div className="font-medium">{allItems.filter(other => other.skuNorm && other.skuNorm === it.skuNorm).length} registos</div><div className="text-muted-foreground">{num(allItems.filter(other => other.skuNorm && other.skuNorm === it.skuNorm).reduce((sum, other) => sum + (other.qty || 0), 0))} un. acumuladas</div></td>
                             <td className="px-2 py-2 whitespace-nowrap">{it.embarque || it.previsao || "—"}</td>
                             <td className="px-2 py-2 font-mono">{cat?.price ? money(cat.price, "BRL") : "—"}{margem !== null ? <div className={`text-[10px] ${margem>=0?"text-emerald-600":"text-red-600"}`}>margem ref. {margem.toFixed(0)}%</div> : null}{fiscal?.valorVista ? <div className="text-[10px] text-muted-foreground">custo fisc. {money(fiscal.valorVista, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 font-mono">{s ? `${num(s.qty90)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor90, "BRL")}</div> : null}</td>
