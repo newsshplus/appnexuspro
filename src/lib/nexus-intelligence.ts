@@ -602,10 +602,19 @@ async function safeExecuteQuery(
     const pending = Promise.resolve().then(() =>
       typeof queryBuilder === "function" ? queryBuilder() : queryBuilder
     );
-    const timeout = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error("A consulta excedeu 30 segundos. Verifique a ligação e a disponibilidade da fonte de dados.")), 30000)
-    );
-    const result = await Promise.race([pending, timeout]);
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise((_, reject) => {
+      timeoutId = setTimeout(
+        () => reject(new Error("A consulta excedeu 30 segundos. Verifique a ligação e a disponibilidade da fonte de dados.")),
+        30000,
+      );
+    });
+    let result: any;
+    try {
+      result = await Promise.race([pending, timeout]);
+    } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+    }
     const isQueryResult = result && typeof result === "object" &&
       (Object.prototype.hasOwnProperty.call(result, "data") || Object.prototype.hasOwnProperty.call(result, "error"));
     const data = isQueryResult ? result.data : result;
