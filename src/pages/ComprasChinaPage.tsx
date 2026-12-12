@@ -1298,7 +1298,7 @@ export default function ComprasChinaPage() {
                   <table className={`w-full text-xs table-auto ${scheduleView === "financeiro" ? "min-w-[1180px]" : "min-w-[1300px]"}`}>
                     <thead className="bg-muted/40 sticky top-0"><tr className="text-left">
                       {scheduleColumns.map((h) => (
-                        <th key={h} className={`px-3 py-2 font-mono font-semibold text-muted-foreground whitespace-nowrap ${h === "#" ? "w-[56px] min-w-[56px] text-center" : ""}`}>{h}</th>
+                        <th key={h} className={`px-3 py-2 font-mono font-semibold text-muted-foreground whitespace-nowrap ${h === "#" ? "sticky left-0 z-30 w-[56px] min-w-[56px] bg-muted text-center" : h === "Fornecedor" ? "sticky left-[56px] z-30 w-[190px] min-w-[190px] bg-muted" : ""}`}>{h}</th>
                       ))}
                     </tr></thead>
                     <tbody>
@@ -1335,7 +1335,7 @@ export default function ComprasChinaPage() {
                         return (
                           <tr key={`${r.numero}-${r.fornecedor}-${idx}`} className="border-t hover:bg-muted/20 align-top">
                             {scheduleColumns.map((column) => (
-                              <td key={column} className={`px-3 py-2 ${column === "#" ? "w-[56px] min-w-[56px] whitespace-nowrap text-center font-mono" : ""} ${["30% (data/valor)","70% (data/valor)","Embarque","Prev. Navio","Chegada Galpão"].includes(column) ? "whitespace-nowrap" : ""}`}>{values[column]}</td>
+                              <td key={column} className={`px-3 py-2 ${column === "#" ? "sticky left-0 z-20 w-[56px] min-w-[56px] whitespace-nowrap bg-background text-center font-mono" : column === "Fornecedor" ? "sticky left-[56px] z-20 w-[190px] min-w-[190px] bg-background font-medium shadow-[2px_0_3px_-2px_hsl(var(--border))]" : ""} ${["30% (data/valor)","70% (data/valor)","Embarque","Prev. Navio","Chegada Galpão"].includes(column) ? "whitespace-nowrap" : ""}`}>{values[column]}</td>
                             ))}
                           </tr>
                         );
