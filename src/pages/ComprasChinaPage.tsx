@@ -610,32 +610,44 @@ const statusColor = (s: string) => {
 };
 
 function getCellByHeader(it: AnyRow, aliases: string[]): string {
-  const wanted = new Set(aliases.map((key) => norm(key)));
-  const entries = Object.entries(it || {});
-  const found = entries.find(([key, value]) => wanted.has(norm(key)) && toText(value));
-  return found ? toText(found[1]) : "";
+  const wanted = aliases.map(norm).filter(Boolean);
+  const entries = Object.entries(it || {}).filter(([, value]) => !!toText(value));
+  // Exact header first; then contains, preferring the most specific alias.
+  for (const alias of wanted) {
+    const exact = entries.find(([key]) => norm(key) === alias);
+    if (exact) return toText(exact[1]);
+  }
+  for (const alias of [...wanted].sort((a, b) => b.length - a.length)) {
+    const found = entries.find(([key]) => norm(key).includes(alias));
+    if (found) return toText(found[1]);
+  }
+  return "";
 }
-function getCellByHeaderIncludes(it: AnyRow, aliases: string[]): string {
-  const wanted = aliases.map((key) => norm(key)).filter(Boolean);
-  const entries = Object.entries(it || {});
-  const found = entries.find(([key, value]) => {
-    const header = norm(key);
-    return !!toText(value) && wanted.some(alias => header === alias || header.includes(alias));
-  });
-  return found ? toText(found[1]) : "";
+function getCellByHeaderIncludes(it: AnyRow, aliases: string[], excluded: RegExp[] = []): string {
+  const wanted = aliases.map(norm).filter(Boolean).sort((a, b) => b.length - a.length);
+  const entries = Object.entries(it || {}).filter(([key, value]) => !!toText(value) && !excluded.some(pattern => pattern.test(norm(key))));
+  for (const alias of wanted) {
+    const exact = entries.find(([key]) => norm(key) === alias);
+    if (exact) return toText(exact[1]);
+  }
+  for (const alias of wanted) {
+    const found = entries.find(([key]) => norm(key).includes(alias));
+    if (found) return toText(found[1]);
+  }
+  return "";
 }
-function getItemSku(it: AnyRow): string {
-  return getCellByHeaderIncludes(it, ["SKU COMPRA", "SKU", "ITEM CODE", "PRODUCT CODE", "CODIGO", "REF", "REFERENCIA", "BARCODE", "EAN", "GTIN"]);
+export function getItemSku(it: AnyRow): string {
+  return getCellByHeaderIncludes(it, ["SKU COMPRA", "SKU", "ITEM CODE", "PRODUCT CODE", "CODIGO", "REF", "REFERENCIA", "BARCODE", "EAN", "GTIN"], [/fabricante|manufacturer|factory|mfr/]);
 }
-function getItemManufacturerCode(it: AnyRow): string {
+export function getItemManufacturerCode(it: AnyRow): string {
   return getCellByHeaderIncludes(it, ["CODIGO FABRICANTE", "CODIGO DO FABRICANTE", "COD FABRICANTE", "MANUFACTURER CODE", "FACTORY CODE", "MFR CODE", "FACTORY SKU"]);
 }
-function getItemName(it: AnyRow): string {
-  return getCellByHeader(it, ["PRODUTO", "PRODUCT", "NOME", "ITEM", "DESCRICAO", "DESCRIPTION", "PRODUCT NAME"]);
+export function getItemName(it: AnyRow): string {
+  return getCellByHeader(it, ["NOME DO PRODUTO", "PRODUCT NAME", "DESCRICAO DO PRODUTO", "DESCRICAO", "DESCRIPTION", "PRODUTO", "PRODUCT", "NOME", "ITEM"]);
 }
-function getItemQty(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["QTY", "QTD", "QUANTIDADE", "QUANTITY"])); }
-function getItemUnit(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["VALOR DE COMPRA", "VALOR UNITARIO", "VALOR UNITÁRIO", "PRECO UNITARIO", "PREÇO UNITÁRIO", "UNIT PRICE", "PRICE"])); }
-function getItemTotal(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["TOTAL QTYxVALOR", "TOTAL", "VALOR TOTAL", "TOTAL VALUE"])); }
+export function getItemQty(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["QTY", "QTD", "QUANTIDADE", "QUANTITY", "ORDER QTY"])); }
+export function getItemUnit(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["VALOR DE COMPRA", "VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "PRICE"])); }
+export function getItemTotal(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["TOTAL QTYxVALOR", "VALOR TOTAL", "TOTAL VALUE", "TOTAL"])); }
 function getItemPhotoCandidates(it: AnyRow): string[] {
   const candidates: string[] = [];
   const imageHeaders = ["FOTO", "FOTO PRODUTO", "IMAGEM", "IMAGE", "IMAGE URL", "URL IMAGEM", "LINK IMAGEM", "PHOTO", "PICTURE", "PRODUCT IMAGE", "URL FOTO", "FOTO URL"];
