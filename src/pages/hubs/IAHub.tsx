@@ -16,13 +16,13 @@ export default function IAHub() {
       title="Ferramentas IA"
       description="Estúdio criativo, análise de crédito e inteligência de mercado."
       tabs={[
-        { value: "estudio",  label: "Estúdio Criativo", icon: PenTool,        render: () => <EstudioCriativoPage /> },
-        { value: "titulos",  label: "Títulos Virais",   icon: Zap,            render: () => <TitulosViraisPage /> },
-        { value: "blog",     label: "Blog & eBook",     icon: FileText,       render: () => <BlogVendasPage /> },
-        { value: "conteudo", label: "Hub Conteúdo",     icon: Sparkles,       render: () => <CriativosPage /> },
-        { value: "score",    label: "Score Crédito",    icon: Shield,         render: () => <ScorePage /> },
-        { value: "reclame",  label: "Reclame Aqui",     icon: MessageSquare,  render: () => <ReclameAquiPage /> },
-        { value: "seo",      label: "Auditoria SEO",    icon: Search,         render: () => <CatalogAIPage /> },
+        { value: "estudio", label: "Estúdio Criativo", description: "Crie peças e conceitos visuais.", icon: PenTool, render: () => <EstudioCriativoPage /> },
+        { value: "titulos", label: "Títulos Virais", description: "Gere ideias de títulos e chamadas.", icon: Zap, render: () => <TitulosViraisPage /> },
+        { value: "blog", label: "Blog & eBook", description: "Produza artigos e conteúdos longos.", icon: FileText, render: () => <BlogVendasPage /> },
+        { value: "conteudo", label: "Hub Conteúdo", description: "Organize e desenvolva conteúdos.", icon: Sparkles, render: () => <CriativosPage /> },
+        { value: "score", label: "Score Crédito", description: "Consulte análises de risco de crédito.", icon: Shield, render: () => <ScorePage /> },
+        { value: "reclame", label: "Reclame Aqui", description: "Acompanhe reclamações e respostas.", icon: MessageSquare, render: () => <ReclameAquiPage /> },
+        { value: "seo", label: "Auditoria SEO", description: "Avalie a presença e optimização SEO.", icon: Search, render: () => <CatalogAIPage /> },
       ]}
     />
   );

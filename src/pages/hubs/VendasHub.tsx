@@ -16,13 +16,13 @@ export default function VendasHub() {
       title="Vendas"
       description="Relatórios, metas, comissão e clientes em um só lugar."
       tabs={[
-        { value: "relatorios", label: "Relatórios", icon: FileBarChart, render: () => <RelatoriosPage /> },
-        { value: "metas",      label: "Metas",      icon: Target,       render: () => <MetasPage /> },
-        { value: "pagamento",  label: "Pagamento",  icon: Banknote,     render: () => <RelatorioPagamentoPage /> },
-        { value: "carrinhos",  label: "Carrinhos",  icon: ShoppingCart, render: () => <AbandonedCartsPage /> },
-        { value: "inteligencia", label: "Inteligência", icon: Sparkles, render: () => <InteligenciaVendasPage /> },
-        { value: "propostas", label: "Propostas PDV", icon: Send,       render: () => <PdvPropostasPage /> },
-        { value: "aprovacoes", label: "Aprovações", icon: ShieldCheck, render: () => <PdvAprovacoesPage /> },
+        { value: "relatorios", label: "Relatórios", description: "Acompanhe resultados e desempenho.", icon: FileBarChart, render: () => <RelatoriosPage /> },
+        { value: "metas", label: "Metas", description: "Consulte objectivos e evolução.", icon: Target, render: () => <MetasPage /> },
+        { value: "pagamento", label: "Pagamento", description: "Veja comissões e valores a pagar.", icon: Banknote, render: () => <RelatorioPagamentoPage /> },
+        { value: "carrinhos", label: "Carrinhos", description: "Recupere oportunidades abandonadas.", icon: ShoppingCart, render: () => <AbandonedCartsPage /> },
+        { value: "inteligencia", label: "Inteligência", description: "Explore análises e oportunidades de venda.", icon: Sparkles, render: () => <InteligenciaVendasPage /> },
+        { value: "propostas", label: "Propostas PDV", description: "Consulte e acompanhe propostas comerciais.", icon: Send, render: () => <PdvPropostasPage /> },
+        { value: "aprovacoes", label: "Aprovações", description: "Analise pedidos que aguardam decisão.", icon: ShieldCheck, render: () => <PdvAprovacoesPage /> },
       ]}
     />
   );
