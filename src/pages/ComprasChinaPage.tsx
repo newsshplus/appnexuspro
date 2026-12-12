@@ -738,32 +738,79 @@ export default function ComprasChinaPage() {
     return out;
   }, [data?.suppliers, findCatalogProduct, data?.salesBySku]);
 
-  // Similar products across suppliers (by SKU or normalized name)
+  // Comparação entre fornecedores: códigos exactos OU nomes suficientemente semelhantes.
+  // SKU/código diferente não elimina um possível produto equivalente.
   const similarGroups = useMemo(() => {
-    const byKey = new Map<string, typeof allItems>();
-    for (const it of allItems) {
-      const exactSku = normalizeCrossMatchSku(it.sku);
-      const nameKey = productNameKey(it.nome);
-      const key = exactSku ? `sku:${exactSku}` : nameKey.length >= 8 ? `name:${nameKey}` : "";
-      if (!key) continue;
-      if (!byKey.has(key)) byKey.set(key, []);
-      byKey.get(key)!.push(it);
+    const items = allItems;
+    const parent = items.map((_, index) => index);
+    const reasons = new Map<string, Set<string>>();
+    const find = (value: number): number => {
+      let root = value;
+      while (parent[root] !== root) root = parent[root];
+      while (parent[value] !== value) { const next = parent[value]; parent[value] = root; value = next; }
+      return root;
+    };
+    const join = (a: number, b: number, reason: string) => {
+      const ra = find(a), rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+      const key = [Math.min(a, b), Math.max(a, b)].join(":");
+      if (!reasons.has(key)) reasons.set(key, new Set());
+      reasons.get(key)!.add(reason);
+    };
+    const tokenSets = items.map(item => {
+      const source = productNameKey(`${item.nome || ""} ${item.catalog?.title || ""}`);
+      return new Set(source.split(/[^a-z0-9]+/).filter(token => token.length >= 2 && !["com", "para", "the", "and", "new", "model"].includes(token)));
+    });
+    const exactCodes = items.map(item => new Set(
+      [item.sku, item.codigoFabricante].map(normalizeCrossMatchSku).filter(Boolean)
+    ));
+    for (let a = 0; a < items.length; a++) {
+      for (let b = a + 1; b < items.length; b++) {
+        if (norm(items[a].fornecedor) === norm(items[b].fornecedor)) continue;
+        let exact = false;
+        for (const code of exactCodes[a]) {
+          if (exactCodes[b].has(code)) { exact = true; break; }
+        }
+        if (exact) { join(a, b, "Código igual"); continue; }
+        const left = tokenSets[a], right = tokenSets[b];
+        if (left.size < 2 || right.size < 2) continue;
+        let shared = 0;
+        for (const token of left) if (right.has(token)) shared++;
+        const smaller = Math.min(left.size, right.size);
+        const union = left.size + right.size - shared;
+        const jaccard = union ? shared / union : 0;
+        const containment = smaller ? shared / smaller : 0;
+        if (shared >= 2 && (jaccard >= 0.42 || (containment >= 0.75 && shared >= 3))) {
+          join(a, b, "Nome semelhante");
+        }
+      }
     }
-    const groups = Array.from(byKey.entries())
-      .map(([key, items]) => {
-        const suppliers = Array.from(new Set(items.map(i => i.fornecedor)));
-        const prices = items.map(i => i.unit).filter((v): v is number => v !== null && v > 0);
-        const min = prices.length ? Math.min(...prices) : null;
-        const max = prices.length ? Math.max(...prices) : null;
-        const avg = prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : null;
-        const variationPct = min && max && min > 0 ? ((max - min) / min) * 100 : 0;
-        const totalQty = items.reduce((s, i) => s + (i.qty || 0), 0);
-        const sample = items[0];
-        return { key, items, suppliers, min, max, avg, variationPct, totalQty, sample };
-      })
-      .filter(g => g.suppliers.length > 1 && g.items.length > 1)
-      .sort((a, b) => (b.variationPct - a.variationPct) || (b.suppliers.length - a.suppliers.length) || (b.totalQty - a.totalQty));
-    return groups.slice(0, 80);
+    const clusters = new Map<number, number[]>();
+    items.forEach((_, index) => {
+      const root = find(index);
+      if (!clusters.has(root)) clusters.set(root, []);
+      clusters.get(root)!.push(index);
+    });
+    const groups = Array.from(clusters.values()).map(indices => {
+      const groupItems = indices.map(index => items[index]);
+      const suppliers = Array.from(new Set(groupItems.map(item => item.fornecedor)));
+      const prices = groupItems.map(item => item.unit).filter((value): value is number => value !== null && value > 0);
+      const min = prices.length ? Math.min(...prices) : null;
+      const max = prices.length ? Math.max(...prices) : null;
+      const avg = prices.length ? prices.reduce((sum, value) => sum + value, 0) / prices.length : null;
+      const variationPct = min && max && min > 0 ? ((max - min) / min) * 100 : 0;
+      const totalQty = groupItems.reduce((sum, item) => sum + (item.qty || 0), 0);
+      const sample = groupItems[0];
+      const indexSet = new Set(indices);
+      const matchTypes = new Set<string>();
+      for (const [pair, pairReasons] of reasons) {
+        const [a, b] = pair.split(":").map(Number);
+        if (indexSet.has(a) && indexSet.has(b)) pairReasons.forEach(reason => matchTypes.add(reason));
+      }
+      return { key: `similar:${indices.join("-")}`, items: groupItems, suppliers, min, max, avg, variationPct, totalQty, sample, matchTypes: Array.from(matchTypes) };
+    }).filter(group => group.suppliers.length > 1 && group.items.length > 1)
+      .sort((a, b) => (b.suppliers.length - a.suppliers.length) || (b.variationPct - a.variationPct) || (b.totalQty - a.totalQty));
+    return groups.slice(0, 120);
   }, [allItems]);
 
   // Alerts / issues
