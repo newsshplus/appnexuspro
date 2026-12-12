@@ -512,25 +512,26 @@ const statusColor = (s: string) => {
   return "bg-slate-100 text-slate-800 border-slate-200";
 };
 
+function getCellByHeader(it: AnyRow, aliases: string[]): string {
+  const wanted = new Set(aliases.map((key) => norm(key)));
+  const found = Object.entries(it).find(([key, value]) => wanted.has(norm(key)) && toText(value));
+  return found ? toText(found[1]) : "";
+}
 function getItemSku(it: AnyRow): string {
-  return toText(it["SKU"] || it["CODIGO FABRICANTE"] || it["CÓDIGO FABRICANTE"] || it["REF"] || it["Barcode"] || it["BARCODE"] || "");
+  return getCellByHeader(it, ["SKU", "CODIGO", "CODIGO FABRICANTE", "REF", "REFERENCIA", "BARCODE", "EAN", "GTIN", "ITEM CODE"]);
 }
 function getItemName(it: AnyRow): string {
-  return toText(it["PRODUTO"] || it["Produto"] || it["ITEM"] || it["Descrição"] || it["DESCRIÇÃO"] || it["Descricao"] || "");
+  return getCellByHeader(it, ["PRODUTO", "PRODUCT", "NOME", "ITEM", "DESCRICAO", "DESCRIPTION", "PRODUCT NAME"]);
 }
-function getItemQty(it: AnyRow): number | null { return parseNumber(it["QTY"] || it["Qtd"] || it["QUANTIDADE"]); }
-function getItemUnit(it: AnyRow): number | null { return parseNumber(it["VALOR DE COMPRA"] || it["VALOR UNITARIO"] || it["Valor Unitário"] || it["PREÇO UNITÁRIO"]); }
-function getItemTotal(it: AnyRow): number | null { return parseNumber(it["TOTAL QTYxVALOR"] || it["TOTAL"] || it["VALOR TOTAL"]); }
+function getItemQty(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["QTY", "QTD", "QUANTIDADE", "QUANTITY"])); }
+function getItemUnit(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["VALOR DE COMPRA", "VALOR UNITARIO", "VALOR UNITÁRIO", "PRECO UNITARIO", "PREÇO UNITÁRIO", "UNIT PRICE", "PRICE"])); }
+function getItemTotal(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["TOTAL QTYxVALOR", "TOTAL", "VALOR TOTAL", "TOTAL VALUE"])); }
 function getItemPhoto(it: AnyRow): string {
-  const keys = ["FOTO", "Foto", "FOTO PRODUTO", "IMAGEM", "Imagem", "IMAGE", "IMAGE URL", "URL IMAGEM", "LINK IMAGEM", "LINK", "Link", "PHOTO", "PICTURE"];
-  for (const key of keys) {
-    const value = toText(it[key]);
-    if (/^https?:\/\//i.test(value)) return value;
-  }
-  return "";
+  const value = getCellByHeader(it, ["FOTO", "FOTO PRODUTO", "IMAGEM", "IMAGE", "IMAGE URL", "URL IMAGEM", "LINK IMAGEM", "LINK", "PHOTO", "PICTURE", "PRODUCT IMAGE"]);
+  return /^https?:\/\//i.test(value) ? value : "";
 }
 function productNameKey(value: unknown): string {
-  return norm(value).replace(/\\b(kit|conjunto|produto|item|original|unidade)\\b/g, " ").replace(/\\s+/g, " ").trim();
+  return norm(value).replace(/\b(kit|conjunto|produto|item|original|unidade)\b/g, " ").replace(/\s+/g, " ").trim();
 }
 
 
