@@ -572,11 +572,24 @@ const statusColor = (s: string) => {
 
 function getCellByHeader(it: AnyRow, aliases: string[]): string {
   const wanted = new Set(aliases.map((key) => norm(key)));
-  const found = Object.entries(it).find(([key, value]) => wanted.has(norm(key)) && toText(value));
+  const entries = Object.entries(it || {});
+  const found = entries.find(([key, value]) => wanted.has(norm(key)) && toText(value));
+  return found ? toText(found[1]) : "";
+}
+function getCellByHeaderIncludes(it: AnyRow, aliases: string[]): string {
+  const wanted = aliases.map((key) => norm(key)).filter(Boolean);
+  const entries = Object.entries(it || {});
+  const found = entries.find(([key, value]) => {
+    const header = norm(key);
+    return !!toText(value) && wanted.some(alias => header === alias || header.includes(alias));
+  });
   return found ? toText(found[1]) : "";
 }
 function getItemSku(it: AnyRow): string {
-  return getCellByHeader(it, ["SKU", "CODIGO", "CODIGO FABRICANTE", "REF", "REFERENCIA", "BARCODE", "EAN", "GTIN", "ITEM CODE"]);
+  return getCellByHeaderIncludes(it, ["SKU COMPRA", "SKU", "ITEM CODE", "PRODUCT CODE", "CODIGO", "REF", "REFERENCIA", "BARCODE", "EAN", "GTIN"]);
+}
+function getItemManufacturerCode(it: AnyRow): string {
+  return getCellByHeaderIncludes(it, ["CODIGO FABRICANTE", "CODIGO DO FABRICANTE", "COD FABRICANTE", "MANUFACTURER CODE", "FACTORY CODE", "MFR CODE", "FACTORY SKU"]);
 }
 function getItemName(it: AnyRow): string {
   return getCellByHeader(it, ["PRODUTO", "PRODUCT", "NOME", "ITEM", "DESCRICAO", "DESCRIPTION", "PRODUCT NAME"]);
@@ -707,10 +720,10 @@ export default function ComprasChinaPage() {
       for (const q of s.quotes) {
         for (const it of q.items) {
           const sku = getItemSku(it);
-          const codigoFabricante = getCellByHeader(it, ["CODIGO FABRICANTE", "CÓDIGO FABRICANTE", "MANUFACTURER CODE", "FACTORY CODE", "MFR CODE"]);
+          const codigoFabricante = getItemManufacturerCode(it);
           const skuNorm = normSku(sku || codigoFabricante);
           const nome = getItemName(it);
-          const cat = findCatalogProduct(sku, nome);
+          const cat = findCatalogProduct(sku, nome) || findCatalogProduct(codigoFabricante, nome);
           const sales = skuNorm ? data?.salesBySku?.[skuNorm] : undefined;
           out.push({
             fornecedor: s.name, quote: q.quote, invoice: q.invoice, trade: q.trade,
@@ -817,7 +830,7 @@ export default function ComprasChinaPage() {
       if (productMatchFilter === "com_sku" && !it.skuNorm) return false;
       if (productMatchFilter === "sem_sku" && it.skuNorm) return false;
       if (productMatchFilter === "divergencia" && !(it.catalog && normalizeCrossMatchSku(it.sku) && normalizeCrossMatchSku(it.sku) !== normalizeCrossMatchSku(it.catalog.sku))) return false;
-      if (q && ![it.sku, it.codigoFabricante, it.nome, it.fornecedor, it.invoice, it.quote, it.catalog?.title, it.catalog?.brand].some(v => norm(v).includes(q))) return false;
+      if (q && ![it.sku, it.codigoFabricante, it.nome, it.fornecedor, it.invoice, it.quote, it.catalog?.title, it.catalog?.brand, ...Object.values(it).filter(value => typeof value === "string")].some(v => norm(v).includes(q))) return false;
       if (productFilter === "giro") return (it.sales?.qty90 || 0) >= 5;
       if (productFilter === "sem_giro") return !it.sales || (it.sales.qty365 === 0);
       if (productFilter === "sem_catalogo") return !it.catalog;
@@ -835,7 +848,7 @@ export default function ComprasChinaPage() {
 
   const crossMatchSummary = useMemo(() => {
     const catalog = data?.catalog || [];
-    const supplierSkus = new Set(allItems.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean));
+    const supplierSkus = new Set(allItems.flatMap(item => [item.sku, item.codigoFabricante]).map(value => normalizeCrossMatchSku(value)).filter(Boolean));
     const catalogSkus = new Set(catalog.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean));
     const matchedSkus = [...catalogSkus].filter(sku => supplierSkus.has(sku));
     const catalogOnly = catalog
