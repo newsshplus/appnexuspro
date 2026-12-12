@@ -321,12 +321,12 @@ const MobileHeader = () => {
                 </div>
               );
             })}
-            {menuSearch.trim() && !navGroups.some(group => group.items.some(item => isAllowed(item.path) && (!item.adminOnly || isAdmin) && (item.label.toLocaleLowerCase().includes(menuSearch.trim().toLocaleLowerCase()) || group.label.toLocaleLowerCase().includes(menuSearch.trim().toLocaleLowerCase())))) && (
+            {menuSearch.trim() && !navGroups.some(group => group.items.some(item => isAllowed(item.path) && (!item.adminOnly || isAdmin) && (item.label.toLocaleLowerCase().includes(menuSearch.trim().toLocaleLowerCase()) || group.label.toLocaleLowerCase().includes(menuSearch.trim().toLocaleLowerCase())))) && !customLinks.some(link => isAllowed(`/link/${link.id}`) && link.label.toLocaleLowerCase().includes(menuSearch.trim().toLocaleLowerCase())) && (
               <p className="px-3 py-6 text-center text-xs text-muted-foreground">Nenhum módulo encontrado.</p>
             )}
-{customLinks.filter(link => isAllowed(`/link/${link.id}`)).length > 0 && (
+{customLinks.filter(link => isAllowed(`/link/${link.id}`) && (!menuSearch.trim() || link.label.toLocaleLowerCase().includes(menuSearch.trim().toLocaleLowerCase()))).length > 0 && (
               <div className="mt-2 pt-2 border-t border-border/50 space-y-0.5">
-                {customLinks.filter(link => isAllowed(`/link/${link.id}`)).map(link => (
+                {customLinks.filter(link => isAllowed(`/link/${link.id}`) && (!menuSearch.trim() || link.label.toLocaleLowerCase().includes(menuSearch.trim().toLocaleLowerCase()))).map(link => (
                   <button key={link.id} onClick={() => go(`/link/${link.id}`)}
                     className={cn(
                       "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all duration-150",
