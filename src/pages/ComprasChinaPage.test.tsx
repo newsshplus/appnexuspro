@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku } from "./ComprasChinaPage";
+import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -60,5 +60,19 @@ describe("identificação dos códigos dos produtos", () => {
     expect(getItemSku(row)).toBe("");
     expect(getItemManufacturerCode(row)).toBe("JY-018");
     expect(getItemEan(row)).toBe("7908140000000");
+  });
+});
+
+
+describe("identificação segura dos valores de compra", () => {
+  it("prioriza preço unitário e não usa preço genérico ou total como unitário", () => {
+    expect(getItemUnit({ "Unit Price": "12.50", "Total Price": "125.00", "Quantity": "10" })).toBe(12.5);
+    expect(getItemUnit({ "Price": "125.00", "Total": "125.00", "Quantity": "10" })).toBeNull();
+  });
+
+  it("reconhece Valor de Compra e mantém Total separado", () => {
+    const row = { "Valor de Compra": "2,25", "Quantidade": "100", "Total QTYxValor": "225,00" };
+    expect(getItemUnit(row)).toBe(2.25);
+    expect(getItemTotal(row)).toBe(225);
   });
 });
