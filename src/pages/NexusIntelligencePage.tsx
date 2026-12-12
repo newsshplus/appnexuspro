@@ -56,6 +56,7 @@ type ChatMessage = {
   dataSource?: string;
   confidence?: number;
   success?: boolean;
+  retryQuestion?: string;
   suggestions?: string[];
 };
 
@@ -67,7 +68,6 @@ export default function NexusIntelligencePage() {
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
-  const [lastQuestion, setLastQuestion] = useState("");
   const sendingRef = useRef(false);
   const messageIdRef = useRef(0);
 
@@ -82,7 +82,6 @@ export default function NexusIntelligencePage() {
 
     sendingRef.current = true;
     setLoading(true);
-    setLastQuestion(prompt);
     const userMessageId = ++messageIdRef.current;
     setMessages((prev) => [...prev, { id: userMessageId, role: "user", content: prompt }]);
 
@@ -108,6 +107,7 @@ export default function NexusIntelligencePage() {
           dataSource: result.data_source,
           confidence: result.confidence,
           success: result.success,
+          retryQuestion: result.success ? undefined : prompt,
           suggestions: result.suggestions || [],
         },
       ]);
@@ -125,6 +125,7 @@ export default function NexusIntelligencePage() {
           role: "assistant",
           content: `Não foi possível concluir a consulta. ${detail}`,
           success: false,
+          retryQuestion: prompt,
         },
       ]);
       toast.error("O Nexus Intelligence não conseguiu concluir a consulta.");
@@ -151,7 +152,6 @@ export default function NexusIntelligencePage() {
   const clearConversation = () => {
     if (sendingRef.current) return;
     setMessages([]);
-    setLastQuestion("");
   };
 
   return (
@@ -170,9 +170,9 @@ export default function NexusIntelligencePage() {
               Consulte vendas, produtos, compras, stock, PDV e recuperação de carrinhos. Cada resposta identifica a fonte e informa quando os dados não estão disponíveis.
             </p>
           </div>
-          <Badge variant="secondary" className="w-fit shrink-0">
-            <span className="mr-1.5 h-2 w-2 rounded-full bg-emerald-500" />
-            Pronto para consulta
+          <Badge variant={loading ? "outline" : "secondary"} className="w-fit shrink-0">
+            <span className={loading ? "mr-1.5 h-2 w-2 animate-pulse rounded-full bg-amber-500" : "mr-1.5 h-2 w-2 rounded-full bg-emerald-500"} />
+            {loading ? "A consultar" : "Disponível para consulta"}
           </Badge>
         </div>
       </section>
@@ -302,6 +302,20 @@ export default function NexusIntelligencePage() {
                   ))}
                 </div>
               )}
+              {message.role === "assistant" && message.success === false && message.retryQuestion && (
+                <div className="mt-3 flex justify-end">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={loading}
+                    onClick={() => void handleSend(message.retryQuestion!)}
+                  >
+                    <RotateCcw className="mr-2 h-3.5 w-3.5" />
+                    Repetir esta pergunta
+                  </Button>
+                </div>
+              )}
             </article>
           ))}
 
@@ -332,14 +346,6 @@ export default function NexusIntelligencePage() {
               {loading ? "A analisar..." : "Enviar"}
             </Button>
           </div>
-          {lastQuestion && messages.some((message) => message.role === "assistant" && message.success === false) && !loading && (
-            <div className="mt-2 flex justify-end">
-              <Button type="button" variant="ghost" size="sm" onClick={() => void handleSend(lastQuestion)}>
-                <RotateCcw className="mr-2 h-3.5 w-3.5" />
-                Tentar novamente
-              </Button>
-            </div>
-          )}
         </div>
       </section>
 
