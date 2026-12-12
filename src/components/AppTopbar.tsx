@@ -75,7 +75,7 @@ export default function AppTopbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-20 flex min-h-14 items-center justify-between gap-3 border-b border-border/70 bg-background/90 px-4 py-2 backdrop-blur-xl sm:px-6 lg:px-8">
+      <header className="sticky top-0 z-20 hidden min-h-14 items-center justify-between gap-3 border-b border-border/70 bg-background/90 px-4 py-2 backdrop-blur-xl md:flex sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-2 text-xs">
           <span className="shrink-0 font-semibold tracking-[0.14em] text-primary">NEXUS</span>
           <span className="text-muted-foreground/50">/</span>
