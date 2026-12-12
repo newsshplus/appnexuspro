@@ -573,6 +573,8 @@ export default function ComprasChinaPage() {
   const [empresaFilter, setEmpresaFilter] = useState("all");
   const [selectedSupplier, setSelectedSupplier] = useState<string>("");
   const [productSearch, setProductSearch] = useState("");
+  const [productSupplierFilter, setProductSupplierFilter] = useState("all");
+  const [productMatchFilter, setProductMatchFilter] = useState<"all" | "catalogo" | "sem_catalogo" | "com_sku" | "sem_sku">("all");
   const [productFilter, setProductFilter] = useState<"all" | "giro" | "sem_giro" | "sem_catalogo" | "sem_sku">("all");
   const [productSort, setProductSort] = useState<"giro90" | "valor_compra" | "valor_venda" | "ultima_venda">("giro90");
 
@@ -763,6 +765,11 @@ export default function ComprasChinaPage() {
   const productResults = useMemo(() => {
     const q = norm(productSearch);
     let list = allItems.filter(it => {
+      if (productSupplierFilter !== "all" && norm(it.fornecedor) !== norm(productSupplierFilter)) return false;
+      if (productMatchFilter === "catalogo" && !it.catalog) return false;
+      if (productMatchFilter === "sem_catalogo" && it.catalog) return false;
+      if (productMatchFilter === "com_sku" && !it.skuNorm) return false;
+      if (productMatchFilter === "sem_sku" && it.skuNorm) return false;
       if (q && ![it.sku, it.nome, it.fornecedor, it.invoice, it.catalog?.title, it.catalog?.brand].some(v => norm(v).includes(q))) return false;
       if (productFilter === "giro") return (it.sales?.qty90 || 0) >= 5;
       if (productFilter === "sem_giro") return !it.sales || (it.sales.qty365 === 0);
@@ -776,8 +783,8 @@ export default function ComprasChinaPage() {
       if (productSort === "ultima_venda") return (b.sales?.ultimaVenda || "").localeCompare(a.sales?.ultimaVenda || "");
       return (b.sales?.qty90 || 0) - (a.sales?.qty90 || 0);
     });
-    return list.slice(0, 150);
-  }, [allItems, productSearch, productFilter, productSort]);
+    return list;
+  }, [allItems, productSearch, productFilter, productSort, productSupplierFilter, productMatchFilter]);
 
   const crossMatchSummary = useMemo(() => {
     const catalog = data?.catalog || [];
@@ -1121,7 +1128,7 @@ export default function ComprasChinaPage() {
                 <p className="text-xs text-muted-foreground">Cruza itens das abas de fornecedores com o catálogo (imagem/preço/SKU), vendas do sistema (giro 90/365 dias) e base fiscal (NCM/custo). Use para decidir recompra, negociar preço e achar inconsistências.</p>
               </CardHeader>
               <CardContent className="space-y-3">
-                <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
                   <div className="relative md:col-span-2">
                     <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                     <Input value={productSearch} onChange={(e) => setProductSearch(e.target.value)} placeholder="Buscar SKU, produto, fornecedor, invoice, marca..." className="pl-9" />
@@ -1138,6 +1145,17 @@ export default function ComprasChinaPage() {
                     <option value="valor_venda">Ordenar: venda 90d (R$)</option>
                     <option value="valor_compra">Ordenar: valor compra USD</option>
                     <option value="ultima_venda">Ordenar: última venda</option>
+                  </select>
+                  <select value={productSupplierFilter} onChange={(e) => setProductSupplierFilter(e.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
+                    <option value="all">Todos os fornecedores</option>
+                    {Array.from(new Set(allItems.map(item => item.fornecedor).filter(Boolean))).sort((a, b) => a.localeCompare(b)).map(name => <option key={name} value={name}>{name}</option>)}
+                  </select>
+                  <select value={productMatchFilter} onChange={(e) => setProductMatchFilter(e.target.value as any)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
+                    <option value="all">Todos os vínculos</option>
+                    <option value="catalogo">Com produto no catálogo</option>
+                    <option value="sem_catalogo">Sem produto no catálogo</option>
+                    <option value="com_sku">Com SKU</option>
+                    <option value="sem_sku">Sem SKU</option>
                   </select>
                   <div className="text-xs text-muted-foreground flex flex-col justify-center">
                     <span>Resultados: {productResults.length} / {allItems.length}</span>
@@ -1156,7 +1174,7 @@ export default function ComprasChinaPage() {
                         <tr><td colSpan={12} className="px-3 py-10 text-center text-muted-foreground">Carregando e cruzando dados...</td></tr>
                       ) : productResults.length === 0 ? (
                         <tr><td colSpan={12} className="px-3 py-10 text-center text-muted-foreground">Nenhum item encontrado.</td></tr>
-                      ) : productResults.map((it, idx) => {
+                      ) : productResults.slice(0, 250).map((it, idx) => {
                         const cat = it.catalog || findCatalogProduct(it.sku, it.nome);
                         const s = it.sales;
                         const fiscal = data?.fiscalBySku?.[it.skuNorm];
@@ -1195,7 +1213,7 @@ export default function ComprasChinaPage() {
                     </tbody>
                   </table>
                 </div>
-                <p className="text-[11px] text-muted-foreground">Dica: itens com "Giro alto" e pouco estoque comprado merecem atenção de recompra; itens "Sem giro 365d" indicam risco de estoque parado.</p>
+                <p className="text-[11px] text-muted-foreground">A tabela mostra até 250 resultados por vez. Use a pesquisa e os filtros de fornecedor e vínculo para reduzir a lista. Itens com "Giro alto" merecem análise de recompra; "Sem giro 365d" podem indicar stock parado, mas confirme se o SKU está correctamente associado.</p>
               </CardContent>
             </Card>
           </TabsContent>
