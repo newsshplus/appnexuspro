@@ -99,9 +99,9 @@ const navGroups: NavGroup[] = [
     label: "Inteligência Comercial",
     icon: Sparkles,
     items: [
-      { icon: Sparkles, label: "Inteligência de Vendas", path: "/vendas?tab=inteligencia" },
+      { icon: TrendingUp, label: "Inteligência de Vendas", path: "/vendas?tab=inteligencia" },
       { icon: Brain, label: "Nexus Intelligence", path: "/nexus-intelligence" },
-      { icon: Sparkles, label: "Centro de Oportunidades", path: "/opportunities" },
+      { icon: Award, label: "Centro de Oportunidades", path: "/opportunities" },
     ],
   },
   {
@@ -116,19 +116,19 @@ const navGroups: NavGroup[] = [
   {
     key: "compras-china",
     label: "Compras China",
-    icon: Package,
+    icon: ShoppingBag,
     items: [
-      { icon: Package, label: "Compras China", path: "/operacoes?tab=compras-china" },
+      { icon: ShoppingBag, label: "Compras China", path: "/operacoes?tab=compras-china" },
       { icon: Truck, label: "Transportadoras", path: "/operacoes?tab=transportadoras" },
     ],
   },
   {
     key: "pdv",
     label: "PDV",
-    icon: ShoppingCart,
+    icon: Receipt,
     items: [
       { icon: ShoppingCart, label: "PDV Assistido", path: "/operacoes?tab=catalogo&sub=pdv" },
-      { icon: Send, label: "Propostas PDV", path: "/vendas?tab=propostas" },
+      { icon: FileText, label: "Propostas PDV", path: "/vendas?tab=propostas" },
       { icon: ShieldCheck, label: "Aprovações de Desconto", path: "/vendas?tab=aprovacoes", adminOnly: true },
     ],
   },
@@ -147,17 +147,11 @@ const navGroups: NavGroup[] = [
   {
     key: "relatorios",
     label: "Relatórios",
-    icon: FileText,
+    icon: FileBarChart,
     items: [
       { icon: TrendingUp, label: "Relatórios Avançados (E-commerce)", path: "/operacoes?tab=ecommerce&sub=auditoria" },
       { icon: Activity, label: "Saúde E-commerce", path: "/operacoes?tab=ecommerce&sub=visao" },
     ],
-  },
-  {
-    key: "nexus-intelligence",
-    label: "Nexus Intelligence",
-    icon: Brain,
-    items: [{ icon: Sparkles, label: "Assistente Nexus Intelligence", path: "/nexus-intelligence" }],
   },
   {
     key: "administracao",
@@ -311,18 +305,7 @@ const MobileHeader = () => {
                 </div>
               );
             })}
-
-            {isAdmin && (
-              <button onClick={() => go("/admin")}
-                className={cn(
-                  "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all duration-150 mt-2",
-                  location.pathname === "/admin" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-                )}>
-                <UserCog className="w-4 h-4 flex-shrink-0" />
-                <span>Admin</span>
-              </button>
-            )}
-            {customLinks.filter(link => isAllowed(`/link/${link.id}`)).length > 0 && (
+{customLinks.filter(link => isAllowed(`/link/${link.id}`)).length > 0 && (
               <div className="mt-2 pt-2 border-t border-border/50 space-y-0.5">
                 {customLinks.filter(link => isAllowed(`/link/${link.id}`)).map(link => (
                   <button key={link.id} onClick={() => go(`/link/${link.id}`)}
@@ -542,28 +525,7 @@ const AppSidebar = () => {
               </div>
             );
           })}
-
-          {isAdmin && (
-            <button onClick={() => go("/admin")}
-              className={cn(
-                "w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-semibold transition-all duration-300 mt-2",
-                location.pathname === "/admin"
-                  ? "bg-primary text-primary-foreground shadow-md shadow-primary/20"
-                  : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              )}
-              title={!isExpanded ? "Admin" : undefined}>
-              <UserCog className="w-4 h-4 flex-shrink-0" />
-              <AnimatePresence>
-                {isExpanded && (
-                  <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="whitespace-nowrap">
-                    Admin
-                  </motion.span>
-                )}
-              </AnimatePresence>
-            </button>
-          )}
-
-          {customLinks.filter(link => isAllowed(`/link/${link.id}`)).length > 0 && (
+{customLinks.filter(link => isAllowed(`/link/${link.id}`)).length > 0 && (
             <div className="mt-2 pt-2 border-t border-sidebar-border/50 space-y-0.5">
               {customLinks.filter(link => isAllowed(`/link/${link.id}`)).map(link => {
                 const active = location.pathname === `/link/${link.id}`;
