@@ -9,14 +9,22 @@ import { formatBrl, formatNumber } from "@/lib/utils";
 
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
-async function loadAbandonedCartSummary(days: number, includeRecovery = false) {
+
+function withAbortSignal(query: any, signal?: AbortSignal) {
+  return signal ? query.abortSignal(signal) : query;
+}
+
+async function loadAbandonedCartSummary(days: number, includeRecovery = false, signal?: AbortSignal) {
   const since = daysAgo(days).toISOString();
-  const { data: rows, error } = await supabase
-    .from("magento_abandoned_carts")
-    .select("id,quote_id,total_value,created_at,items,checkout_step")
-    .gte("created_at", since)
-    .lte("created_at", new Date().toISOString())
-    .order("created_at", { ascending: false });
+  const { data: rows, error } = await withAbortSignal(
+    supabase
+      .from("magento_abandoned_carts")
+      .select("id,quote_id,total_value,created_at,items,checkout_step")
+      .gte("created_at", since)
+      .lte("created_at", new Date().toISOString())
+      .order("created_at", { ascending: false }),
+    signal,
+  );
   if (error) return { data: null, error };
   const carts = (rows || []).map((row: any) => ({
     ...row, quoteId: row.quote_id ?? null, totalValue: Number(row.total_value) || 0, raw: row,
@@ -24,14 +32,17 @@ async function loadAbandonedCartSummary(days: number, includeRecovery = false) {
   const totalValue = carts.reduce((sum: number, cart: any) => sum + cart.totalValue, 0);
   const summary: any = { data: carts, count: carts.length, totalValue, avgValue: carts.length ? totalValue / carts.length : 0 };
   if (includeRecovery) {
-    const { data: paidOrders, error: ordersError } = await supabase
-      .from("pdv_orders")
-      .select("quote_id,status,source,total_value,created_at")
-      .eq("source", "abandoned_cart")
-      .eq("status", "paid")
-      .not("quote_id", "is", null)
-      .gte("created_at", since)
-      .order("created_at", { ascending: false });
+    const { data: paidOrders, error: ordersError } = await withAbortSignal(
+      supabase
+        .from("pdv_orders")
+        .select("quote_id,status,source,total_value,created_at")
+        .eq("source", "abandoned_cart")
+        .eq("status", "paid")
+        .not("quote_id", "is", null)
+        .gte("created_at", since)
+        .order("created_at", { ascending: false }),
+      signal,
+    );
     if (ordersError) return { data: null, error: ordersError };
     const paidByQuote = new Map<string, number>();
     (paidOrders || []).forEach((order: any) => {
@@ -113,6 +124,11 @@ export interface QuestionContext {
   allowed_sources: ("magento" | "google-feed" | "compras-china" | "fiscal" | "sales" | "inventory" | "pdv" | "abandoned")[];
   date_range?: { from: string; to: string };
   filters?: Record<string, any>;
+  previous_intent?: IntentType;
+  previous_answer?: string;
+  previous_explanation?: string;
+  previous_data_source?: string;
+  signal?: AbortSignal;
 }
 
 /** Mapeamento de intenções para consultas */
@@ -131,13 +147,16 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
   ["sales_daily"]: {
     title: "Faturamento de Hoje",
     description: "Total vendido no dia atual",
-    query_builder: () => {
+    query_builder: (context) => {
       const today = new Date();
-      return supabase
-        .from("sales_orders")
-        .select("sku,quantidade,valor_total,valor_sem_frete,data_pedido,status,categoria")
-        .gte("data_pedido", startOfDay(today).toISOString())
-        .lte("data_pedido", endOfDay(today).toISOString());
+      return withAbortSignal(
+        supabase
+          .from("sales_orders")
+          .select("sku,quantidade,valor_total,valor_sem_frete,data_pedido,status,categoria")
+          .gte("data_pedido", startOfDay(today).toISOString())
+          .lte("data_pedido", endOfDay(today).toISOString()),
+        context.signal,
+      );
     },
     formatter: (rows: any[]) => {
       const validRows = (rows || []).filter((row) => isCountableSale(row));
@@ -151,11 +170,14 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
     query_builder: (context) => {
       const month_start = startOfMonth(new Date()).toISOString();
       const month_end = endOfMonth(new Date()).toISOString();
-      return supabase
+      return withAbortSignal(
+        supabase
         .from("sales_orders")
         .select("data_pedido,valor_sem_frete,status,categoria")
         .gte("data_pedido", month_start)
-        .lte("data_pedido", month_end);
+        .lte("data_pedido", month_end),
+        context.signal,
+      );
     },
     formatter: (data: any[]) => {
       const validRows = (data || []).filter((row: any) => isCountableSale(row) && row.data_pedido);
@@ -175,13 +197,15 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
     title: "Top 20 Produtos Mais Vendidos",
     description: "Ranking de produtos por quantidade vendida",
     query_builder: (context) => {
-      // Usar dados cruzados ou vendas diretas
-      return supabase
-        .from("sales_orders")
-        .select("sku,quantidade,valor_sem_frete,status,categoria,data_pedido")
-        .gte("data_pedido", daysAgo(30).toISOString())
-        .order("data_pedido", { ascending: false })
-        .limit(5000);
+      return withAbortSignal(
+        supabase
+          .from("sales_orders")
+          .select("sku,quantidade,valor_sem_frete,status,categoria,data_pedido")
+          .gte("data_pedido", daysAgo(30).toISOString())
+          .order("data_pedido", { ascending: false })
+          .limit(5000),
+        context.signal,
+      );
     },
     formatter: (data: any[]) => {
       const totals = new Map<string, { quantity: number; value: number }>();
@@ -209,11 +233,14 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
     title: "Setor em Crescimento",
     description: "Setor com maior crescimento de vendas",
     query_builder: (context) => {
-      return supabase
+      return withAbortSignal(
+        supabase
         .from("sales_orders")
         .select("categoria,sku,quantidade,valor_sem_frete,status,data_pedido")
         .gte("data_pedido", daysAgo(90).toISOString())
-        .limit(10000);
+        .limit(10000),
+        context.signal,
+      );
     },
     formatter: (data: any[]) => formatSectorTrend(data, "growth"),
     chart_config: {
@@ -227,11 +254,14 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
     title: "Setor com Queda de Vendas",
     description: "Setor com maior diminuição de vendas",
     query_builder: (context) => {
-      return supabase
-        .from("sales_orders")
-        .select("categoria,sku,quantidade,valor_sem_frete,status,data_pedido")
-        .gte("data_pedido", daysAgo(90).toISOString())
-        .limit(10000);
+      return withAbortSignal(
+        supabase
+          .from("sales_orders")
+          .select("categoria,sku,quantidade,valor_sem_frete,status,data_pedido")
+          .gte("data_pedido", daysAgo(90).toISOString())
+          .limit(10000),
+        context.signal,
+      );
     },
     formatter: (data: any[]) => formatSectorTrend(data, "decline"),
     chart_config: {
@@ -247,6 +277,7 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
     query_builder: (context) => {
       // Usar inteligência comercial
       return generateCommercialIntelligence({
+        signal: context.signal,
         historicalPeriodDays: 90,
         includePredictive: true,
         includeABC: true,
@@ -317,8 +348,8 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
   ["china_products"]: {
     title: "Produtos China que ainda não venderam",
     description: "Produtos importados da China sem vendas registradas",
-    query_builder: async () => {
-      const cross = await crossMatchData({ includeSources: ["compras-china", "sales"] });
+    query_builder: async (context) => {
+      const cross = await crossMatchData({ includeSources: ["compras-china", "sales"], signal: context.signal });
       const purchases = cross.sourceData["compras-china"] || [];
       const soldSkus = new Set((cross.sourceData.sales || [])
         .filter((sale: any) => Number(sale.quantity) > 0 || Number(sale.value) > 0)
@@ -344,20 +375,23 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
       return `Produtos comprados sem vendas: ${products.length} de ${data.totalPurchased} SKUs comprados.\\n` +
         products.slice(0, 20).map((product: any, index: number) =>
           `${index + 1}. ${product.sku} | ${product.name} | fornecedor: ${product.supplier} | quantidade: ${product.quantity}${product.purchaseDate ? ` | compra: ${product.purchaseDate}` : ""}`
-        ).join("\\n");
+        ).join("\n");
     },  },
   ["supplier_prices"]: {
     title: "Comparação de Preços por Fornecedor",
     description: "Compara o custo unitário histórico por SKU entre fornecedores com compras registadas",
-    query_builder: () => supabase
-      .from("purchases")
-      .select("sku,product_name,supplier,purchase_date,quantity_bought,total_value_usd")
-      .not("sku", "is", null)
-      .not("supplier", "is", null)
-      .gt("quantity_bought", 0)
-      .gt("total_value_usd", 0)
-      .order("purchase_date", { ascending: false })
-      .limit(5000),
+    query_builder: (context) => withAbortSignal(
+      supabase
+        .from("purchases")
+        .select("sku,product_name,supplier,purchase_date,quantity_bought,total_value_usd")
+        .not("sku", "is", null)
+        .not("supplier", "is", null)
+        .gt("quantity_bought", 0)
+        .gt("total_value_usd", 0)
+        .order("purchase_date", { ascending: false })
+        .limit(5000),
+      context.signal,
+    ),
     formatter: (data: any[]) => {
       const bySku = new Map<string, Map<string, { name: string; quantity: number; totalUsd: number; latest: string }>>();
       (Array.isArray(data) ? data : []).forEach((row: any) => {
@@ -407,13 +441,13 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
       return "MELHOR PREÇO HISTÓRICO POR SKU (USD por unidade)\\n" +
         comparisons.map((item, index) =>
           `${index + 1}. ${item.sku} | ${item.name}\\n   Melhor fornecedor: ${item.supplier} | USD ${item.unitUsd.toFixed(2)}/un.\\n   Maior preço observado: ${item.highestSupplier} | USD ${item.highestUnitUsd.toFixed(2)}/un.\\n   Diferença potencial: ${item.savingPct.toFixed(1)}% | ${item.alternatives + 1} fornecedores | última compra: ${item.latest || "não informada"}`
-        ).join("\\n");
+        ).join("\n");
     },
   },
   ["abandoned_carts"]: {
     title: "Carrinhos Abandonados",
     description: "Total e valor dos carrinhos abandonados",
-    query_builder: () => loadAbandonedCartSummary(30),
+    query_builder: (context) => loadAbandonedCartSummary(30, false, context.signal),
     formatter: (data: any) => {
       const { data: carts, count, totalValue, avgValue } = data || {};
       if (!carts || carts.length === 0) return "Não há carrinhos abandonados registrados.";
@@ -429,7 +463,7 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
   ["abandoned_recovery"]: {
     title: "Recuperação de Carrinhos",
     description: "Valor recuperado e taxa de sucesso",
-    query_builder: () => loadAbandonedCartSummary(90, true),
+    query_builder: (context) => loadAbandonedCartSummary(90, true, context.signal),
     formatter: (data: any) => {
       const { data: carts, count, totalValue, avgValue, loading } = data || {};
       if (loading || !carts || carts.length === 0)
@@ -449,12 +483,15 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
     description: "Indicadores do PDV: propostas, conversões, ticket médio",
     query_builder: (context) => {
       const since = daysAgo(30).toISOString();
-      return supabase
+      return withAbortSignal(
+        supabase
         .from("pdv_orders")
         .select(
           "id,status,total_value,sent_via_whatsapp_at,created_at,payment_link"
         )
-        .gte("created_at", since);
+        .gte("created_at", since),
+        context.signal,
+      );
     },
     formatter: (data: any[]) => {
       if (!data || data.length === 0) return "Não há propostas PDV registradas.";
@@ -482,7 +519,7 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
         `Valor total das propostas: R$ ${formatBrl(totalValue)}`,
         `Valor convertido em pagamentos: R$ ${formatBrl(convertedValue)}`,
         `Ticket médio das propostas: R$ ${formatBrl(total ? totalValue / total : 0)}`,
-      ].join("\\n");
+      ].join("\n");
     },
     chart_config: {
       type: "bar",
@@ -496,6 +533,7 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
     description: "Produtos com maior margem de lucro",
     query_builder: (context) => {
       return generateCommercialIntelligence({
+        signal: context.signal,
         historicalPeriodDays: 365,
         includePredictive: false,
         includeABC: true,
@@ -528,11 +566,14 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
     title: "Evolução das Vendas (90 dias)",
     description: "Evolução diária/semanal/mensal das vendas",
     query_builder: (context) => {
-      return supabase
+      return withAbortSignal(
+        supabase
         .from("sales_orders")
         .select("data_pedido,quantidade,valor_sem_frete,status,categoria")
         .gte("data_pedido", daysAgo(90).toISOString())
-        .order("data_pedido", { ascending: true });
+        .order("data_pedido", { ascending: true }),
+        context.signal,
+      );
     },
     formatter: (data: any[]) => {
       if (!data || data.length === 0) return "Não há dados de vendas para os últimos 90 dias.";
@@ -583,7 +624,7 @@ function normalizeIntentQuestion(question: string): string {
 }
 
 /** Classificador de intenções em linguagem natural */
-function classifyIntent(question: string): {
+function classifyIntent(question: string, previousIntent?: IntentType): {
   intent: IntentType;
   confidence: number;
   extracted: Record<string, any>;
@@ -614,6 +655,11 @@ function classifyIntent(question: string): {
     }
   }
 
+  const isContextualFollowUp = /^(?:e\s+)?(?:desses?|dessas?|destes?|destas?|nesse|nessa|neste|nesta|nisso|sobre isso|mais detalhes|detalhe melhor|explique melhor|por que|porque|qual deles|qual delas)\b/.test(normalized);
+  if (bestMatch.intent === "custom" && previousIntent && isContextualFollowUp) {
+    bestMatch = { intent: previousIntent, confidence: 0.65 };
+  }
+
   const timeMatch = normalized.match(/(\d+)\s*dias?/);
   if (timeMatch) extracted.days = Number.parseInt(timeMatch[1], 10);
 
@@ -623,42 +669,62 @@ function classifyIntent(question: string): {
   return { intent: bestMatch.intent, confidence: bestMatch.confidence, extracted };
 }
 
-/** Executor seguro de consultas */
-async function safeExecuteQuery(
+/** Executor seguro de consultas com cancelamento real dos pedidos Supabase. */
+export async function safeExecuteQuery(
   queryBuilder: any,
   context: QuestionContext
 ): Promise<any> {
+  const controller = new AbortController();
+  const externalSignal = context.signal;
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let externalAbortHandler: (() => void) | undefined;
+  let timedOut = false;
+
   try {
-    // Garantir que temos um contexto de data mínimo
-    const defaultContext: QuestionContext = {
+    if (externalSignal?.aborted) {
+      return { error: "Consulta cancelada pelo utilizador.", data: [] };
+    }
+
+    let rejectExternalAbort: ((reason?: unknown) => void) | undefined;
+    const externalAbort = externalSignal
+      ? new Promise((_, reject) => { rejectExternalAbort = reject; })
+      : null;
+    externalAbortHandler = () => {
+      controller.abort();
+      rejectExternalAbort?.(new Error("Consulta cancelada pelo utilizador."));
+    };
+    externalSignal?.addEventListener("abort", externalAbortHandler, { once: true });
+
+    const executionContext: QuestionContext = {
       user_role: "viewer",
       allowed_sources: ["magento", "google-feed", "sales", "inventory"],
       ...context,
+      signal: controller.signal,
     };
-    
-    // Suporta queries Supabase e funções que devolvem relatórios agregados.
+
     const pending = Promise.resolve().then(() =>
-      typeof queryBuilder === "function" ? queryBuilder() : queryBuilder
+      typeof queryBuilder === "function" ? queryBuilder(executionContext) : queryBuilder
     );
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise((_, reject) => {
-      timeoutId = setTimeout(
-        () => reject(new Error("A consulta excedeu 30 segundos. Verifique a ligação e a disponibilidade da fonte de dados.")),
-        30000,
-      );
+      timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        reject(new Error("A consulta excedeu 30 segundos. O pedido foi cancelado. Verifique a ligação e tente novamente."));
+      }, 30000);
     });
-    let result: any;
-    try {
-      result = await Promise.race([pending, timeout]);
-    } finally {
-      if (timeoutId !== undefined) clearTimeout(timeoutId);
+
+    const result: any = await Promise.race(externalAbort ? [pending, timeout, externalAbort] : [pending, timeout]);
+    if (externalSignal?.aborted) {
+      return { error: "Consulta cancelada pelo utilizador.", data: [] };
     }
+
     const isQueryResult = result && typeof result === "object" &&
       (Object.prototype.hasOwnProperty.call(result, "data") || Object.prototype.hasOwnProperty.call(result, "error"));
     const data = isQueryResult ? result.data : result;
     const error = isQueryResult ? result.error : null;
 
     if (error) {
+      if (externalSignal?.aborted) return { error: "Consulta cancelada pelo utilizador.", data: [] };
       console.error("Erro na query segura:", error);
       return { error: error.message || String(error), data: [] };
     }
@@ -667,8 +733,19 @@ async function safeExecuteQuery(
     }
     return { error: null, data };
   } catch (err: any) {
+    if (externalSignal?.aborted) {
+      return { error: "Consulta cancelada pelo utilizador.", data: [] };
+    }
     console.error("Erro executando query segura:", err);
-    return { error: err?.message || "Erro desconhecido ao consultar a fonte de dados", data: [] };
+    return {
+      error: timedOut
+        ? "A consulta excedeu 30 segundos. O pedido foi cancelado."
+        : err?.message || "Erro desconhecido ao consultar a fonte de dados",
+      data: [],
+    };
+  } finally {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
+    if (externalAbortHandler) externalSignal?.removeEventListener("abort", externalAbortHandler);
   }
 }
 
@@ -806,8 +883,50 @@ export async function runNexusIntelligence(
   context: Partial<QuestionContext> = {}
 ): Promise<NexusResponse> {
   // 1. Classificar intenção
-  const { intent, confidence, extracted } = classifyIntent(question);
+  const { intent, confidence, extracted } = classifyIntent(question, context.previous_intent);
   
+  // Perguntas de seguimento são respondidas com o resultado anterior, sem repetir chamadas.
+  const normalizedFollowUp = normalizeIntentQuestion(question);
+  const hasPreviousAnswer = Boolean(context.previous_answer?.trim() && context.previous_intent);
+  const asksForExplanation = /^(?:explique melhor|detalhe melhor|mais detalhes|pode explicar|por que|porque)\b/.test(normalizedFollowUp);
+  const asksForTopItems = context.previous_intent === "top_products"
+    && /\b(?:desses|dessas|destes|destas)\b/.test(normalizedFollowUp)
+    && /\b(?:principais|melhores|top\s*5|cinco)\b/.test(normalizedFollowUp);
+
+  if (hasPreviousAnswer && asksForExplanation) {
+    const source = context.previous_data_source || "a fonte indicada na resposta anterior";
+    const explanation = context.previous_explanation || "A resposta foi calculada a partir dos registos disponíveis e das permissões da sessão.";
+    return {
+      success: true,
+      answer: `A consulta anterior utilizou ${source}. ${explanation}\n\nResultado anterior:\n${context.previous_answer}`,
+      intent: context.previous_intent!,
+      data: [],
+      explanation,
+      data_source: source,
+      confidence: 95,
+      has_more: false,
+      suggestions: generateSuggestions(context.previous_intent!),
+    };
+  }
+
+  if (hasPreviousAnswer && asksForTopItems) {
+    const rankedLines = (context.previous_answer || "").split("\n").filter((line) => /^\s*\d+\./.test(line));
+    const answer = rankedLines.length
+      ? rankedLines.slice(0, 5).map((line, index) => line.replace(/^\s*\d+\./, `${index + 1}.`)).join("\n")
+      : "A resposta anterior não continha um ranking que possa ser reduzido com segurança.";
+    return {
+      success: true,
+      answer,
+      intent: "top_products",
+      data: [],
+      explanation: "Selecção dos cinco primeiros itens do ranking devolvido na mensagem anterior, sem nova consulta à base de dados.",
+      data_source: context.previous_data_source || "Contexto da conversa",
+      confidence: 95,
+      has_more: rankedLines.length > 5,
+      suggestions: generateSuggestions("top_products"),
+    };
+  }
+
   // 2. Verificar confiança mínima
   const MIN_CONFIDENCE = 0.6;
   if (confidence < MIN_CONFIDENCE) {
@@ -879,10 +998,15 @@ export async function runNexusIntelligence(
     allowed_sources: context.allowed_sources || ["magento", "google-feed", "sales", "inventory"],
     date_range: context.date_range,
     filters: context.filters,
+    previous_intent: context.previous_intent,
+    previous_answer: context.previous_answer,
+    previous_explanation: context.previous_explanation,
+    previous_data_source: context.previous_data_source,
+    signal: context.signal,
   };
-  
+
   const { error, data } = await safeExecuteQuery(
-    () => intentConfig.query_builder(queryContext),
+    intentConfig.query_builder,
     queryContext
   );
   
@@ -933,4 +1057,4 @@ export async function runNexusIntelligence(
 
 /** Export types and main function */
 
-export { classifyIntent, safeExecuteQuery, formatResponse, generateExplanation, generateSuggestions };
+export { classifyIntent, formatResponse, generateExplanation, generateSuggestions };

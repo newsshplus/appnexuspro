@@ -143,6 +143,8 @@ export interface IntelligenceOptions {
   includeMargin: boolean;
   /** SKUs para focar análise (se nil, analisar todos) */
   focusSkus?: string[];
+  /** Cancela pedidos Supabase quando a análise é interrompida. */
+  signal?: AbortSignal;
 }
 
 /** Função principal: gerar relatório completo de inteligência comercial */
@@ -153,7 +155,10 @@ export async function generateCommercialIntelligence(
     historicalPeriodDays = 365,
     includeABC = true,
     focusSkus,
+    signal,
   } = options;
+
+  const runQuery = (query: any) => signal ? query.abortSignal(signal) : query;
 
   // 1. Carregar sempre 365 dias: o giro e a cobertura de stock precisam
   // de uma janela anual completa, mesmo quando o relatório principal pede menos dias.
@@ -168,11 +173,11 @@ export async function generateCommercialIntelligence(
   let from = 0;
   const salesData: any[] = [];
   while (true) {
-    const { data, error } = await supabase
+    const { data, error } = await runQuery(supabase
       .from("sales_orders")
       .select("sku,quantidade,valor_total,valor_sem_frete,data_pedido,status,categoria,cliente")
       .gte("data_pedido", stockHistorySinceStr)
-      .range(from, from + 999);
+      .range(from, from + 999));
     if (error) {
       throw new Error(`Não foi possível carregar as vendas para a análise comercial: ${error.message}`);
     }
@@ -193,10 +198,10 @@ export async function generateCommercialIntelligence(
   const inventoryData: Record<string, { qty: number | null; isInStock: boolean | null }> = {};
   from = 0;
   while (true) {
-    const { data, error } = await supabase
+    const { data, error } = await runQuery(supabase
       .from("magento_inventory")
       .select("sku,qty,is_in_stock")
-      .range(from, from + 999);
+      .range(from, from + 999));
     if (error) {
       throw new Error(`Não foi possível carregar o inventário do Magento: ${error.message}`);
     }
@@ -218,10 +223,10 @@ export async function generateCommercialIntelligence(
   const catalogData: CatalogProduct[] = [];
   from = 0;
   while (true) {
-    const { data, error } = await supabase
+    const { data, error } = await runQuery(supabase
       .from("google_feed_products")
       .select("product_id,title,price,sale_price,availability,brand")
-      .range(from, from + 999);
+      .range(from, from + 999));
     if (error) {
       throw new Error(`Não foi possível carregar o catálogo do Google Feed: ${error.message}`);
     }
