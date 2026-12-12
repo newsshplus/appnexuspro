@@ -142,29 +142,52 @@ export default function ImportHub() {
   const confirmGoogleSheetsImport = async () => {
     if (!gsPreview) return;
     const rows = gsPreview.rows;
+    const dateFmt = detectAmbiguousDateFormat(rows);
+    const validRows = rows.filter((row) => {
+      const quantity = Number(row.quantidade);
+      return Boolean(
+        row.nota?.trim() &&
+        row.sku?.trim() &&
+        row.data?.trim() &&
+        parseSheetDate(row.data, dateFmt) &&
+        Number.isFinite(quantity) &&
+        quantity > 0
+      );
+    });
+    const invalidCount = rows.length - validRows.length;
+    if (invalidCount > 0) {
+      toast.error(`${invalidCount} linha(s) sem pedido, SKU, data válida ou quantidade positiva. Corrija a planilha antes de importar.`);
+      return;
+    }
+    if (validRows.length === 0) {
+      toast.error("Não há linhas válidas para importar.");
+      return;
+    }
+
     setStep("importing");
-    setProgress(10);
+    setProgress(0);
     try {
-      const dateFmt = detectAmbiguousDateFormat(rows);
-      const records = rows.map(r => ({
-        numero_pedido: r.nota || "-",
-        data_pedido: r.data ? parseSheetDate(r.data, dateFmt) : new Date().toISOString().substring(0, 10),
-        nome_cliente: r.nomeCliente || "",
-        sku: r.sku || "",
+      const records = validRows.map((r) => ({
+        numero_pedido: r.nota.trim(),
+        data_pedido: parseSheetDate(r.data, dateFmt),
+        nome_cliente: r.nomeCliente || r.cliente || "",
+        sku: r.sku!.trim(),
         descricao: r.descricao || "",
-        quantidade: parseInt(r.qtdade) || 1,
-        valor_unitario: parseFloat(r.vlUnit?.replace(",", ".") || "0") || 0,
-        valor_total: parseFloat(r.vlTotal?.replace(",", ".") || "0") || 0,
-        status: r.status || "Faturada",
+        quantidade: Number(r.quantidade),
+        valor_unitario: Number.isFinite(r.valorUnitario) ? r.valorUnitario! : 0,
+        valor_total: Number.isFinite(r.valorItens) ? r.valorItens : 0,
+        status: r.status || "",
         empresa: r.empresa || "",
         forma_pagto: r.formaPagto || "",
         ncm: r.ncm || "",
-        valor_frete: parseFloat(r.vlFrete?.replace(",", ".") || "0") || 0,
-        valor_sem_frete: parseFloat(r.totalSVenda?.replace(",", ".") || "0") || 0,
-        icms_uf_destino: parseFloat(r.icmsUFDestino?.replace(",", ".") || "0") || 0,
+        valor_frete: Number.isFinite(r.valorFrete) ? r.valorFrete! : 0,
+        // Não converter ausência de valor sem frete em zero: null mantém o dado
+        // indisponível e impede que seja confundido com faturamento confirmado.
+        valor_sem_frete: Number.isFinite(r.valorSemFrete) ? r.valorSemFrete! : null,
+        icms_uf_destino: Number.isFinite(r.icmsUfDestino) ? r.icmsUfDestino! : null,
         categoria: r.categoria || "",
         cidade: r.cidade || "",
-        estado: r.sigla || "",
+        estado: r.estado || "",
         tipo_cliente: r.tipoCliente || "",
         observacoes: r.observacoes || "",
         requisicao_parceiro: r.requisicaoParceiro || "",
@@ -172,12 +195,14 @@ export default function ImportHub() {
         transportadora: r.transportadora || "",
         canal: r.canal || "",
         matriz_filial: r.matrizFilial || "",
-        vendedora: r.vendedora || "",
-        comissao_vendedor: parseFloat(r.comissaoVendedor?.replace(",", ".") || "0") || 0,
+        vendedora: r.representante || "",
+        comissao_vendedor: null,
       }));
 
       const batchSize = 100;
-      let errors = 0; let imported = 0; let skipped = 0;
+      let errors = 0;
+      let imported = 0;
+      let skipped = 0;
       for (let i = 0; i < records.length; i += batchSize) {
         const batch = records.slice(i, i + batchSize);
         const unique = dedupeSalesOrderUpserts(batch);
@@ -186,24 +211,46 @@ export default function ImportHub() {
         const { error } = await supabase.from("sales_orders").upsert(unique, { onConflict: "numero_pedido,sku", ignoreDuplicates: false });
         if (error) {
           for (const rec of unique) {
-            const { error: e2 } = await supabase.from("sales_orders").upsert(rec, { onConflict: "numero_pedido,sku", ignoreDuplicates: false });
-            if (e2) errors++; else imported++;
+            const { error: rowError } = await supabase.from("sales_orders").upsert(rec, { onConflict: "numero_pedido,sku", ignoreDuplicates: false });
+            if (rowError) errors++;
+            else imported++;
           }
         } else {
           imported += unique.length;
         }
         setProgress(Math.round(((i + batch.length) / records.length) * 100));
       }
-      const res: CommitImportResult = { success: imported > 0, imported, skippedDuplicates: skipped, errors, warnings: [] };
+      const res: CommitImportResult = {
+        success: imported > 0 && errors === 0,
+        imported,
+        skippedDuplicates: skipped,
+        errors,
+        warnings: errors > 0 ? ["Algumas linhas não foram gravadas. Consulte os erros e tente novamente após corrigir a origem."] : [],
+      };
       setResult(res);
-      saveImportHistory({ id: `${Date.now()}`, createdAt: new Date().toISOString(), fileName: "Google Sheets", sourceType: "google_sheets", sheetName: "Pedidos", type: "sale", totalRows: rows.length, imported, skippedDuplicates: skipped, errors, confidence: "high", status: errors > 0 ? "partial" : "completed", warnings: [] });
+      saveImportHistory({
+        id: `${Date.now()}`,
+        createdAt: new Date().toISOString(),
+        fileName: "Google Sheets",
+        sourceType: "google_sheets",
+        sheetName: "Pedidos",
+        type: "sale",
+        totalRows: rows.length,
+        imported,
+        skippedDuplicates: skipped,
+        errors,
+        confidence: "high",
+        status: errors > 0 && imported > 0 ? "partial" : errors > 0 ? "failed" : "completed",
+        warnings: res.warnings,
+      });
       setHistory(getImportHistory());
       setStep("done");
       setGsPreview(null);
-      toast.success(`${imported} pedidos importados do Google Sheets${errors > 0 ? ` (${errors} erros)` : ""}.`);
+      if (errors > 0) toast.error(`Importação parcial: ${imported} gravadas e ${errors} com erro.`);
+      else toast.success(`${imported} linhas importadas. Duplicatas consolidadas: ${skipped}.`);
     } catch (err: any) {
-      toast.error("Erro ao importar: " + err.message);
-      setStep("idle");
+      toast.error("Erro ao importar: " + (err?.message || "falha desconhecida"));
+      setStep("preview");
     }
   };
 
