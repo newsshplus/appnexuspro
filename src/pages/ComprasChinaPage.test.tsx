@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber } from "./ComprasChinaPage";
+import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -94,3 +94,40 @@ describe("leitura de moedas nos preços dos fornecedores", () => {
 function getPriceValue(row: Record<string, string>) {
   return Object.values(row)[0];
 }
+
+
+describe("compatibilidade entre grupos de produtos", () => {
+  it("não permite que um produto sem especificações una variantes de 18 V e 20 V", () => {
+    const grupo18v = [new Set(["18v"])];
+    const grupoPonte = [new Set(), new Set(["20v"])];
+
+    expect(areProductClustersCompatible(grupo18v, grupoPonte)).toBe(false);
+  });
+
+  it("permite unir grupos com a mesma especificação", () => {
+    expect(
+      areProductClustersCompatible([new Set(["18v"])], [new Set(["18v"])])
+    ).toBe(true);
+  });
+
+  it("mantém compatibilidade quando um dos produtos não tem especificações", () => {
+    expect(
+      areProductClustersCompatible([new Set()], [new Set(["18v"])])
+    ).toBe(true);
+  });
+
+  it("rejeita directamente variantes com voltagens diferentes", () => {
+    expect(
+      areProductClustersCompatible([new Set(["18v"])], [new Set(["20v"])])
+    ).toBe(false);
+  });
+
+  it("rejeita conflitos de potência mesmo quando a voltagem coincide", () => {
+    expect(
+      areProductClustersCompatible(
+        [new Set(["18v", "500w"])],
+        [new Set(["18v", "700w"])]
+      )
+    ).toBe(false);
+  });
+});
