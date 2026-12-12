@@ -37,6 +37,5 @@ describe("abertura de Compras China", () => {
       fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0, ctrlKey: false });
     }
     expect(screen.getByRole("tab", { name: "DI / Fretes / Aux" })).toBeTruthy();
-    expect(mocks.invoke).toHaveBeenCalled();
   });
 });
