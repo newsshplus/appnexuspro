@@ -5,6 +5,7 @@ import { Loader2, LayoutGrid, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ModuleCard } from "@/components/ui/module-card";
 import { BreadcrumbNav } from "@/components/BreadcrumbNav";
+import { PageHeader } from "@/components/design-system";
 
 export interface HubTab {
   value: string;
@@ -50,21 +51,22 @@ export function HubTabs({ title, description, tabs, defaultTab, className }: Hub
   return (
     <div className={cn("w-full min-h-full bg-background flex flex-col", className)}>
       <div className="max-w-[1600px] w-full mx-auto px-3 sm:px-4 md:px-8 pt-16 md:pt-6 pb-4">
-        <div className="mb-3 sm:mb-4">
-          <BreadcrumbNav items={[{ label: title }, ...(active ? [{ label: active.label }] : [])]} className="mb-2" />
-          <h1 className="text-xl sm:text-2xl md:text-3xl font-semibold tracking-tight text-foreground">{title}</h1>
-          {description && (
-            <p className="text-xs sm:text-sm text-muted-foreground mt-1 line-clamp-2">{description}</p>
-          )}
-        </div>
+        <BreadcrumbNav items={[{ label: title }, ...(active ? [{ label: active.label }] : [])]} className="mb-3" />
+        <PageHeader
+          eyebrow="Área de trabalho"
+          title={title}
+          description={description}
+          className="mb-4 border-b-0 pb-0"
+        />
 
         <Tabs value={current} onValueChange={setTab} className="w-full">
-          <div className="sticky top-0 md:top-0 z-20 -mx-3 sm:-mx-4 md:-mx-8 px-3 sm:px-4 md:px-8 py-2 bg-background/90 backdrop-blur-md border-b border-border/60">
+          <div className="sticky top-0 z-20 -mx-3 sm:-mx-4 md:-mx-8 border-b border-border/60 bg-background/95 px-3 py-2 backdrop-blur-md sm:px-4 md:px-8">
             <div
               role="tablist"
+              aria-label={`Módulos de ${title}`}
               className={cn(
-                "grid gap-2 sm:gap-2.5",
-                "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6",
+                "flex gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:thin] md:grid md:overflow-visible md:pb-0",
+                "md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7",
               )}
             >
               {visibleTabs.map((t) => {
@@ -75,10 +77,12 @@ export function HubTabs({ title, description, tabs, defaultTab, className }: Hub
                     key={t.value}
                     role="tab"
                     aria-selected={isActive}
+                    aria-controls={`hub-panel-${t.value}`}
                     icon={Icon}
                     title={t.label}
                     active={isActive}
                     onSelect={() => setTab(t.value)}
+                    className="w-[176px] shrink-0 md:w-full md:min-w-0"
                   />
                 );
               })}
@@ -90,11 +94,15 @@ export function HubTabs({ title, description, tabs, defaultTab, className }: Hub
       {visibleTabs.filter((tab) => visitedTabs.has(tab.value)).map((tab) => (
         <div
           key={tab.value}
+          id={`hub-panel-${tab.value}`}
+          role="tabpanel"
+          aria-label={tab.label}
           className={cn("animate-in fade-in-50 duration-200 flex-1", tab.value !== active?.value && "hidden")}
         >
           <Suspense fallback={
-            <div className="flex items-center justify-center py-24">
+            <div className="flex items-center justify-center py-24" role="status" aria-live="polite">
               <Loader2 className="w-6 h-6 animate-spin text-primary" />
+              <span className="sr-only">A carregar módulo</span>
             </div>
           }>
             {tab.render()}
