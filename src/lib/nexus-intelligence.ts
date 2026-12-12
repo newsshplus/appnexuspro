@@ -865,7 +865,7 @@ export async function runNexusIntelligence(
   
   return {
     success: !error,
-    answer: !error ? answer : "Desculpe, não foi possível obter os dados solicitados. Por favor, tente novamente mais tarde.",
+    answer: !error ? answer : `Não foi possível concluir a consulta. Detalhe: ${error}`,
     intent,
     data: data || [],
     charts,
