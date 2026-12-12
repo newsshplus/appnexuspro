@@ -1121,6 +1121,16 @@ export default function ComprasChinaPage() {
     const supplierSkus = new Set(allItems.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean));
     const catalogSkus = new Set(catalog.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean));
     const matchedSkus = [...catalogSkus].filter(sku => supplierSkus.has(sku));
+    // Contabiliza o stock uma única vez por SKU de compra, mesmo que apareça
+    // em várias quotes/fornecedores. Só conta quantidades realmente conhecidas.
+    const purchaseStockBySku = new Map<string, number>();
+    for (const item of allItems) {
+      const sku = normalizeCrossMatchSku(item.sku);
+      const qty = item.inventory?.qty;
+      if (sku && catalogSkus.has(sku) && qty !== null && qty !== undefined && Number.isFinite(qty) && !purchaseStockBySku.has(sku)) {
+        purchaseStockBySku.set(sku, qty);
+      }
+    }
     const catalogOnly = catalog
       .filter(item => {
         const sku = normalizeCrossMatchSku(item.sku);
@@ -1140,6 +1150,8 @@ export default function ComprasChinaPage() {
       catalogCount: catalogSkus.size,
       supplierCount: supplierSkus.size,
       matchedCount: matchedSkus.length,
+      purchaseStockCount: purchaseStockBySku.size,
+      purchaseStockQty: [...purchaseStockBySku.values()].reduce((total, qty) => total + qty, 0),
       catalogOnly,
       purchaseOnlyCount: allItems.filter(item => {
         const sku = normalizeCrossMatchSku(item.sku);
@@ -1446,11 +1458,12 @@ export default function ComprasChinaPage() {
 
 
           <TabsContent value="produtos" className="space-y-4">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
               <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">SKUs no catálogo</p><p className="text-2xl font-semibold">{crossMatchSummary.catalogCount}</p></CardContent></Card>
               <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">SKUs em compras</p><p className="text-2xl font-semibold">{crossMatchSummary.supplierCount}</p></CardContent></Card>
               <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Correspondência exacta</p><p className="text-2xl font-semibold text-emerald-600">{crossMatchSummary.matchedCount}</p></CardContent></Card>
               <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Compras sem catálogo</p><p className="text-2xl font-semibold">{crossMatchSummary.purchaseOnlyCount}</p></CardContent></Card>
+              <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Produtos com stock Magento</p><p className="text-2xl font-semibold">{crossMatchSummary.purchaseStockCount}</p><p className="text-[10px] text-muted-foreground">{num(crossMatchSummary.purchaseStockQty)} unidades actuais</p></CardContent></Card>
             </div>
 
             <Card>
