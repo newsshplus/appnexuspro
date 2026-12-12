@@ -720,6 +720,30 @@ function normalizeCrossMatchSku(value: unknown): string {
   return toText(value).toUpperCase().replace(/\s+/g, "");
 }
 
+export function buildUniqueCatalogSkuIndex(
+  products: CatalogProduct[],
+  normalizeSku: (value: unknown) => string,
+): Map<string, CatalogProduct | null> {
+  const index = new Map<string, CatalogProduct | null>();
+  for (const product of products) {
+    const key = normalizeSku(product.sku);
+    if (!key) continue;
+    if (index.has(key)) index.set(key, null);
+    else index.set(key, product);
+  }
+  return index;
+}
+
+export function findCatalogProductByUniqueSku(
+  index: ReadonlyMap<string, CatalogProduct | null>,
+  sku: unknown,
+  normalizeSku: (value: unknown) => string,
+): CatalogProduct | undefined {
+  const key = normalizeSku(sku);
+  if (!key) return undefined;
+  return index.get(key) || undefined;
+}
+
 export function getExactProductCodeMatch(
   left: { sku?: unknown; codigoFabricante?: unknown; ean?: unknown },
   right: { sku?: unknown; codigoFabricante?: unknown; ean?: unknown },
@@ -802,23 +826,15 @@ export default function ComprasChinaPage() {
 
   const cronograma = data?.cronograma || [];
 
-  const catalogBySku = useMemo(() => {
-    const m = new Map<string, CatalogProduct>();
-    for (const p of data?.catalog || []) {
-      const k = normSku(p.sku);
-      if (k && !m.has(k)) m.set(k, p);
-    }
-    return m;
-  }, [data?.catalog]);
+  const catalogBySku = useMemo(
+    () => buildUniqueCatalogSkuIndex(data?.catalog || [], normSku),
+    [data?.catalog],
+  );
 
-  const catalogByExactSku = useMemo(() => {
-    const m = new Map<string, CatalogProduct>();
-    for (const p of data?.catalog || []) {
-      const k = normalizeCrossMatchSku(p.sku);
-      if (k && !m.has(k)) m.set(k, p);
-    }
-    return m;
-  }, [data?.catalog]);
+  const catalogByExactSku = useMemo(
+    () => buildUniqueCatalogSkuIndex(data?.catalog || [], normalizeCrossMatchSku),
+    [data?.catalog],
+  );
 
   const catalogByName = useMemo(
     () => buildUniqueCatalogNameIndex(data?.catalog || []),
@@ -828,12 +844,12 @@ export default function ComprasChinaPage() {
   const findCatalogProduct = useCallback((sku: unknown, name: unknown) => {
     const exactSku = normalizeCrossMatchSku(sku);
     if (exactSku) {
-      const exact = catalogByExactSku.get(exactSku);
+      const exact = findCatalogProductByUniqueSku(catalogByExactSku, exactSku, normalizeCrossMatchSku);
       if (exact) return exact;
     }
     const normalizedSku = normSku(sku);
     if (normalizedSku) {
-      const compatible = catalogBySku.get(normalizedSku);
+      const compatible = findCatalogProductByUniqueSku(catalogBySku, normalizedSku, normSku);
       if (compatible) return compatible;
     }
     const exactName = findCatalogProductByUniqueName(catalogByName, name);
