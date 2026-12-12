@@ -2,7 +2,9 @@ import { lazy, ComponentType } from "react";
 
 const RELOAD_STATE_KEY = "nexus:chunk-reload-state:v2";
 const RECOVERY_WINDOW_MS = 2 * 60_000;
-const MAX_RECOVERY_RELOADS = 4;
+// Um único reload automático evita ciclos de recarga quando o deploy está inconsistente.
+const MAX_RECOVERY_RELOADS = 1;
+const MODULE_LOAD_TIMEOUT_MS = 20_000;
 
 type ReloadState = {
   count: number;
@@ -35,7 +37,7 @@ export function isChunkLoadError(err: unknown) {
     message.includes("dynamically imported module") ||
     message.includes("Failed to load module script") ||
     message.includes("Expected a JavaScript module script") ||
-    message.includes("MIME type of \"text/html\"")
+    message.includes('MIME type of "text/html"')
   );
 }
 
@@ -86,28 +88,35 @@ function cleanupChunkReloadParam() {
 }
 
 /**
- * Wrapper para React.lazy que trata falhas de "Failed to fetch dynamically imported module".
- *
- * Isso acontece quando um novo deploy invalida os hashes dos chunks, mas o
- * usuário ainda está com a página antiga aberta. A solução é recarregar a
- * página uma única vez para pegar o novo index.js e os novos hashes.
+ * React.lazy com recuperação limitada e timeout.
+ * Um chunk antigo pode justificar um único reload; falhas persistentes são
+ * encaminhadas ao ErrorBoundary em vez de manter uma Promise pendente.
  */
 export function lazyWithRetry<T extends ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
 ) {
   return lazy(async () => {
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
-      const mod = await factory();
-      // Import ok — remove apenas o parâmetro técnico de cache-bust da URL.
+      const mod = await Promise.race([
+        factory(),
+        new Promise<{ default: T }>((_, reject) => {
+          timeoutId = setTimeout(
+            () => reject(new Error("O módulo demorou mais de 20 segundos para carregar.")),
+            MODULE_LOAD_TIMEOUT_MS,
+          );
+        }),
+      ]);
       cleanupChunkReloadParam();
       return mod;
-    } catch (err: any) {
-      if (isChunkLoadError(err) && recoverFromChunkError()) {
-        // Retorna uma promise pendente para não renderizar erro antes do reload.
-        return new Promise<{ default: T }>(() => {});
+    } catch (err: unknown) {
+      if (isChunkLoadError(err)) {
+        // Se a navegação não acontecer, o ErrorBoundary apresenta uma saída recuperável.
+        recoverFromChunkError();
       }
-
       throw err;
+    } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
     }
   });
 }
