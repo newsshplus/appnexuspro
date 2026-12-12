@@ -898,8 +898,10 @@ export default function ComprasChinaPage() {
 
   useEffect(() => {
     let cancelled = false;
+    // Carregar imagens para todos os produtos das abas de fornecedores,
+    // não apenas para os itens que já entraram num grupo de comparação.
     const skuList = Array.from(new Set(
-      similarGroups.flatMap(group => group.items.map(item => normalizeCrossMatchSku(item.sku))).filter(Boolean)
+      allItems.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean)
     )).slice(0, 500);
     if (!skuList.length) { setMagentoImages({}); return; }
     const loadMagentoImages = async () => {
@@ -920,7 +922,7 @@ export default function ComprasChinaPage() {
     };
     void loadMagentoImages();
     return () => { cancelled = true; };
-  }, [similarGroups]);
+  }, [allItems]);
   // Alerts / issues
   const issues = useMemo(() => {
     const list: Array<{ tipo: string; severidade: "alta" | "media" | "baixa"; fornecedor: string; detalhe: string; ref: string }> = [];
@@ -1673,7 +1675,7 @@ export default function ComprasChinaPage() {
                               const sku = getItemSku(it);
                               const cat = findCatalogProduct(sku, getItemName(it));
                               const sales = data?.salesBySku?.[normSku(sku)];
-                              const imageSources = [...getItemPhotoCandidates(it), cat?.image || ""];
+                              const imageSources = [...getItemPhotoCandidates(it), cat?.image || "", magentoImages[normalizeCrossMatchSku(sku)] || ""];
                               return (
                                 <tr key={ii} className="border-t align-top">
                                   <td className="px-2 py-1.5"><ProductPhoto sources={imageSources} /></td>
