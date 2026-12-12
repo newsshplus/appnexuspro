@@ -248,7 +248,7 @@ function monthKeyFromDate(s: string): string {
   return "";
 }
 
-function money(v: number | null | undefined, currency: "USD" | "BRL" = "USD") {
+function money(v: number | null | undefined, currency: "USD" | "BRL" | "EUR" | "CNY" = "USD") {
   if (v === null || v === undefined || !Number.isFinite(v)) return "—";
   return v.toLocaleString("pt-BR", { style: "currency", currency, maximumFractionDigits: 2 });
 }
@@ -665,6 +665,15 @@ export function getItemQty(it: AnyRow): number | null { return parseNumber(getCe
 export function getItemUnit(it: AnyRow): number | null {
   return parseNumber(getCellByHeaderIncludes(it, ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA"], [/total|qty|qtd|quantity|frete|freight|shipping|amount|price.*(total|list|retail)|valor.*(total|compra.*total)/]));
 }
+export function getItemCurrency(it: AnyRow): "USD" | "BRL" | "EUR" | "CNY" {
+  const raw = getCellByHeaderIncludes(it, ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA"], [/total|qty|qtd|quantity|frete|freight|shipping|amount|price.*(total|list|retail)|valor.*(total|compra.*total)/]).toUpperCase();
+  if (/R\\$|\\bBRL\\b/.test(raw)) return "BRL";
+  if (/€|\\bEUR\\b/.test(raw)) return "EUR";
+  if (/¥|\\bCNY\\b|\\bRMB\\b/.test(raw)) return "CNY";
+  // As cotações desta planilha estão identificadas como USD; valores sem símbolo
+  // seguem essa moeda, excepto quando a própria célula declara outra moeda.
+  return "USD";
+}
 export function getItemTotal(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["TOTAL QTYxVALOR", "VALOR TOTAL", "TOTAL VALUE", "TOTAL"])); }
 function getItemPhotoCandidates(it: AnyRow): string[] {
   const candidates: string[] = [];
@@ -814,7 +823,7 @@ export default function ComprasChinaPage() {
   const allItems = useMemo(() => {
     const out: Array<{
       fornecedor: string; quote: string; invoice: string; trade: string; embarque: string; previsao: string;
-      sku: string; skuNorm: string; codigoFabricante: string; ean: string; nome: string; qty: number | null; unit: number | null; total: number | null;
+      sku: string; skuNorm: string; codigoFabricante: string; ean: string; nome: string; qty: number | null; unit: number | null; currency: "USD" | "BRL" | "EUR" | "CNY"; total: number | null;
       photo: string; catalog?: CatalogProduct; sales?: SalesAgg;
     }> = [];
     for (const s of data?.suppliers || []) {
@@ -830,7 +839,7 @@ export default function ComprasChinaPage() {
           out.push({
             fornecedor: s.name, quote: q.quote, invoice: q.invoice, trade: q.trade,
             embarque: q.embarqueChina, previsao: q.previsaoNavio,
-            sku, skuNorm, codigoFabricante, ean, nome, qty: getItemQty(it), unit: getItemUnit(it), total: getItemTotal(it),
+            sku, skuNorm, codigoFabricante, ean, nome, qty: getItemQty(it), unit: getItemUnit(it), currency: getItemCurrency(it), total: getItemTotal(it),
             photo: getItemPhoto(it) || cat?.image || "",
             catalog: cat, sales,
           });
@@ -915,11 +924,16 @@ export default function ComprasChinaPage() {
     const groups = Array.from(clusters.values()).map(indices => {
       const groupItems = indices.map(index => items[index]);
       const suppliers = Array.from(new Set(groupItems.map(item => item.fornecedor)));
-      const prices = groupItems.map(item => item.unit).filter((value): value is number => value !== null && value > 0);
+      const pricedItems = groupItems.filter(item => item.unit !== null && item.unit > 0);
+      const currencies = Array.from(new Set(pricedItems.map(item => item.currency)));
+      const mixedCurrencies = currencies.length > 1;
+      const currency = currencies[0] || "USD";
+      // Nunca comparar numericamente BRL com USD (ou outra moeda) sem câmbio validado.
+      const prices = mixedCurrencies ? [] : pricedItems.map(item => item.unit as number);
       const min = prices.length ? Math.min(...prices) : null;
       const max = prices.length ? Math.max(...prices) : null;
       const avg = prices.length ? prices.reduce((sum, value) => sum + value, 0) / prices.length : null;
-      const variationPct = min && max && min > 0 ? ((max - min) / min) * 100 : 0;
+      const variationPct = min && max && min > 0 ? ((max - min) / min) * 100 : null;
       const totalQty = groupItems.reduce((sum, item) => sum + (item.qty || 0), 0);
       const sample = groupItems[0];
       const indexSet = new Set(indices);
@@ -928,7 +942,7 @@ export default function ComprasChinaPage() {
         const [a, b] = pair.split(":").map(Number);
         if (indexSet.has(a) && indexSet.has(b)) pairReasons.forEach(reason => matchTypes.add(reason));
       }
-      return { key: `similar:${indices.join("-")}`, items: groupItems, suppliers, min, max, avg, variationPct, totalQty, sample, matchTypes: Array.from(matchTypes) };
+      return { key: `similar:${indices.join("-")}`, items: groupItems, suppliers, min, max, avg, variationPct, currency, mixedCurrencies, totalQty, sample, matchTypes: Array.from(matchTypes) };
     }).filter(group => group.suppliers.length > 1 && group.items.length > 1)
       .sort((a, b) => (b.suppliers.length - a.suppliers.length) || (b.variationPct - a.variationPct) || (b.totalQty - a.totalQty));
     return groups.slice(0, 120);
@@ -1245,9 +1259,9 @@ export default function ComprasChinaPage() {
                                   </td>
                                   <td className="px-2 py-2 min-w-[150px] leading-snug">{g.suppliers.slice(0,3).join(", ")}{g.suppliers.length>3 ? " +" + (g.suppliers.length-3) : ""}</td>
                                   <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap">{num(g.totalQty)}</td>
-                                  <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{money(g.min)}</td>
-                                  <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{money(g.max)}</td>
-                                  <td className="px-2 py-2 whitespace-nowrap min-w-[92px]">{g.variationPct > 0 ? <span className="inline-flex min-w-[76px] items-center justify-center rounded-md border border-border bg-muted/50 px-2.5 py-1 text-xs font-semibold tabular-nums text-foreground whitespace-nowrap">{g.variationPct.toFixed(1)}%</span> : "—"}</td>
+                                  <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{money(g.min, g.currency)}</td>
+                                  <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{money(g.max, g.currency)}</td>
+                                  <td className="px-2 py-2 whitespace-nowrap min-w-[92px]">{g.mixedCurrencies ? <span className="text-amber-700 font-medium">Moedas diferentes</span> : g.variationPct !== null && g.variationPct > 0 ? <span className="inline-flex min-w-[76px] items-center justify-center rounded-md border border-border bg-muted/50 px-2.5 py-1 text-xs font-semibold tabular-nums text-foreground whitespace-nowrap">{g.variationPct.toFixed(1)}%</span> : "—"}</td>
                                   <td className="px-2 py-2 font-mono tabular-nums whitespace-nowrap min-w-[150px]">{sales ? num(sales.qty90) + " un / " + money(sales.valor90, "BRL") : "—"}</td>
                                 </tr>
                                 {expanded && (
@@ -1268,8 +1282,8 @@ export default function ComprasChinaPage() {
                                                 <td className="px-2 py-2 font-mono">{item.codigoFabricante || "—"}</td>
                                                 <td className="px-2 py-2 font-mono">{item.ean || "—"}</td>
                                                 <td className="px-2 py-2 font-mono">{num(item.qty)}</td>
-                                                <td className="px-2 py-2 font-mono font-semibold">{money(item.unit)}</td>
-                                                <td className="px-2 py-2 font-mono">{money(item.total)}</td>
+                                                <td className="px-2 py-2 font-mono font-semibold">{money(item.unit, item.currency || getItemCurrency(item))}</td>
+                                                <td className="px-2 py-2 font-mono">{money(item.total, item.currency || getItemCurrency(item))}</td>
                                               </tr>
                                             ))}
                                           </tbody>
@@ -1533,7 +1547,7 @@ export default function ComprasChinaPage() {
                         </div>
                         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
                           <div className="rounded border p-2"><div className="mb-2 text-xs font-semibold">Importações actuais</div>
-                            {current.length ? <div className="overflow-x-auto"><table className="w-full text-[11px]"><thead><tr className="border-b text-left"><th className="p-2">Fornecedor</th><th className="p-2">Quote / Invoice</th><th className="p-2">Qtd.</th><th className="p-2">Unit. USD</th><th className="p-2">Total USD</th><th className="p-2">Embarque</th></tr></thead><tbody>{current.map((item, index) => <tr key={index} className="border-b"><td className="p-2">{item.fornecedor}</td><td className="p-2">{item.quote || "—"} / {item.invoice || "—"}</td><td className="p-2">{num(item.qty)}</td><td className="p-2">{money(item.unit)}</td><td className="p-2">{money(item.total)}</td><td className="p-2">{item.embarque || item.previsao || "—"}</td></tr>)}</tbody></table></div> : <p className="text-xs text-muted-foreground">Sem registos actuais.</p>}
+                            {current.length ? <div className="overflow-x-auto"><table className="w-full text-[11px]"><thead><tr className="border-b text-left"><th className="p-2">Fornecedor</th><th className="p-2">Quote / Invoice</th><th className="p-2">Qtd.</th><th className="p-2">Unit. USD</th><th className="p-2">Total USD</th><th className="p-2">Embarque</th></tr></thead><tbody>{current.map((item, index) => <tr key={index} className="border-b"><td className="p-2">{item.fornecedor}</td><td className="p-2">{item.quote || "—"} / {item.invoice || "—"}</td><td className="p-2">{num(item.qty)}</td><td className="p-2">{money(item.unit, item.currency || getItemCurrency(item))}</td><td className="p-2">{money(item.total, item.currency || getItemCurrency(item))}</td><td className="p-2">{item.embarque || item.previsao || "—"}</td></tr>)}</tbody></table></div> : <p className="text-xs text-muted-foreground">Sem registos actuais.</p>}
                           </div>
                           <div className="rounded border p-2"><div className="mb-2 text-xs font-semibold">Histórico anterior no sistema</div>
                             {past.length ? <div className="overflow-x-auto"><table className="w-full text-[11px]"><thead><tr className="border-b text-left"><th className="p-2">Data</th><th className="p-2">Fornecedor</th><th className="p-2">Qtd.</th><th className="p-2">Total USD</th><th className="p-2">Unit. BRL</th></tr></thead><tbody>{past.map((item, index) => <tr key={index} className="border-b"><td className="p-2">{item.purchaseDate || "—"}</td><td className="p-2">{item.supplier || "—"}</td><td className="p-2">{num(item.qty)}</td><td className="p-2">{money(item.totalUsd)}</td><td className="p-2">{money(item.unitBrl, "BRL")}</td></tr>)}</tbody></table></div> : <p className="text-xs text-muted-foreground">Não há compras anteriores deste SKU na tabela de histórico.</p>}
