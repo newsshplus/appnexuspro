@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent, type PointerEvent } from "react";
 import { read, utils as XLSXUtils } from "xlsx";
 import {
   AlertCircle, ExternalLink, Package, RefreshCw, Search, Ship, Wallet,
@@ -662,7 +662,9 @@ export function getItemName(it: AnyRow): string {
   return getCellByHeader(it, ["NOME DO PRODUTO", "PRODUCT NAME", "DESCRICAO DO PRODUTO", "DESCRICAO", "DESCRIPTION", "PRODUTO", "PRODUCT", "NOME", "ITEM"]);
 }
 export function getItemQty(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["QTY", "QTD", "QUANTIDADE", "QUANTITY", "ORDER QTY"])); }
-export function getItemUnit(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["VALOR DE COMPRA", "VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "PRICE"])); }
+export function getItemUnit(it: AnyRow): number | null {
+  return parseNumber(getCellByHeaderIncludes(it, ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA", "PRICE"], [/total|qty|qtd|quantity|frete|freight|shipping|amount/]));
+}
 export function getItemTotal(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["TOTAL QTYxVALOR", "VALOR TOTAL", "TOTAL VALUE", "TOTAL"])); }
 function getItemPhotoCandidates(it: AnyRow): string[] {
   const candidates: string[] = [];
@@ -688,6 +690,21 @@ function productNameKey(value: unknown): string {
 function normalizeCrossMatchSku(value: unknown): string {
   return toText(value).toUpperCase().replace(/\s+/g, "");
 }
+function productSpecSignature(value: unknown): Set<string> {
+  const source = norm(value).replace(/(\d)\s+(v|w|kg|mm|cm|pol|inch)\b/g, "$1$2");
+  const specs = source.match(/\b\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)?(?:v|w|kg|g|mm|cm|m|psi|rpm|pol|inch)\b/g) || [];
+  return new Set(specs.map(item => item.replace(/,/g, ".")));
+}
+function hasConflictingProductSpecs(left: Set<string>, right: Set<string>): boolean {
+  if (!left.size || !right.size) return false;
+  const dimensions = [/v$/, /w$/, /kg$/, /g$/, /mm$/, /cm$/, /m$/, /psi$/, /rpm$/, /pol$/, /inch$/];
+  for (const pattern of dimensions) {
+    const a = [...left].filter(value => pattern.test(value));
+    const b = [...right].filter(value => pattern.test(value));
+    if (a.length && b.length && !a.some(value => b.includes(value))) return true;
+  }
+  return false;
+}
 
 
 export default function ComprasChinaPage() {
@@ -704,6 +721,21 @@ export default function ComprasChinaPage() {
   const [productFilter, setProductFilter] = useState<"all" | "giro" | "sem_giro" | "sem_catalogo" | "sem_sku">("all");
   const [productSort, setProductSort] = useState<"giro90" | "valor_compra" | "valor_venda" | "ultima_venda">("giro90");
   const [magentoImages, setMagentoImages] = useState<Record<string, string>>({});
+  const [comparisonWidths, setComparisonWidths] = useState([290, 190, 110, 120, 120, 110, 180]);
+  const comparisonResize = useRef<{ index: number; startX: number; startWidth: number } | null>(null);
+  const startComparisonResize = (event: PointerEvent<HTMLDivElement>, index: number) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    comparisonResize.current = { index, startX: event.clientX, startWidth: comparisonWidths[index] };
+  };
+  const moveComparisonResize = (event: PointerEvent<HTMLDivElement>) => {
+    const active = comparisonResize.current;
+    if (!active) return;
+    const next = [...comparisonWidths];
+    next[active.index] = Math.max(75, Math.min(560, active.startWidth + event.clientX - active.startX));
+    setComparisonWidths(next);
+  };
+  const stopComparisonResize = () => { comparisonResize.current = null; };
 
   const { data, loading, refreshing, refresh, error } = useCachedData<ComprasChinaData>(
     "compras_china_v6",
@@ -839,10 +871,12 @@ export default function ComprasChinaPage() {
       if (!reasons.has(key)) reasons.set(key, new Set());
       reasons.get(key)!.add(reason);
     };
-    const tokenSets = items.map(item => {
-      const source = productNameKey(`${item.nome || ""} ${item.catalog?.title || ""}`);
-      return new Set(source.split(/[^a-z0-9]+/).filter(token => token.length >= 2 && !["com", "para", "the", "and", "new", "model"].includes(token)));
+    const productTexts = items.map(item => `${item.nome || ""} ${item.catalog?.title || ""}`);
+    const tokenSets = productTexts.map(source => {
+      const key = productNameKey(source);
+      return new Set(key.split(/[^a-z0-9]+/).filter(token => token.length >= 2 && !["com", "para", "the", "and", "new", "model"].includes(token)));
     });
+    const specSets = productTexts.map(productSpecSignature);
     const exactCodes = items.map(item => new Set(
       [item.sku, item.codigoFabricante].map(normalizeCrossMatchSku).filter(Boolean)
     ));
@@ -855,14 +889,15 @@ export default function ComprasChinaPage() {
         }
         if (exact) { join(a, b, "Código igual"); continue; }
         const left = tokenSets[a], right = tokenSets[b];
-        if (left.size < 2 || right.size < 2) continue;
+        if (left.size < 3 || right.size < 3) continue;
+        if (hasConflictingProductSpecs(specSets[a], specSets[b])) continue;
         let shared = 0;
         for (const token of left) if (right.has(token)) shared++;
         const smaller = Math.min(left.size, right.size);
         const union = left.size + right.size - shared;
         const jaccard = union ? shared / union : 0;
         const containment = smaller ? shared / smaller : 0;
-        if (shared >= 2 && (jaccard >= 0.42 || (containment >= 0.75 && shared >= 3))) {
+        if (shared >= 3 && (jaccard >= 0.65 || (containment >= 0.85 && shared >= 4))) {
           join(a, b, "Nome semelhante");
         }
       }
@@ -1173,10 +1208,12 @@ export default function ComprasChinaPage() {
                 <CardContent>
                   <p className="text-[11px] text-muted-foreground mb-3">Mesmo SKU/código (ou nome parecido) comprado em fornecedores diferentes. Mostra variação de preço para negociação.</p>
                   <div className="overflow-auto border rounded-md max-h-[420px]">
-                    <table className="w-full text-[11px] min-w-[1120px] table-auto">
-                      <colgroup><col style={{ width: 290 }} /><col style={{ width: 190 }} /><col style={{ width: 110 }} /><col style={{ width: 120 }} /><col style={{ width: 120 }} /><col style={{ width: 110 }} /><col style={{ width: 180 }} /></colgroup>
+                    <table className="w-full text-[11px] min-w-[900px] table-fixed">
+                      <colgroup>{comparisonWidths.map((width, index) => <col key={index} style={{ width }} />)}</colgroup>
                       <thead className="bg-muted/40 sticky top-0"><tr>
-                        {["Produto / SKU","Fornecedores","Qtd total","Menor preço","Maior preço","Variação","Vendas 90d (sistema)"].map(h => <th key={h} className="px-3 py-2 text-left font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
+                        {["Produto / SKU","Fornecedores","Qtd total","Menor preço","Maior preço","Variação","Vendas 90d (sistema)"].map((h, index) => <th key={h} style={{ width: comparisonWidths[index] }} className="relative px-3 py-2 text-left font-mono text-muted-foreground whitespace-normal break-words">
+                          {h}<div role="separator" aria-orientation="vertical" aria-label={"Ajustar largura de " + h} onPointerDown={event => startComparisonResize(event, index)} onPointerMove={moveComparisonResize} onPointerUp={stopComparisonResize} onPointerCancel={stopComparisonResize} className="absolute right-0 top-0 z-10 h-full w-2 cursor-col-resize touch-none hover:bg-primary/30" />
+                        </th>)}
                       </tr></thead>
                       <tbody>
                         {similarGroups.length === 0 ? <tr><td colSpan={7} className="px-2 py-6 text-center text-muted-foreground">Nenhuma similaridade relevante encontrada.</td></tr> :
