@@ -23,6 +23,21 @@ const AUX_TABS = new Set(["DI", "FRETES", "Fabrica ou Representante", "HC POR AN
 
 type AnyRow = Record<string, any>;
 
+function ProductPhoto({ sources, size = "w-9 h-9" }: { sources: string[]; size?: string }) {
+  const candidates = Array.from(new Set(sources.map((value) => toText(value)).filter((value) => /^https?:\/\//i.test(value))));
+  const [failed, setFailed] = useState<string[]>([]);
+  const current = candidates.find((url) => !failed.includes(url));
+  return current ? (
+    <img src={current} alt="" loading="lazy" referrerPolicy="no-referrer"
+      className={`${size} rounded object-contain border bg-white p-0.5`}
+      onError={() => setFailed((previous) => previous.includes(current) ? previous : [...previous, current])} />
+  ) : (
+    <div className={`${size} rounded border bg-muted/40 flex items-center justify-center`} title="Imagem indisponível">
+      <ImageOff className="w-4 h-4 text-muted-foreground" />
+    </div>
+  );
+}
+
 export interface CronogramaItem {
   numero: string;
   fornecedor: string;
@@ -526,9 +541,21 @@ function getItemName(it: AnyRow): string {
 function getItemQty(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["QTY", "QTD", "QUANTIDADE", "QUANTITY"])); }
 function getItemUnit(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["VALOR DE COMPRA", "VALOR UNITARIO", "VALOR UNITÁRIO", "PRECO UNITARIO", "PREÇO UNITÁRIO", "UNIT PRICE", "PRICE"])); }
 function getItemTotal(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["TOTAL QTYxVALOR", "TOTAL", "VALOR TOTAL", "TOTAL VALUE"])); }
+function getItemPhotoCandidates(it: AnyRow): string[] {
+  const candidates: string[] = [];
+  const imageHeaders = ["FOTO", "FOTO PRODUTO", "IMAGEM", "IMAGE", "IMAGE URL", "URL IMAGEM", "LINK IMAGEM", "PHOTO", "PICTURE", "PRODUCT IMAGE", "URL FOTO", "FOTO URL"];
+  for (const [key, raw] of Object.entries(it || {})) {
+    const value = toText(raw).trim();
+    if (!/^https?:\/\//i.test(value)) continue;
+    const keyLooksLikeImage = imageHeaders.some((header) => norm(key).includes(norm(header)));
+    const urlLooksLikeImage = /\.(png|jpe?g|webp|gif|avif)(\?|#|$)/i.test(value) || /googleusercontent\.com|drive\.google\.com\/.*(thumbnail|uc\?)/i.test(value);
+    if (keyLooksLikeImage || urlLooksLikeImage) candidates.push(value);
+  }
+  return Array.from(new Set(candidates));
+}
+
 function getItemPhoto(it: AnyRow): string {
-  const value = getCellByHeader(it, ["FOTO", "FOTO PRODUTO", "IMAGEM", "IMAGE", "IMAGE URL", "URL IMAGEM", "LINK IMAGEM", "LINK", "PHOTO", "PICTURE", "PRODUCT IMAGE"]);
-  return /^https?:\/\//i.test(value) ? value : "";
+  return getItemPhotoCandidates(it)[0] || "";
 }
 function productNameKey(value: unknown): string {
   return norm(value).replace(/\b(kit|conjunto|produto|item|original|unidade)\b/g, " ").replace(/\s+/g, " ").trim();
@@ -566,6 +593,15 @@ export default function ComprasChinaPage() {
     return m;
   }, [data?.catalog]);
 
+  const catalogByExactSku = useMemo(() => {
+    const m = new Map<string, CatalogProduct>();
+    for (const p of data?.catalog || []) {
+      const k = normalizeCrossMatchSku(p.sku);
+      if (k && !m.has(k)) m.set(k, p);
+    }
+    return m;
+  }, [data?.catalog]);
+
   const catalogByName = useMemo(() => {
     const m = new Map<string, CatalogProduct>();
     for (const p of data?.catalog || []) {
@@ -576,10 +612,15 @@ export default function ComprasChinaPage() {
   }, [data?.catalog]);
 
   const findCatalogProduct = useCallback((sku: unknown, name: unknown) => {
+    const exactSku = normalizeCrossMatchSku(sku);
+    if (exactSku) {
+      const exact = catalogByExactSku.get(exactSku);
+      if (exact) return exact;
+    }
     const normalizedSku = normSku(sku);
     if (normalizedSku) {
-      const exact = catalogBySku.get(normalizedSku);
-      if (exact) return exact;
+      const compatible = catalogBySku.get(normalizedSku);
+      if (compatible) return compatible;
     }
     const nameKey = productNameKey(name);
     if (nameKey.length >= 6) {
@@ -587,7 +628,7 @@ export default function ComprasChinaPage() {
       if (exactName) return exactName;
     }
     return undefined;
-  }, [catalogBySku, catalogByName]);
+  }, [catalogByExactSku, catalogBySku, catalogByName]);
 
   const filtered = useMemo(() => {
     const q = norm(search);
@@ -917,7 +958,7 @@ export default function ComprasChinaPage() {
                               <tr key={g.key} className="border-t align-top">
                                 <td className="px-2 py-2 min-w-[240px]">
                                   <div className="flex items-center gap-2">
-                                    {(cat?.image || g.sample.photo) ? <img src={cat?.image || g.sample.photo} alt="" className="w-9 h-9 rounded object-cover border bg-white" onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} /> : <div className="w-9 h-9 rounded border bg-muted/40 flex items-center justify-center"><ImageOff className="w-3 h-3 text-muted-foreground" /></div>}
+                                    <ProductPhoto sources={[cat?.image || "", g.sample.photo]} />
                                     <div>
                                       <div className="font-medium line-clamp-2">{cat?.title || g.sample.nome || "—"}</div>
                                       <div className="text-muted-foreground font-mono">{g.sample.sku || g.key}</div>
@@ -983,7 +1024,7 @@ export default function ComprasChinaPage() {
                             <tr key={r.sku} className="border-t align-top">
                               <td className="px-2 py-2 min-w-[240px]">
                                 <div className="flex items-center gap-2">
-                                  {r.image ? <img src={r.image} alt="" className="w-8 h-8 rounded object-cover border bg-white" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} /> : <div className="w-8 h-8 rounded border bg-muted/40" />}
+                                  <ProductPhoto sources={[r.image]} size="w-8 h-8" />
                                   <span className="font-medium line-clamp-2">{r.nome}</span>
                                 </div>
                               </td>
@@ -1128,7 +1169,7 @@ export default function ComprasChinaPage() {
                           <tr key={`${it.fornecedor}-${it.skuNorm}-${idx}`} className="border-t align-top hover:bg-muted/20">
                             <td className="px-2 py-2 min-w-[280px]">
                               <div className="flex items-center gap-2">
-                                {(cat?.image || it.photo) ? <img src={cat?.image || it.photo} alt="" className="w-10 h-10 rounded object-cover border bg-white" loading="lazy" onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} /> : <div className="w-10 h-10 rounded border bg-muted/40 flex items-center justify-center"><ImageOff className="w-4 h-4 text-muted-foreground" /></div>}
+                                <ProductPhoto sources={[getItemPhoto(it), cat?.image || "", it.photo]} size="w-10 h-10" />
                                 <div className="min-w-0">
                                   <div className="font-medium line-clamp-2">{cat?.title || it.nome || "—"}</div>
                                   <div className="text-muted-foreground truncate">{cat?.brand || ""}{cat?.availability ? ` · ${cat.availability}` : ""}</div>
@@ -1313,10 +1354,10 @@ export default function ComprasChinaPage() {
                               const sku = getItemSku(it);
                               const cat = findCatalogProduct(sku, getItemName(it));
                               const sales = data?.salesBySku?.[normSku(sku)];
-                              const img = getItemPhoto(it) || cat?.image || "";
+                              const imageSources = [...getItemPhotoCandidates(it), cat?.image || ""];
                               return (
                                 <tr key={ii} className="border-t align-top">
-                                  <td className="px-2 py-1.5">{img ? <img src={img} alt="" className="w-9 h-9 rounded object-cover border bg-white" loading="lazy" onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} /> : <div className="w-9 h-9 rounded border bg-muted/40" />}</td>
+                                  <td className="px-2 py-1.5"><ProductPhoto sources={imageSources} /></td>
                                   <td className="px-2 py-1.5 min-w-[220px]"><div className="font-medium">{get("PRODUTO","Produto","ITEM","Descrição")}</div>{cat?.title && <div className="text-muted-foreground line-clamp-1">{cat.title}</div>}</td>
                                   <td className="px-2 py-1.5 min-w-[200px] text-muted-foreground whitespace-pre-wrap">{get("Caracteristica","Característica","DESCRIÇÃO","Descricao")}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("QTY","Qtd","QUANTIDADE")}</td>
