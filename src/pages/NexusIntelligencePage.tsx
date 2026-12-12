@@ -1,10 +1,10 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { format, subDays } from "date-fns";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MessageSquare, Loader2, Sparkles, RotateCcw, Trash2, Database, AlertCircle } from "lucide-react";
+import { MessageSquare, Loader2, Sparkles, RotateCcw, Trash2, Database, AlertCircle, XCircle } from "lucide-react";
 import { runNexusIntelligence } from "@/lib/nexus-intelligence";
 import type { IntentType, QuestionContext } from "@/lib/nexus-intelligence";
 import { useAuth } from "@/hooks/useAuth";
@@ -64,30 +64,54 @@ const WELCOME =
   "Bem-vindo ao Nexus Intelligence! Faça uma pergunta sobre o seu negócio e receba respostas baseadas nos dados disponíveis e nas suas permissões.";
 
 export default function NexusIntelligencePage() {
-  const { isAdmin: authIsAdmin } = useAuth();
+  const { isAdmin: authIsAdmin, sellerAssignment } = useAuth();
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const sendingRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const messageIdRef = useRef(0);
 
-  const userRole: QuestionContext["user_role"] = authIsAdmin ? "admin" : "viewer";
+  const userRole: QuestionContext["user_role"] = authIsAdmin
+    ? "admin"
+    : sellerAssignment
+      ? "seller"
+      : "viewer";
+  // Este filtro melhora a experiência; a autorização efectiva é sempre aplicada pela RLS.
   const allowedSources: QuestionContext["allowed_sources"] = authIsAdmin
     ? ["magento", "google-feed", "compras-china", "fiscal", "sales", "inventory", "pdv", "abandoned"]
     : ["sales", "inventory"];
 
-  const handleSend = useCallback(async (question: string) => {
+  useEffect(() => () => {
+    abortControllerRef.current?.abort();
+  }, []);
+
+  const cancelCurrentQuery = () => {
+    abortControllerRef.current?.abort();
+  };
+
+  const handleSend = useCallback(async (question: string, useConversationContext = true) => {
     const prompt = question.trim();
     if (!prompt || sendingRef.current) return;
 
     sendingRef.current = true;
     setLoading(true);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     const userMessageId = ++messageIdRef.current;
     setMessages((prev) => [...prev, { id: userMessageId, role: "user", content: prompt }]);
 
+    const previousMessage = useConversationContext
+      ? [...messages].reverse().find((message) => message.role === "assistant" && message.success)
+      : undefined;
     const context: QuestionContext = {
       user_role: userRole,
+      previous_intent: previousMessage?.intent,
+      previous_answer: previousMessage?.content,
+      previous_explanation: previousMessage?.explanation,
+      previous_data_source: previousMessage?.dataSource,
       allowed_sources: allowedSources,
+      signal: controller.signal,
       date_range: {
         from: format(subDays(new Date(), 30), "yyyy-MM-dd"),
         to: format(new Date(), "yyyy-MM-dd"),
@@ -113,7 +137,11 @@ export default function NexusIntelligencePage() {
       ]);
 
       if (!result.success) {
-        toast.error("A consulta não foi concluída. Consulte o detalhe apresentado na conversa.");
+        if (result.answer.toLowerCase().includes("cancelada")) {
+          toast.info("Consulta cancelada.");
+        } else {
+          toast.error("A consulta não foi concluída. Consulte o detalhe apresentado na conversa.");
+        }
       }
     } catch (error) {
       console.error("[Nexus Intelligence]", error);
@@ -130,10 +158,11 @@ export default function NexusIntelligencePage() {
       ]);
       toast.error("O Nexus Intelligence não conseguiu concluir a consulta.");
     } finally {
+      if (abortControllerRef.current === controller) abortControllerRef.current = null;
       sendingRef.current = false;
       setLoading(false);
     }
-  }, [userRole, allowedSources]);
+  }, [userRole, allowedSources, messages]);
 
   const submitInput = () => {
     if (!input.trim() || loading) return;
@@ -218,10 +247,16 @@ export default function NexusIntelligencePage() {
             <Badge variant="outline">{messages.length} mensagens</Badge>
           </div>
           {loading && (
-            <span className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              A consultar fontes...
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                A consultar fontes...
+              </span>
+              <Button type="button" variant="outline" size="sm" onClick={cancelCurrentQuery}>
+                <XCircle className="mr-1.5 h-3.5 w-3.5" />
+                Cancelar
+              </Button>
+            </div>
           )}
         </div>
 
@@ -309,7 +344,7 @@ export default function NexusIntelligencePage() {
                     variant="ghost"
                     size="sm"
                     disabled={loading}
-                    onClick={() => void handleSend(message.retryQuestion!)}
+                    onClick={() => void handleSend(message.retryQuestion!, false)}
                   >
                     <RotateCcw className="mr-2 h-3.5 w-3.5" />
                     Repetir esta pergunta
