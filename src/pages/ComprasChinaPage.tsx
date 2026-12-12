@@ -881,7 +881,7 @@ export default function ComprasChinaPage() {
     const out: Array<{
       fornecedor: string; quote: string; invoice: string; trade: string; embarque: string; previsao: string;
       sku: string; skuNorm: string; codigoFabricante: string; ean: string; nome: string; qty: number | null; unit: number | null; currency: "USD" | "BRL" | "EUR" | "CNY"; total: number | null;
-      photo: string; catalog?: CatalogProduct; sales?: SalesAgg;
+      photo: string; catalog?: CatalogProduct; sales?: SalesAgg; inventory?: InventoryInfo;
     }> = [];
     for (const s of data?.suppliers || []) {
       for (const q of s.quotes) {
@@ -898,7 +898,7 @@ export default function ComprasChinaPage() {
             embarque: q.embarqueChina, previsao: q.previsaoNavio,
             sku, skuNorm, codigoFabricante, ean, nome, qty: getItemQty(it), unit: getItemUnit(it), currency: getItemCurrency(it), total: getItemTotal(it),
             photo: getItemPhoto(it) || cat?.image || "",
-            catalog: cat, sales,
+            catalog: cat, sales, inventory: skuNorm ? data?.inventoryBySku?.[skuNorm] : undefined,
           });
         }
       }
@@ -1116,7 +1116,9 @@ export default function ComprasChinaPage() {
 
   const crossMatchSummary = useMemo(() => {
     const catalog = data?.catalog || [];
-    const supplierSkus = new Set(allItems.flatMap(item => [item.sku, item.codigoFabricante]).map(value => normalizeCrossMatchSku(value)).filter(Boolean));
+    // O cruzamento com o catálogo é exclusivamente por SKU real. Código de fabricante
+    // e EAN permanecem identificadores próprios e nunca são tratados como SKU.
+    const supplierSkus = new Set(allItems.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean));
     const catalogSkus = new Set(catalog.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean));
     const matchedSkus = [...catalogSkus].filter(sku => supplierSkus.has(sku));
     const catalogOnly = catalog
@@ -1145,7 +1147,7 @@ export default function ComprasChinaPage() {
       }).length,
       salesMatchedCount: allItems.filter(item => (item.sales?.qty365 || 0) > 0).length,
       fiscalMatchedCount: allItems.filter(item => !!item.skuNorm && !!data?.fiscalBySku?.[item.skuNorm]).length,
-      inventoryMatchedCount: allItems.filter(item => !!item.skuNorm && !!data?.inventoryBySku?.[item.skuNorm]).length,
+      inventoryMatchedCount: allItems.filter(item => !!item.skuNorm && data?.inventoryBySku?.[item.skuNorm]?.qty !== null && data?.inventoryBySku?.[item.skuNorm]?.qty !== undefined).length,
     };
   }, [allItems, data?.catalog, data?.salesBySku, data?.inventoryBySku, data?.fiscalBySku]);
 
@@ -1496,8 +1498,8 @@ export default function ComprasChinaPage() {
 
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2"><Boxes className="w-4 h-4" />Inteligência de produtos (compras x catálogo x vendas x fiscal)</CardTitle>
-                <p className="text-xs text-muted-foreground">Cruza itens das abas de fornecedores com o catálogo (imagem/preço/SKU), vendas do sistema (giro 90/365 dias) e base fiscal (NCM/custo). Use para decidir recompra, negociar preço e achar inconsistências.</p>
+                <CardTitle className="text-base flex items-center gap-2"><Boxes className="w-4 h-4" />Inteligência de produtos (compras x catálogo x stock Magento x vendas x fiscal)</CardTitle>
+                <p className="text-xs text-muted-foreground">Cruza os itens das abas de fornecedores com o catálogo, consulta o stock actual do Magento pelo SKU e apresenta vendas e dados fiscais quando disponíveis. O cruzamento não depende de saídas ou movimentos de stock.</p>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
@@ -1539,14 +1541,14 @@ export default function ComprasChinaPage() {
                   <table className="w-full text-[11px] min-w-[1300px]">
                     <thead className="bg-muted/40 sticky top-0 z-10">
                       <tr className="text-left">
-                        {["Produto","SKU / Código fabricante","Fornecedor / Quote","Qtd compra","Valor unit.","Total USD","Importações","Data embarque","Preço venda (catálogo)","Vendas 90d","Vendas 365d","Última venda","Sinal"].map(h => <th key={h} className="px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
+                        {["Produto","SKU / Código fabricante","Fornecedor / Quote","Qtd compra","Valor unit.","Total USD","Importações","Data embarque","Stock Magento","Preço venda (catálogo)","Vendas 90d","Vendas 365d","Última venda","Sinal"].map(h => <th key={h} className="px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
                       </tr>
                     </thead>
                     <tbody>
                       {loading && !data ? (
                         <tr><td colSpan={13} className="px-3 py-10 text-center text-muted-foreground">Carregando e cruzando dados...</td></tr>
                       ) : productResults.length === 0 ? (
-                        <tr><td colSpan={12} className="px-3 py-10 text-center text-muted-foreground">Nenhum item encontrado.</td></tr>
+                        <tr><td colSpan={14} className="px-3 py-10 text-center text-muted-foreground">Nenhum item encontrado.</td></tr>
                       ) : productResults.slice(0, 250).map((it, idx) => {
                         const cat = it.catalog || findCatalogProduct(it.sku, it.nome);
                         const s = it.sales;
@@ -1577,6 +1579,7 @@ export default function ComprasChinaPage() {
                             <td className="px-2 py-2 font-mono">{money(it.total)}</td>
                             <td className="px-2 py-2 text-[10px] min-w-[150px]"><div className="font-medium">{allItems.filter(other => other.skuNorm && other.skuNorm === it.skuNorm).length} registos</div><div className="text-muted-foreground">{num(allItems.filter(other => other.skuNorm && other.skuNorm === it.skuNorm).reduce((sum, other) => sum + (other.qty || 0), 0))} un. acumuladas</div></td>
                             <td className="px-2 py-2 whitespace-nowrap">{it.embarque || it.previsao || "—"}</td>
+                            <td className="px-2 py-2 font-mono">{it.inventory?.qty ?? "—"}{it.inventory?.isInStock === false ? <div className="text-[10px] text-red-600">Indisponível</div> : it.inventory?.isInStock === true ? <div className="text-[10px] text-emerald-600">Disponível</div> : null}</td>
                             <td className="px-2 py-2 font-mono">{cat?.price ? money(cat.price, "BRL") : "—"}{margem !== null ? <div className={`text-[10px] ${margem>=0?"text-emerald-600":"text-red-600"}`}>margem ref. {margem.toFixed(0)}%</div> : null}{fiscal?.valorVista ? <div className="text-[10px] text-muted-foreground">custo fisc. {money(fiscal.valorVista, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 font-mono">{s ? `${num(s.qty90)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor90, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 font-mono">{s ? `${num(s.qty365)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor365, "BRL")}</div> : null}</td>
