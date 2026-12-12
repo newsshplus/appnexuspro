@@ -1119,17 +1119,26 @@ export default function ComprasChinaPage() {
     // O cruzamento com o catálogo é exclusivamente por SKU real. Código de fabricante
     // e EAN permanecem identificadores próprios e nunca são tratados como SKU.
     const supplierSkus = new Set(allItems.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean));
+    const catalogSkuIndex = buildUniqueCatalogSkuIndex(catalog, normalizeCrossMatchSku);
     const catalogSkus = new Set(catalog.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean));
-    const matchedSkus = [...catalogSkus].filter(sku => supplierSkus.has(sku));
+    const matchedSkus = [...supplierSkus].filter(sku => !!findCatalogProductByUniqueSku(catalogSkuIndex, sku, normalizeCrossMatchSku));
+    const ambiguousSkus = [...supplierSkus].filter(sku => catalogSkuIndex.has(sku) && !catalogSkuIndex.get(sku));
+    const missingSkus = [...supplierSkus].filter(sku => !catalogSkuIndex.has(sku));
     // Contabiliza o stock uma única vez por SKU de compra, mesmo que apareça
     // em várias quotes/fornecedores. Só conta quantidades realmente conhecidas.
     const purchaseStockBySku = new Map<string, number>();
+    const matchedWithoutStock = new Set<string>();
+    const matchedOutOfStock = new Set<string>();
     for (const item of allItems) {
       const sku = normalizeCrossMatchSku(item.sku);
-      const qty = item.inventory?.qty;
-      if (sku && catalogSkus.has(sku) && qty !== null && qty !== undefined && Number.isFinite(qty) && !purchaseStockBySku.has(sku)) {
-        purchaseStockBySku.set(sku, qty);
+      if (!sku || !findCatalogProductByUniqueSku(catalogSkuIndex, sku, normalizeCrossMatchSku)) continue;
+      const inventory = item.inventory;
+      if (inventory?.qty === null || inventory?.qty === undefined || !Number.isFinite(inventory.qty)) {
+        matchedWithoutStock.add(sku);
+        continue;
       }
+      if (inventory.qty <= 0 || inventory.isInStock === false) matchedOutOfStock.add(sku);
+      if (!purchaseStockBySku.has(sku)) purchaseStockBySku.set(sku, inventory.qty);
     }
     const catalogOnly = catalog
       .filter(item => {
@@ -1150,6 +1159,11 @@ export default function ComprasChinaPage() {
       catalogCount: catalogSkus.size,
       supplierCount: supplierSkus.size,
       matchedCount: matchedSkus.length,
+      missingSkuCount: missingSkus.length,
+      ambiguousSkuCount: ambiguousSkus.length,
+      withoutSkuCount: allItems.filter(item => !normalizeCrossMatchSku(item.sku)).length,
+      matchedWithoutStockCount: matchedWithoutStock.size,
+      matchedOutOfStockCount: matchedOutOfStock.size,
       purchaseStockCount: purchaseStockBySku.size,
       purchaseStockQty: [...purchaseStockBySku.values()].reduce((total, qty) => total + qty, 0),
       catalogOnly,
@@ -1465,6 +1479,21 @@ export default function ComprasChinaPage() {
               <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Compras sem catálogo</p><p className="text-2xl font-semibold">{crossMatchSummary.purchaseOnlyCount}</p></CardContent></Card>
               <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Produtos com stock Magento</p><p className="text-2xl font-semibold">{crossMatchSummary.purchaseStockCount}</p><p className="text-[10px] text-muted-foreground">{num(crossMatchSummary.purchaseStockQty)} unidades actuais</p></CardContent></Card>
             </div>
+
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">Qualidade do cruzamento por SKU</CardTitle>
+                <p className="text-xs text-muted-foreground">Contagem por SKU único. Códigos de fabricante e EAN não são tratados como SKU. Correspondências ambíguas ficam separadas para evitar ligar a compra ao produto errado.</p>
+              </CardHeader>
+              <CardContent className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">SKUs encontrados</span><p className="text-xl font-semibold text-emerald-600">{crossMatchSummary.matchedCount}</p></div>
+                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">SKUs sem catálogo</span><p className="text-xl font-semibold">{crossMatchSummary.missingSkuCount}</p></div>
+                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">SKUs ambíguos</span><p className="text-xl font-semibold text-amber-600">{crossMatchSummary.ambiguousSkuCount}</p></div>
+                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">Itens sem SKU</span><p className="text-xl font-semibold">{crossMatchSummary.withoutSkuCount}</p></div>
+                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">Encontrados sem stock</span><p className="text-xl font-semibold">{crossMatchSummary.matchedWithoutStockCount}</p></div>
+                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">Sem stock / stock zero</span><p className="text-xl font-semibold">{crossMatchSummary.matchedOutOfStockCount}</p></div>
+              </CardContent>
+            </Card>
 
             <Card>
               <CardHeader className="pb-2">
