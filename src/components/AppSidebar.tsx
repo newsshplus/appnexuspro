@@ -362,7 +362,7 @@ const MobileHeader = () => {
 };
 
 const AppSidebar = () => {
-  const [collapsed, setCollapsed] = useState(true);
+  const [collapsed, setCollapsed] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const { isActive, isAllowed, isGroupActive, isAdmin, location, customLinks } = useNavHelpers();
@@ -423,7 +423,7 @@ const AppSidebar = () => {
   return (
     <>
       <MobileHeader />
-      <div className="md:hidden h-14 shrink-0" />
+      <div className="md:hidden h-16 shrink-0" />
 
       <motion.aside
         onMouseEnter={() => setHovered(true)}
