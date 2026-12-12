@@ -1,14 +1,14 @@
-import { useState, useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
 import { format, subDays } from "date-fns";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MessageSquare, Loader2, Sparkles } from "lucide-react";
+import { MessageSquare, Loader2, Sparkles, RotateCcw, Trash2, Database, AlertCircle } from "lucide-react";
 import { runNexusIntelligence } from "@/lib/nexus-intelligence";
 import type { IntentType, QuestionContext } from "@/lib/nexus-intelligence";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
 
 const INITIAL_QUESTIONS = [
   "Quanto vendemos hoje?",
@@ -24,275 +24,344 @@ const INITIAL_QUESTIONS = [
 ];
 
 const INTENT_DESCRIPTIONS: Record<IntentType, string> = {
-  ["sales_daily"]: "Faturamento do dia atual",
-  ["sales_best_day"]: "Melhor dia com maior faturamento",
-  ["top_products"]: "Ranking de produtos mais vendidos",
-  ["sector_growth"]: "Setor com crescimento de vendas",
-  ["sector_decline"]: "Setor com queda de vendas",
-  ["products_restock"]: "Produtos que necessitam de reposição",
-  ["china_products"]: "Produtos China sem vendas registradas",
-  ["supplier_prices"]: "Fornecedores com melhores preços",
-  ["abandoned_carts"]: "Carrinhos abandonados totais",
-  ["abandoned_recovery"]: "Recuperação de carrinhos abandonados",
-  ["pdv_performance"]: "Desempenho do PDV (propostas e conversões)",
-  ["high_margin"]: "Produtos com maior margem de lucro",
-  ["sales_evolution"]: "Evolução das vendas nos últimos 90 dias",
-  ["custom"]: "Consulta personalizada",
+  sales_daily: "Faturamento do dia atual",
+  sales_best_day: "Melhor dia com maior faturamento",
+  top_products: "Ranking de produtos mais vendidos",
+  sector_growth: "Setor com crescimento de vendas",
+  sector_decline: "Setor com queda de vendas",
+  products_restock: "Produtos que necessitam de reposição",
+  china_products: "Produtos China sem vendas registadas",
+  supplier_prices: "Fornecedores com melhores preços",
+  abandoned_carts: "Carrinhos abandonados totais",
+  abandoned_recovery: "Recuperação de carrinhos abandonados",
+  pdv_performance: "Desempenho do PDV (propostas e conversões)",
+  high_margin: "Produtos com maior margem",
+  sales_evolution: "Evolução das vendas nos últimos 90 dias",
+  custom: "Consulta personalizada",
 };
 
-const NEUX_INTELLIGENCE_WELCOME =
-  "Bem-vindo ao Nexus Intelligence! Faça uma pergunta sobre o seu negócio e receba respostas baseadas em dados reais.";
+const QUICK_QUESTIONS: Array<{ intent: IntentType; question: string }> = [
+  { intent: "sales_daily", question: "Quanto vendemos hoje?" },
+  { intent: "top_products", question: "Quais os 20 produtos mais vendidos?" },
+  { intent: "abandoned_carts", question: "Quanto temos em carrinhos abandonados?" },
+  { intent: "pdv_performance", question: "Qual é o desempenho do PDV?" },
+];
 
-const NEUX_INTELLIGENCE_EMPTY =
-  "Digite uma pergunta acima ou selecione uma sugestão para começar.";
+type ChatMessage = {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  intent?: IntentType;
+  explanation?: string;
+  dataSource?: string;
+  confidence?: number;
+  success?: boolean;
+  suggestions?: string[];
+};
 
-const NEUX_INTELLIGENCE_ERROR =
-  "Desculpe, ocorreu um erro ao processar sua pergunta. Tente novamente.";
-
-const NEUX_INTELLIGENCE_NO_DATA =
-  "Não foram encontrados dados para esta pergunta. Tente reformular ou escolher outro período.";
+const WELCOME =
+  "Bem-vindo ao Nexus Intelligence! Faça uma pergunta sobre o seu negócio e receba respostas baseadas nos dados disponíveis e nas suas permissões.";
 
 export default function NexusIntelligencePage() {
   const { isAdmin: authIsAdmin } = useAuth();
-  const [input, setInput] = useState<string>("");
-  const [messages, setMessages] = useState<
-    Array<{
-      role: "user" | "assistant";
-      content: string;
-      intent?: IntentType;
-      explanation?: string;
-      dataSource?: string;
-      confidence?: number;
-    }>()
-  >([]);
+  const [input, setInput] = useState("");
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
-  const [dateRange, setDateRange] = useState<{ from: string; to: string }>(
-    { from: format(subDays(new Date(), 30), "yyyy-MM-dd"), to: format(new Date(), "yyyy-MM-dd") }
-  );
+  const [lastQuestion, setLastQuestion] = useState("");
+  const sendingRef = useRef(false);
+  const messageIdRef = useRef(0);
 
-  // Obter contexto de usuário
-  const userRole = authIsAdmin ? "admin" : "viewer";
-  const allowedSources = authIsAdmin
+  const userRole: QuestionContext["user_role"] = authIsAdmin ? "admin" : "viewer";
+  const allowedSources: QuestionContext["allowed_sources"] = authIsAdmin
     ? ["magento", "google-feed", "compras-china", "fiscal", "sales", "inventory", "pdv", "abandoned"]
     : ["sales", "inventory"];
 
-  // Processar pergunta
   const handleSend = useCallback(async (question: string) => {
     const prompt = question.trim();
-    if (!prompt || loading) return;
+    if (!prompt || sendingRef.current) return;
 
+    sendingRef.current = true;
     setLoading(true);
-    setMessages((prev) => [
-      ...prev,
-      { role: "user", content: prompt, intent: undefined },
-    ]);
+    setLastQuestion(prompt);
+    const userMessageId = ++messageIdRef.current;
+    setMessages((prev) => [...prev, { id: userMessageId, role: "user", content: prompt }]);
 
-    // Contexto do usuário
     const context: QuestionContext = {
       user_role: userRole,
       allowed_sources: allowedSources,
-      date_range: dateRange,
+      date_range: {
+        from: format(subDays(new Date(), 30), "yyyy-MM-dd"),
+        to: format(new Date(), "yyyy-MM-dd"),
+      },
     };
 
-    // Executar consulta de inteligência
     try {
-    const result = await runNexusIntelligence(prompt, context);
+      const result = await runNexusIntelligence(prompt, context);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: ++messageIdRef.current,
+          role: "assistant",
+          content: result.answer || "A consulta terminou sem devolver uma resposta.",
+          intent: result.intent,
+          explanation: result.explanation,
+          dataSource: result.data_source,
+          confidence: result.confidence,
+          success: result.success,
+          suggestions: result.suggestions || [],
+        },
+      ]);
 
-    setMessages((prev) => [
-      ...prev,
-      {
-        role: "assistant",
-        content: result.answer,
-        intent: result.intent,
-        explanation: result.explanation,
-        dataSource: result.data_source,
-        confidence: result.confidence,
-      },
-    ]);
-
+      if (!result.success) {
+        toast.error("A consulta não foi concluída. Consulte o detalhe apresentado na conversa.");
+      }
     } catch (error) {
       console.error("[Nexus Intelligence]", error);
-      toast.error(NEUX_INTELLIGENCE_ERROR);
-      setMessages((prev) => [...prev, { role: "assistant", content: NEUX_INTELLIGENCE_ERROR }]);
+      const detail = error instanceof Error ? error.message : "Erro inesperado ao consultar os dados.";
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: ++messageIdRef.current,
+          role: "assistant",
+          content: `Não foi possível concluir a consulta. ${detail}`,
+          success: false,
+        },
+      ]);
+      toast.error("O Nexus Intelligence não conseguiu concluir a consulta.");
     } finally {
+      sendingRef.current = false;
       setLoading(false);
     }
-  }, [loading, userRole, dateRange]);
+  }, [userRole, allowedSources]);
 
-  // Processar quando Enter for pressionado
-  const onKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        handleSend(input);
-        setInput("");
-      }
-    },
-    [input, handleSend],
-  );
+  const submitInput = () => {
+    if (!input.trim() || loading) return;
+    const question = input;
+    setInput("");
+    void handleSend(question);
+  };
 
-  // Limpar input após envio
-  const onInputChange = useCallback((value: string) => {
-    setInput(value);
-  }, []);
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      submitInput();
+    }
+  };
 
-  // Sugerir perguntas ao carregar
-
+  const clearConversation = () => {
+    if (sendingRef.current) return;
+    setMessages([]);
+    setLastQuestion("");
+  };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <section className="relative overflow-hidden rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/10 via-card to-accent/10 p-5 sm:p-7 shadow-sm">
-        <div className="flex items-start gap-4">
+    <div className="mx-auto w-full max-w-6xl space-y-6">
+      <section className="relative overflow-hidden rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/10 via-card to-accent/10 p-5 shadow-sm sm:p-7">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-md">
             <Sparkles className="h-6 w-6" />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <Badge variant="outline" className="mb-2">NEXUSPRO INTELLIGENCE</Badge>
-            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">Inteligência do negócio</h1>
-            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Faça perguntas sobre vendas, produtos, compras, estoque, PDV e recuperação. As respostas dependem dos dados e das fontes autorizadas.</p>
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+              Assistente de inteligência
+            </h1>
+            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+              Consulte vendas, produtos, compras, stock, PDV e recuperação de carrinhos. Cada resposta identifica a fonte e informa quando os dados não estão disponíveis.
+            </p>
           </div>
+          <Badge variant="secondary" className="w-fit shrink-0">
+            <span className="mr-1.5 h-2 w-2 rounded-full bg-emerald-500" />
+            Pronto para consulta
+          </Badge>
         </div>
       </section>
 
-      {/* Consultas rápidas: atalhos para perguntas, não indicadores numéricos */}
       <section aria-labelledby="nexus-quick-questions">
-        <h2 id="nexus-quick-questions" className="mb-3 text-sm font-semibold text-foreground">Consultas rápidas</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
-        {["sales_daily", "top_products", "abandoned_carts", "pdv_performance"].map(
-          (intent) => {
-            const desc = INTENT_DESCRIPTIONS[intent];
-            return (
-              <button
-                key={intent}
-                type="button"
-                className="group rounded-xl border border-border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-all"
-                onClick={() => setInput(INITIAL_QUESTIONS.find((q) => {
-                  const intentQuestions: Partial<Record<IntentType, string>> = {
-                    ["sales_daily"]: "Quanto vendemos hoje?",
-                    ["top_products"]: "Quais os 20 produtos mais vendidos?",
-                    ["abandoned_carts"]: "Quanto temos em carrinhos abandonados?",
-                    ["pdv_performance"]: "Qual é o desempenho do PDV?",
-                  };
-                  return q === intentQuestions[intent];
-                }) || INITIAL_QUESTIONS[0])}
-              >
-                <span className="block text-xs font-mono uppercase tracking-widest text-muted-foreground mb-1">
-                  {intent}
-                </span>
-                <span className="block text-sm text-foreground">{desc}</span>
-                <span className="mt-2 block text-xs text-primary">Usar esta pergunta</span>
-              </button>
-            );
-          }
-        )}
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 id="nexus-quick-questions" className="text-sm font-semibold text-foreground">
+            Consultas rápidas
+          </h2>
+          {messages.length > 0 && (
+            <Button type="button" variant="ghost" size="sm" onClick={clearConversation} disabled={loading}>
+              <Trash2 className="mr-2 h-4 w-4" />
+              Limpar conversa
+            </Button>
+          )}
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {QUICK_QUESTIONS.map(({ intent, question }) => (
+            <button
+              key={intent}
+              type="button"
+              disabled={loading}
+              className="group rounded-xl border border-border bg-card p-4 text-left shadow-sm transition-all hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
+              onClick={() => setInput(question)}
+            >
+              <span className="mb-1 block text-xs font-mono uppercase tracking-widest text-muted-foreground">
+                {intent.replaceAll("_", " ")}
+              </span>
+              <span className="block text-sm font-medium text-foreground">
+                {INTENT_DESCRIPTIONS[intent]}
+              </span>
+              <span className="mt-2 block text-xs text-primary">Preparar pergunta</span>
+            </button>
+          ))}
         </div>
       </section>
 
-      {/* Área de mensagens */}
-      <div className="min-h-[320px] max-h-[560px] overflow-y-auto space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-sm">
-        {/* Mensagens anteriores */}
-        {messages.length === 0 && (
-          <div className="flex min-h-[220px] flex-col items-center justify-center text-center">
-            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary"><MessageSquare className="h-6 w-6" /></div>
-            <p className="font-medium text-foreground">{NEUX_INTELLIGENCE_WELCOME}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{NEUX_INTELLIGENCE_EMPTY}</p>
+      <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label="Conversa com Nexus Intelligence">
+        <div className="flex items-center justify-between border-b border-border px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-2">
+            <MessageSquare className="h-4 w-4 text-primary" />
+            <h2 className="text-sm font-semibold text-foreground">Conversa</h2>
+            <Badge variant="outline">{messages.length} mensagens</Badge>
           </div>
-        )}
+          {loading && (
+            <span className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              A consultar fontes...
+            </span>
+          )}
+        </div>
 
-        {messages.map((msg, idx) => (
-          <div
-            key={idx}
-            className={`p-3 rounded-lg ${
-              msg.role === "user"
-                ? "bg-primary/10 text-primary"
-                : "bg-secondary/10 text-secondary"
-            }`}
-          >
-            <div className="flex items-start">
-              <div className="w-8 h-8 rounded-md flex items-center justify-center flex-shrink-0">
-                {msg.role === "user"
-                  ? <MessageSquare className="text-primary" />
-                  : <Sparkles className="text-primary" />}
+        <div className="max-h-[560px] min-h-[300px] space-y-4 overflow-y-auto p-4 sm:p-6" aria-live="polite">
+          {messages.length === 0 && (
+            <div className="flex min-h-[240px] flex-col items-center justify-center text-center">
+              <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                <Sparkles className="h-6 w-6" />
               </div>
-              <div className="ml-3 flex-1 min-w-0">
-                <p className={`font-medium ${msg.role === "user" ? "text-primary" : "text-foreground"}`}>
-                  {msg.role === "user" ? "Você" : "Nexus"}
-                </p>
-                <p className={`text-sm mt-1 break-words whitespace-pre-wrap ${msg.role === "user" ? "text-muted-foreground" : "text-foreground"}`}>
-                  {msg.content}
-                </p>
-                {msg.role === "assistant" && (msg.dataSource || msg.explanation) && (
-                  <div className="mt-3 space-y-1 border-t border-border/60 pt-2">
-                    {msg.dataSource && (
-                      <p className="text-xs text-muted-foreground">
-                        <span className="font-medium text-foreground">Fonte:</span> {msg.dataSource}
-                      </p>
-                    )}
-                    {msg.explanation && (
-                      <p className="text-xs text-muted-foreground">{msg.explanation}</p>
-                    )}
-                    {typeof msg.confidence === "number" && (
-                      <p className="text-xs text-muted-foreground">
-                        Confiança da interpretação: {Math.round(msg.confidence)}%
-                      </p>
-                    )}
-                  </div>
+              <p className="max-w-xl font-medium text-foreground">{WELCOME}</p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Escreva uma pergunta ou escolha uma consulta rápida para começar.
+              </p>
+            </div>
+          )}
+
+          {messages.map((message) => (
+            <article
+              key={message.id}
+              className={`rounded-xl border p-3 sm:p-4 ${
+                message.role === "user"
+                  ? "ml-4 border-primary/20 bg-primary/5 sm:ml-16"
+                  : message.success === false
+                    ? "mr-2 border-destructive/30 bg-destructive/5 sm:mr-8"
+                    : "mr-2 border-border bg-muted/40 sm:mr-8"
+              }`}
+            >
+              <div className="mb-2 flex items-center gap-2">
+                {message.role === "user" ? (
+                  <MessageSquare className="h-4 w-4 text-primary" />
+                ) : message.success === false ? (
+                  <AlertCircle className="h-4 w-4 text-destructive" />
+                ) : (
+                  <Sparkles className="h-4 w-4 text-primary" />
                 )}
+                <span className="text-sm font-semibold text-foreground">
+                  {message.role === "user" ? "Você" : "Nexus"}
+                </span>
+                {message.intent && <Badge variant="outline">{INTENT_DESCRIPTIONS[message.intent]}</Badge>}
+                {message.success === false && <Badge variant="destructive">Consulta não concluída</Badge>}
+              </div>
+              <p className="whitespace-pre-wrap break-words text-sm leading-6 text-foreground">
+                {message.content}
+              </p>
+
+              {message.role === "assistant" && (message.dataSource || message.explanation) && (
+                <div className="mt-3 space-y-1.5 border-t border-border/70 pt-3">
+                  {message.dataSource && (
+                    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Database className="h-3.5 w-3.5" />
+                      <span className="font-medium text-foreground">Fonte:</span> {message.dataSource}
+                    </p>
+                  )}
+                  {message.explanation && (
+                    <p className="text-xs text-muted-foreground">{message.explanation}</p>
+                  )}
+                  {typeof message.confidence === "number" && (
+                    <p className="text-xs text-muted-foreground">
+                      Confiança na interpretação: {Math.round(message.confidence)}%
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {message.role === "assistant" && message.suggestions && message.suggestions.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {message.suggestions.map((suggestion) => (
+                    <Button
+                      key={suggestion}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={loading}
+                      onClick={() => setInput(suggestion)}
+                    >
+                      {suggestion}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </article>
+          ))}
+
+          {loading && (
+            <div className="mr-2 flex items-center gap-3 rounded-xl border border-border bg-muted/40 p-4 sm:mr-8">
+              <Loader2 className="h-4 w-4 animate-spin text-primary" />
+              <div>
+                <p className="text-sm font-medium text-foreground">A analisar a pergunta</p>
+                <p className="text-xs text-muted-foreground">A consultar as fontes autorizadas do NexusPro.</p>
               </div>
             </div>
-          </div>
-        ))}
-
-        {/* Loading state */}
-        {loading && (
-          <div className="p-3 rounded-lg bg-card text-center">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            <span className="text-sm text-muted-foreground">Pensando...</span>
-          </div>
-        )}
-
-      </div>
-
-      {/* Área de entrada */}
-      <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 shadow-sm">
-        <div className="flex flex-col sm:flex-row gap-2">
-          <Input
-            placeholder="Faça uma pergunta sobre o seu negócio..."
-            value={input}
-            onChange={onInputChange}
-            onKeyDown={onKeyDown}
-            disabled={loading}
-            className="flex-1 rounded-lg border border-border p-3"
-          />
-          <Button
-            onClick={() => { handleSend(input); setInput(""); }}
-            disabled={loading || !input.trim()}
-            className="rounded-lg border border-primary px-4 py-2 text-sm font-medium text-primary hover:bg-primary/5"
-          >
-            {loading ? "Analisando..." : "Enviar"}
-          </Button>
+          )}
         </div>
-      </div>
 
-      {/* Sugestões rápidas abaixo */}
-      {/** Sugestões rápidas */}
-      <div className="rounded-2xl border border-border bg-card p-4 mt-4 shadow-sm">
-        <h4 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-2">
+        <div className="border-t border-border bg-background/70 p-3 sm:p-4">
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              placeholder="Faça uma pergunta sobre o seu negócio..."
+              value={input}
+              onChange={(value) => setInput(value)}
+              onKeyDown={onKeyDown}
+              disabled={loading}
+              aria-label="Pergunta para o Nexus Intelligence"
+              className="min-w-0 flex-1"
+            />
+            <Button type="button" onClick={submitInput} disabled={loading || !input.trim()} className="sm:min-w-28">
+              {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <MessageSquare className="mr-2 h-4 w-4" />}
+              {loading ? "A analisar..." : "Enviar"}
+            </Button>
+          </div>
+          {lastQuestion && messages.some((message) => message.role === "assistant" && message.success === false) && !loading && (
+            <div className="mt-2 flex justify-end">
+              <Button type="button" variant="ghost" size="sm" onClick={() => void handleSend(lastQuestion)}>
+                <RotateCcw className="mr-2 h-3.5 w-3.5" />
+                Tentar novamente
+              </Button>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+        <h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
           Perguntas sugeridas
-        </h4>
-        <div className="grid grid-cols-2 gap-2">
-          {INITIAL_QUESTIONS.map((q) => (
+        </h3>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {INITIAL_QUESTIONS.map((question) => (
             <Button
-              key={q}
-              className="text-xs text-primary hover:text-primary-600 rounded-sm py-1.5 px-3 transition-colors"
-              onClick={() => setInput(q)}
+              key={question}
+              type="button"
+              variant="ghost"
+              disabled={loading}
+              className="h-auto justify-start whitespace-normal py-2 text-left text-xs"
+              onClick={() => setInput(question)}
             >
-              {q}
+              {question}
             </Button>
           ))}
         </div>
-      </div>
+      </section>
     </div>
   );
 }
