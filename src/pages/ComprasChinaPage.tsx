@@ -315,6 +315,31 @@ function parseSupplierSheet(name: string, rows: string[][]): SupplierSheet {
     return -1;
   };
   const findColumn = (header: string[], patterns: RegExp[]) => header.findIndex(value => patterns.some(pattern => pattern.test(norm(value))));
+  // Algumas abas de fornecedores são tabelas simples, sem blocos "Quote".
+  // Não as descartar: ler o cabeçalho real e transformar cada linha num registo de compra.
+  if (!rows.some(row => isQuoteHeader(row || []))) {
+    const headerIdx = findHeader(0, rows.length);
+    if (headerIdx >= 0) {
+      const header = (rows[headerIdx] || []).map(toText);
+      const items: AnyRow[] = [];
+      for (let rowIdx = headerIdx + 1; rowIdx < rows.length; rowIdx++) {
+        const row = (rows[rowIdx] || []).map(toText);
+        if (!row.some(Boolean)) continue;
+        const obj: AnyRow = {};
+        header.forEach((column, index) => { if (column) obj[column] = row[index] || ""; });
+        const hasIdentifier = !!getItemSku(obj) || !!getItemManufacturerCode(obj);
+        const hasName = !!getItemName(obj);
+        const hasQuantityOrValue = getItemQty(obj) !== null || getItemUnit(obj) !== null || getItemTotal(obj) !== null;
+        if ((hasIdentifier || hasName) && hasQuantityOrValue) items.push(obj);
+      }
+      const quote: SupplierQuote = {
+        quote: name, importador: name, totalUsd: items.reduce((sum, item) => sum + (getItemTotal(item) || 0), 0),
+        pagamentos: "", pesoKg: null, cbm: null, qty: "", invoice: "", consolidado: "", trade: "",
+        embarqueChina: "", previsaoNavio: "", items,
+      };
+      return { name, quotes: [quote], itemCount: items.length, totalUsd: quote.totalUsd || 0 };
+    }
+  }
   let cursor = 0;
   while (cursor < rows.length) {
     while (cursor < rows.length && !isQuoteHeader(rows[cursor] || [])) cursor++;
@@ -651,9 +676,9 @@ export default function ComprasChinaPage() {
   const [productSort, setProductSort] = useState<"giro90" | "valor_compra" | "valor_venda" | "ultima_venda">("giro90");
 
   const { data, loading, refreshing, refresh, error } = useCachedData<ComprasChinaData>(
-    "compras_china_v4",
+    "compras_china_v6",
     loadComprasChina,
-    { maxAgeMs: 30 * 60 * 1000 },
+    { maxAgeMs: 2 * 60 * 1000 },
   );
 
   const cronograma = data?.cronograma || [];
