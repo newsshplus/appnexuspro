@@ -534,6 +534,11 @@ function productNameKey(value: unknown): string {
   return norm(value).replace(/\b(kit|conjunto|produto|item|original|unidade)\b/g, " ").replace(/\s+/g, " ").trim();
 }
 
+// SKU usado no cruzamento: mantém zeros à esquerda para não unir códigos diferentes.
+function normalizeCrossMatchSku(value: unknown): string {
+  return toText(value).toUpperCase().replace(/\s+/g, "");
+}
+
 
 export default function ComprasChinaPage() {
   const [search, setSearch] = useState("");
@@ -635,8 +640,10 @@ export default function ComprasChinaPage() {
   const similarGroups = useMemo(() => {
     const byKey = new Map<string, typeof allItems>();
     for (const it of allItems) {
-      const key = it.skuNorm || (norm(it.nome).slice(0, 40) || "");
-      if (!key || key.length < 3) continue;
+      const exactSku = normalizeCrossMatchSku(it.sku);
+      const nameKey = productNameKey(it.nome);
+      const key = exactSku ? `sku:${exactSku}` : nameKey.length >= 8 ? `name:${nameKey}` : "";
+      if (!key) continue;
       if (!byKey.has(key)) byKey.set(key, []);
       byKey.get(key)!.push(it);
     }
@@ -652,7 +659,7 @@ export default function ComprasChinaPage() {
         const sample = items[0];
         return { key, items, suppliers, min, max, avg, variationPct, totalQty, sample };
       })
-      .filter(g => g.items.length > 1 || g.suppliers.length > 1 || g.variationPct > 10)
+      .filter(g => g.suppliers.length > 1 && g.items.length > 1)
       .sort((a, b) => (b.variationPct - a.variationPct) || (b.suppliers.length - a.suppliers.length) || (b.totalQty - a.totalQty));
     return groups.slice(0, 80);
   }, [allItems]);
@@ -730,6 +737,41 @@ export default function ComprasChinaPage() {
     });
     return list.slice(0, 150);
   }, [allItems, productSearch, productFilter, productSort]);
+
+  const crossMatchSummary = useMemo(() => {
+    const catalog = data?.catalog || [];
+    const supplierSkus = new Set(allItems.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean));
+    const catalogSkus = new Set(catalog.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean));
+    const matchedSkus = [...catalogSkus].filter(sku => supplierSkus.has(sku));
+    const catalogOnly = catalog
+      .filter(item => {
+        const sku = normalizeCrossMatchSku(item.sku);
+        return !!sku && !supplierSkus.has(sku);
+      })
+      .map(item => {
+        const legacyKey = normSku(item.sku);
+        return {
+          ...item,
+          sales: data?.salesBySku?.[legacyKey],
+          inventory: data?.inventoryBySku?.[legacyKey],
+          fiscal: data?.fiscalBySku?.[legacyKey],
+        };
+      })
+      .sort((a, b) => (b.sales?.qty90 || 0) - (a.sales?.qty90 || 0));
+    return {
+      catalogCount: catalogSkus.size,
+      supplierCount: supplierSkus.size,
+      matchedCount: matchedSkus.length,
+      catalogOnly,
+      purchaseOnlyCount: allItems.filter(item => {
+        const sku = normalizeCrossMatchSku(item.sku);
+        return !!sku && !catalogSkus.has(sku);
+      }).length,
+      salesMatchedCount: allItems.filter(item => (item.sales?.qty365 || 0) > 0).length,
+      fiscalMatchedCount: allItems.filter(item => !!item.skuNorm && !!data?.fiscalBySku?.[item.skuNorm]).length,
+      inventoryMatchedCount: allItems.filter(item => !!item.skuNorm && !!data?.inventoryBySku?.[item.skuNorm]).length,
+    };
+  }, [allItems, data?.catalog, data?.salesBySku, data?.inventoryBySku, data?.fiscalBySku]);
 
   const recompras = useMemo(() => {
     // SKUs com giro nos últimos 90d que aparecem no catálogo/sistema, ordenados por giro.
@@ -982,6 +1024,56 @@ export default function ComprasChinaPage() {
 
 
           <TabsContent value="produtos" className="space-y-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">SKUs no catálogo</p><p className="text-2xl font-semibold">{crossMatchSummary.catalogCount}</p></CardContent></Card>
+              <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">SKUs em compras</p><p className="text-2xl font-semibold">{crossMatchSummary.supplierCount}</p></CardContent></Card>
+              <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Correspondência exacta</p><p className="text-2xl font-semibold text-emerald-600">{crossMatchSummary.matchedCount}</p></CardContent></Card>
+              <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Compras sem catálogo</p><p className="text-2xl font-semibold">{crossMatchSummary.purchaseOnlyCount}</p></CardContent></Card>
+            </div>
+
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">Produtos existentes no sistema que não aparecem nas compras</CardTitle>
+                <p className="text-xs text-muted-foreground">Cruza o catálogo do sistema com a planilha por SKU exacto. Mostra vendas, stock e dados fiscais quando existem. Estes produtos não são descartados só porque não aparecem na planilha.</p>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-2 text-xs">
+                  <div className="rounded-md border p-2"><span className="text-muted-foreground">Com vendas ligadas</span><p className="text-lg font-semibold">{crossMatchSummary.salesMatchedCount}</p></div>
+                  <div className="rounded-md border p-2"><span className="text-muted-foreground">Com dados fiscais</span><p className="text-lg font-semibold">{crossMatchSummary.fiscalMatchedCount}</p></div>
+                  <div className="rounded-md border p-2"><span className="text-muted-foreground">Com registo de stock</span><p className="text-lg font-semibold">{crossMatchSummary.inventoryMatchedCount}</p></div>
+                </div>
+                <div className="overflow-auto border rounded-md max-h-[360px]">
+                  <table className="w-full text-xs min-w-[850px]">
+                    <thead className="bg-muted/40 sticky top-0"><tr>
+                      {["Produto do sistema","SKU","Preço catálogo","Vendas 90d","Vendas 365d","Stock","NCM","Estado do cruzamento"].map(h => <th key={h} className="px-2 py-2 text-left font-mono text-muted-foreground">{h}</th>)}
+                    </tr></thead>
+                    <tbody>
+                      {crossMatchSummary.catalogOnly.length === 0 ? (
+                        <tr><td colSpan={8} className="px-3 py-6 text-center text-muted-foreground">Todos os SKUs válidos do catálogo também aparecem na planilha, ou não há catálogo carregado.</td></tr>
+                      ) : crossMatchSummary.catalogOnly.slice(0, 40).map(item => (
+                        <tr key={item.sku} className="border-t align-top hover:bg-muted/20">
+                          <td className="px-2 py-2 min-w-[220px]">
+                            <div className="flex items-center gap-2">
+                              {item.image ? <img src={item.image} alt="" className="w-9 h-9 rounded object-cover border bg-white" loading="lazy" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} /> : <div className="w-9 h-9 rounded border bg-muted/40 flex items-center justify-center"><ImageOff className="w-3 h-3 text-muted-foreground" /></div>}
+                              <span className="font-medium">{item.title || "Produto sem nome"}</span>
+                            </div>
+                          </td>
+                          <td className="px-2 py-2 font-mono">{item.sku}</td>
+                          <td className="px-2 py-2 font-mono">{item.price !== null ? money(item.price, "BRL") : "—"}</td>
+                          <td className="px-2 py-2 font-mono">{item.sales ? num(item.sales.qty90) : "—"}</td>
+                          <td className="px-2 py-2 font-mono">{item.sales ? num(item.sales.qty365) : "—"}</td>
+                          <td className="px-2 py-2 font-mono">{item.inventory?.qty ?? "—"}</td>
+                          <td className="px-2 py-2 font-mono">{item.fiscal?.ncm || "—"}</td>
+                          <td className="px-2 py-2"><Badge variant="outline">No catálogo, sem compra ligada</Badge></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {crossMatchSummary.catalogOnly.length > 40 ? <p className="text-[10px] text-muted-foreground">A mostrar 40 de {crossMatchSummary.catalogOnly.length} produtos. Use a pesquisa abaixo para consultar os itens da planilha.</p> : null}
+              </CardContent>
+            </Card>
+
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2"><Boxes className="w-4 h-4" />Inteligência de produtos (compras x catálogo x vendas x fiscal)</CardTitle>
