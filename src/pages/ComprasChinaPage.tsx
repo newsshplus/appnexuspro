@@ -675,6 +675,31 @@ export function getItemCurrency(it: AnyRow): "USD" | "BRL" | "EUR" | "CNY" {
   return "USD";
 }
 export function getItemTotal(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["TOTAL QTYxVALOR", "VALOR TOTAL", "TOTAL VALUE", "TOTAL"])); }
+export function summarizeSupplierPrices(items: Array<{ unit: number | null; qty: number | null; currency: "USD" | "BRL" | "EUR" | "CNY" }>) {
+  const byCurrency = new Map<string, Array<{ unit: number; qty: number | null }>>();
+  for (const item of items) {
+    if (item.unit === null || !Number.isFinite(item.unit) || item.unit <= 0) continue;
+    const currency = item.currency || "USD";
+    if (!byCurrency.has(currency)) byCurrency.set(currency, []);
+    byCurrency.get(currency)!.push({ unit: item.unit, qty: item.qty });
+  }
+  return Array.from(byCurrency.entries()).map(([currency, entries]) => {
+    const prices = entries.map(entry => entry.unit);
+    const weightedEntries = entries.filter(entry => entry.qty !== null && Number.isFinite(entry.qty) && entry.qty > 0);
+    const weightedQty = weightedEntries.reduce((sum, entry) => sum + (entry.qty || 0), 0);
+    const weightedAverage = weightedQty > 0
+      ? weightedEntries.reduce((sum, entry) => sum + entry.unit * (entry.qty || 0), 0) / weightedQty
+      : null;
+    return {
+      currency: currency as "USD" | "BRL" | "EUR" | "CNY",
+      min: Math.min(...prices),
+      max: Math.max(...prices),
+      weightedAverage,
+      quoteCount: entries.length,
+      weightedQty,
+    };
+  }).sort((a, b) => a.currency.localeCompare(b.currency));
+}
 function getItemPhotoCandidates(it: AnyRow): string[] {
   const candidates: string[] = [];
   const imageHeaders = ["FOTO", "FOTO PRODUTO", "IMAGEM", "IMAGE", "IMAGE URL", "URL IMAGEM", "LINK IMAGEM", "PHOTO", "PICTURE", "PRODUCT IMAGE", "URL FOTO", "FOTO URL"];
@@ -983,15 +1008,16 @@ export default function ComprasChinaPage() {
       const groupItems = indices.map(index => items[index]);
       const suppliers = Array.from(new Set(groupItems.map(item => item.fornecedor)));
       const pricedItems = groupItems.filter(item => item.unit !== null && item.unit > 0);
-      const currencies = Array.from(new Set(pricedItems.map(item => item.currency)));
+      const currencyComparisons = summarizeSupplierPrices(pricedItems);
+      const currencies = currencyComparisons.map(item => item.currency);
       const mixedCurrencies = currencies.length > 1;
       const currency = currencies[0] || "USD";
-      // Nunca comparar numericamente BRL com USD (ou outra moeda) sem câmbio validado.
-      const prices = mixedCurrencies ? [] : pricedItems.map(item => item.unit as number);
-      const min = prices.length ? Math.min(...prices) : null;
-      const max = prices.length ? Math.max(...prices) : null;
-      const avg = prices.length ? prices.reduce((sum, value) => sum + value, 0) / prices.length : null;
-      const variationPct = min && max && min > 0 ? ((max - min) / min) * 100 : null;
+      // Nunca comparar numericamente moedas diferentes sem uma taxa de câmbio validada.
+      const singleCurrency = !mixedCurrencies ? currencyComparisons[0] : undefined;
+      const min = singleCurrency?.min ?? null;
+      const max = singleCurrency?.max ?? null;
+      const avg = singleCurrency?.weightedAverage ?? null;
+      const variationPct = min !== null && max !== null && min > 0 ? ((max - min) / min) * 100 : null;
       const totalQty = groupItems.reduce((sum, item) => sum + (item.qty || 0), 0);
       const sample = groupItems[0];
       const indexSet = new Set(indices);
@@ -1000,7 +1026,7 @@ export default function ComprasChinaPage() {
         const [a, b] = pair.split(":").map(Number);
         if (indexSet.has(a) && indexSet.has(b)) pairReasons.forEach(reason => matchTypes.add(reason));
       }
-      return { key: `similar:${indices.join("-")}`, items: groupItems, suppliers, min, max, avg, variationPct, currency, mixedCurrencies, totalQty, sample, matchTypes: Array.from(matchTypes) };
+      return { key: `similar:${indices.join("-")}`, items: groupItems, suppliers, min, max, avg, variationPct, currency, mixedCurrencies, currencyComparisons, totalQty, sample, matchTypes: Array.from(matchTypes) };
     }).filter(group => group.suppliers.length > 1 && group.items.length > 1)
       .sort((a, b) => (b.suppliers.length - a.suppliers.length) || (b.variationPct - a.variationPct) || (b.totalQty - a.totalQty));
     return groups.slice(0, 120);
@@ -1360,9 +1386,9 @@ export default function ComprasChinaPage() {
                                   </td>
                                   <td className="px-2 py-2 min-w-[150px] leading-snug">{g.suppliers.slice(0,3).join(", ")}{g.suppliers.length>3 ? " +" + (g.suppliers.length-3) : ""}</td>
                                   <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap">{num(g.totalQty)}</td>
-                                  <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{money(g.min, g.currency)}</td>
-                                  <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{money(g.max, g.currency)}</td>
-                                  <td className="px-2 py-2 whitespace-nowrap min-w-[92px]">{g.mixedCurrencies ? <span className="text-amber-700 font-medium">Moedas diferentes</span> : g.variationPct !== null && g.variationPct > 0 ? <span className="inline-flex min-w-[76px] items-center justify-center rounded-md border border-border bg-muted/50 px-2.5 py-1 text-xs font-semibold tabular-nums text-foreground whitespace-nowrap">{g.variationPct.toFixed(1)}%</span> : "—"}</td>
+                                  <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{g.mixedCurrencies ? g.currencyComparisons.map((price: any) => <div key={price.currency}>{price.currency}: {money(price.min, price.currency)}</div>) : money(g.min, g.currency)}</td>
+                                  <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{g.mixedCurrencies ? g.currencyComparisons.map((price: any) => <div key={price.currency}>{price.currency}: {money(price.max, price.currency)}</div>) : money(g.max, g.currency)}</td>
+                                  <td className="px-2 py-2 whitespace-nowrap min-w-[92px]">{g.mixedCurrencies ? <span className="text-amber-700 font-medium">Sem câmbio para comparar</span> : g.variationPct !== null && g.variationPct > 0 ? <span className="inline-flex min-w-[76px] items-center justify-center rounded-md border border-border bg-muted/50 px-2.5 py-1 text-xs font-semibold tabular-nums text-foreground whitespace-nowrap">{g.variationPct.toFixed(1)}%</span> : "—"}</td>
                                   <td className="px-2 py-2 font-mono tabular-nums whitespace-nowrap min-w-[150px]">{sales ? num(sales.qty90) + " un / " + money(sales.valor90, "BRL") : "—"}</td>
                                 </tr>
                                 {expanded && (
