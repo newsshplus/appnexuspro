@@ -1114,9 +1114,10 @@ export default function ComprasChinaPage() {
                 <CardContent>
                   <p className="text-[11px] text-muted-foreground mb-3">Mesmo SKU/código (ou nome parecido) comprado em fornecedores diferentes. Mostra variação de preço para negociação.</p>
                   <div className="overflow-auto border rounded-md max-h-[420px]">
-                    <table className="w-full text-[11px] min-w-[1040px] table-auto">
+                    <table className="w-full text-[11px] min-w-[1120px] table-auto">
+                      <colgroup><col style={{ width: 290 }} /><col style={{ width: 190 }} /><col style={{ width: 110 }} /><col style={{ width: 120 }} /><col style={{ width: 120 }} /><col style={{ width: 110 }} /><col style={{ width: 180 }} /></colgroup>
                       <thead className="bg-muted/40 sticky top-0"><tr>
-                        {["Produto / SKU","Fornecedores","Qtd total","Menor preço","Maior preço","Variação","Vendas 90d (sistema)"].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
+                        {["Produto / SKU","Fornecedores","Qtd total","Menor preço","Maior preço","Variação","Vendas 90d (sistema)"].map(h => <th key={h} className="px-3 py-2 text-left font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
                       </tr></thead>
                       <tbody>
                         {similarGroups.length === 0 ? <tr><td colSpan={7} className="px-2 py-6 text-center text-muted-foreground">Nenhuma similaridade relevante encontrada.</td></tr> :
