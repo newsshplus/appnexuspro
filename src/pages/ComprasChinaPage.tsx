@@ -1608,26 +1608,19 @@ export default function ComprasChinaPage() {
                     const recompras = Object.keys(salesBySku).map(sku => {
                       const sales = salesBySku[sku];
                       const inv = inventoryBySku[sku];
-                      const lastPurchase = purchases.find(p => p.sku === sku);
+                      const skuKey = normSku(sku);
+                      const skuPurchases = purchases.filter(p => normSku(p.sku) === skuKey).sort((a, b) => toText(b.purchaseDate).localeCompare(toText(a.purchaseDate)));
+                      const lastPurchase = skuPurchases[0];
                       const qty90 = sales.qty90;
+                      const qty365 = sales.qty365;
                       const estoqueAtual = inv?.qty ?? null;
                       const coberturaDias = estoqueAtual !== null && qty90 > 0 ? Math.round(estoqueAtual / (qty90 / 90)) : null;
+                      const alvo60Dias = qty90 > 0 ? Math.ceil((qty90 / 90) * 60) : 0;
+                      const quantidadeSugerida = estoqueAtual !== null && qty90 > 0 ? Math.max(0, alvo60Dias - estoqueAtual) : null;
                       const falta = estoqueAtual !== null && qty90 > 0 && (estoqueAtual <= 0 || (coberturaDias !== null && coberturaDias <= 30));
-                      const sugerir = estoqueAtual === null ? "Sem dado de estoque" : qty90 <= 0 ? "Sem vendas recentes" : estoqueAtual <= 0 ? "Sem estoque" : coberturaDias !== null && coberturaDias <= 30 ? "Cobertura baixa" : "Acompanhar";
+                      const sugerir = estoqueAtual === null ? "Sem dado de stock" : qty90 <= 0 ? "Sem vendas recentes" : estoqueAtual <= 0 ? "Sem stock" : coberturaDias !== null && coberturaDias <= 30 ? "Cobertura baixa" : "Acompanhar";
                       const classe = estoqueAtual === null ? "bg-slate-100 text-slate-700" : falta ? "bg-amber-500 text-white" : "bg-emerald-600 text-white";
-                      return {
-                        sku,
-                        nome: sales.title || "—",
-                        qty90,
-                        estoqueAtual,
-                        coberturaDias,
-                        falta,
-                        sugerir,
-                        classe,
-                        ultimaCompra: lastPurchase?.purchaseDate || "—",
-                        ultimoPreco: lastPurchase?.totalUsd > 0 ? money(lastPurchase.totalUsd / Math.max(1, lastPurchase.qty)) : "—",
-                        matchCatalog: !!catalog.find(c => c.sku === sku),
-                      };
+                      return { sku, nome: sales.title || "—", qty90, qty365, estoqueAtual, coberturaDias, alvo60Dias, quantidadeSugerida, falta, sugerir, classe, ultimaCompra: lastPurchase?.purchaseDate || "—", ultimoFornecedor: lastPurchase?.supplier || "—", ultimoPreco: lastPurchase?.totalUsd != null && lastPurchase.qty > 0 ? money(lastPurchase.totalUsd / lastPurchase.qty) : "—", matchCatalog: !!catalog.find(c => normSku(c.sku) === skuKey) };
                     }).filter(r => r.qty90 > 0 || r.estoqueAtual < 20);
 
                     return (
@@ -1640,11 +1633,15 @@ export default function ComprasChinaPage() {
                               <TableRow>
                                 <TableHeaderCell>SKU</TableHeaderCell>
                                 <TableHeaderCell>Produto</TableHeaderCell>
-                                <TableHeaderCell className="text-right">Giro 90d</TableHeaderCell>
-                                <TableHeaderCell className="text-right">Estoque Atual</TableHeaderCell>
-                                <TableHeaderCell className="text-right">Cobertura (dias)</TableHeaderCell>
+                                <TableHeaderCell className="text-right">Vendas 90d</TableHeaderCell>
+                                <TableHeaderCell className="text-right">Vendas 365d</TableHeaderCell>
+                                <TableHeaderCell className="text-right">Stock actual</TableHeaderCell>
+                                <TableHeaderCell className="text-right">Cobertura</TableHeaderCell>
+                                <TableHeaderCell className="text-right">Reposição estimada (60d)</TableHeaderCell>
+                                <TableHeaderCell>Última compra</TableHeaderCell>
+                                <TableHeaderCell>Fornecedor</TableHeaderCell>
+                                <TableHeaderCell>Último preço unit.</TableHeaderCell>
                                 <TableHeaderCell>Status</TableHeaderCell>
-                                <TableHeaderCell className="text-right">Ação</TableHeaderCell>
                               </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -1653,10 +1650,14 @@ export default function ComprasChinaPage() {
                                   <TableCell className="font-medium line-clamp-2">{r.sku}</TableCell>
                                   <TableCell>{r.nome}</TableCell>
                                   <TableCell className="text-right font-mono">{num(r.qty90)}</TableCell>
-                                  <TableCell className="text-right font-mono">{num(r.estoqueAtual)}</TableCell>
-                                  <TableCell className="text-right font-mono">{r.coberturaDias !== null ? `${num(r.coberturaDias)} dias` : "—"}</TableCell>
-                                  <TableCell className={r.falta ? "text-red-600" : "text-emerald-600"} font-mono>{r.sugerir}</TableCell>
-                                  <TableCell className={r.classe} font-mono>{r.sugerir}</TableCell>
+                                  <TableCell className="text-right font-mono">{num(r.qty365)}</TableCell>
+                                  <TableCell className="text-right font-mono">{r.estoqueAtual === null ? "Sem dados" : num(r.estoqueAtual)}</TableCell>
+                                  <TableCell className="text-right font-mono">{r.coberturaDias !== null ? num(r.coberturaDias) + " dias" : "—"}</TableCell>
+                                  <TableCell className="text-right font-mono font-semibold">{r.quantidadeSugerida === null ? "Indisponível" : num(r.quantidadeSugerida)}</TableCell>
+                                  <TableCell>{r.ultimaCompra}</TableCell>
+                                  <TableCell>{r.ultimoFornecedor}</TableCell>
+                                  <TableCell className="font-mono">{r.ultimoPreco}</TableCell>
+                                  <TableCell><Badge variant={r.falta ? "destructive" : r.estoqueAtual === null ? "outline" : "secondary"}>{r.sugerir}</Badge></TableCell>
                                 </TableRow>
                               ))}
                             </TableBody>
@@ -1666,7 +1667,7 @@ export default function ComprasChinaPage() {
                     );
                   })()}
                 </div>
-                <p className="text-[10px] text-muted-foreground mt-2">A cobertura é estimada pelo estoque actual dividido pela média diária de vendas dos últimos 90 dias. O sinal de cobertura baixa usa um alerta operacional de até 30 dias, não substitui a definição de stock de segurança. Sem dados de estoque, a página não presume ruptura.</p>
+                <p className="text-[10px] text-muted-foreground mt-2">A reposição estimada procura cobrir 60 dias de vendas médias (vendas 90d ÷ 90 × 60), descontando o stock actual. É uma referência operacional, não uma ordem de compra. Sem dados de stock, a quantidade fica indisponível. O último preço e fornecedor vêm do histórico de compras registado.</p>
               </CardContent>
             </Card>
           </TabsContent>
