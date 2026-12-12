@@ -60,6 +60,31 @@ describe("regressões da atualização de inteligência", () => {
     expect(normalizeHeaderForMap("Descrição do Produto")).toBe("descricao_do_produto");
   });
 
+  it("reconhece perguntas equivalentes com acentos, variações e pontuação", () => {
+    const cases: Array<[string, string]> = [
+      ["Quanto vendemos hoje?", "sales_daily"],
+      ["Qual foi o melhor dia deste mês?", "sales_best_day"],
+      ["Top 20 produtos mais vendidos!", "top_products"],
+      ["Qual setor está a crescer?", "sector_growth"],
+      ["Qual setor está a perder vendas?", "sector_decline"],
+      ["Quais produtos precisam de reposição?", "products_restock"],
+      ["Quais produtos comprados na China ainda não venderam?", "china_products"],
+      ["Quais fornecedores têm melhores preços?", "supplier_prices"],
+      ["Quantos carrinhos abandonados temos?", "abandoned_carts"],
+      ["Quanto recuperamos dos carrinhos?", "abandoned_recovery"],
+      ["Qual é o desempenho do PDV?", "pdv_performance"],
+      ["Quais produtos têm maior margem?", "high_margin"],
+      ["Qual foi a evolução das vendas nos últimos 90 dias?", "sales_evolution"],
+    ];
+
+    for (const [question, expectedIntent] of cases) {
+      expect(classifyIntent(question).intent, question).toBe(expectedIntent);
+    }
+    expect(classifyIntent("Evolucao das vendas no ultimo trimestre").intent).toBe("sales_evolution");
+    expect(classifyIntent("Quais produtos da China estão sem vendas?").intent).toBe("china_products");
+    expect(classifyIntent("Quanto vendemos hoje?").confidence).toBeGreaterThan(0.6);
+  });
+
   it("carrega o classificador e retorna uma resposta segura para consulta desconhecida", async () => {
     expect(classifyIntent("Quais os 20 produtos mais vendidos?").intent).toBe("top_products");
     const result = await runNexusIntelligence("consulta sem intenção reconhecida");
