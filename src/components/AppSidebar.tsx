@@ -170,9 +170,23 @@ const navGroups: NavGroup[] = [
 
 export const allNavItems = navGroups.flatMap(g => g.items);
 
+const menuPermissionAliases: Record<string, string[]> = {
+  "/vendas?tab=relatorios": ["/relatorios"],
+  "/vendas?tab=metas": ["/metas"],
+  "/vendas?tab=pagamento": ["/pagamento"],
+  "/vendas?tab=carrinhos": ["/abandoned-carts"],
+  "/vendas?tab=inteligencia": ["/relatorios"],
+  "/vendas?tab=propostas": ["/relatorios"],
+  "/operacoes?tab=transportadoras": ["/transportadoras"],
+  "/operacoes?tab=ecommerce&sub=auditoria": ["/magento-bi"],
+  "/operacoes?tab=ecommerce&sub=visao": ["/ecommerce-health"],
+  "/whatsapp-inbox": ["/whatsapp"],
+  "/admin?tab=configuracoes": ["/configuracoes"],
+};
+
 const useNavHelpers = () => {
   const location = useLocation();
-  const { isAdmin, menuPermissions } = useAuth();
+  const { isAdmin, menuPermissions, canUpload } = useAuth();
   const [customLinks, setCustomLinks] = useState<CustomLink[]>([]);
 
   useEffect(() => {
@@ -190,8 +204,14 @@ const useNavHelpers = () => {
 
   const isAllowed = (path: string) => {
     if (isAdmin) return true;
-    if (Object.keys(menuPermissions).length === 0) return true;
-    return menuPermissions[path] !== false;
+    if (path === "/operacoes?tab=importar") return canUpload;
+    if (menuPermissions[path] === false) return false;
+
+    const aliases = menuPermissionAliases[path] || [];
+    if (aliases.some(key => menuPermissions[key] === false)) return false;
+
+    // Sem registo explícito, mantém o comportamento predefinido do sistema.
+    return true;
   };
 
   const isActive = (path: string) => {
