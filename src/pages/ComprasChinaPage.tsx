@@ -1114,7 +1114,7 @@ export default function ComprasChinaPage() {
                 <CardContent>
                   <p className="text-[11px] text-muted-foreground mb-3">Mesmo SKU/código (ou nome parecido) comprado em fornecedores diferentes. Mostra variação de preço para negociação.</p>
                   <div className="overflow-auto border rounded-md max-h-[420px]">
-                    <table className="w-full text-[11px] min-w-[760px]">
+                    <table className="w-full text-[11px] min-w-[1040px] table-auto">
                       <thead className="bg-muted/40 sticky top-0"><tr>
                         {["Produto / SKU","Fornecedores","Qtd total","Menor preço","Maior preço","Variação","Vendas 90d (sistema)"].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
                       </tr></thead>
@@ -1125,21 +1125,21 @@ export default function ComprasChinaPage() {
                             const sales = g.sample.sales;
                             return (
                               <tr key={g.key} className="border-t align-top">
-                                <td className="px-2 py-2 min-w-[240px]">
-                                  <div className="flex items-center gap-2">
-                                    <ProductPhoto sources={[cat?.image || "", g.sample.photo]} />
-                                    <div>
-                                      <div className="font-medium line-clamp-2">{cat?.title || g.sample.nome || "—"}</div>
-                                      <div className="text-muted-foreground font-mono">{g.sample.sku || g.key}</div>
+                                <td className="px-2 py-2 min-w-[260px]">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <ProductPhoto sources={g.items.flatMap(item => [item.photo, item.catalog?.image || ""])} size="w-12 h-12 shrink-0" />
+                                    <div className="min-w-0">
+                                      <div className="font-medium leading-snug line-clamp-2">{cat?.title || g.sample.nome || "—"}</div>
+                                      <div className="text-muted-foreground font-mono text-[10px] whitespace-nowrap">{g.sample.sku || g.key}</div>
                                     </div>
                                   </div>
                                 </td>
-                                <td className="px-2 py-2">{g.suppliers.slice(0,3).join(", ")}{g.suppliers.length>3?` +${g.suppliers.length-3}`:""}</td>
-                                <td className="px-2 py-2 font-mono">{num(g.totalQty)}</td>
-                                <td className="px-2 py-2 font-mono">{money(g.min)}</td>
-                                <td className="px-2 py-2 font-mono">{money(g.max)}</td>
-                                <td className="px-2 py-2">{g.variationPct > 0 ? <Badge variant={g.variationPct > 20 ? "destructive" : "outline"}>{g.variationPct.toFixed(1)}%</Badge> : "—"}</td>
-                                <td className="px-2 py-2 font-mono">{sales ? `${num(sales.qty90)} un / ${money(sales.valor90, "BRL")}` : "—"}</td>
+                                <td className="px-2 py-2 min-w-[150px] leading-snug">{g.suppliers.slice(0,3).join(", ")}{g.suppliers.length>3?` +${g.suppliers.length-3}`:""}</td>
+                                <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap">{num(g.totalQty)}</td>
+                                <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{money(g.min)}</td>
+                                <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{money(g.max)}</td>
+                                <td className="px-2 py-2 whitespace-nowrap min-w-[92px]">{g.variationPct > 0 ? <span className="inline-flex min-w-[76px] items-center justify-center rounded-md border border-border bg-muted/50 px-2.5 py-1 text-xs font-semibold tabular-nums text-foreground whitespace-nowrap">{g.variationPct.toFixed(1)}%</span> : "—"}</td>
+                                <td className="px-2 py-2 font-mono tabular-nums whitespace-nowrap min-w-[150px]">{sales ? `${num(sales.qty90)} un / ${money(sales.valor90, "BRL")}` : "—"}</td>
                               </tr>
                             );
                           })}
