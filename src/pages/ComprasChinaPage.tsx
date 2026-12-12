@@ -875,7 +875,7 @@ export default function ComprasChinaPage() {
           const ean = getItemEan(it);
           const skuNorm = normSku(sku);
           const nome = getItemName(it);
-          const cat = findCatalogProduct(sku, nome) || findCatalogProduct(codigoFabricante, nome);
+          const cat = findCatalogProduct(sku, nome);
           const sales = skuNorm ? data?.salesBySku?.[skuNorm] : undefined;
           out.push({
             fornecedor: s.name, quote: q.quote, invoice: q.invoice, trade: q.trade,
