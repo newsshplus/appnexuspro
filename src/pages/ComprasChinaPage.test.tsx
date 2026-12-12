@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku } from "./ComprasChinaPage";
+import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -260,15 +260,37 @@ describe("associação segura de produtos ao catálogo por SKU", () => {
 });
 
 
+describe("imagens de produtos Magento", () => {
+  it("indexa imagens apenas por SKU válido e URL HTTP(S)", () => {
+    expect(buildMagentoImageMap([
+      { sku: " ab-123 ", image_url: "https://loja.example/media/a.jpg" },
+      { sku: "AB-124", image_url: "javascript:alert(1)" },
+      { sku: "", image_url: "https://loja.example/media/sem-sku.jpg" },
+      { sku: "AB-125", image_url: null },
+    ])).toEqual({ "AB-123": "https://loja.example/media/a.jpg" });
+  });
+});
+
 describe("geração de candidatos para comparação de produtos", () => {
-  it("encontra nomes com pelo menos três tokens em comum", () => {
+  it("reconhece produtos com vários termos técnicos específicos em comum", () => {
     const items = [
-      { fornecedor: "Fábrica A", nome: "Furadeira profissional industrial 18V" },
-      { fornecedor: "Fábrica B", nome: "Furadeira profissional industrial compacta" },
+      { fornecedor: "Fábrica A", nome: "Furadeira impacto 18V brushless bateria" },
+      { fornecedor: "Fábrica B", nome: "Furadeira impacto 18V brushless sem bateria" },
       { fornecedor: "Fábrica C", nome: "Serra circular profissional industrial" },
     ];
     expect(buildProductComparisonCandidates(items)).toContainEqual([0, 1]);
     expect(buildProductComparisonCandidates(items)).not.toContainEqual([0, 2]);
+  });
+
+  it("não agrupa produtos diferentes apenas por palavras comerciais genéricas", () => {
+    const items = [
+      { fornecedor: "Fornecedor A", nome: "Carrinho ergonômico para chave de impacto profissional 96 peças" },
+      { fornecedor: "Fornecedor B", nome: "Carrinho ergonômico para ferramentas profissionais 96 litros" },
+      { fornecedor: "Fornecedor C", nome: "Chave de impacto industrial profissional 96V" },
+    ];
+    const pairs = buildProductComparisonCandidates(items);
+    expect(pairs).not.toContainEqual([0, 1]);
+    expect(pairs).not.toContainEqual([0, 2]);
   });
 
   it("inclui correspondências por SKU, código de fabricante e EAN", () => {
@@ -300,8 +322,8 @@ describe("geração de candidatos para comparação de produtos", () => {
 
   it("remove pares duplicados quando partilham vários trios de tokens", () => {
     const items = [
-      { fornecedor: "A", nome: "Furadeira profissional industrial compacta" },
-      { fornecedor: "B", nome: "Furadeira profissional industrial portátil" },
+      { fornecedor: "A", nome: "Furadeira impacto 18V brushless compacta" },
+      { fornecedor: "B", nome: "Furadeira impacto 18V brushless portátil" },
     ];
     const pairs = buildProductComparisonCandidates(items);
     expect(pairs.filter(pair => pair[0] === 0 && pair[1] === 1)).toHaveLength(1);

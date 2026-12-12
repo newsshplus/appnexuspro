@@ -720,6 +720,30 @@ function productNameKey(value: unknown): string {
   return norm(value).replace(/\b(kit|conjunto|produto|item|original|unidade)\b/g, " ").replace(/\s+/g, " ").trim();
 }
 
+const GENERIC_PRODUCT_TOKENS = new Set([
+  "com", "para", "de", "da", "do", "das", "dos", "e", "em", "a", "o", "as", "os", "the", "and", "new", "model", "kit", "conjunto", "produto", "item",
+  "original", "unidade", "profissional", "industrial", "ergonomico", "ergonomica",
+  "universal", "manual", "eletrico", "eletrica", "portatil", "premium", "resistente",
+  "reforcado", "reforcada", "compacto", "compacta", "novo", "nova",
+]);
+
+function productComparisonTokens(value: unknown): Set<string> {
+  return new Set(
+    productNameKey(value).split(/[^a-z0-9]+/)
+      .filter(token => token.length >= 2 && !/^\d+$/.test(token) && !GENERIC_PRODUCT_TOKENS.has(token)),
+  );
+}
+
+export function buildMagentoImageMap(products: Array<{ sku?: unknown; image_url?: unknown }>): Record<string, string> {
+  const images: Record<string, string> = {};
+  for (const product of products) {
+    const sku = normalizeCrossMatchSku(product.sku);
+    const image = toText(product.image_url).trim();
+    if (sku && /^https?:\/\//i.test(image)) images[sku] = image;
+  }
+  return images;
+}
+
 export function buildUniqueCatalogNameIndex(products: CatalogProduct[]): Map<string, CatalogProduct | null> {
   const index = new Map<string, CatalogProduct | null>();
   for (const product of products) {
@@ -829,8 +853,7 @@ export function buildProductComparisonCandidates<T extends {
   const tripleIndex = new Map<string, number[]>();
   items.forEach((item, itemIndex) => {
     const text = `${item.nome || ""} ${item.catalog?.title || ""}`;
-    const tokens = [...new Set(productNameKey(text).split(/[^a-z0-9]+/)
-      .filter(token => token.length >= 2 && !["com", "para", "the", "and", "new", "model"].includes(token)))].sort();
+    const tokens = [...productComparisonTokens(text)].sort();
     for (let a = 0; a < tokens.length - 2; a++) {
       for (let b = a + 1; b < tokens.length - 1; b++) {
         for (let c = b + 1; c < tokens.length; c++) {
@@ -893,6 +916,9 @@ export default function ComprasChinaPage() {
   const [productFilter, setProductFilter] = useState<"all" | "giro" | "sem_giro" | "sem_catalogo" | "sem_sku">("all");
   const [productSort, setProductSort] = useState<"giro90" | "valor_compra" | "valor_venda" | "ultima_venda">("giro90");
   const [magentoImages, setMagentoImages] = useState<Record<string, string>>({});
+  const [magentoImagesLoading, setMagentoImagesLoading] = useState(false);
+  const [magentoImagesError, setMagentoImagesError] = useState<string | null>(null);
+  const magentoImageRequests = useRef(new Set<string>());
   const [comparisonWidths, setComparisonWidths] = useState([290, 190, 110, 120, 120, 110, 180]);
   const comparisonResize = useRef<{ index: number; startX: number; startWidth: number } | null>(null);
   const startComparisonResize = (event: PointerEvent<HTMLDivElement>, index: number) => {
@@ -1034,10 +1060,7 @@ export default function ComprasChinaPage() {
       reasons.get(key)!.add(reason);
     };
     const productTexts = items.map(item => `${item.nome || ""} ${item.catalog?.title || ""}`);
-    const tokenSets = productTexts.map(source => {
-      const key = productNameKey(source);
-      return new Set(key.split(/[^a-z0-9]+/).filter(token => token.length >= 2 && !["com", "para", "the", "and", "new", "model"].includes(token)));
-    });
+    const tokenSets = productTexts.map(productComparisonTokens);
     const specSets = productTexts.map(productSpecSignature);
     const candidatePairs = buildProductComparisonCandidates(items);
     for (const [a, b] of candidatePairs) {
@@ -1308,6 +1331,49 @@ export default function ComprasChinaPage() {
     if (!list.length) return null;
     return list.find((s) => s.name === selectedSupplier) || list[0];
   }, [data?.suppliers, selectedSupplier]);
+
+  // Consulta imagens do Magento apenas para os SKUs da aba de fornecedor aberta.
+  // O endpoint aceita até 50 SKUs por chamada e não grava nem sincroniza stock em pesquisas pontuais.
+  useEffect(() => {
+    const skuList = Array.from(new Set(
+      (activeSupplier?.quotes || []).flatMap(quote => quote.items.map(getItemSku))
+        .map(normalizeCrossMatchSku).filter(Boolean),
+    )).filter(sku => !magentoImageRequests.current.has(sku));
+    if (!skuList.length) return;
+
+    let cancelled = false;
+    const loadMagentoImages = async () => {
+      setMagentoImagesLoading(true);
+      setMagentoImagesError(null);
+      const found: Record<string, string> = {};
+      let failedBatches = 0;
+      for (let offset = 0; offset < skuList.length; offset += 50) {
+        const batch = skuList.slice(offset, offset + 50);
+        batch.forEach(sku => magentoImageRequests.current.add(sku));
+        try {
+          const { data: response, error: invokeError } = await supabase.functions.invoke("magento-products", {
+            body: { sku_list: batch, pageSize: 50 },
+          });
+          if (invokeError) throw invokeError;
+          if (response?.success === false || response?.error) throw new Error(response.error || "Falha na consulta ao Magento.");
+          Object.assign(found, buildMagentoImageMap(Array.isArray(response?.products) ? response.products : []));
+        } catch (error) {
+          failedBatches += 1;
+          // Permite nova tentativa quando o utilizador voltar a seleccionar o fornecedor.
+          batch.forEach(sku => magentoImageRequests.current.delete(sku));
+          console.warn("Não foi possível carregar imagens Magento para este lote:", error);
+        }
+        if (cancelled) return;
+      }
+      if (!cancelled) {
+        if (Object.keys(found).length) setMagentoImages(previous => ({ ...previous, ...found }));
+        if (failedBatches) setMagentoImagesError("Algumas imagens não puderam ser consultadas no Magento.");
+        setMagentoImagesLoading(false);
+      }
+    };
+    void loadMagentoImages();
+    return () => { cancelled = true; };
+  }, [activeSupplier]);
 
   const onRefresh = useCallback(() => { void refresh(); }, [refresh]);
   const maxMonthly = Math.max(1, ...ceo.monthly.map(([,v]) => v));
@@ -1905,7 +1971,7 @@ export default function ComprasChinaPage() {
                 </CardContent>
               </Card>
               <Card className="lg:col-span-3">
-                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center justify-between gap-2"><span>{activeSupplier?.name || "Selecione um fornecedor"}</span>{activeSupplier && <Badge variant="secondary">{activeSupplier.itemCount} itens normalizados</Badge>}</CardTitle></CardHeader>
+                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center justify-between gap-2"><span>{activeSupplier?.name || "Selecione um fornecedor"}</span>{activeSupplier && <Badge variant="secondary">{activeSupplier.itemCount} itens normalizados</Badge>}</CardTitle>{activeSupplier && <p className="text-[11px] text-muted-foreground">{magentoImagesLoading ? "A procurar imagens dos SKUs no Magento…" : magentoImagesError || `${Object.keys(magentoImages).length} imagens do Magento carregadas por SKU`}</p>}</CardHeader>
                 <CardContent className="space-y-4">
                   {!activeSupplier ? (
                     <p className="text-sm text-muted-foreground">Selecione uma aba de fornecedor para ver os dados unificados.</p>
