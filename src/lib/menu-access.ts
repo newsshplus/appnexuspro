@@ -35,15 +35,21 @@ export const MENU_PERMISSION_ALIASES: Record<string, string[]> = {
   "/audit-tools": ["/audit-tools"],
 };
 
-export function getMenuPermissionKeys(path: string): string[] {
+function normalizeMenuPath(path: string): string {
   const [pathname, rawSearch = ""] = path.split("?");
   const params = new URLSearchParams(rawSearch);
   const normalizedSearch = [...params.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, value]) => `${key}=${value}`)
     .join("&");
-  const normalized = normalizedSearch ? `${pathname}?${normalizedSearch}` : pathname;
-  return [normalized, ...(MENU_PERMISSION_ALIASES[normalized] || [])];
+  return normalizedSearch ? `${pathname}?${normalizedSearch}` : pathname;
+}
+
+export function getMenuPermissionKeys(path: string): string[] {
+  const normalized = normalizeMenuPath(path);
+  const aliases = Object.entries(MENU_PERMISSION_ALIASES)
+    .find(([registeredPath]) => normalizeMenuPath(registeredPath) === normalized)?.[1] || [];
+  return [normalized, ...aliases];
 }
 
 export function isMenuPathAllowed(
