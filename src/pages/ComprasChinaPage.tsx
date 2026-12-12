@@ -960,6 +960,23 @@ export default function ComprasChinaPage() {
                 </div>
               </CardContent>
             </Card>
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm">Painel de decisão executiva</CardTitle></CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Itens ligados ao catálogo</p><p className="text-2xl font-semibold">{allItems.filter(item => item.catalog).length} / {allItems.length}</p><p className="text-xs text-muted-foreground">Correspondência por SKU ou nome exacto.</p></div>
+                  <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Itens sem venda identificada em 365 dias</p><p className="text-2xl font-semibold">{allItems.filter(item => !item.sales || item.sales.qty365 === 0).length}</p><p className="text-xs text-muted-foreground">Podem ser novos, sazonais ou estar sem correspondência.</p></div>
+                  <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Maior fornecedor por valor</p><p className="text-lg font-semibold">{ceo.topSuppliers[0]?.name || "Sem dados"}</p><p className="text-xs text-muted-foreground">{ceo.topSuppliers[0] ? money(ceo.topSuppliers[0].valor) : "Não há valor de fornecedor disponível."}</p></div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 border-t pt-3">
+                  <div><p className="text-xs font-medium">Compromissos de pagamento 70%</p><p className="text-xl font-semibold">{money(ceo.pend70)}</p><p className="text-xs text-muted-foreground">Marcados como pendentes, aguardando ou a pagar. Confirmar vencimentos na planilha.</p></div>
+                  <div><p className="text-xs font-medium">Situação logística</p><p className="text-xl font-semibold">{ceo.emTransito} em trânsito · {ceo.emProducao} em produção · {ceo.concluidos} concluídos</p><p className="text-xs text-muted-foreground">Contagem baseada nos estados identificados no cronograma.</p></div>
+                </div>
+                <div className="border-t pt-3"><p className="mb-2 text-xs font-semibold">Prioridades que exigem decisão</p>
+                  {issues.filter(issue => issue.severidade === "alta").length ? issues.filter(issue => issue.severidade === "alta").slice(0, 6).map((issue, index) => <div key={index} className="mb-2 rounded-lg border border-destructive/20 bg-destructive/5 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{issue.tipo} · {issue.fornecedor}</p><Badge variant="destructive">Prioridade alta</Badge></div><p className="text-xs text-muted-foreground">{issue.detalhe}</p></div>) : <p className="text-sm text-muted-foreground">Não há alertas de prioridade alta nos dados carregados.</p>}
+                </div>
+              </CardContent>
+            </Card>
           </TabsContent>
 
 
