@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,6 +24,44 @@ import {
 import { TARGET_FIELDS_SALE, TARGET_FIELDS_PURCHASE, type ColumnMapping } from "@/lib/intelligent-motor";
 
 const PURCHASE_ACCEPT = ".xlsx,.xls,.xlsm,.xlsb,.csv,.tsv,.txt,.ods,.numbers";
+
+function SyncedHorizontalTable({ children, minWidth = "1100px" }: { children: React.ReactNode; minWidth?: string }) {
+  const topRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [contentWidth, setContentWidth] = useState(0);
+
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    const updateWidth = () => setContentWidth(content.scrollWidth);
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [children]);
+
+  const syncFromTop = (event: React.UIEvent<HTMLDivElement>) => {
+    if (contentRef.current) contentRef.current.scrollLeft = event.currentTarget.scrollLeft;
+  };
+  const syncFromContent = (event: React.UIEvent<HTMLDivElement>) => {
+    if (topRef.current) topRef.current.scrollLeft = event.currentTarget.scrollLeft;
+  };
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>Deslocamento horizontal</span>
+        <span>Use esta barra para ver as colunas à direita</span>
+      </div>
+      <div ref={topRef} onScroll={syncFromTop} className="h-4 overflow-x-auto overflow-y-hidden rounded bg-muted/40">
+        <div style={{ width: `max(${contentWidth}px, ${minWidth})`, height: "1px" }} />
+      </div>
+      <div ref={contentRef} onScroll={syncFromContent} className="overflow-auto border rounded-md">
+        {children}
+      </div>
+    </div>
+  );
+}
 
 type Step = "idle" | "analyzing" | "preview" | "importing" | "done";
 
@@ -457,8 +495,8 @@ export default function ImportHub() {
             {history.length === 0 ? (
               <p className="text-sm text-muted-foreground">Nenhuma importação registrada neste navegador.</p>
             ) : (
-              <div className="overflow-auto border rounded-md">
-                <Table>
+              <SyncedHorizontalTable minWidth="1180px">
+                <Table className="min-w-[1180px]">
                   <TableHeader><TableRow><TableHead>Quando</TableHead><TableHead>Arquivo</TableHead><TableHead>Origem</TableHead><TableHead>Aba</TableHead><TableHead>Tipo</TableHead><TableHead>Confiança</TableHead><TableHead>Importados</TableHead><TableHead>Duplicatas</TableHead><TableHead>Erros</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
                   <TableBody>
                     {history.slice(0, 15).map((h) => (
@@ -477,7 +515,7 @@ export default function ImportHub() {
                     ))}
                   </TableBody>
                 </Table>
-              </div>
+              </SyncedHorizontalTable>
             )}
           </CardContent>
         </Card>
