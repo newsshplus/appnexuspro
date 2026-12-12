@@ -995,7 +995,7 @@ export default function ComprasChinaPage() {
       }
     }
     return out;
-  }, [data?.suppliers, findCatalogProduct, data?.salesBySku]);
+  }, [data?.suppliers, findCatalogProduct, data?.salesBySku, data?.inventoryBySku]);
 
   // Comparação entre fornecedores: códigos exactos OU nomes suficientemente semelhantes.
   // SKU/código diferente não elimina um possível produto equivalente.
