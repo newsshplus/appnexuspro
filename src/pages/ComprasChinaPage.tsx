@@ -790,32 +790,6 @@ export default function ComprasChinaPage() {
     return out;
   }, [data?.suppliers, findCatalogProduct, data?.salesBySku]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const skuList = Array.from(new Set(
-      similarGroups.flatMap(group => group.items.map(item => normalizeCrossMatchSku(item.sku))).filter(Boolean)
-    )).slice(0, 500);
-    if (!skuList.length) { setMagentoImages({}); return; }
-    const loadMagentoImages = async () => {
-      const images: Record<string, string> = {};
-      for (let offset = 0; offset < skuList.length; offset += 50) {
-        const batch = skuList.slice(offset, offset + 50);
-        const { data: result, error: invokeError } = await supabase.functions.invoke("magento-products", {
-          body: { sku_list: batch, page: 1, pageSize: 1000 },
-        });
-        if (invokeError || !result || !Array.isArray(result.products)) continue;
-        for (const product of result.products) {
-          const key = normalizeCrossMatchSku(product?.sku);
-          const image = toText(product?.image_url);
-          if (key && image.startsWith("http")) images[key] = image;
-        }
-      }
-      if (!cancelled) setMagentoImages(images);
-    };
-    void loadMagentoImages();
-    return () => { cancelled = true; };
-  }, [similarGroups]);
-
   // Comparação entre fornecedores: códigos exactos OU nomes suficientemente semelhantes.
   // SKU/código diferente não elimina um possível produto equivalente.
   const similarGroups = useMemo(() => {
@@ -891,6 +865,32 @@ export default function ComprasChinaPage() {
     return groups.slice(0, 120);
   }, [allItems]);
 
+
+  useEffect(() => {
+    let cancelled = false;
+    const skuList = Array.from(new Set(
+      similarGroups.flatMap(group => group.items.map(item => normalizeCrossMatchSku(item.sku))).filter(Boolean)
+    )).slice(0, 500);
+    if (!skuList.length) { setMagentoImages({}); return; }
+    const loadMagentoImages = async () => {
+      const images: Record<string, string> = {};
+      for (let offset = 0; offset < skuList.length; offset += 50) {
+        const batch = skuList.slice(offset, offset + 50);
+        const { data: result, error: invokeError } = await supabase.functions.invoke("magento-products", {
+          body: { sku_list: batch, page: 1, pageSize: 1000 },
+        });
+        if (invokeError || !result || !Array.isArray(result.products)) continue;
+        for (const product of result.products) {
+          const key = normalizeCrossMatchSku(product?.sku);
+          const image = toText(product?.image_url);
+          if (key && image.startsWith("http")) images[key] = image;
+        }
+      }
+      if (!cancelled) setMagentoImages(images);
+    };
+    void loadMagentoImages();
+    return () => { cancelled = true; };
+  }, [similarGroups]);
   // Alerts / issues
   const issues = useMemo(() => {
     const list: Array<{ tipo: string; severidade: "alta" | "media" | "baixa"; fornecedor: string; detalhe: string; ref: string }> = [];
