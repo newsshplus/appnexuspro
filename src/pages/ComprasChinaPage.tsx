@@ -614,6 +614,7 @@ export default function ComprasChinaPage() {
   const [search, setSearch] = useState("");
   const [supplierFilter, setSupplierFilter] = useState("all");
   const [empresaFilter, setEmpresaFilter] = useState("all");
+  const [scheduleView, setScheduleView] = useState<"financeiro" | "logistica">("financeiro");
   const [selectedSupplier, setSelectedSupplier] = useState<string>("");
   const [productSearch, setProductSearch] = useState("");
   const [productSupplierFilter, setProductSupplierFilter] = useState("all");
@@ -893,6 +894,10 @@ export default function ComprasChinaPage() {
 
   const onRefresh = useCallback(() => { void refresh(); }, [refresh]);
   const maxMonthly = Math.max(1, ...ceo.monthly.map(([,v]) => v));
+
+  const scheduleColumns = scheduleView === "financeiro"
+    ? ["#","Fornecedor","Status","Valor USD","30% (data/valor)","70% (data/valor)","Frete USD","Impostos","Saldo HF","Saldo Hórus","Alerta"]
+    : ["#","Fornecedor","Status","Peso","CBM","QTY","Invoice","Trade","Embarque","Prev. Navio","Chegada Galpão","Empresa","Alerta"];
 
   return (
     <AnimatedPage>
@@ -1282,46 +1287,59 @@ export default function ComprasChinaPage() {
                     <option value="MISTO">Misto</option>
                   </select>
                 </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex rounded-lg border bg-muted/30 p-1" role="group" aria-label="Visualização do cronograma">
+                    <Button type="button" size="sm" variant={scheduleView === "financeiro" ? "default" : "ghost"} onClick={() => setScheduleView("financeiro")}>Financeiro</Button>
+                    <Button type="button" size="sm" variant={scheduleView === "logistica" ? "default" : "ghost"} onClick={() => setScheduleView("logistica")}>Logística</Button>
+                  </div>
+                  <span className="text-xs text-muted-foreground">{scheduleView === "financeiro" ? "Pagamentos, valores e saldos" : "Volumes, documentos e percurso da carga"}</span>
+                </div>
                 <SyncedCronogramaScroller>
-                  <table className="w-full text-xs min-w-[1900px] table-fixed">
+                  <table className={`w-full text-xs table-auto ${scheduleView === "financeiro" ? "min-w-[1180px]" : "min-w-[1300px]"}`}>
                     <thead className="bg-muted/40 sticky top-0"><tr className="text-left">
-                      {["#","Fornecedor","Status","Valor USD","30% (data/valor)","70% (data/valor)","Frete USD","Impostos","Saldo HF","Saldo Hórus","Peso","CBM","QTY","Invoice","Trade","Embarque","Prev. Navio","Chegada Galpão","Empresa","Alerta"].map((h) => (
+                      {scheduleColumns.map((h) => (
                         <th key={h} className={`px-3 py-2 font-mono font-semibold text-muted-foreground whitespace-nowrap ${h === "#" ? "w-[56px] min-w-[56px] text-center" : ""}`}>{h}</th>
                       ))}
                     </tr></thead>
                     <tbody>
                       {loading && !data ? (
-                        <tr><td colSpan={20} className="px-3 py-10 text-center text-muted-foreground">Lendo planilha e normalizando dados...</td></tr>
+                        <tr><td colSpan={scheduleColumns.length} className="px-3 py-10 text-center text-muted-foreground">Lendo planilha e normalizando dados...</td></tr>
                       ) : filtered.length === 0 ? (
-                        <tr><td colSpan={20} className="px-3 py-10 text-center text-muted-foreground">Nenhum registro encontrado.</td></tr>
+                        <tr><td colSpan={scheduleColumns.length} className="px-3 py-10 text-center text-muted-foreground">Nenhum registro encontrado.</td></tr>
                       ) : filtered.map((r, idx) => {
                         const atrasado = dateToTs(r.previsaoNavio) > 0 && dateToTs(r.previsaoNavio) < Date.now() - 7*86400000 && !r.chegadaGalpao;
                         const pend70 = /a pagar|pend|aguard/i.test(r.pag70Status || "") && (r.pag70Valor || 0) > 0;
                         const alerta = atrasado ? "Atraso" : pend70 ? "70% pendente" : (!r.invoice ? "Sem invoice" : "");
+                        const values: Record<string, ReactNode> = {
+                          "#": <span className="whitespace-nowrap tabular-nums">{r.numero}</span>,
+                          "Fornecedor": <span className="font-medium">{r.fornecedor}</span>,
+                          "Status": <span className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-mono ${statusColor(r.status)}`}>{r.status || "—"}</span>,
+                          "Valor USD": <span className="font-mono">{money(r.valorTotalUsd)}</span>,
+                          "30% (data/valor)": <><div>{r.pag30Status || "—"}</div><div className="text-muted-foreground">{money(r.pag30Valor)} {r.pag30Dolar ? `(USD ${num(r.pag30Dolar)})` : ""}</div></>,
+                          "70% (data/valor)": <><div>{r.pag70Status || "—"}</div><div className="text-muted-foreground">{money(r.pag70Valor)} {r.pag70Dolar ? `(USD ${num(r.pag70Dolar)})` : ""}</div></>,
+                          "Frete USD": <span className="font-mono">{money(r.freteUsd)}</span>,
+                          "Impostos": <span className="font-mono">{r.impostos || "—"}</span>,
+                          "Saldo HF": <span className="font-mono">{money(r.saldoHf)}</span>,
+                          "Saldo Hórus": <span className="font-mono">{money(r.saldoHorus)}</span>,
+                          "Peso": <span className="font-mono">{num(r.peso)}</span>,
+                          "CBM": <span className="font-mono">{num(r.cbm)}</span>,
+                          "QTY": <span className="font-mono">{num(r.qty)}</span>,
+                          "Invoice": <span className="block max-w-[180px] truncate" title={r.invoice}>{r.invoice || "—"}</span>,
+                          "Trade": <span className="block max-w-[160px] truncate" title={r.trade}>{r.trade || "—"}</span>,
+                          "Embarque": <span className="whitespace-nowrap">{r.embarqueChina || "—"}</span>,
+                          "Prev. Navio": <span className="whitespace-nowrap">{r.previsaoNavio || "—"}</span>,
+                          "Chegada Galpão": <span className="whitespace-nowrap">{r.chegadaGalpao || "—"}</span>,
+                          "Empresa": <Badge variant="outline">{r.empresa || "—"}</Badge>,
+                          "Alerta": alerta ? <Badge variant={atrasado ? "destructive" : "outline"}>{alerta}</Badge> : <span className="text-muted-foreground">—</span>,
+                        };
                         return (
-                        <tr key={`${r.numero}-${r.fornecedor}-${idx}`} className="border-t hover:bg-muted/20 align-top">
-                          <td className="w-[56px] min-w-[56px] whitespace-nowrap px-2 py-2 text-center font-mono tabular-nums">{r.numero}</td>
-                          <td className="px-3 py-2 font-medium min-w-[180px]">{r.fornecedor}</td>
-                          <td className="px-3 py-2"><span className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-mono ${statusColor(r.status)}`}>{r.status || "—"}</span></td>
-                          <td className="px-3 py-2 font-mono">{money(r.valorTotalUsd)}</td>
-                          <td className="px-3 py-2 whitespace-nowrap"><div>{r.pag30Status || "—"}</div><div className="text-muted-foreground">{money(r.pag30Valor)} {r.pag30Dolar ? `(USD ${num(r.pag30Dolar)})` : ""}</div></td>
-                          <td className="px-3 py-2 whitespace-nowrap"><div>{r.pag70Status || "—"}</div><div className="text-muted-foreground">{money(r.pag70Valor)} {r.pag70Dolar ? `(USD ${num(r.pag70Dolar)})` : ""}</div></td>
-                          <td className="px-3 py-2 font-mono">{money(r.freteUsd)}</td>
-                          <td className="px-3 py-2 font-mono">{r.impostos || "—"}</td>
-                          <td className="px-3 py-2 font-mono">{money(r.saldoHf)}</td>
-                          <td className="px-3 py-2 font-mono">{money(r.saldoHorus)}</td>
-                          <td className="px-3 py-2 font-mono">{num(r.peso)}</td>
-                          <td className="px-3 py-2 font-mono">{num(r.cbm)}</td>
-                          <td className="px-3 py-2 font-mono">{num(r.qty)}</td>
-                          <td className="px-3 py-2 max-w-[180px] truncate" title={r.invoice}>{r.invoice || "—"}</td>
-                          <td className="px-3 py-2 max-w-[160px] truncate" title={r.trade}>{r.trade || "—"}</td>
-                          <td className="px-3 py-2 whitespace-nowrap">{r.embarqueChina || "—"}</td>
-                          <td className="px-3 py-2 whitespace-nowrap">{r.previsaoNavio || "—"}</td>
-                          <td className="px-3 py-2 whitespace-nowrap">{r.chegadaGalpao || "—"}</td>
-                          <td className="px-3 py-2"><Badge variant="outline">{r.empresa || "—"}</Badge></td>
-                          <td className="px-3 py-2">{alerta ? <Badge variant={atrasado ? "destructive" : "outline"}>{alerta}</Badge> : <span className="text-muted-foreground">—</span>}</td>
-                        </tr>
-                      );})}
+                          <tr key={`${r.numero}-${r.fornecedor}-${idx}`} className="border-t hover:bg-muted/20 align-top">
+                            {scheduleColumns.map((column) => (
+                              <td key={column} className={`px-3 py-2 ${column === "#" ? "w-[56px] min-w-[56px] whitespace-nowrap text-center font-mono" : ""} ${["30% (data/valor)","70% (data/valor)","Embarque","Prev. Navio","Chegada Galpão"].includes(column) ? "whitespace-nowrap" : ""}`}>{values[column]}</td>
+                            ))}
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </SyncedCronogramaScroller>
