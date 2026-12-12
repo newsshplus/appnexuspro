@@ -78,7 +78,7 @@ interface NavGroup {
   items: NavItem[];
 }
 
-const navGroups: NavGroup[] = [
+export const navGroups: NavGroup[] = [
   {
     key: "visao-geral",
     label: "Visão Geral",
@@ -217,12 +217,13 @@ const useNavHelpers = () => {
 const MobileHeader = () => {
   const [open, setOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [menuSearch, setMenuSearch] = useState("");
   const { isActive, isAllowed, isGroupActive, isAdmin, location, customLinks } = useNavHelpers();
   const { signOut, user } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
   const navigate = useNavigate();
-  const go = (path: string) => { navigate(path); };
+  const go = (path: string) => { navigate(path); setOpen(false); setMenuSearch(""); };
   const toggleGroup = (key: string) => setOpenGroups(prev => ({ ...prev, [key]: !prev[key] }));
 
   useEffect(() => {
@@ -247,12 +248,27 @@ const MobileHeader = () => {
             <span className="font-sans font-bold text-lg text-foreground tracking-tight">NEXUS</span>
           </div>
 
+          <div className="border-b border-border px-3 py-3">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="search"
+                value={menuSearch}
+                onChange={(event) => setMenuSearch(event.target.value)}
+                placeholder="Pesquisar módulos..."
+                aria-label="Pesquisar módulos no menu"
+                className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"
+              />
+            </div>
+          </div>
+
           <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto">
             {navGroups.map(group => {
-              const visibleItems = group.items.filter(i => isAllowed(i.path) && (!i.adminOnly || isAdmin));
+              const query = menuSearch.trim().toLocaleLowerCase();
+              const visibleItems = group.items.filter(i => isAllowed(i.path) && (!i.adminOnly || isAdmin) && (!query || i.label.toLocaleLowerCase().includes(query) || group.label.toLocaleLowerCase().includes(query)));
               if (visibleItems.length === 0) return null;
               const isSingle = visibleItems.length === 1;
-              const isOpen = openGroups[group.key] ?? false;
+              const isOpen = query.length > 0 || (openGroups[group.key] ?? false);
               const GroupIcon = group.icon;
 
               if (isSingle) {
@@ -305,9 +321,12 @@ const MobileHeader = () => {
                 </div>
               );
             })}
-{customLinks.filter(link => isAllowed(`/link/${link.id}`)).length > 0 && (
+            {menuSearch.trim() && !navGroups.some(group => group.items.some(item => isAllowed(item.path) && (!item.adminOnly || isAdmin) && (item.label.toLocaleLowerCase().includes(menuSearch.trim().toLocaleLowerCase()) || group.label.toLocaleLowerCase().includes(menuSearch.trim().toLocaleLowerCase())))) && !customLinks.some(link => isAllowed(`/link/${link.id}`) && link.label.toLocaleLowerCase().includes(menuSearch.trim().toLocaleLowerCase())) && (
+              <p className="px-3 py-6 text-center text-xs text-muted-foreground">Nenhum módulo encontrado.</p>
+            )}
+{customLinks.filter(link => isAllowed(`/link/${link.id}`) && (!menuSearch.trim() || link.label.toLocaleLowerCase().includes(menuSearch.trim().toLocaleLowerCase()))).length > 0 && (
               <div className="mt-2 pt-2 border-t border-border/50 space-y-0.5">
-                {customLinks.filter(link => isAllowed(`/link/${link.id}`)).map(link => (
+                {customLinks.filter(link => isAllowed(`/link/${link.id}`) && (!menuSearch.trim() || link.label.toLocaleLowerCase().includes(menuSearch.trim().toLocaleLowerCase()))).map(link => (
                   <button key={link.id} onClick={() => go(`/link/${link.id}`)}
                     className={cn(
                       "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all duration-150",
