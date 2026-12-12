@@ -577,8 +577,8 @@ function normalizeIntentQuestion(question: string): string {
   return question
     .toLowerCase()
     .normalize("NFD")
-    .replace(/[\\u0300-\\u036f]/g, "")
-    .replace(/\\s+/g, " ")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
     .trim();
 }
 
@@ -592,19 +592,19 @@ function classifyIntent(question: string): {
   const extracted: Record<string, any> = {};
 
   const patterns: Array<{ regex: RegExp; intent: IntentType; weight: number }> = [
-    { regex: /\\bquanto\\s+(?:vendemos|vendeu|faturamos|faturou|foi vendido)\\s+(?:nos?\\s+)?hoje\\b|\\bvendas?\\s+de\\s+hoje\\b/, intent: "sales_daily", weight: 0.95 },
-    { regex: /\\bmelhor\\s+dia\\b.*\\bmes\\b|\\bdia\\s+com\\s+maior\\s+faturamento\\b/, intent: "sales_best_day", weight: 0.9 },
-    { regex: /\\b(?:top\\s*\\d+\\s+produtos?|produtos?\\s+mais\\s+vendidos|\\d+\\s+produtos?\\s+mais\\s+vendidos)\\b/, intent: "top_products", weight: 0.95 },
-    { regex: /\\bsetor\\b.*\\b(?:crescer|crescimento|aumentar)\\b/, intent: "sector_growth", weight: 0.85 },
-    { regex: /\\bsetor\\b.*\\b(?:perder\\s+vendas|queda|cair|diminuir)\\b/, intent: "sector_decline", weight: 0.85 },
-    { regex: /\\bprodutos?\\b.*\\b(?:reposicao|repor|estoque baixo|stock baixo)\\b|\\bprecisam?\\s+de\\s+reposicao\\b/, intent: "products_restock", weight: 0.9 },
-    { regex: /\\bprodutos?\\b.*\\bchina\\b.*\\b(?:nao\\s+(?:venderam|foram vendidos)|sem vendas|ainda nao venderam)\\b|\\bcompras?\\s+da\\s+china\\b.*\\bsem vendas\\b/, intent: "china_products", weight: 0.9 },
-    { regex: /\\bfornecedores?\\b.*\\b(?:melhores?\\s+precos?|menor(?:es)?\\s+precos?|comparar\\s+precos?)\\b/, intent: "supplier_prices", weight: 0.85 },
-    { regex: /\\bcarrinhos?\\b.*\\babandonad\\w*\\b/, intent: "abandoned_carts", weight: 0.9 },
-    { regex: /\\b(?:recuperamos|recuperado|recuperacao)\\b.*\\bcarrinhos?\\b|\\bquanto\\s+recuperamos\\b/, intent: "abandoned_recovery", weight: 0.85 },
-    { regex: /\\bpdv\\b.*\\b(?:desempenho|performance|resultados?)\\b|\\bdesempenho\\s+do\\s+pdv\\b/, intent: "pdv_performance", weight: 0.85 },
-    { regex: /\\bprodutos?\\b.*\\bmaior\\s+margem\\b|\\bmargem\\s+(?:de\\s+lucro\\s+)?dos?\\s+produtos?\\b/, intent: "high_margin", weight: 0.85 },
-    { regex: /\\bevolucao\\b.*\\bvendas?\\b|\\bvendas?\\b.*\\bevolucao\\b/, intent: "sales_evolution", weight: 0.9 },
+    { regex: /\bquanto\s+(?:vendemos|vendeu|faturamos|faturou|foi vendido)\s+(?:nos?\s+)?hoje\b|\bvendas?\s+de\s+hoje\b/, intent: "sales_daily", weight: 0.95 },
+    { regex: /\bmelhor\s+dia\b.*\bmes\b|\bdia\s+com\s+maior\s+faturamento\b/, intent: "sales_best_day", weight: 0.9 },
+    { regex: /\b(?:top\s*\d+\s+produtos?|produtos?\s+mais\s+vendidos|\d+\s+produtos?\s+mais\s+vendidos)\b/, intent: "top_products", weight: 0.95 },
+    { regex: /\bsetor\b.*\b(?:crescer|crescimento|aumentar)\b/, intent: "sector_growth", weight: 0.85 },
+    { regex: /\bsetor\b.*\b(?:perder\s+vendas|queda|cair|diminuir)\b/, intent: "sector_decline", weight: 0.85 },
+    { regex: /\bprodutos?\b.*\b(?:reposicao|repor|estoque baixo|stock baixo)\b|\bprecisam?\s+de\s+reposicao\b/, intent: "products_restock", weight: 0.9 },
+    { regex: /\bprodutos?\b.*\bchina\b.*\b(?:nao\s+(?:venderam|foram vendidos)|sem vendas|ainda nao venderam)\b|\bcompras?\s+da\s+china\b.*\bsem vendas\b/, intent: "china_products", weight: 0.9 },
+    { regex: /\bfornecedores?\b.*\b(?:melhores?\s+precos?|menor(?:es)?\s+precos?|comparar\s+precos?)\b/, intent: "supplier_prices", weight: 0.85 },
+    { regex: /\bcarrinhos?\b.*\babandonad\w*\b/, intent: "abandoned_carts", weight: 0.9 },
+    { regex: /\b(?:recuperamos|recuperado|recuperacao)\b.*\bcarrinhos?\b|\bquanto\s+recuperamos\b/, intent: "abandoned_recovery", weight: 0.85 },
+    { regex: /\bpdv\b.*\b(?:desempenho|performance|resultados?)\b|\bdesempenho\s+do\s+pdv\b/, intent: "pdv_performance", weight: 0.85 },
+    { regex: /\bprodutos?\b.*\bmaior\s+margem\b|\bmargem\s+(?:de\s+lucro\s+)?dos?\s+produtos?\b/, intent: "high_margin", weight: 0.85 },
+    { regex: /\bevolucao\b.*\bvendas?\b|\bvendas?\b.*\bevolucao\b/, intent: "sales_evolution", weight: 0.9 },
   ];
 
   let bestMatch: { intent: IntentType; confidence: number } = { intent: "custom", confidence: 0 };
@@ -614,10 +614,10 @@ function classifyIntent(question: string): {
     }
   }
 
-  const timeMatch = normalized.match(/(\\d+)\\s*dias?/);
+  const timeMatch = normalized.match(/(\d+)\s*dias?/);
   if (timeMatch) extracted.days = Number.parseInt(timeMatch[1], 10);
 
-  const sectorMatch = normalized.match(/\\b(?:setor|categoria|departamento)\\s+([a-z0-9_-]+)/);
+  const sectorMatch = normalized.match(/\b(?:setor|categoria|departamento)\s+([a-z0-9_-]+)/);
   if (sectorMatch) extracted.sector = sectorMatch[1];
 
   return { intent: bestMatch.intent, confidence: bestMatch.confidence, extracted };
