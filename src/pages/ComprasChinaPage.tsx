@@ -695,6 +695,26 @@ function productNameKey(value: unknown): string {
   return norm(value).replace(/\b(kit|conjunto|produto|item|original|unidade)\b/g, " ").replace(/\s+/g, " ").trim();
 }
 
+export function buildUniqueCatalogNameIndex(products: CatalogProduct[]): Map<string, CatalogProduct | null> {
+  const index = new Map<string, CatalogProduct | null>();
+  for (const product of products) {
+    const key = productNameKey(product.title);
+    if (key.length < 6) continue;
+    if (index.has(key)) index.set(key, null);
+    else index.set(key, product);
+  }
+  return index;
+}
+
+export function findCatalogProductByUniqueName(
+  index: ReadonlyMap<string, CatalogProduct | null>,
+  name: unknown,
+): CatalogProduct | undefined {
+  const key = productNameKey(name);
+  if (key.length < 6) return undefined;
+  return index.get(key) || undefined;
+}
+
 // SKU usado no cruzamento: mantém zeros à esquerda para não unir códigos diferentes.
 function normalizeCrossMatchSku(value: unknown): string {
   return toText(value).toUpperCase().replace(/\s+/g, "");
@@ -800,14 +820,10 @@ export default function ComprasChinaPage() {
     return m;
   }, [data?.catalog]);
 
-  const catalogByName = useMemo(() => {
-    const m = new Map<string, CatalogProduct>();
-    for (const p of data?.catalog || []) {
-      const key = productNameKey(p.title);
-      if (key.length >= 6 && !m.has(key)) m.set(key, p);
-    }
-    return m;
-  }, [data?.catalog]);
+  const catalogByName = useMemo(
+    () => buildUniqueCatalogNameIndex(data?.catalog || []),
+    [data?.catalog],
+  );
 
   const findCatalogProduct = useCallback((sku: unknown, name: unknown) => {
     const exactSku = normalizeCrossMatchSku(sku);
@@ -820,11 +836,8 @@ export default function ComprasChinaPage() {
       const compatible = catalogBySku.get(normalizedSku);
       if (compatible) return compatible;
     }
-    const nameKey = productNameKey(name);
-    if (nameKey.length >= 6) {
-      const exactName = catalogByName.get(nameKey);
-      if (exactName) return exactName;
-    }
+    const exactName = findCatalogProductByUniqueName(catalogByName, name);
+    if (exactName) return exactName;
     return undefined;
   }, [catalogByExactSku, catalogBySku, catalogByName]);
 
