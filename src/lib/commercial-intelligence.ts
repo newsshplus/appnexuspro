@@ -125,7 +125,7 @@ export interface CommercialIntelligenceReport {
     topProduct: ProductRanking;
     worstProduct: ProductRanking | null;
     totalRevenue: number;
-    averageMarginPct: number;
+    averageMarginPct: number | null;
   };
 }
 
@@ -546,7 +546,7 @@ export async function generateCommercialIntelligence(
     .at(0);
 
   const totalRevenue = allProducts.reduce((sum, p) => sum + p.revenue, 0);
-  const averageMarginPct = 0; // Margem indisponível enquanto não houver custo completo.
+  const averageMarginPct: number | null = null; // null significa indisponível, nunca margem real de 0%.
 
   // 12. Retornar relatório completo
   return {
@@ -696,7 +696,7 @@ export function getExecutiveSummary(report: CommercialIntelligenceReport) {
     totalRevenue: report.summary.totalRevenue,
     topProductSku: report.summary.topProduct.sku,
     topProductRevenue: report.summary.topProduct.value,
-    averageMarginPct: report.summary.averageMarginPct.toFixed(1),
+    averageMarginPct: report.summary.averageMarginPct === null ? null : report.summary.averageMarginPct.toFixed(1),
     criticalStockCount: report.stockTurnover.filter(s => s.status === "critical").length,
     attentionStockCount: report.stockTurnover.filter(s => s.status === "attention").length,
     productsNeedingReview: report.productsWithoutSales.length + report.ruptureRiskProducts.filter(p => p.ruptureRisk === "high").length,
