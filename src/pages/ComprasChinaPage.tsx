@@ -619,7 +619,7 @@ export default function ComprasChinaPage() {
   const [productSearch, setProductSearch] = useState("");
   const [expandedProductSku, setExpandedProductSku] = useState<string | null>(null);
   const [productSupplierFilter, setProductSupplierFilter] = useState("all");
-  const [productMatchFilter, setProductMatchFilter] = useState<"all" | "catalogo" | "sem_catalogo" | "com_sku" | "sem_sku">("all");
+  const [productMatchFilter, setProductMatchFilter] = useState<"all" | "catalogo" | "sem_catalogo" | "com_sku" | "sem_sku" | "divergencia">("all");
   const [productFilter, setProductFilter] = useState<"all" | "giro" | "sem_giro" | "sem_catalogo" | "sem_sku">("all");
   const [productSort, setProductSort] = useState<"giro90" | "valor_compra" | "valor_venda" | "ultima_venda">("giro90");
 
@@ -816,6 +816,7 @@ export default function ComprasChinaPage() {
       if (productMatchFilter === "sem_catalogo" && it.catalog) return false;
       if (productMatchFilter === "com_sku" && !it.skuNorm) return false;
       if (productMatchFilter === "sem_sku" && it.skuNorm) return false;
+      if (productMatchFilter === "divergencia" && !(it.catalog && normalizeCrossMatchSku(it.sku) && normalizeCrossMatchSku(it.sku) !== normalizeCrossMatchSku(it.catalog.sku))) return false;
       if (q && ![it.sku, it.codigoFabricante, it.nome, it.fornecedor, it.invoice, it.quote, it.catalog?.title, it.catalog?.brand].some(v => norm(v).includes(q))) return false;
       if (productFilter === "giro") return (it.sales?.qty90 || 0) >= 5;
       if (productFilter === "sem_giro") return !it.sales || (it.sales.qty365 === 0);
@@ -1206,6 +1207,7 @@ export default function ComprasChinaPage() {
                     <option value="sem_catalogo">Sem produto no catálogo</option>
                     <option value="com_sku">Com SKU ou código fabricante</option>
                     <option value="sem_sku">Sem SKU</option>
+                    <option value="divergencia">Possível divergência de código</option>
                   </select>
                   <div className="text-xs text-muted-foreground flex flex-col justify-center">
                     <span>Resultados: {productResults.length} / {allItems.length}</span>
@@ -1231,8 +1233,9 @@ export default function ComprasChinaPage() {
                         const margem = (cat?.price && it.unit) ? ((cat.price - it.unit) / it.unit) * 100 : null;
                         const giroAlto = (s?.qty90 || 0) >= 10;
                         const semVenda = !s || (s.qty365 === 0);
-                        const sinal = !cat ? "Sem vínculo catálogo" : semVenda ? "Sem giro 365d" : giroAlto ? "Giro alto" : "OK";
-                        const sinalClass = !cat ? "bg-slate-100 text-slate-700" : semVenda ? "bg-amber-100 text-amber-800" : giroAlto ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800";
+                        const codigoDivergente = !!(cat && normalizeCrossMatchSku(it.sku) && normalizeCrossMatchSku(it.sku) !== normalizeCrossMatchSku(cat.sku));
+                        const sinal = codigoDivergente ? "Rever código" : !cat ? "Sem vínculo catálogo" : semVenda ? "Sem giro 365d" : giroAlto ? "Giro alto" : "OK";
+                        const sinalClass = codigoDivergente ? "bg-red-100 text-red-800" : !cat ? "bg-slate-100 text-slate-700" : semVenda ? "bg-amber-100 text-amber-800" : giroAlto ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800";
                         return (
                           <tr key={`${it.fornecedor}-${it.skuNorm}-${idx}`} className="border-t align-top hover:bg-muted/20">
                             <td className="px-2 py-2 min-w-[280px]">
