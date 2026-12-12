@@ -672,7 +672,7 @@ function generateExplanation(
       explanation = "Baseado nas vendas registradas na tabela sales_orders para hoje.";
       break;
     case "products_restock":
-      explanation = "Baseado em análise de giro de estoque dos últimos 90 dias. Produtos com estoque baixo relativo ao histórico de vendas.";
+      explanation = "Baseado nas vendas faturáveis dos últimos 365 dias e no stock actual disponível. Os limites de cobertura são alertas operacionais, não regras oficiais de compra.";
       break;
     case "sales_evolution":
       explanation = "Mostra a evolução diária das vendas dos últimos 90 dias a partir da tabela sales_orders.";
