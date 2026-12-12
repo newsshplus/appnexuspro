@@ -1,6 +1,7 @@
 import { ReactNode } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import AppSidebar from "@/components/AppSidebar";
+import AppTopbar from "@/components/AppTopbar";
 import { useAuth } from "@/hooks/useAuth";
 import { Loader2 } from "lucide-react";
 import PdvApprovalWatcher from "@/components/PdvApprovalWatcher";
@@ -30,6 +31,7 @@ const ProtectedLayout = ({ children }: ProtectedLayoutProps) => {
       <AppSidebar />
       <PdvApprovalWatcher />
       <main className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-background">
+        <AppTopbar />
         {children || <Outlet />}
       </main>
     </div>
