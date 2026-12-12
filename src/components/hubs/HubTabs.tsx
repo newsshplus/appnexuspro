@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/design-system";
 export interface HubTab {
   value: string;
   label: string;
+  description?: string;
   icon?: LucideIcon;
   render: () => ReactNode;
   hidden?: boolean;
@@ -80,6 +81,7 @@ export function HubTabs({ title, description, tabs, defaultTab, className }: Hub
                     aria-controls={`hub-panel-${t.value}`}
                     icon={Icon}
                     title={t.label}
+                    description={t.description}
                     active={isActive}
                     onSelect={() => setTab(t.value)}
                     className="w-[176px] shrink-0 md:w-full md:min-w-0"
