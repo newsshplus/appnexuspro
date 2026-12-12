@@ -785,6 +785,72 @@ export function getExactProductCodeMatch(
   }
   return null;
 }
+
+export function buildProductComparisonCandidates<T extends {
+  fornecedor: string;
+  nome?: string;
+  catalog?: { title?: string } | null;
+  sku?: unknown;
+  codigoFabricante?: unknown;
+  ean?: unknown;
+}>(items: T[]): Array<[number, number]> {
+  const candidates = new Set<string>();
+  const addPair = (left: number, right: number) => {
+    if (left === right || norm(items[left].fornecedor) === norm(items[right].fornecedor)) return;
+    const a = Math.min(left, right);
+    const b = Math.max(left, right);
+    candidates.add(`${a}:${b}`);
+  };
+
+  // Identificadores exactos são indexados separadamente por tipo.
+  const identifierIndexes = [
+    (item: T) => item.sku,
+    (item: T) => item.codigoFabricante,
+    (item: T) => item.ean,
+  ];
+  for (const getIdentifier of identifierIndexes) {
+    const index = new Map<string, number[]>();
+    items.forEach((item, itemIndex) => {
+      const key = normalizeCrossMatchSku(getIdentifier(item));
+      if (!key) return;
+      if (!index.has(key)) index.set(key, []);
+      index.get(key)!.push(itemIndex);
+    });
+    for (const indexes of index.values()) {
+      for (let i = 0; i < indexes.length; i++) {
+        for (let j = i + 1; j < indexes.length; j++) addPair(indexes[i], indexes[j]);
+      }
+    }
+  }
+
+  // A regra de semelhança exige pelo menos três tokens partilhados.
+  // Indexar combinações de três tokens gera todos os pares elegíveis sem
+  // percorrer indiscriminadamente todas as combinações de produtos.
+  const tripleIndex = new Map<string, number[]>();
+  items.forEach((item, itemIndex) => {
+    const text = `${item.nome || ""} ${item.catalog?.title || ""}`;
+    const tokens = [...new Set(productNameKey(text).split(/[^a-z0-9]+/)
+      .filter(token => token.length >= 2 && !["com", "para", "the", "and", "new", "model"].includes(token)))].sort();
+    for (let a = 0; a < tokens.length - 2; a++) {
+      for (let b = a + 1; b < tokens.length - 1; b++) {
+        for (let c = b + 1; c < tokens.length; c++) {
+          const key = `${tokens[a]}|${tokens[b]}|${tokens[c]}`;
+          if (!tripleIndex.has(key)) tripleIndex.set(key, []);
+          tripleIndex.get(key)!.push(itemIndex);
+        }
+      }
+    }
+  });
+  for (const indexes of tripleIndex.values()) {
+    for (let i = 0; i < indexes.length; i++) {
+      for (let j = i + 1; j < indexes.length; j++) addPair(indexes[i], indexes[j]);
+    }
+  }
+
+  return [...candidates]
+    .map(key => key.split(":").map(Number) as [number, number])
+    .sort((left, right) => left[0] - right[0] || left[1] - right[1]);
+}
 function productSpecSignature(value: unknown): Set<string> {
   const source = norm(value).replace(/(\d)\s+(v|w|kg|mm|cm|pol|inch)\b/g, "$1$2");
   const specs = source.match(/\b\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)?(?:v|w|kg|g|mm|cm|m|psi|rpm|pol|inch)\b/g) || [];
@@ -973,9 +1039,8 @@ export default function ComprasChinaPage() {
       return new Set(key.split(/[^a-z0-9]+/).filter(token => token.length >= 2 && !["com", "para", "the", "and", "new", "model"].includes(token)));
     });
     const specSets = productTexts.map(productSpecSignature);
-    for (let a = 0; a < items.length; a++) {
-      for (let b = a + 1; b < items.length; b++) {
-        if (norm(items[a].fornecedor) === norm(items[b].fornecedor)) continue;
+    const candidatePairs = buildProductComparisonCandidates(items);
+    for (const [a, b] of candidatePairs) {
         const exactMatch = getExactProductCodeMatch(items[a], items[b]);
         // Só compara identificadores da mesma natureza: SKU com SKU,
         // código do fabricante com código do fabricante e EAN com EAN.
@@ -996,7 +1061,6 @@ export default function ComprasChinaPage() {
         if (shared >= 3 && (jaccard >= 0.65 || (containment >= 0.85 && shared >= 4))) {
           join(a, b, "Nome semelhante");
         }
-      }
     }
     const clusters = new Map<number, number[]>();
     items.forEach((_, index) => {
