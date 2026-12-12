@@ -887,7 +887,11 @@ export default function ComprasChinaPage() {
         for (const code of exactCodes[a]) {
           if (exactCodes[b].has(code)) { exact = true; break; }
         }
-        if (exact) { join(a, b, "Código igual"); continue; }
+        // Mesmo código não basta quando a descrição indica variantes incompatíveis.
+        if (exact) {
+          if (!hasConflictingProductSpecs(specSets[a], specSets[b])) join(a, b, "Código igual");
+          continue;
+        }
         const left = tokenSets[a], right = tokenSets[b];
         if (left.size < 3 || right.size < 3) continue;
         if (hasConflictingProductSpecs(specSets[a], specSets[b])) continue;
