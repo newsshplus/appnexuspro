@@ -617,6 +617,7 @@ export default function ComprasChinaPage() {
   const [scheduleView, setScheduleView] = useState<"financeiro" | "logistica">("financeiro");
   const [selectedSupplier, setSelectedSupplier] = useState<string>("");
   const [productSearch, setProductSearch] = useState("");
+  const [expandedProductSku, setExpandedProductSku] = useState<string | null>(null);
   const [productSupplierFilter, setProductSupplierFilter] = useState("all");
   const [productMatchFilter, setProductMatchFilter] = useState<"all" | "catalogo" | "sem_catalogo" | "com_sku" | "sem_sku">("all");
   const [productFilter, setProductFilter] = useState<"all" | "giro" | "sem_giro" | "sem_catalogo" | "sem_sku">("all");
@@ -1256,13 +1257,41 @@ export default function ComprasChinaPage() {
                             <td className="px-2 py-2 font-mono">{s ? `${num(s.qty90)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor90, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 font-mono">{s ? `${num(s.qty365)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor365, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 whitespace-nowrap">{s?.ultimaVenda ? s.ultimaVenda.slice(0,10) : "—"}</td>
-                            <td className="px-2 py-2"><span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-mono ${sinalClass}`}>{sinal}</span></td>
+                            <td className="px-2 py-2"><span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-mono ${sinalClass}`}>{sinal}</span>{it.skuNorm ? <Button type="button" size="sm" variant="ghost" className="mt-1 h-7 px-2 text-[10px]" onClick={() => setExpandedProductSku(expandedProductSku === it.skuNorm ? null : it.skuNorm)}>{expandedProductSku === it.skuNorm ? "Fechar histórico" : "Ver histórico"}</Button> : null}</td>
                           </tr>
                         );
                       })}
                     </tbody>
                   </table>
                 </div>
+                {expandedProductSku ? (() => {
+                  const current = allItems.filter(item => item.skuNorm === expandedProductSku);
+                  const past = (data?.purchases || []).filter(item => normSku(item.sku) === expandedProductSku);
+                  const qty = current.reduce((sum, item) => sum + (item.qty || 0), 0);
+                  const total = current.reduce((sum, item) => sum + (item.total || 0), 0);
+                  return (
+                    <Card className="mt-3">
+                      <CardHeader className="pb-2"><div className="flex items-center justify-between gap-2"><CardTitle className="text-sm">Histórico de compras · {expandedProductSku}</CardTitle><Button size="sm" variant="ghost" onClick={() => setExpandedProductSku(null)}>Fechar</Button></div></CardHeader>
+                      <CardContent className="space-y-3">
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                          <div className="rounded border p-2"><div className="text-[10px] text-muted-foreground">Registos actuais</div><div className="font-semibold">{current.length}</div></div>
+                          <div className="rounded border p-2"><div className="text-[10px] text-muted-foreground">Quantidade actual</div><div className="font-semibold">{num(qty)} un.</div></div>
+                          <div className="rounded border p-2"><div className="text-[10px] text-muted-foreground">Total actual USD</div><div className="font-semibold">{money(total)}</div></div>
+                          <div className="rounded border p-2"><div className="text-[10px] text-muted-foreground">Compras anteriores</div><div className="font-semibold">{past.length}</div></div>
+                        </div>
+                        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                          <div className="rounded border p-2"><div className="mb-2 text-xs font-semibold">Importações actuais</div>
+                            {current.length ? <div className="overflow-x-auto"><table className="w-full text-[11px]"><thead><tr className="border-b text-left"><th className="p-2">Fornecedor</th><th className="p-2">Quote / Invoice</th><th className="p-2">Qtd.</th><th className="p-2">Unit. USD</th><th className="p-2">Total USD</th><th className="p-2">Embarque</th></tr></thead><tbody>{current.map((item, index) => <tr key={index} className="border-b"><td className="p-2">{item.fornecedor}</td><td className="p-2">{item.quote || "—"} / {item.invoice || "—"}</td><td className="p-2">{num(item.qty)}</td><td className="p-2">{money(item.unit)}</td><td className="p-2">{money(item.total)}</td><td className="p-2">{item.embarque || item.previsao || "—"}</td></tr>)}</tbody></table></div> : <p className="text-xs text-muted-foreground">Sem registos actuais.</p>}
+                          </div>
+                          <div className="rounded border p-2"><div className="mb-2 text-xs font-semibold">Histórico anterior no sistema</div>
+                            {past.length ? <div className="overflow-x-auto"><table className="w-full text-[11px]"><thead><tr className="border-b text-left"><th className="p-2">Data</th><th className="p-2">Fornecedor</th><th className="p-2">Qtd.</th><th className="p-2">Total USD</th><th className="p-2">Unit. BRL</th></tr></thead><tbody>{past.map((item, index) => <tr key={index} className="border-b"><td className="p-2">{item.purchaseDate || "—"}</td><td className="p-2">{item.supplier || "—"}</td><td className="p-2">{num(item.qty)}</td><td className="p-2">{money(item.totalUsd)}</td><td className="p-2">{money(item.unitBrl, "BRL")}</td></tr>)}</tbody></table></div> : <p className="text-xs text-muted-foreground">Não há compras anteriores deste SKU na tabela de histórico.</p>}
+                          </div>
+                        </div>
+                        <p className="text-[10px] text-muted-foreground">Correspondência por código exacto normalizado. Os valores actuais em USD e os custos históricos em BRL ficam separados para evitar comparar moedas diferentes.</p>
+                      </CardContent>
+                    </Card>
+                  );
+                })() : null}
                 <p className="text-[11px] text-muted-foreground">A tabela mostra até 250 resultados por vez. Use a pesquisa e os filtros de fornecedor e vínculo para reduzir a lista. Itens com "Giro alto" merecem análise de recompra; "Sem giro 365d" podem indicar stock parado, mas confirme se o SKU está correctamente associado.</p>
               </CardContent>
             </Card>
