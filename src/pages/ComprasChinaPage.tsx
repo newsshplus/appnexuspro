@@ -699,6 +699,23 @@ function productNameKey(value: unknown): string {
 function normalizeCrossMatchSku(value: unknown): string {
   return toText(value).toUpperCase().replace(/\s+/g, "");
 }
+
+export function getExactProductCodeMatch(
+  left: { sku?: unknown; codigoFabricante?: unknown; ean?: unknown },
+  right: { sku?: unknown; codigoFabricante?: unknown; ean?: unknown },
+): "SKU igual" | "Código do fabricante igual" | "EAN/GTIN igual" | null {
+  const pairs = [
+    [left.sku, right.sku, "SKU igual"],
+    [left.codigoFabricante, right.codigoFabricante, "Código do fabricante igual"],
+    [left.ean, right.ean, "EAN/GTIN igual"],
+  ] as const;
+  for (const [a, b, reason] of pairs) {
+    const normalizedA = normalizeCrossMatchSku(a);
+    const normalizedB = normalizeCrossMatchSku(b);
+    if (normalizedA && normalizedB && normalizedA === normalizedB) return reason;
+  }
+  return null;
+}
 function productSpecSignature(value: unknown): Set<string> {
   const source = norm(value).replace(/(\d)\s+(v|w|kg|mm|cm|pol|inch)\b/g, "$1$2");
   const specs = source.match(/\b\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)?(?:v|w|kg|g|mm|cm|m|psi|rpm|pol|inch)\b/g) || [];
@@ -902,19 +919,15 @@ export default function ComprasChinaPage() {
       return new Set(key.split(/[^a-z0-9]+/).filter(token => token.length >= 2 && !["com", "para", "the", "and", "new", "model"].includes(token)));
     });
     const specSets = productTexts.map(productSpecSignature);
-    const exactCodes = items.map(item => new Set(
-      [item.sku, item.codigoFabricante].map(normalizeCrossMatchSku).filter(Boolean)
-    ));
     for (let a = 0; a < items.length; a++) {
       for (let b = a + 1; b < items.length; b++) {
         if (norm(items[a].fornecedor) === norm(items[b].fornecedor)) continue;
-        let exact = false;
-        for (const code of exactCodes[a]) {
-          if (exactCodes[b].has(code)) { exact = true; break; }
-        }
+        const exactMatch = getExactProductCodeMatch(items[a], items[b]);
+        // Só compara identificadores da mesma natureza: SKU com SKU,
+        // código do fabricante com código do fabricante e EAN com EAN.
         // Mesmo código não basta quando a descrição indica variantes incompatíveis.
-        if (exact) {
-          if (!hasConflictingProductSpecs(specSets[a], specSets[b])) join(a, b, "Código igual");
+        if (exactMatch) {
+          if (!hasConflictingProductSpecs(specSets[a], specSets[b])) join(a, b, exactMatch);
           continue;
         }
         const left = tokenSets[a], right = tokenSets[b];
