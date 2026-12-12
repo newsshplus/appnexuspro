@@ -31,6 +31,8 @@ function SyncedCronogramaScroller({ children }: { children: ReactNode }) {
     if (!element) return;
     const update = () => setScrollWidth(Math.max(element.scrollWidth, element.clientWidth));
     update();
+    // ResizeObserver is not available in every test/browser environment.
+    if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(update);
     observer.observe(element);
     if (element.firstElementChild) observer.observe(element.firstElementChild);
@@ -1284,7 +1286,7 @@ export default function ComprasChinaPage() {
                   <table className="w-full text-xs min-w-[1900px] table-fixed">
                     <thead className="bg-muted/40 sticky top-0"><tr className="text-left">
                       {["#","Fornecedor","Status","Valor USD","30% (data/valor)","70% (data/valor)","Frete USD","Impostos","Saldo HF","Saldo Hórus","Peso","CBM","QTY","Invoice","Trade","Embarque","Prev. Navio","Chegada Galpão","Empresa","Alerta"].map((h) => (
-                        <th key={h} className="px-3 py-2 font-mono font-semibold text-muted-foreground whitespace-nowrap">{h}</th>
+                        <th key={h} className={`px-3 py-2 font-mono font-semibold text-muted-foreground whitespace-nowrap ${h === "#" ? "w-[56px] min-w-[56px] text-center" : ""}`}>{h}</th>
                       ))}
                     </tr></thead>
                     <tbody>
@@ -1298,7 +1300,7 @@ export default function ComprasChinaPage() {
                         const alerta = atrasado ? "Atraso" : pend70 ? "70% pendente" : (!r.invoice ? "Sem invoice" : "");
                         return (
                         <tr key={`${r.numero}-${r.fornecedor}-${idx}`} className="border-t hover:bg-muted/20 align-top">
-                          <td className="px-3 py-2 font-mono">{r.numero}</td>
+                          <td className="w-[56px] min-w-[56px] whitespace-nowrap px-2 py-2 text-center font-mono tabular-nums">{r.numero}</td>
                           <td className="px-3 py-2 font-medium min-w-[180px]">{r.fornecedor}</td>
                           <td className="px-3 py-2"><span className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-mono ${statusColor(r.status)}`}>{r.status || "—"}</span></td>
                           <td className="px-3 py-2 font-mono">{money(r.valorTotalUsd)}</td>
