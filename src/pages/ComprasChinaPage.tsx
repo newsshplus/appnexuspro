@@ -715,6 +715,17 @@ function hasConflictingProductSpecs(left: Set<string>, right: Set<string>): bool
   return false;
 }
 
+export function areProductClustersCompatible(left: Set<string>[], right: Set<string>[]): boolean {
+  // A compatibilidade tem de valer entre todos os pares dos dois grupos.
+  // Um produto sem especificações não pode servir de ponte entre variantes incompatíveis.
+  for (const leftSpecs of left) {
+    for (const rightSpecs of right) {
+      if (hasConflictingProductSpecs(leftSpecs, rightSpecs)) return false;
+    }
+  }
+  return true;
+}
+
 
 export default function ComprasChinaPage() {
   const [search, setSearch] = useState("");
@@ -858,6 +869,7 @@ export default function ComprasChinaPage() {
     // Isto impede que uma correspondência indirecta (A≈B e B≈C) una produtos
     // diferentes do fornecedor B no mesmo grupo.
     const clusterSuppliers = items.map(item => new Set([norm(item.fornecedor)]));
+    const clusterMembers = items.map((_, index) => new Set([index]));
     const reasons = new Map<string, Set<string>>();
     const find = (value: number): number => {
       let root = value;
@@ -874,8 +886,12 @@ export default function ComprasChinaPage() {
       for (const supplier of leftSuppliers) {
         if (rightSuppliers.has(supplier)) return;
       }
+      const leftSpecs = Array.from(clusterMembers[ra], index => specSets[index]);
+      const rightSpecs = Array.from(clusterMembers[rb], index => specSets[index]);
+      if (!areProductClustersCompatible(leftSpecs, rightSpecs)) return;
       parent[rb] = ra;
       for (const supplier of rightSuppliers) leftSuppliers.add(supplier);
+      for (const index of clusterMembers[rb]) clusterMembers[ra].add(index);
       const key = [Math.min(a, b), Math.max(a, b)].join(":");
       if (!reasons.has(key)) reasons.set(key, new Set());
       reasons.get(key)!.add(reason);
