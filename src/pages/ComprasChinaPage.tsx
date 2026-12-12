@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from "react";
 import { read, utils as XLSXUtils } from "xlsx";
 import {
   AlertCircle, ExternalLink, Package, RefreshCw, Search, Ship, Wallet,
@@ -20,6 +20,47 @@ import { supabase } from "@/integrations/supabase/client";
 const SHEET_URL = "https://docs.google.com/spreadsheets/d/1_3-HqgglVEQw37jICmjvFT_XX6z9bccyjOgoML2SSg4";
 const IGNORED_TABS = new Set(["Planner - Datas Comemorativas", "Clif"]);
 const AUX_TABS = new Set(["DI", "FRETES", "Fabrica ou Representante", "HC POR ANO", "ListaSKU"]);
+
+function SyncedCronogramaScroller({ children }: { children: ReactNode }) {
+  const topRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLDivElement>(null);
+  const [scrollWidth, setScrollWidth] = useState(1900);
+
+  useEffect(() => {
+    const element = tableRef.current;
+    if (!element) return;
+    const update = () => setScrollWidth(Math.max(element.scrollWidth, element.clientWidth));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    return () => observer.disconnect();
+  }, [children]);
+
+  const syncTop = (event: UIEvent<HTMLDivElement>) => {
+    if (tableRef.current) tableRef.current.scrollLeft = event.currentTarget.scrollLeft;
+  };
+  const syncTable = (event: UIEvent<HTMLDivElement>) => {
+    if (topRef.current) topRef.current.scrollLeft = event.currentTarget.scrollLeft;
+  };
+
+  return (
+    <div className="space-y-1">
+      <div className="sticky top-0 z-30 -mx-1 bg-background/95 px-1 pb-2 pt-1 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+        <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <span className="font-medium">Navegação horizontal da tabela</span>
+          <span>Arraste aqui para ver as colunas seguintes</span>
+        </div>
+        <div ref={topRef} onScroll={syncTop} className="h-5 overflow-x-auto overflow-y-hidden rounded-md border bg-muted/40">
+          <div style={{ width: scrollWidth, height: 1 }} />
+        </div>
+      </div>
+      <div ref={tableRef} onScroll={syncTable} className="max-h-[68vh] overflow-auto rounded-lg border">
+        {children}
+      </div>
+    </div>
+  );
+}
 
 type AnyRow = Record<string, any>;
 
@@ -1239,8 +1280,8 @@ export default function ComprasChinaPage() {
                     <option value="MISTO">Misto</option>
                   </select>
                 </div>
-                <div className="overflow-auto border rounded-lg">
-                  <table className="w-full text-xs min-w-[1500px]">
+                <SyncedCronogramaScroller>
+                  <table className="w-full text-xs min-w-[1900px] table-fixed">
                     <thead className="bg-muted/40 sticky top-0"><tr className="text-left">
                       {["#","Fornecedor","Status","Valor USD","30% (data/valor)","70% (data/valor)","Frete USD","Impostos","Saldo HF","Saldo Hórus","Peso","CBM","QTY","Invoice","Trade","Embarque","Prev. Navio","Chegada Galpão","Empresa","Alerta"].map((h) => (
                         <th key={h} className="px-3 py-2 font-mono font-semibold text-muted-foreground whitespace-nowrap">{h}</th>
@@ -1281,7 +1322,7 @@ export default function ComprasChinaPage() {
                       );})}
                     </tbody>
                   </table>
-                </div>
+                </SyncedCronogramaScroller>
                 <p className="text-[11px] text-muted-foreground">Mostrando {filtered.length} de {cronograma.length} registros normalizados da aba IMPORTAÇÕES. Dados lidos somente da planilha (sem escrita no Google).</p>
               </CardContent>
             </Card>
