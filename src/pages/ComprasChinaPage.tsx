@@ -358,7 +358,7 @@ function parseSupplierSheet(name: string, rows: string[][]): SupplierSheet {
       const productIdx = findColumn(header, [/produto/, /product/, /descricao/, /description/, /product name/, /^item$/]);
       const identifierIdx = findColumn(header, [/sku/, /codigo/, /code/, /referencia/, /reference/, /barcode/, /ean/, /gtin/]);
       const qtyIdx = findColumn(header, [/^qty$/, /qtd/, /quantidade/, /quantity/]);
-      const valueIdx = findColumn(header, [/unit.*price/, /price/, /valor.*unit/, /preco.*unit/, /valor de compra/]);
+      const valueIdx = findColumn(header, [/^(unit price|price per unit|unit purchase price)$/, /unit.*price/, /valor.*unit/, /preco.*unit/]);
       const totalIdx = findColumn(header, [/total/]);
       const imageIdx = findColumn(header, [/foto/, /imagem/, /image/, /photo/, /picture/]);
       for (let rowIdx = itemHeaderIdx + 1; rowIdx < nextQuote; rowIdx++) {
@@ -663,7 +663,7 @@ export function getItemName(it: AnyRow): string {
 }
 export function getItemQty(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["QTY", "QTD", "QUANTIDADE", "QUANTITY", "ORDER QTY"])); }
 export function getItemUnit(it: AnyRow): number | null {
-  return parseNumber(getCellByHeaderIncludes(it, ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA", "PRICE"], [/total|qty|qtd|quantity|frete|freight|shipping|amount/]));
+  return parseNumber(getCellByHeaderIncludes(it, ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE"], [/total|qty|qtd|quantity|frete|freight|shipping|amount|price.*(total|list|retail)|valor.*compra/]));
 }
 export function getItemTotal(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["TOTAL QTYxVALOR", "VALOR TOTAL", "TOTAL VALUE", "TOTAL"])); }
 function getItemPhotoCandidates(it: AnyRow): string[] {
