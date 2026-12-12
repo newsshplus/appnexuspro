@@ -36,60 +36,46 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [menuPermissions, setMenuPermissions] = useState<Record<string, boolean>>({});
 
   const loadUserData = useCallback(async (currentUser: User) => {
+    // Limpa qualquer autorização anterior antes de carregar a sessão actual.
+    // Se alguma consulta falhar, o utilizador fica sem privilégios até nova validação.
+    setIsAdmin(false);
+    setIsFinanceiro(false);
+    setSellerAssignment(null);
+    setMenuPermissions({});
+
     try {
       const userId = currentUser.id;
-      // Check roles
-      const { data: roles, error: rolesError } = await supabase
-        .from("user_roles")
-        .select("role")
-        .eq("user_id", userId);
-      
-      if (rolesError) throw rolesError;
+      const [rolesResult, assignmentsResult, permissionsResult] = await Promise.all([
+        supabase.from("user_roles").select("role").eq("user_id", userId),
+        supabase.from("seller_assignments").select("seller_name, category_id").eq("user_id", userId),
+        supabase.from("user_menu_permissions").select("menu_key, allowed").eq("user_id", userId),
+      ]);
 
-      const admin = roles?.some(r => r.role === "admin") || false;
-      const financeiro = roles?.some(r => r.role === "financeiro") || false;
+      if (rolesResult.error) throw rolesResult.error;
+      if (assignmentsResult.error) throw assignmentsResult.error;
+      if (permissionsResult.error) throw permissionsResult.error;
+
+      const admin = rolesResult.data?.some(r => r.role === "admin") || false;
+      const financeiro = rolesResult.data?.some(r => r.role === "financeiro") || false;
+      const assignments = assignmentsResult.data || [];
+      const permissions: Record<string, boolean> = {};
+      permissionsResult.data?.forEach(p => { permissions[p.menu_key] = p.allowed; });
+
+      // Só publica permissões depois de todas as consultas terem sido validadas.
       setIsAdmin(admin);
       setIsFinanceiro(financeiro);
-
-      // Load seller assignments (multiple categories)
-      const { data: assignments, error: assignmentsError } = await supabase
-        .from("seller_assignments")
-        .select("seller_name, category_id")
-        .eq("user_id", userId);
-      
-      if (assignmentsError) throw assignmentsError;
-
-      if (assignments && assignments.length > 0) {
-        setSellerAssignment({
-          seller_name: assignments[0].seller_name,
-          category_ids: assignments.map(a => a.category_id).filter(Boolean) as string[],
-        });
-      } else {
-        setSellerAssignment(null);
-      }
-
-      // Load menu permissions
-      const { data: perms, error: permsError } = await supabase
-        .from("user_menu_permissions")
-        .select("menu_key, allowed")
-        .eq("user_id", userId);
-      
-      if (permsError) throw permsError;
-
-      const permMap: Record<string, boolean> = {};
-      perms?.forEach(p => { permMap[p.menu_key] = p.allowed; });
-      setMenuPermissions(permMap);
-    } catch (error: any) {
-      console.error("Error loading user data:", error);
-      // Fallback temporário para o admin caso as tabelas do banco recém-conectado ainda não existam
-      const errorMsg = error?.message?.toLowerCase() || String(error).toLowerCase();
-      if (errorMsg.includes("schema") || errorMsg.includes("relation") || errorMsg.includes("does not exist")) {
-        if (currentUser.email === "naf.dpj@gmail.com") {
-          console.warn("Fallback admin access granted for", currentUser.email);
-          setIsAdmin(true);
-          setMenuPermissions(prev => ({ ...prev, can_upload: true }));
-        }
-      }
+      setSellerAssignment(assignments.length > 0 ? {
+        seller_name: assignments[0].seller_name,
+        category_ids: assignments.map(a => a.category_id).filter(Boolean) as string[],
+      } : null);
+      setMenuPermissions(permissions);
+    } catch (error) {
+      console.error("[auth] Não foi possível validar as permissões do utilizador:", error);
+      // Falha de leitura nunca concede acesso administrativo ou permissões por defeito.
+      setIsAdmin(false);
+      setIsFinanceiro(false);
+      setSellerAssignment(null);
+      setMenuPermissions({});
     }
   }, []);
 
@@ -104,11 +90,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
       if (nextSession?.user) {
         setAccessReady(false);
-        setTimeout(() => {
-          void loadUserData(nextSession.user).finally(() => {
-            if (mounted) setAccessReady(true);
-          });
-        }, 0);
+        setIsAdmin(false);
+        setIsFinanceiro(false);
+        setSellerAssignment(null);
+        setMenuPermissions({});
+        void loadUserData(nextSession.user).finally(() => {
+          if (mounted) setAccessReady(true);
+        });
       } else {
         setIsAdmin(false);
         setIsFinanceiro(false);
@@ -120,9 +108,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     // 1. Restaura sessão salva IMEDIATAMENTE antes do listener para evitar atrasos
     supabase.auth.getSession().then(({ data: { session: restored } }) => {
-      if (restored && mounted) {
-        applySession(restored);
-      }
+      if (mounted) applySession(restored);
     }).catch((err) => {
       console.warn("[auth] falha ao restaurar sessão inicial", err);
     });
@@ -136,7 +122,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     const failsafe = window.setTimeout(() => {
       if (mounted && loading) {
         setLoading(false);
-        setAccessReady(true);
       }
     }, 4000);
 
