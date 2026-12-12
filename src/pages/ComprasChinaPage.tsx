@@ -211,7 +211,7 @@ export function parseNumber(v: unknown): number | null {
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
   let s = String(v).trim();
   if (!s) return null;
-  s = s.replace(/[%\s]/g, "").replace(/USD|US\$|R\$/gi, "").replace(/\.(?=\d{3}(\D|$))/g, "");
+  s = s.replace(/[%\s]/g, "").replace(/USD|US\$|BRL|EUR|CNY|RMB|R\$|€|¥/gi, "").replace(/\.(?=\d{3}(\D|$))/g, "");
   if (/,\d{1,2}$/.test(s) && !/\.\d{1,2}$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
   else s = s.replace(/,/g, "");
   const n = Number(s);
@@ -667,9 +667,9 @@ export function getItemUnit(it: AnyRow): number | null {
 }
 export function getItemCurrency(it: AnyRow): "USD" | "BRL" | "EUR" | "CNY" {
   const raw = getCellByHeaderIncludes(it, ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA"], [/total|qty|qtd|quantity|frete|freight|shipping|amount|price.*(total|list|retail)|valor.*(total|compra.*total)/]).toUpperCase();
-  if (/R\\$|\\bBRL\\b/.test(raw)) return "BRL";
-  if (/€|\\bEUR\\b/.test(raw)) return "EUR";
-  if (/¥|\\bCNY\\b|\\bRMB\\b/.test(raw)) return "CNY";
+  if (/R\$|\bBRL\b/.test(raw)) return "BRL";
+  if (/€|\bEUR\b/.test(raw)) return "EUR";
+  if (/¥|\bCNY\b|\bRMB\b/.test(raw)) return "CNY";
   // As cotações desta planilha estão identificadas como USD; valores sem símbolo
   // seguem essa moeda, excepto quando a própria célula declara outra moeda.
   return "USD";
