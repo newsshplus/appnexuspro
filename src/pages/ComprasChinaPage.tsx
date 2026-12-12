@@ -698,6 +698,7 @@ export default function ComprasChinaPage() {
   const [selectedSupplier, setSelectedSupplier] = useState<string>("");
   const [productSearch, setProductSearch] = useState("");
   const [expandedProductSku, setExpandedProductSku] = useState<string | null>(null);
+  const [expandedComparisonKey, setExpandedComparisonKey] = useState<string | null>(null);
   const [productSupplierFilter, setProductSupplierFilter] = useState("all");
   const [productMatchFilter, setProductMatchFilter] = useState<"all" | "catalogo" | "sem_catalogo" | "com_sku" | "sem_sku" | "divergencia">("all");
   const [productFilter, setProductFilter] = useState<"all" | "giro" | "sem_giro" | "sem_catalogo" | "sem_sku">("all");
@@ -1180,24 +1181,61 @@ export default function ComprasChinaPage() {
                           similarGroups.slice(0, 30).map((g) => {
                             const cat = g.sample.catalog;
                             const sales = g.sample.sales;
+                            const expanded = expandedComparisonKey === g.key;
                             return (
-                              <tr key={g.key} className="border-t align-top">
-                                <td className="px-2 py-2 min-w-[260px]">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <ProductPhoto sources={g.items.flatMap(item => [item.photo, item.catalog?.image || "", magentoImages[normalizeCrossMatchSku(item.sku)] || ""])} size="w-12 h-12 shrink-0" />
-                                    <div className="min-w-0">
-                                      <div className="font-medium leading-snug line-clamp-2">{cat?.title || g.sample.nome || "—"}</div>
-                                      <div className="text-muted-foreground font-mono text-[10px] whitespace-nowrap">{g.sample.sku || g.key}</div>
+                              <>
+                                <tr key={g.key} className="border-t align-top">
+                                  <td className="px-2 py-2 min-w-[260px]">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <ProductPhoto sources={g.items.flatMap(item => [item.photo, item.catalog?.image || "", magentoImages[normalizeCrossMatchSku(item.sku)] || ""])} size="w-12 h-12 shrink-0" />
+                                      <div className="min-w-0">
+                                        <div className="font-medium leading-snug line-clamp-2">{cat?.title || g.sample.nome || "—"}</div>
+                                        <div className="text-muted-foreground font-mono text-[10px] whitespace-nowrap">{g.sample.sku || g.key}</div>
+                                        <div className="mt-1 flex flex-wrap gap-1">
+                                          {g.matchTypes.map((reason: string) => <Badge key={reason} variant="outline" className="text-[9px]">{reason}</Badge>)}
+                                        </div>
+                                        <button type="button" className="mt-1 text-[10px] font-medium text-primary underline-offset-2 hover:underline" onClick={() => setExpandedComparisonKey(expanded ? null : g.key)}>
+                                          {expanded ? "Fechar detalhes" : "Ver preços e dados por fornecedor"}
+                                        </button>
+                                      </div>
                                     </div>
-                                  </div>
-                                </td>
-                                <td className="px-2 py-2 min-w-[150px] leading-snug">{g.suppliers.slice(0,3).join(", ")}{g.suppliers.length>3?` +${g.suppliers.length-3}`:""}</td>
-                                <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap">{num(g.totalQty)}</td>
-                                <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{money(g.min)}</td>
-                                <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{money(g.max)}</td>
-                                <td className="px-2 py-2 whitespace-nowrap min-w-[92px]">{g.variationPct > 0 ? <span className="inline-flex min-w-[76px] items-center justify-center rounded-md border border-border bg-muted/50 px-2.5 py-1 text-xs font-semibold tabular-nums text-foreground whitespace-nowrap">{g.variationPct.toFixed(1)}%</span> : "—"}</td>
-                                <td className="px-2 py-2 font-mono tabular-nums whitespace-nowrap min-w-[150px]">{sales ? `${num(sales.qty90)} un / ${money(sales.valor90, "BRL")}` : "—"}</td>
-                              </tr>
+                                  </td>
+                                  <td className="px-2 py-2 min-w-[150px] leading-snug">{g.suppliers.slice(0,3).join(", ")}{g.suppliers.length>3 ? " +" + (g.suppliers.length-3) : ""}</td>
+                                  <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap">{num(g.totalQty)}</td>
+                                  <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{money(g.min)}</td>
+                                  <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{money(g.max)}</td>
+                                  <td className="px-2 py-2 whitespace-nowrap min-w-[92px]">{g.variationPct > 0 ? <span className="inline-flex min-w-[76px] items-center justify-center rounded-md border border-border bg-muted/50 px-2.5 py-1 text-xs font-semibold tabular-nums text-foreground whitespace-nowrap">{g.variationPct.toFixed(1)}%</span> : "—"}</td>
+                                  <td className="px-2 py-2 font-mono tabular-nums whitespace-nowrap min-w-[150px]">{sales ? num(sales.qty90) + " un / " + money(sales.valor90, "BRL") : "—"}</td>
+                                </tr>
+                                {expanded && (
+                                  <tr key={g.key + "-details"} className="border-t bg-muted/20">
+                                    <td colSpan={7} className="px-3 py-3">
+                                      <div className="mb-2 text-[11px] font-medium">Comparação detalhada por fornecedor</div>
+                                      <div className="overflow-x-auto">
+                                        <table className="w-full min-w-[850px] text-[10px]">
+                                          <thead><tr className="text-muted-foreground">
+                                            {["Fornecedor","Produto informado","SKU","Código fabricante","EAN/GTIN","Quantidade","Preço unitário","Total"].map(label => <th key={label} className="px-2 py-1.5 text-left font-mono">{label}</th>)}
+                                          </tr></thead>
+                                          <tbody>
+                                            {g.items.map((item: any, index: number) => (
+                                              <tr key={g.key + "-item-" + index} className="border-t">
+                                                <td className="px-2 py-2 font-medium">{item.fornecedor}</td>
+                                                <td className="px-2 py-2 min-w-[180px]">{item.nome || "—"}</td>
+                                                <td className="px-2 py-2 font-mono">{item.sku || "—"}</td>
+                                                <td className="px-2 py-2 font-mono">{item.codigoFabricante || "—"}</td>
+                                                <td className="px-2 py-2 font-mono">{item.ean || "—"}</td>
+                                                <td className="px-2 py-2 font-mono">{num(item.qty)}</td>
+                                                <td className="px-2 py-2 font-mono font-semibold">{money(item.unit)}</td>
+                                                <td className="px-2 py-2 font-mono">{money(item.total)}</td>
+                                              </tr>
+                                            ))}
+                                          </tbody>
+                                        </table>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+                              </>
                             );
                           })}
                       </tbody>
