@@ -298,19 +298,30 @@ export async function commitImport(input: CommitImportInput): Promise<CommitImpo
     seen.add(key);
 
     if (type === ImportType.PURCHASE) {
+      const sku = String(base.sku || "").trim();
+      const purchaseDate = parseDateToIso(base.purchase_date);
+      const quantity = parsePtNumber(base.quantity_bought);
+      if (!sku || !purchaseDate || !Number.isFinite(quantity) || quantity <= 0) {
+        errors++;
+        if (errors <= 10) warnings.push("Linha de compra ignorada: SKU, data válida e quantidade positiva são obrigatórios.");
+        continue;
+      }
       const rec: any = {
         sku,
         product_name: String(base.product_name || "").trim(),
         supplier: String(base.supplier || "").trim(),
-        purchase_date: parseDateToIso(base.purchase_date) || null,
-        quantity_bought: Math.max(1, Math.round(parsePtNumber(base.quantity_bought || "1")) || 1),
+        purchase_date: purchaseDate,
+        quantity_bought: Math.round(quantity),
         unit_value_usd: parsePtNumber(base.unit_value_usd),
         total_value_usd: parsePtNumber(base.total_value_usd),
         taxes_usd: parsePtNumber(base.taxes_usd),
-        exchange_rate_brl: parsePtNumber(base.exchange_rate_brl) || 5,
-        total_value_brl: parsePtNumber(base.total_value_brl),
+        exchange_rate_brl: base.exchange_rate_brl == null || String(base.exchange_rate_brl).trim() === ""
+          ? null
+          : parsePtNumber(base.exchange_rate_brl),
+        total_value_brl: base.total_value_brl == null || String(base.total_value_brl).trim() === ""
+          ? null
+          : parsePtNumber(base.total_value_brl),
       };
-      if (!rec.sku && !rec.product_name) { errors++; continue; }
       records.push(rec);
     } else {
       // SALE / GENERAL -> sales_orders
@@ -341,8 +352,13 @@ export async function commitImport(input: CommitImportInput): Promise<CommitImpo
         forma_pagto: String(base.forma_pagto || "").trim(),
         ncm: String(base.ncm || "").trim(),
         valor_frete: valorFrete,
-        valor_sem_frete: valorTotal - valorFrete,
-        icms_uf_destino: 0,
+        // O valor oficial sem frete deve vir da origem; não o estimar por subtração.
+        valor_sem_frete: base.valor_sem_frete == null || String(base.valor_sem_frete).trim() === ""
+          ? null
+          : parsePtNumber(base.valor_sem_frete),
+        icms_uf_destino: base.icms_uf_destino == null || String(base.icms_uf_destino).trim() === ""
+          ? null
+          : parsePtNumber(base.icms_uf_destino),
         categoria: String(base.categoria || "").trim(),
         cidade: String(base.cidade || "").trim(),
         estado: String(base.estado || "").trim().toUpperCase(),
