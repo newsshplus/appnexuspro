@@ -812,6 +812,10 @@ export default function ComprasChinaPage() {
   const similarGroups = useMemo(() => {
     const items = allItems;
     const parent = items.map((_, index) => index);
+    // Um grupo de comparação nunca pode conter dois registos do mesmo fornecedor.
+    // Isto impede que uma correspondência indirecta (A≈B e B≈C) una produtos
+    // diferentes do fornecedor B no mesmo grupo.
+    const clusterSuppliers = items.map(item => new Set([norm(item.fornecedor)]));
     const reasons = new Map<string, Set<string>>();
     const find = (value: number): number => {
       let root = value;
@@ -821,7 +825,15 @@ export default function ComprasChinaPage() {
     };
     const join = (a: number, b: number, reason: string) => {
       const ra = find(a), rb = find(b);
-      if (ra !== rb) parent[rb] = ra;
+      if (ra === rb) return;
+      const leftSuppliers = clusterSuppliers[ra];
+      const rightSuppliers = clusterSuppliers[rb];
+      // Não permitir grupos com mais de um produto do mesmo fornecedor.
+      for (const supplier of leftSuppliers) {
+        if (rightSuppliers.has(supplier)) return;
+      }
+      parent[rb] = ra;
+      for (const supplier of rightSuppliers) leftSuppliers.add(supplier);
       const key = [Math.min(a, b), Math.max(a, b)].join(":");
       if (!reasons.has(key)) reasons.set(key, new Set());
       reasons.get(key)!.add(reason);
