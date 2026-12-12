@@ -33,6 +33,11 @@ serve(withAuth("user", async (req) => {
     const parsedPageSize = Number(url.searchParams.get("pageSize") ?? requestBody.pageSize ?? 1000);
     const fetchAll = url.searchParams.get("fetchAll") === "true" || requestBody.fetchAll === true;
     const searchTerm = (url.searchParams.get("search_term") ?? (requestBody.search_term as string) ?? "").trim();
+    const requestedSkus = Array.from(new Set(
+      (Array.isArray(requestBody.sku_list) ? requestBody.sku_list : [])
+        .map((value: unknown) => String(value ?? "").trim())
+        .filter((value: string) => value.length > 0)
+    )).slice(0, 50);
     
     const currentPage = Number.isFinite(parsedPage) && parsedPage > 0 ? Math.floor(parsedPage) : 1;
     // O piso era 100, mas a busca do PDV pede 20 e acabava recebendo 100
@@ -142,7 +147,14 @@ serve(withAuth("user", async (req) => {
         "searchCriteria[filterGroups][0][filters][0][conditionType]": "eq",
         "fields": "items[id,sku,name,price,status,type_id,visibility,created_at,updated_at,custom_attributes,extension_attributes],search_criteria,total_count",
       });
-      if (searchTerm) {
+      if (requestedSkus.length) {
+        // Consulta em lote por SKU exacto para a área Compras China.
+        requestedSkus.forEach((sku, index) => {
+          p.set(`searchCriteria[filterGroups][1][filters][${index}][field]`, "sku");
+          p.set(`searchCriteria[filterGroups][1][filters][${index}][value]`, sku);
+          p.set(`searchCriteria[filterGroups][1][filters][${index}][conditionType]`, "eq");
+        });
+      } else if (searchTerm) {
         // Filtro 0: SKU exato OU nome OU SKU parcial (mesmo grupo = OR).
         // O SKU exato vem primeiro para o autocompletar do PDV achar o item
         // certo quando o vendedor digita o código completo.

@@ -686,6 +686,7 @@ export default function ComprasChinaPage() {
   const [productMatchFilter, setProductMatchFilter] = useState<"all" | "catalogo" | "sem_catalogo" | "com_sku" | "sem_sku" | "divergencia">("all");
   const [productFilter, setProductFilter] = useState<"all" | "giro" | "sem_giro" | "sem_catalogo" | "sem_sku">("all");
   const [productSort, setProductSort] = useState<"giro90" | "valor_compra" | "valor_venda" | "ultima_venda">("giro90");
+  const [magentoImages, setMagentoImages] = useState<Record<string, string>>({});
 
   const { data, loading, refreshing, refresh, error } = useCachedData<ComprasChinaData>(
     "compras_china_v6",
@@ -788,6 +789,32 @@ export default function ComprasChinaPage() {
     }
     return out;
   }, [data?.suppliers, findCatalogProduct, data?.salesBySku]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const skuList = Array.from(new Set(
+      similarGroups.flatMap(group => group.items.map(item => normalizeCrossMatchSku(item.sku))).filter(Boolean)
+    )).slice(0, 500);
+    if (!skuList.length) { setMagentoImages({}); return; }
+    const loadMagentoImages = async () => {
+      const images: Record<string, string> = {};
+      for (let offset = 0; offset < skuList.length; offset += 50) {
+        const batch = skuList.slice(offset, offset + 50);
+        const { data: result, error: invokeError } = await supabase.functions.invoke("magento-products", {
+          body: { sku_list: batch, page: 1, pageSize: 1000 },
+        });
+        if (invokeError || !result || !Array.isArray(result.products)) continue;
+        for (const product of result.products) {
+          const key = normalizeCrossMatchSku(product?.sku);
+          const image = toText(product?.image_url);
+          if (key && image.startsWith("http")) images[key] = image;
+        }
+      }
+      if (!cancelled) setMagentoImages(images);
+    };
+    void loadMagentoImages();
+    return () => { cancelled = true; };
+  }, [similarGroups]);
 
   // Comparação entre fornecedores: códigos exactos OU nomes suficientemente semelhantes.
   // SKU/código diferente não elimina um possível produto equivalente.
@@ -1128,7 +1155,7 @@ export default function ComprasChinaPage() {
                               <tr key={g.key} className="border-t align-top">
                                 <td className="px-2 py-2 min-w-[260px]">
                                   <div className="flex items-center gap-2 min-w-0">
-                                    <ProductPhoto sources={g.items.flatMap(item => [item.photo, item.catalog?.image || ""])} size="w-12 h-12 shrink-0" />
+                                    <ProductPhoto sources={g.items.flatMap(item => [item.photo, item.catalog?.image || "", magentoImages[normalizeCrossMatchSku(item.sku)] || ""])} size="w-12 h-12 shrink-0" />
                                     <div className="min-w-0">
                                       <div className="font-medium leading-snug line-clamp-2">{cat?.title || g.sample.nome || "—"}</div>
                                       <div className="text-muted-foreground font-mono text-[10px] whitespace-nowrap">{g.sample.sku || g.key}</div>
