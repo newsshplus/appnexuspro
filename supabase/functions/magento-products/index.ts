@@ -270,7 +270,9 @@ serve(withAuth("user", async (req) => {
     //   2) /V1/stockItems/{sku} em LOTES com concorrência fixa e orçamento de tempo (sem teto de 100 candidatos);
     //      o que não couber no orçamento fica "não resolvido" e é priorizado (mais antigo primeiro) na próxima execução.
     // Regra de ouro: leitura que FALHOU nunca vira 0 em magento_inventory — o último valor conhecido é preservado.
-    const isInteractiveSearch = Boolean(searchTerm) && !fetchAll;
+    // Consultas pontuais por SKU (ex.: carregar imagens em Compras China)
+    // não devem disparar a sincronização completa de stock nem gravar leituras.
+    const isInteractiveSearch = (Boolean(searchTerm) || requestedSkus.length > 0) && !fetchAll;
     const resolved = new Map<string, { qty: number; isInStock: boolean; source: "produto" | "massa" | "sku" }>();
 
     for (const p of allProducts) {
@@ -414,10 +416,16 @@ serve(withAuth("user", async (req) => {
       const isInStock = stockStatusMap[p.sku] ?? false;
       const isDisabled = p.status === 2 || p.status === "2";
       const urlKey = getAttr("url_key") || "";
-      const imageAttr = getAttr("image") || getAttr("small_image") || getAttr("thumbnail") || "";
-      const imagePath = String(imageAttr || "").replace(/^\/+/, "");
-      const magentoBase = magentoUrl.replace("/rest", "");
-      const image_url = imagePath ? `${magentoBase}/media/catalog/product${imagePath.startsWith("/") ? "" : "/"}${imagePath}` : null;
+      // O Magento pode devolver "no_selection" no atributo image mesmo
+      // quando small_image ou thumbnail contém uma fotografia válida.
+      const imageAttr = [getAttr("image"), getAttr("small_image"), getAttr("thumbnail")]
+        .map((value) => String(value ?? "").trim())
+        .find((value) => value && !/^no_selection$/i.test(value) && !/^(null|undefined|false)$/i.test(value)) || "";
+      const imagePath = imageAttr.replace(/^\/+/, "");
+      const magentoBase = magentoUrl.replace(/\/rest\/?$/i, "");
+      const image_url = imagePath
+        ? `${magentoBase}/media/catalog/product/${imagePath}`
+        : null;
 
       return {
         sku: p.sku || "SEM SKU",
