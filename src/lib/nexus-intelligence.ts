@@ -601,7 +601,7 @@ async function safeExecuteQuery(
     };
     
     // Suporta queries Supabase e funções que devolvem relatórios agregados.
-    const result = await queryBuilder;
+    const result = await (typeof queryBuilder === "function" ? queryBuilder() : queryBuilder);
     const isQueryResult = result && typeof result === "object" &&
       (Object.prototype.hasOwnProperty.call(result, "data") || Object.prototype.hasOwnProperty.call(result, "error"));
     const data = isQueryResult ? result.data : result;
@@ -617,7 +617,7 @@ async function safeExecuteQuery(
     return { error: null, data };
   } catch (err: any) {
     console.error("Erro executando query segura:", err);
-    return { error: err.message, data: null };
+    return { error: err?.message || "Erro desconhecido ao consultar a fonte de dados", data: [] };
   }
 }
 
@@ -825,7 +825,7 @@ export async function runNexusIntelligence(
   };
   
   const { error, data } = await safeExecuteQuery(
-    intentConfig.query_builder(queryContext),
+    () => intentConfig.query_builder(queryContext),
     queryContext
   );
   
