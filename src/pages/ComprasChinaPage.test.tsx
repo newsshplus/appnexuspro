@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible } from "./ComprasChinaPage";
+import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -129,5 +129,50 @@ describe("compatibilidade entre grupos de produtos", () => {
         [new Set(["18v", "700w"])]
       )
     ).toBe(false);
+  });
+});
+
+
+describe("cruzamento por identificadores do mesmo tipo", () => {
+  it("reconhece SKU apenas quando ambos os produtos têm o mesmo SKU", () => {
+    expect(getExactProductCodeMatch(
+      { sku: "CH-018" },
+      { sku: "CH-018" }
+    )).toBe("SKU igual");
+  });
+
+  it("não confunde SKU de um produto com código do fabricante de outro", () => {
+    expect(getExactProductCodeMatch(
+      { sku: "ABC-100" },
+      { codigoFabricante: "ABC-100" }
+    )).toBeNull();
+  });
+
+  it("reconhece código do fabricante apenas com código do fabricante", () => {
+    expect(getExactProductCodeMatch(
+      { codigoFabricante: "JY-018" },
+      { codigoFabricante: "JY-018" }
+    )).toBe("Código do fabricante igual");
+  });
+
+  it("reconhece EAN/GTIN apenas com EAN/GTIN", () => {
+    expect(getExactProductCodeMatch(
+      { ean: "7908140000000" },
+      { ean: "7908140000000" }
+    )).toBe("EAN/GTIN igual");
+  });
+
+  it("não confunde EAN com SKU ou código do fabricante", () => {
+    expect(getExactProductCodeMatch(
+      { ean: "7908140000000" },
+      { sku: "7908140000000", codigoFabricante: "7908140000000" }
+    )).toBeNull();
+  });
+
+  it("ignora identificadores vazios e não cria correspondência", () => {
+    expect(getExactProductCodeMatch(
+      { sku: "", codigoFabricante: "", ean: "" },
+      { sku: "", codigoFabricante: "", ean: "" }
+    )).toBeNull();
   });
 });
