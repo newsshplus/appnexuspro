@@ -104,8 +104,57 @@
 .text-gradient { background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent))); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
 
 @layer base {
-  /* ─── LIGHT: Off-white / warm taupe / deep navy ─── */
-  :root, .light {
+  /* NexusPro Dark Premium: dark mode is the default across the application. */
+  :root, .dark {
+    color-scheme: dark;
+    --background: 220 21% 5%;
+    --foreground: 220 13% 96%;
+    --card: 216 23% 12%;
+    --card-foreground: 220 13% 96%;
+    --popover: 217 22% 10%;
+    --popover-foreground: 220 13% 96%;
+    --primary: 40 44% 60%;
+    --primary-foreground: 220 21% 5%;
+    --secondary: 217 23% 16%;
+    --secondary-foreground: 220 13% 96%;
+    --muted: 217 23% 16%;
+    --muted-foreground: 216 11% 67%;
+    --accent: 217 23% 16%;
+    --accent-foreground: 220 13% 96%;
+    --destructive: 0 72% 58%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 218 17% 23%;
+    --input: 218 17% 23%;
+    --ring: 40 44% 60%;
+    --radius: 12px;
+    --btn-radius: 10px;
+    --chart-up: 150 48% 52%;
+    --chart-down: 0 72% 60%;
+    --chart-neutral: 216 11% 67%;
+    --sidebar-background: 220 19% 8%;
+    --sidebar-foreground: 216 11% 82%;
+    --sidebar-primary: 40 44% 60%;
+    --sidebar-primary-foreground: 220 21% 5%;
+    --sidebar-accent: 217 23% 16%;
+    --sidebar-accent-foreground: 220 13% 96%;
+    --sidebar-border: 218 17% 18%;
+    --sidebar-ring: 40 44% 60%;
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, .28);
+    --shadow-md: 0 10px 28px rgba(0, 0, 0, .34);
+    --shadow-lg: 0 20px 52px rgba(0, 0, 0, .42);
+
+    /* Named surfaces for new shared components. */
+    --surface-sidebar: #101319;
+    --surface-base: #0B0D11;
+    --surface-card: #171C24;
+    --surface-raised: #202733;
+    --surface-border: #303744;
+    --text-secondary: #A0A8B5;
+    --accent-gold: #C6A66B;
+  }
+
+  .light {
+    color-scheme: light;
     --background: 220 25% 97%;
     --foreground: 222 38% 12%;
     --card: 0 0% 100%;
@@ -142,46 +191,7 @@
     --shadow-md: 0 8px 24px rgba(15, 23, 42, .08);
     --shadow-lg: 0 18px 48px rgba(15, 23, 42, .12);
   }
-
-  .dark {
-    --background: 222 38% 7%;
-    --foreground: 210 30% 96%;
-    --card: 222 32% 11%;
-    --card-foreground: 210 30% 96%;
-    --popover: 222 34% 10%;
-    --popover-foreground: 210 30% 96%;
-    --primary: 213 94% 68%;
-    --primary-foreground: 222 40% 9%;
-    --secondary: 222 25% 17%;
-    --secondary-foreground: 210 30% 95%;
-    --muted: 222 24% 16%;
-    --muted-foreground: 215 20% 72%;
-    --accent: 174 78% 48%;
-    --accent-foreground: 222 40% 8%;
-    --destructive: 0 78% 64%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 220 22% 23%;
-    --input: 220 22% 23%;
-    --ring: 213 94% 68%;
-    --radius: 12px;
-    --btn-radius: 10px;
-    --chart-up: 158 68% 55%;
-    --chart-down: 0 78% 65%;
-    --chart-neutral: 215 20% 72%;
-    --sidebar-background: 222 42% 6%;
-    --sidebar-foreground: 215 25% 86%;
-    --sidebar-primary: 174 78% 52%;
-    --sidebar-primary-foreground: 222 40% 8%;
-    --sidebar-accent: 222 30% 13%;
-    --sidebar-accent-foreground: 210 30% 96%;
-    --sidebar-border: 220 22% 18%;
-    --sidebar-ring: 174 78% 52%;
-    --shadow-sm: 0 2px 8px rgba(0, 0, 0, .28);
-    --shadow-md: 0 10px 28px rgba(0, 0, 0, .34);
-    --shadow-lg: 0 20px 52px rgba(0, 0, 0, .42);
-  }
 }
-
 
 @layer base {
   * {

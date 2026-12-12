@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes, Navigate, Outlet } from "react-router-dom";
+import { BrowserRouter, Route, Routes, Navigate, Outlet, useLocation } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -19,6 +19,7 @@ import NotFound from "./pages/NotFound";
 import { Loader2 } from "lucide-react";
 import { useActivityLog } from "@/hooks/useActivityLog";
 import ProtectedLayout from "@/components/LayoutWithSidebar";
+import { isMenuPathAllowed } from "@/lib/menu-access";
 import { WebViewManager } from "@/components/WebViewManager";
 import { HelpFab } from "@/components/help/HelpFab";
 import { ChunkErrorBoundary } from "@/components/ChunkErrorBoundary";
@@ -76,6 +77,37 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   return <>{children}</>;
 };
 
+const RoutePermissionGate = ({ children }: { children: React.ReactNode }) => {
+  const { isAdmin, menuPermissions, canUpload, accessReady } = useAuth();
+  const location = useLocation();
+
+  if (!accessReady) return <RouteLoader />;
+
+  const currentPath = `${location.pathname}${location.search}`;
+  const isAdminApproval = location.pathname === "/vendas" &&
+    new URLSearchParams(location.search).get("tab") === "aprovacoes";
+
+  if ((isAdminApproval && !isAdmin) ||
+      (!isAdmin && !isMenuPathAllowed(currentPath, menuPermissions, canUpload))) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+        <div className="max-w-md text-center space-y-2">
+          <h1 className="text-lg font-semibold text-foreground">Acesso não autorizado</h1>
+          <p className="text-sm text-muted-foreground">
+            Esta área não está disponível para o seu perfil. Contacte um administrador se precisar de acesso.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return <>{children}</>;
+};
+
+const withRoutePermission = (page: React.ReactNode) => (
+  <RoutePermissionGate>{page}</RoutePermissionGate>
+);
+
 const ActivityLogger = ({ children }: { children: React.ReactNode }) => {
   useActivityLog();
   return <>{children}</>;
@@ -96,25 +128,25 @@ const AppRoutes = () => (
 
         {/* All protected routes with sidebar */}
         <Route element={<ProtectedLayout />}>
-          <Route path="/" element={<WarRoomPage />} />
-          <Route path="/war-room" element={<WarRoomPage />} />
+          <Route path="/" element={withRoutePermission(<WarRoomPage />)} />
+          <Route path="/war-room" element={withRoutePermission(<WarRoomPage />)} />
 
           {/* Hubs */}
-          <Route path="/vendas" element={<VendasHub />} />
-          <Route path="/fiscal" element={<FiscalPage />} />
-          <Route path="/operacoes" element={<OperacoesHub />} />
-          <Route path="/ia" element={<IAHub />} />
-          <Route path="/catalog-ai" element={<CatalogAIPage />} />
+          <Route path="/vendas" element={withRoutePermission(<VendasHub />)} />
+          <Route path="/fiscal" element={withRoutePermission(<FiscalPage />)} />
+          <Route path="/operacoes" element={withRoutePermission(<OperacoesHub />)} />
+          <Route path="/ia" element={withRoutePermission(<IAHub />)} />
+          <Route path="/catalog-ai" element={withRoutePermission(<CatalogAIPage />)} />
           <Route path="/conta" element={<Navigate to="/admin?tab=configuracoes" replace />} />
 
           <Route path="/admin" element={<AdminPage />} />
-          <Route path="/link/:linkId" element={<CustomLinkPage />} />
-          <Route path="/ai-insights" element={<AIInsightsPage />} />
-          <Route path="/whatsapp" element={<WhatsAppPage />} />
-          <Route path="/whatsapp-inbox" element={<WhatsAppInboxPage />} />
-          <Route path="/audit-tools" element={<AuditToolsPage />} />
-          <Route path="/nexus-intelligence" element={<NexusIntelligencePage />} />
-          <Route path="/opportunities" element={<OpportunityCenterPage />} />
+          <Route path="/link/:linkId" element={withRoutePermission(<CustomLinkPage />)} />
+          <Route path="/ai-insights" element={withRoutePermission(<AIInsightsPage />)} />
+          <Route path="/whatsapp" element={withRoutePermission(<WhatsAppPage />)} />
+          <Route path="/whatsapp-inbox" element={withRoutePermission(<WhatsAppInboxPage />)} />
+          <Route path="/audit-tools" element={withRoutePermission(<AuditToolsPage />)} />
+          <Route path="/nexus-intelligence" element={withRoutePermission(<NexusIntelligencePage />)} />
+          <Route path="/opportunities" element={withRoutePermission(<OpportunityCenterPage />)} />
 
           {/* Dev-only: preview isolado de componentes */}
           <Route path="/dev/module-card-preview" element={<ModuleCardPreview />} />

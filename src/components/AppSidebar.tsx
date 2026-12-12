@@ -45,6 +45,7 @@ const getIconComponent = (iconName: string | null): LucideIcon => {
 };
 
 import { useAuth } from "@/hooks/useAuth";
+import { isMenuPathAllowed } from "@/lib/menu-access";
 import { useTheme } from "@/hooks/useTheme";
 
 import { cn } from "@/lib/utils";
@@ -170,20 +171,6 @@ const navGroups: NavGroup[] = [
 
 export const allNavItems = navGroups.flatMap(g => g.items);
 
-const menuPermissionAliases: Record<string, string[]> = {
-  "/vendas?tab=relatorios": ["/relatorios"],
-  "/vendas?tab=metas": ["/metas"],
-  "/vendas?tab=pagamento": ["/pagamento"],
-  "/vendas?tab=carrinhos": ["/abandoned-carts"],
-  "/vendas?tab=inteligencia": ["/relatorios"],
-  "/vendas?tab=propostas": ["/relatorios"],
-  "/operacoes?tab=transportadoras": ["/transportadoras"],
-  "/operacoes?tab=ecommerce&sub=auditoria": ["/magento-bi"],
-  "/operacoes?tab=ecommerce&sub=visao": ["/ecommerce-health"],
-  "/whatsapp-inbox": ["/whatsapp"],
-  "/admin?tab=configuracoes": ["/configuracoes"],
-};
-
 const useNavHelpers = () => {
   const location = useLocation();
   const { isAdmin, menuPermissions, canUpload } = useAuth();
@@ -204,14 +191,7 @@ const useNavHelpers = () => {
 
   const isAllowed = (path: string) => {
     if (isAdmin) return true;
-    if (path === "/operacoes?tab=importar") return canUpload;
-    if (menuPermissions[path] === false) return false;
-
-    const aliases = menuPermissionAliases[path] || [];
-    if (aliases.some(key => menuPermissions[key] === false)) return false;
-
-    // Sem registo explícito, mantém o comportamento predefinido do sistema.
-    return true;
+    return isMenuPathAllowed(path, menuPermissions, canUpload);
   };
 
   const isActive = (path: string) => {
