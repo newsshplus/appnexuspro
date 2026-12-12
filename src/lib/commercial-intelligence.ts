@@ -173,7 +173,9 @@ export async function generateCommercialIntelligence(
       .select("sku,quantidade,valor_total,valor_sem_frete,data_pedido,status,categoria,cliente")
       .gte("data_pedido", stockHistorySinceStr)
       .range(from, from + 999);
-    if (error) break;
+    if (error) {
+      throw new Error(`Não foi possível carregar as vendas para a análise comercial: ${error.message}`);
+    }
     if (!data || data.length === 0) break;
     salesData.push(...data);
     if (data.length < 1000) break;
@@ -195,7 +197,9 @@ export async function generateCommercialIntelligence(
       .from("magento_inventory")
       .select("sku,qty,is_in_stock")
       .range(from, from + 999);
-    if (error) break;
+    if (error) {
+      throw new Error(`Não foi possível carregar o inventário do Magento: ${error.message}`);
+    }
     if (!data || data.length === 0) break;
     for (const r of data) {
       const sku = normSku(r.sku);
@@ -218,7 +222,9 @@ export async function generateCommercialIntelligence(
       .from("google_feed_products")
       .select("product_id,title,price,sale_price,availability,brand")
       .range(from, from + 999);
-    if (error) break;
+    if (error) {
+      throw new Error(`Não foi possível carregar o catálogo do Google Feed: ${error.message}`);
+    }
     if (!data || data.length === 0) break;
     for (const r of data) {
       const sku = normSku(r.product_id);
