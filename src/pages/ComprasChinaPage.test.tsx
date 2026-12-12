@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch } from "./ComprasChinaPage";
+import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -174,5 +174,55 @@ describe("cruzamento por identificadores do mesmo tipo", () => {
       { sku: "", codigoFabricante: "", ean: "" },
       { sku: "", codigoFabricante: "", ean: "" }
     )).toBeNull();
+  });
+});
+
+
+describe("associação de produtos ao catálogo por nome", () => {
+  const product = (sku: string, title: string) => ({
+    sku, title, image: `https://img.example/${sku}.jpg`, price: 10,
+    brand: "Marca", availability: "in stock", link: "",
+  });
+
+  it("encontra um produto quando o nome normalizado é único", () => {
+    const index = buildUniqueCatalogNameIndex([
+      product("CAT-01", "Furadeira profissional 18V"),
+    ]);
+
+    expect(findCatalogProductByUniqueName(index, "Furadeira profissional 18V")?.sku).toBe("CAT-01");
+  });
+
+  it("não escolhe arbitrariamente quando existem nomes duplicados", () => {
+    const index = buildUniqueCatalogNameIndex([
+      product("CAT-01", "Furadeira profissional 18V"),
+      product("CAT-02", "Furadeira profissional 18V"),
+    ]);
+
+    expect(findCatalogProductByUniqueName(index, "Furadeira profissional 18V")).toBeUndefined();
+  });
+
+  it("detecta duplicados mesmo com diferenças de maiúsculas e acentos", () => {
+    const index = buildUniqueCatalogNameIndex([
+      product("CAT-01", "Máquina de corte profissional"),
+      product("CAT-02", "MAQUINA DE CORTE PROFISSIONAL"),
+    ]);
+
+    expect(findCatalogProductByUniqueName(index, "Máquina de corte profissional")).toBeUndefined();
+  });
+
+  it("não associa nomes demasiado curtos", () => {
+    const index = buildUniqueCatalogNameIndex([
+      product("CAT-01", "Serra"),
+    ]);
+
+    expect(findCatalogProductByUniqueName(index, "Serra")).toBeUndefined();
+  });
+
+  it("não transforma um nome ausente numa associação", () => {
+    const index = buildUniqueCatalogNameIndex([
+      product("CAT-01", "Furadeira profissional 18V"),
+    ]);
+
+    expect(findCatalogProductByUniqueName(index, "")).toBeUndefined();
   });
 });
