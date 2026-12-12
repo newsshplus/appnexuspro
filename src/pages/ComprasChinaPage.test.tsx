@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal } from "./ComprasChinaPage";
+import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -76,3 +76,21 @@ describe("identificação segura dos valores de compra", () => {
     expect(getItemTotal(row)).toBe(225);
   });
 });
+
+
+describe("leitura de moedas nos preços dos fornecedores", () => {
+  it.each([
+    [{ "Valor de Compra": "R$ 38,00" }, "BRL", 38],
+    [{ "Unit Price": "US$ 29.00" }, "USD", 29],
+    [{ "Unit Price": "€ 15,50" }, "EUR", 15.5],
+    [{ "Unit Price": "¥ 120.00" }, "CNY", 120],
+    [{ "Unit Price": "120.00 RMB" }, "CNY", 120],
+  ])("identifica a moeda e converte o valor de %j", (row, currency, amount) => {
+    expect(getItemCurrency(row)).toBe(currency);
+    expect(parseNumber(getItemUnit(row) === null ? getPriceValue(row) : getItemUnit(row))).toBe(amount);
+  });
+});
+
+function getPriceValue(row: Record<string, string>) {
+  return Object.values(row)[0];
+}
