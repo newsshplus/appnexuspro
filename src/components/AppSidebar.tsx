@@ -362,7 +362,7 @@ const MobileHeader = () => {
 };
 
 const AppSidebar = () => {
-  const [collapsed, setCollapsed] = useState(true);
+  const [collapsed, setCollapsed] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const { isActive, isAllowed, isGroupActive, isAdmin, location, customLinks } = useNavHelpers();
