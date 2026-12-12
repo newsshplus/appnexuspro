@@ -347,17 +347,67 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
         ).join("\\n");
     },  },
   ["supplier_prices"]: {
-    title: "Fornecedores com Melhores Preços",
-    description: "Comparação de preços entre fornecedores",
-    query_builder: (context) => {
-      // Usar dados de fiscal e compras
-      return supabase
-        .from("fiscal_items")
-        .select("sku,ncm,ipi_percent,valor_vista")
-        .gte("valor_vista", 1);
-    },
-    formatter: (data: any) => {
-      return "Análise de preços por fornecedor: requer dados completos de fornecedores";
+    title: "Comparação de Preços por Fornecedor",
+    description: "Compara o custo unitário histórico por SKU entre fornecedores com compras registadas",
+    query_builder: () => supabase
+      .from("purchases")
+      .select("sku,product_name,supplier,purchase_date,quantity_bought,total_value_usd")
+      .not("sku", "is", null)
+      .not("supplier", "is", null)
+      .gt("quantity_bought", 0)
+      .gt("total_value_usd", 0)
+      .order("purchase_date", { ascending: false })
+      .limit(5000),
+    formatter: (data: any[]) => {
+      const bySku = new Map<string, Map<string, { name: string; quantity: number; totalUsd: number; latest: string }>>();
+      (Array.isArray(data) ? data : []).forEach((row: any) => {
+        const sku = String(row.sku || "").trim();
+        const supplier = String(row.supplier || "").trim();
+        const quantity = Number(row.quantity_bought) || 0;
+        const totalUsd = Number(row.total_value_usd) || 0;
+        if (!sku || !supplier || quantity <= 0 || totalUsd <= 0) return;
+        if (!bySku.has(sku)) bySku.set(sku, new Map());
+        const suppliers = bySku.get(sku)!;
+        const current = suppliers.get(supplier) || { name: String(row.product_name || sku), quantity: 0, totalUsd: 0, latest: "" };
+        current.quantity += quantity;
+        current.totalUsd += totalUsd;
+        const date = String(row.purchase_date || "");
+        if (date > current.latest) current.latest = date;
+        suppliers.set(supplier, current);
+      });
+
+      const comparisons = [...bySku.entries()].flatMap(([sku, suppliers]) => {
+        if (suppliers.size < 2) return [];
+        const ranked = [...suppliers.entries()].map(([supplier, values]) => ({
+          sku, name: values.name, supplier,
+          unitUsd: values.totalUsd / values.quantity,
+          latest: values.latest,
+        })).filter((item) => Number.isFinite(item.unitUsd) && item.unitUsd > 0)
+          .sort((a, b) => a.unitUsd - b.unitUsd);
+        if (ranked.length < 2) return [];
+        const best = ranked[0];
+        const highest = ranked[ranked.length - 1];
+        return [{
+          ...best, alternatives: ranked.length - 1,
+          highestSupplier: highest.supplier, highestUnitUsd: highest.unitUsd,
+          savingPct: ((highest.unitUsd - best.unitUsd) / highest.unitUsd) * 100,
+        }];
+      }).sort((a, b) => b.savingPct - a.savingPct).slice(0, 20);
+
+      if (!comparisons.length) {
+        const validRows = (Array.isArray(data) ? data : []).filter((row: any) =>
+          String(row.sku || "").trim() && String(row.supplier || "").trim() &&
+          Number(row.quantity_bought) > 0 && Number(row.total_value_usd) > 0
+        );
+        return validRows.length
+          ? "Existem compras registadas, mas ainda não há SKUs com pelo menos dois fornecedores comparáveis."
+          : "Não existem compras com SKU, fornecedor, quantidade e valor total válidos para comparar. Verifique o histórico de compras.";
+      }
+
+      return "MELHOR PREÇO HISTÓRICO POR SKU (USD por unidade)\\n" +
+        comparisons.map((item, index) =>
+          `${index + 1}. ${item.sku} | ${item.name}\\n   Melhor fornecedor: ${item.supplier} | USD ${item.unitUsd.toFixed(2)}/un.\\n   Maior preço observado: ${item.highestSupplier} | USD ${item.highestUnitUsd.toFixed(2)}/un.\\n   Diferença potencial: ${item.savingPct.toFixed(1)}% | ${item.alternatives + 1} fornecedores | última compra: ${item.latest || "não informada"}`
+        ).join("\\n");
     },
   },
   ["abandoned_carts"]: {
@@ -423,7 +473,16 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
       const conversionRate = total > 0 ? (paid / total) * 100 : 0;
       const sentConversion = total > 0 ? (sent / total) * 100 : 0;
       
-      return `Propostas totais: ${total}\n`;
+      return [
+        "DESEMPENHO DO PDV (últimos 30 dias)",
+        `Propostas registadas: ${total}`,
+        `Propostas enviadas por WhatsApp: ${sent} (${sentConversion.toFixed(1)}%)`,
+        `Propostas pagas: ${paid}`,
+        `Taxa de conversão em pagamento: ${conversionRate.toFixed(1)}%`,
+        `Valor total das propostas: R$ ${formatBrl(totalValue)}`,
+        `Valor convertido em pagamentos: R$ ${formatBrl(convertedValue)}`,
+        `Ticket médio das propostas: R$ ${formatBrl(total ? totalValue / total : 0)}`,
+      ].join("\\n");
     },
     chart_config: {
       type: "bar",
@@ -446,7 +505,7 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
       });
     },
     formatter: (data: any) => {
-      const { marginAnalysis } = data;
+      const marginAnalysis = Array.isArray(data?.marginAnalysis) ? data.marginAnalysis : [];
       if (!marginAnalysis || marginAnalysis.length === 0) {
         return "Não há dados de margem disponíveis.";
       }
@@ -690,6 +749,12 @@ function generateExplanation(
     case "sales_evolution":
       explanation = "Mostra a evolução diária das vendas dos últimos 90 dias a partir da tabela sales_orders.";
       break;
+    case "supplier_prices":
+      explanation = "Compara o custo unitário histórico em USD por SKU, agrupando quantidade e valor das compras registadas por fornecedor na tabela purchases. Só compara SKUs com pelo menos dois fornecedores.";
+      break;
+    case "pdv_performance":
+      explanation = "Indicadores calculados a partir dos registos de pdv_orders dos últimos 30 dias. A conversão considera apenas o estado paid.";
+      break;
     case "abandoned_carts":
       explanation = "Baseado na tabela magento_abandoned_carts ou abandoned_carts, dependendo da fonte configurada.";
       break;
@@ -862,7 +927,7 @@ export async function runNexusIntelligence(
       ["sector_growth"]: "sales_orders",
       ["products_restock"]: "commercial-intelligence",
       ["china_products"]: "google_feed_products",
-      ["supplier_prices"]: "fiscal_items",
+      ["supplier_prices"]: "purchases",
       ["abandoned_carts"]: "abandoned_carts/magento_abandoned_carts",
       ["abandoned_recovery"]: "abandoned_carts",
       ["pdv_performance"]: "pdv_orders",
