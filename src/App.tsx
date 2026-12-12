@@ -89,7 +89,16 @@ const RoutePermissionGate = ({ children }: { children: React.ReactNode }) => {
 
   if ((isAdminApproval && !isAdmin) ||
       (!isAdmin && !isMenuPathAllowed(currentPath, menuPermissions, canUpload))) {
-    return <Navigate to="/" replace />;
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+        <div className="max-w-md text-center space-y-2">
+          <h1 className="text-lg font-semibold text-foreground">Acesso não autorizado</h1>
+          <p className="text-sm text-muted-foreground">
+            Esta área não está disponível para o seu perfil. Contacte um administrador se precisar de acesso.
+          </p>
+        </div>
+      </div>
+    );
   }
 
   return <>{children}</>;
