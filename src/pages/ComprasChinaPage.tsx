@@ -522,10 +522,15 @@ function getItemQty(it: AnyRow): number | null { return parseNumber(it["QTY"] ||
 function getItemUnit(it: AnyRow): number | null { return parseNumber(it["VALOR DE COMPRA"] || it["VALOR UNITARIO"] || it["Valor Unitário"] || it["PREÇO UNITÁRIO"]); }
 function getItemTotal(it: AnyRow): number | null { return parseNumber(it["TOTAL QTYxVALOR"] || it["TOTAL"] || it["VALOR TOTAL"]); }
 function getItemPhoto(it: AnyRow): string {
-  // some sheets may have photo/link columns
-  const v = toText(it["FOTO"] || it["Foto"] || it["IMAGEM"] || it["Imagem"] || it["LINK"] || it["Link"]);
-  if (/^https?:\/\//i.test(v)) return v;
+  const keys = ["FOTO", "Foto", "FOTO PRODUTO", "IMAGEM", "Imagem", "IMAGE", "IMAGE URL", "URL IMAGEM", "LINK IMAGEM", "LINK", "Link", "PHOTO", "PICTURE"];
+  for (const key of keys) {
+    const value = toText(it[key]);
+    if (/^https?:\/\//i.test(value)) return value;
+  }
   return "";
+}
+function productNameKey(value: unknown): string {
+  return norm(value).replace(/\\b(kit|conjunto|produto|item|original|unidade)\\b/g, " ").replace(/\\s+/g, " ").trim();
 }
 
 
@@ -550,10 +555,33 @@ export default function ComprasChinaPage() {
     const m = new Map<string, CatalogProduct>();
     for (const p of data?.catalog || []) {
       const k = normSku(p.sku);
-      if (k) m.set(k, p);
+      if (k && !m.has(k)) m.set(k, p);
     }
     return m;
   }, [data?.catalog]);
+
+  const catalogByName = useMemo(() => {
+    const m = new Map<string, CatalogProduct>();
+    for (const p of data?.catalog || []) {
+      const key = productNameKey(p.title);
+      if (key.length >= 6 && !m.has(key)) m.set(key, p);
+    }
+    return m;
+  }, [data?.catalog]);
+
+  const findCatalogProduct = useCallback((sku: unknown, name: unknown) => {
+    const normalizedSku = normSku(sku);
+    if (normalizedSku) {
+      const exact = catalogBySku.get(normalizedSku);
+      if (exact) return exact;
+    }
+    const nameKey = productNameKey(name);
+    if (nameKey.length >= 6) {
+      const exactName = catalogByName.get(nameKey);
+      if (exactName) return exactName;
+    }
+    return undefined;
+  }, [catalogBySku, catalogByName]);
 
   const filtered = useMemo(() => {
     const q = norm(search);
@@ -587,7 +615,7 @@ export default function ComprasChinaPage() {
           const sku = getItemSku(it);
           const skuNorm = normSku(sku);
           const nome = getItemName(it);
-          const cat = skuNorm ? catalogBySku.get(skuNorm) : undefined;
+          const cat = findCatalogProduct(sku, nome);
           const sales = skuNorm ? data?.salesBySku?.[skuNorm] : undefined;
           out.push({
             fornecedor: s.name, quote: q.quote, invoice: q.invoice, trade: q.trade,
@@ -600,7 +628,7 @@ export default function ComprasChinaPage() {
       }
     }
     return out;
-  }, [data?.suppliers, catalogBySku, data?.salesBySku]);
+  }, [data?.suppliers, findCatalogProduct, data?.salesBySku]);
 
   // Similar products across suppliers (by SKU or normalized name)
   const similarGroups = useMemo(() => {
@@ -978,7 +1006,7 @@ export default function ComprasChinaPage() {
                       ) : productResults.length === 0 ? (
                         <tr><td colSpan={12} className="px-3 py-10 text-center text-muted-foreground">Nenhum item encontrado.</td></tr>
                       ) : productResults.map((it, idx) => {
-                        const cat = it.catalog;
+                        const cat = it.catalog || findCatalogProduct(it.sku, it.nome);
                         const s = it.sales;
                         const fiscal = data?.fiscalBySku?.[it.skuNorm];
                         const margem = (cat?.price && it.unit) ? ((cat.price - it.unit) / it.unit) * 100 : null;
@@ -1173,7 +1201,7 @@ export default function ComprasChinaPage() {
                             ) : q.items.map((it, ii) => {
                               const get = (...keys: string[]) => keys.map(k => it[k]).find(v => toText(v)) || "";
                               const sku = getItemSku(it);
-                              const cat = catalogBySku.get(normSku(sku));
+                              const cat = findCatalogProduct(sku, getItemName(it));
                               const sales = data?.salesBySku?.[normSku(sku)];
                               const img = getItemPhoto(it) || cat?.image || "";
                               return (

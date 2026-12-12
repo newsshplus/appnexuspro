@@ -4,10 +4,8 @@ import { toText, norm, normSku } from "@/pages/ComprasChinaPage";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
 import { crossMatchData, ProductMatch, MatchLevel } from "@/lib/data-crosslayer";
 import { generateCommercialIntelligence } from "@/lib/commercial-intelligence";
-import { useAbandonedCartsPeriod } from "@/hooks/useAbandonedCartsPeriod";
 import { parseNumber } from "@/pages/ComprasChinaPage";
 import { formatBrl, formatNumber } from "@/lib/utils";
-import { useMemo, useState, useCallback } from "react";
 
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
@@ -601,7 +599,13 @@ async function safeExecuteQuery(
     };
     
     // Suporta queries Supabase e funções que devolvem relatórios agregados.
-    const result = await (typeof queryBuilder === "function" ? queryBuilder() : queryBuilder);
+    const pending = Promise.resolve().then(() =>
+      typeof queryBuilder === "function" ? queryBuilder() : queryBuilder
+    );
+    const timeout = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("A consulta excedeu 30 segundos. Verifique a ligação e a disponibilidade da fonte de dados.")), 30000)
+    );
+    const result = await Promise.race([pending, timeout]);
     const isQueryResult = result && typeof result === "object" &&
       (Object.prototype.hasOwnProperty.call(result, "data") || Object.prototype.hasOwnProperty.call(result, "error"));
     const data = isQueryResult ? result.data : result;
