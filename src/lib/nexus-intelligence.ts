@@ -609,7 +609,7 @@ async function safeExecuteQuery(
 
     if (error) {
       console.error("Erro na query segura:", error);
-      return { error: error.message || String(error), data: null };
+      return { error: error.message || String(error), data: [] };
     }
     if (!data || (Array.isArray(data) && data.length === 0)) {
       return { error: "Nenhum dado encontrado para esta pergunta", data: [] };
