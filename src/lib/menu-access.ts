@@ -51,10 +51,21 @@ function normalizeMenuPath(path: string): string {
 }
 
 export function getMenuPermissionKeys(path: string): string[] {
+  const [pathname, rawSearch = ""] = path.split("?");
+  const currentParams = new URLSearchParams(rawSearch);
+  const matchingEntry = Object.entries(MENU_PERMISSION_ALIASES)
+    .map(([registeredPath, aliases]) => {
+      const [registeredPathname, registeredSearch = ""] = registeredPath.split("?");
+      const requiredParams = new URLSearchParams(registeredSearch);
+      const matches = registeredPathname === pathname &&
+        [...requiredParams.entries()].every(([key, value]) => currentParams.get(key) === value);
+      return { registeredPath, aliases, matches, specificity: [...requiredParams].length };
+    })
+    .filter((entry) => entry.matches)
+    .sort((a, b) => b.specificity - a.specificity)[0];
+
   const normalized = normalizeMenuPath(path);
-  const aliases = Object.entries(MENU_PERMISSION_ALIASES)
-    .find(([registeredPath]) => normalizeMenuPath(registeredPath) === normalized)?.[1] || [];
-  return [normalized, ...aliases];
+  return [matchingEntry?.registeredPath || normalized, ...(matchingEntry?.aliases || [])];
 }
 
 export function isMenuPathAllowed(
