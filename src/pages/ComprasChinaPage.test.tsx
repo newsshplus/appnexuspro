@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName } from "./ComprasChinaPage";
+import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -224,5 +224,37 @@ describe("associação de produtos ao catálogo por nome", () => {
     ]);
 
     expect(findCatalogProductByUniqueName(index, "")).toBeUndefined();
+  });
+});
+
+
+describe("associação segura de produtos ao catálogo por SKU", () => {
+  const product = (sku: string, title = "Produto de teste") => ({
+    sku, title, image: `https://img.example/${sku}.jpg`, price: 10,
+    brand: "Marca", availability: "in stock", link: "",
+  });
+
+  it("encontra um produto quando o SKU exacto é único", () => {
+    const normalizeSku = (value: string) => value.trim().toUpperCase();
+    const index = buildUniqueCatalogSkuIndex([product("00123")], normalizeSku);
+    expect(findCatalogProductByUniqueSku(index, "00123", normalizeSku)?.sku).toBe("00123");
+  });
+
+  it("não escolhe arbitrariamente quando existem SKUs exactos duplicados", () => {
+    const normalizeSku = (value: string) => value.trim().toUpperCase();
+    const index = buildUniqueCatalogSkuIndex([product("ABC-01"), product("ABC-01", "Outro produto")], normalizeSku);
+    expect(findCatalogProductByUniqueSku(index, "ABC-01", normalizeSku)).toBeUndefined();
+  });
+
+  it("rejeita colisões causadas pela normalização de zeros à esquerda", () => {
+    const normalizeSku = (value: string) => value.trim().replace(/^0+/, "");
+    const index = buildUniqueCatalogSkuIndex([product("00123"), product("123", "Outro produto")], normalizeSku);
+    expect(findCatalogProductByUniqueSku(index, "123", normalizeSku)).toBeUndefined();
+  });
+
+  it("não associa um SKU vazio", () => {
+    const normalizeSku = (value: string) => value.trim().toUpperCase();
+    const index = buildUniqueCatalogSkuIndex([product("00123")], normalizeSku);
+    expect(findCatalogProductByUniqueSku(index, "", normalizeSku)).toBeUndefined();
   });
 });
