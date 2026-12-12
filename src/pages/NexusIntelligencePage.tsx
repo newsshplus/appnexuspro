@@ -1,10 +1,10 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { format, subDays } from "date-fns";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MessageSquare, Loader2, Sparkles, RotateCcw, Trash2, Database, AlertCircle } from "lucide-react";
+import { MessageSquare, Loader2, Sparkles, RotateCcw, Trash2, Database, AlertCircle, XCircle, BrainCircuit, ShieldCheck, Zap, ArrowUpRight } from "lucide-react";
 import { runNexusIntelligence } from "@/lib/nexus-intelligence";
 import type { IntentType, QuestionContext } from "@/lib/nexus-intelligence";
 import { useAuth } from "@/hooks/useAuth";
@@ -64,30 +64,54 @@ const WELCOME =
   "Bem-vindo ao Nexus Intelligence! Faça uma pergunta sobre o seu negócio e receba respostas baseadas nos dados disponíveis e nas suas permissões.";
 
 export default function NexusIntelligencePage() {
-  const { isAdmin: authIsAdmin } = useAuth();
+  const { isAdmin: authIsAdmin, sellerAssignment } = useAuth();
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const sendingRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const messageIdRef = useRef(0);
 
-  const userRole: QuestionContext["user_role"] = authIsAdmin ? "admin" : "viewer";
+  const userRole: QuestionContext["user_role"] = authIsAdmin
+    ? "admin"
+    : sellerAssignment
+      ? "seller"
+      : "viewer";
+  // Este filtro melhora a experiência; a autorização efectiva é sempre aplicada pela RLS.
   const allowedSources: QuestionContext["allowed_sources"] = authIsAdmin
     ? ["magento", "google-feed", "compras-china", "fiscal", "sales", "inventory", "pdv", "abandoned"]
     : ["sales", "inventory"];
 
-  const handleSend = useCallback(async (question: string) => {
+  useEffect(() => () => {
+    abortControllerRef.current?.abort();
+  }, []);
+
+  const cancelCurrentQuery = () => {
+    abortControllerRef.current?.abort();
+  };
+
+  const handleSend = useCallback(async (question: string, useConversationContext = true) => {
     const prompt = question.trim();
     if (!prompt || sendingRef.current) return;
 
     sendingRef.current = true;
     setLoading(true);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     const userMessageId = ++messageIdRef.current;
     setMessages((prev) => [...prev, { id: userMessageId, role: "user", content: prompt }]);
 
+    const previousMessage = useConversationContext
+      ? [...messages].reverse().find((message) => message.role === "assistant" && message.success)
+      : undefined;
     const context: QuestionContext = {
       user_role: userRole,
+      previous_intent: previousMessage?.intent,
+      previous_answer: previousMessage?.content,
+      previous_explanation: previousMessage?.explanation,
+      previous_data_source: previousMessage?.dataSource,
       allowed_sources: allowedSources,
+      signal: controller.signal,
       date_range: {
         from: format(subDays(new Date(), 30), "yyyy-MM-dd"),
         to: format(new Date(), "yyyy-MM-dd"),
@@ -113,7 +137,11 @@ export default function NexusIntelligencePage() {
       ]);
 
       if (!result.success) {
-        toast.error("A consulta não foi concluída. Consulte o detalhe apresentado na conversa.");
+        if (result.answer.toLowerCase().includes("cancelada")) {
+          toast.info("Consulta cancelada.");
+        } else {
+          toast.error("A consulta não foi concluída. Consulte o detalhe apresentado na conversa.");
+        }
       }
     } catch (error) {
       console.error("[Nexus Intelligence]", error);
@@ -130,10 +158,11 @@ export default function NexusIntelligencePage() {
       ]);
       toast.error("O Nexus Intelligence não conseguiu concluir a consulta.");
     } finally {
+      if (abortControllerRef.current === controller) abortControllerRef.current = null;
       sendingRef.current = false;
       setLoading(false);
     }
-  }, [userRole, allowedSources]);
+  }, [userRole, allowedSources, messages]);
 
   const submitInput = () => {
     if (!input.trim() || loading) return;
@@ -155,25 +184,46 @@ export default function NexusIntelligencePage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6">
-      <section className="relative overflow-hidden rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/10 via-card to-accent/10 p-5 shadow-sm sm:p-7">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-md">
-            <Sparkles className="h-6 w-6" />
+    <div className="mx-auto w-full max-w-[1440px] space-y-7 pb-8">
+      <section className="relative isolate overflow-hidden rounded-[26px] border border-[#C6A66B]/25 bg-[#0D1118] p-6 shadow-[0_22px_70px_rgba(0,0,0,0.28)] sm:p-8 lg:p-10">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+          <div className="absolute -right-20 -top-32 h-96 w-96 rounded-full bg-[#C6A66B]/10 blur-3xl" />
+          <div className="absolute -bottom-40 left-1/3 h-72 w-72 rounded-full bg-sky-500/5 blur-3xl" />
+          <div className="absolute inset-0 opacity-[0.07]" style={{ backgroundImage: "linear-gradient(rgba(255,255,255,.16) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.16) 1px, transparent 1px)", backgroundSize: "34px 34px" }} />
+        </div>
+        <div className="relative flex flex-col gap-7 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-3xl">
+            <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-[#C6A66B]/30 bg-[#C6A66B]/10 px-3 py-1.5 text-[10px] font-semibold tracking-[0.22em] text-[#D8BD8D]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#C6A66B] shadow-[0_0_10px_#C6A66B]" />
+              NEXUSPRO · INTELLIGENCE
+            </div>
+            <div className="flex items-start gap-4">
+              <div className="hidden h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#C6A66B]/25 bg-[#C6A66B]/10 text-[#D8BD8D] sm:flex">
+                <BrainCircuit className="h-7 w-7" />
+              </div>
+              <div>
+                <h1 className="text-3xl font-semibold leading-tight tracking-[-0.04em] text-white sm:text-4xl lg:text-[42px]">
+                  Inteligência que <span className="text-[#D8BD8D]">liga os dados</span> às decisões.
+                </h1>
+                <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300 sm:text-base">
+                  Pergunte ao Nexus sobre vendas, produtos, fornecedores, stock e desempenho. Receba respostas contextualizadas, com indicação da origem dos dados.
+                </p>
+              </div>
+            </div>
+            <div className="mt-6 flex flex-wrap gap-2">
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300"><Zap className="h-3.5 w-3.5 text-[#D8BD8D]" /> Consultas em linguagem natural</span>
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300"><ShieldCheck className="h-3.5 w-3.5 text-[#D8BD8D]" /> Respeita as permissões de acesso</span>
+            </div>
           </div>
-          <div className="min-w-0 flex-1">
-            <Badge variant="outline" className="mb-2">NEXUSPRO INTELLIGENCE</Badge>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-              Assistente de inteligência
-            </h1>
-            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-              Consulte vendas, produtos, compras, stock, PDV e recuperação de carrinhos. Cada resposta identifica a fonte e informa quando os dados não estão disponíveis.
-            </p>
+          <div className="flex shrink-0 items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 backdrop-blur-sm">
+            <span className={loading ? "relative flex h-2.5 w-2.5" : "h-2.5 w-2.5 rounded-full bg-emerald-400"}>
+              {loading && <><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-60" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-amber-400" /></>}
+            </span>
+            <div>
+              <p className="text-xs font-medium text-white">{loading ? "A analisar os dados" : "Assistente disponível"}</p>
+              <p className="mt-0.5 text-[11px] text-slate-400">{loading ? "A consulta está em andamento" : "Pronto para a próxima pergunta"}</p>
+            </div>
           </div>
-          <Badge variant={loading ? "outline" : "secondary"} className="w-fit shrink-0">
-            <span className={loading ? "mr-1.5 h-2 w-2 animate-pulse rounded-full bg-amber-500" : "mr-1.5 h-2 w-2 rounded-full bg-emerald-500"} />
-            {loading ? "A consultar" : "Disponível para consulta"}
-          </Badge>
         </div>
       </section>
 
@@ -195,7 +245,7 @@ export default function NexusIntelligencePage() {
               key={intent}
               type="button"
               disabled={loading}
-              className="group rounded-xl border border-border bg-card p-4 text-left shadow-sm transition-all hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
+              className="group relative overflow-hidden rounded-2xl border border-border/80 bg-gradient-to-br from-card to-card/70 p-5 text-left shadow-[0_8px_24px_rgba(0,0,0,0.12)] transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[0_14px_32px_rgba(0,0,0,0.2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
               onClick={() => setInput(question)}
             >
               <span className="mb-1 block text-xs font-mono uppercase tracking-widest text-muted-foreground">
@@ -204,24 +254,30 @@ export default function NexusIntelligencePage() {
               <span className="block text-sm font-medium text-foreground">
                 {INTENT_DESCRIPTIONS[intent]}
               </span>
-              <span className="mt-2 block text-xs text-primary">Preparar pergunta</span>
+              <span className="mt-4 flex items-center justify-between text-xs font-medium text-primary"><span>Preparar pergunta</span><ArrowUpRight className="h-4 w-4 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" /></span>
             </button>
           ))}
         </div>
       </section>
 
-      <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label="Conversa com Nexus Intelligence">
-        <div className="flex items-center justify-between border-b border-border px-4 py-3 sm:px-6">
+      <section className="overflow-hidden rounded-[24px] border border-border/80 bg-card shadow-[0_18px_50px_rgba(0,0,0,0.18)]" aria-label="Conversa com Nexus Intelligence">
+        <div className="flex items-center justify-between border-b border-border bg-gradient-to-r from-muted/60 to-card px-4 py-4 sm:px-6">
           <div className="flex items-center gap-2">
             <MessageSquare className="h-4 w-4 text-primary" />
             <h2 className="text-sm font-semibold text-foreground">Conversa</h2>
             <Badge variant="outline">{messages.length} mensagens</Badge>
           </div>
           {loading && (
-            <span className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              A consultar fontes...
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                A consultar fontes...
+              </span>
+              <Button type="button" variant="outline" size="sm" onClick={cancelCurrentQuery}>
+                <XCircle className="mr-1.5 h-3.5 w-3.5" />
+                Cancelar
+              </Button>
+            </div>
           )}
         </div>
 
@@ -309,7 +365,7 @@ export default function NexusIntelligencePage() {
                     variant="ghost"
                     size="sm"
                     disabled={loading}
-                    onClick={() => void handleSend(message.retryQuestion!)}
+                    onClick={() => void handleSend(message.retryQuestion!, false)}
                   >
                     <RotateCcw className="mr-2 h-3.5 w-3.5" />
                     Repetir esta pergunta
@@ -330,7 +386,7 @@ export default function NexusIntelligencePage() {
           )}
         </div>
 
-        <div className="border-t border-border bg-background/70 p-3 sm:p-4">
+        <div className="border-t border-border bg-gradient-to-r from-muted/50 to-background p-3 sm:p-5">
           <div className="flex flex-col gap-2 sm:flex-row">
             <Input
               placeholder="Faça uma pergunta sobre o seu negócio..."
@@ -349,7 +405,7 @@ export default function NexusIntelligencePage() {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+      <section className="rounded-[22px] border border-border/80 bg-card p-5 shadow-[0_10px_30px_rgba(0,0,0,0.12)] sm:p-6">
         <h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
           Perguntas sugeridas
         </h3>

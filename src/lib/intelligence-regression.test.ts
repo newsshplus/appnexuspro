@@ -4,7 +4,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 
 import { calculateAbandonedCartAnalysis, calculatePdvAnalysis, type AbandonedCartNormalized } from "./pdv-intelligence";
 import { parseValueSmart, normalizeHeaderForMap } from "./intelligent-motor";
-import { classifyIntent, runNexusIntelligence } from "./nexus-intelligence";
+import { classifyIntent, runNexusIntelligence, safeExecuteQuery } from "./nexus-intelligence";
 
 describe("regressões da atualização de inteligência", () => {
   it("soma os carrinhos e preserva categoria e cliente no agrupamento", () => {
@@ -83,6 +83,51 @@ describe("regressões da atualização de inteligência", () => {
     expect(classifyIntent("Evolucao das vendas no ultimo trimestre").intent).toBe("sales_evolution");
     expect(classifyIntent("Quais produtos da China estão sem vendas?").intent).toBe("china_products");
     expect(classifyIntent("Quanto vendemos hoje?").confidence).toBeGreaterThan(0.6);
+  });
+
+  it("reutiliza a intenção anterior apenas em perguntas de seguimento", () => {
+    expect(classifyIntent("E desses, quais são os principais?", "top_products").intent).toBe("top_products");
+    expect(classifyIntent("Explique melhor", "sales_daily").intent).toBe("sales_daily");
+    expect(classifyIntent("Quero falar sobre outra coisa", "sales_daily").intent).toBe("custom");
+    expect(classifyIntent("E desses, quais são os principais?").intent).toBe("custom");
+  });
+
+  it("responde a seguimentos usando apenas o resultado anterior, sem repetir a consulta", async () => {
+    const previousAnswer = [
+      "1. SKU-A | 20 un. | R$ 200,00",
+      "2. SKU-B | 18 un. | R$ 180,00",
+      "3. SKU-C | 15 un. | R$ 150,00",
+      "4. SKU-D | 12 un. | R$ 120,00",
+      "5. SKU-E | 10 un. | R$ 100,00",
+      "6. SKU-F | 8 un. | R$ 80,00",
+    ].join("\n");
+
+    const result = await runNexusIntelligence("E desses, quais são os principais?", {
+      user_role: "admin",
+      allowed_sources: ["sales"],
+      previous_intent: "top_products",
+      previous_answer: previousAnswer,
+      previous_explanation: "Ranking calculado pelas vendas faturáveis.",
+      previous_data_source: "sales_orders",
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.answer).toContain("1. SKU-A");
+    expect(result.answer).toContain("5. SKU-E");
+    expect(result.answer).not.toContain("SKU-F");
+    expect(result.explanation).toContain("sem nova consulta");
+  });
+
+  it("propaga o cancelamento para o executor da consulta", async () => {
+    const controller = new AbortController();
+    const pending = safeExecuteQuery(
+      () => new Promise(() => undefined),
+      { user_role: "viewer", allowed_sources: ["sales"], signal: controller.signal },
+    );
+
+    controller.abort();
+    const result = await pending;
+    expect(result.error).toContain("cancelada");
   });
 
   it("carrega o classificador e retorna uma resposta segura para consulta desconhecida", async () => {

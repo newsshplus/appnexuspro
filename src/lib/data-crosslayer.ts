@@ -100,6 +100,8 @@ export interface CrossMatchOptions {
   includeSources?: ("magento" | "google-feed" | "compras-china" | "fiscal" | "sales" | "inventory")[];
   /** Relatório detalhado */
   detailedReport?: boolean;
+  /** Cancela pedidos Supabase quando a consulta é interrompida. */
+  signal?: AbortSignal;
 }
 
 /** Resultado completo do cruzamento */
@@ -141,7 +143,10 @@ export async function crossMatchData(
       "inventory",
     ],
     detailedReport = true,
+    signal,
   } = options;
+
+  const runQuery = (query: any) => signal ? query.abortSignal(signal) : query;
 
   // 1. Carregar dados de todas as fontes solicitadas
   const sourceData: Record<string, any[]> = {
@@ -164,10 +169,10 @@ export async function crossMatchData(
   if (includeSources.includes("google-feed")) try {
     let from = 0;
     while (from < 5000) {
-      const { data, error } = await supabase
+      const { data, error } = await runQuery(supabase
         .from("google_feed_products")
         .select("product_id,title,image_link,price,sale_price,availability,brand,link")
-        .range(from, from + 999);
+        .range(from, from + 999));
       if (error) break;
       const rows = (data || []) as any[];
       for (const r of rows) {
@@ -197,11 +202,11 @@ export async function crossMatchData(
     const cutoff90 = Date.now() - 90 * 24 * 60 * 60 * 1000;
     let from = 0;
     while (from < 20000) {
-      const { data, error } = await supabase
+      const { data, error } = await runQuery(supabase
         .from("sales_orders")
         .select("sku,quantidade,valor_total,valor_sem_frete,data_pedido,status,categoria")
         .gte("data_pedido", sinceStr)
-        .range(from, from + 999);
+        .range(from, from + 999));
       if (error) break;
       const rows = (data || []) as any[];
       for (const r of rows) {
@@ -226,10 +231,10 @@ export async function crossMatchData(
   if (includeSources.includes("fiscal")) try {
     let from = 0;
     while (from < 5000) {
-      const { data, error } = await supabase
+      const { data, error } = await runQuery(supabase
         .from("fiscal_items")
         .select("sku,descricao,ncm,ipi_percent,valor_vista")
-        .range(from, from + 999);
+        .range(from, from + 999));
       if (error) break;
       const rows = (data || []) as any[];
       for (const r of rows) {
@@ -253,10 +258,10 @@ export async function crossMatchData(
   if (includeSources.includes("inventory")) try {
     let from = 0;
     while (from < 10000) {
-      const { data, error } = await supabase
+      const { data, error } = await runQuery(supabase
         .from("magento_inventory")
         .select("sku,qty,is_in_stock,updated_at")
-        .range(from, from + 999);
+        .range(from, from + 999));
       if (error) break;
       const rows = (data || []) as any[];
       for (const r of rows) {
