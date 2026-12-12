@@ -637,10 +637,26 @@ function getCellByHeaderIncludes(it: AnyRow, aliases: string[], excluded: RegExp
   return "";
 }
 export function getItemSku(it: AnyRow): string {
-  return getCellByHeaderIncludes(it, ["SKU COMPRA", "SKU", "ITEM CODE", "PRODUCT CODE", "CODIGO", "REF", "REFERENCIA", "BARCODE", "EAN", "GTIN"], [/fabricante|manufacturer|factory|mfr/]);
+  // SKU é um identificador próprio. Nunca inferir SKU a partir de EAN/GTIN,
+  // código de barras ou de um campo genérico "Código".
+  return getCellByHeaderIncludes(
+    it,
+    ["SKU COMPRA", "SKU DO PRODUTO", "PRODUCT SKU", "ITEM SKU", "SELLER SKU", "MERCHANT SKU", "SKU"],
+    [/ean|gtin|barcode|codigo fabricante|manufacturer|factory|mfr/],
+  );
 }
 export function getItemManufacturerCode(it: AnyRow): string {
-  return getCellByHeaderIncludes(it, ["CODIGO FABRICANTE", "CODIGO DO FABRICANTE", "COD FABRICANTE", "MANUFACTURER CODE", "FACTORY CODE", "MFR CODE", "FACTORY SKU"]);
+  return getCellByHeaderIncludes(it, [
+    "CODIGO FABRICANTE", "CODIGO DO FABRICANTE", "COD FABRICANTE",
+    "CODIGO DE FABRICA", "CODIGO FABRICA", "MANUFACTURER CODE",
+    "FACTORY CODE", "MFR CODE", "FACTORY SKU",
+  ], [/ean|gtin|barcode|sku/]);
+}
+export function getItemEan(it: AnyRow): string {
+  return getCellByHeaderIncludes(it, [
+    "GTIN EAN", "EAN GTIN", "EAN", "GTIN", "BARCODE",
+    "CODIGO DE BARRAS", "UPC", "ISBN",
+  ], [/sku|fabricante|manufacturer|factory|mfr/]);
 }
 export function getItemName(it: AnyRow): string {
   return getCellByHeader(it, ["NOME DO PRODUTO", "PRODUCT NAME", "DESCRICAO DO PRODUTO", "DESCRICAO", "DESCRIPTION", "PRODUTO", "PRODUCT", "NOME", "ITEM"]);
@@ -765,7 +781,7 @@ export default function ComprasChinaPage() {
   const allItems = useMemo(() => {
     const out: Array<{
       fornecedor: string; quote: string; invoice: string; trade: string; embarque: string; previsao: string;
-      sku: string; skuNorm: string; codigoFabricante: string; nome: string; qty: number | null; unit: number | null; total: number | null;
+      sku: string; skuNorm: string; codigoFabricante: string; ean: string; nome: string; qty: number | null; unit: number | null; total: number | null;
       photo: string; catalog?: CatalogProduct; sales?: SalesAgg;
     }> = [];
     for (const s of data?.suppliers || []) {
@@ -773,14 +789,15 @@ export default function ComprasChinaPage() {
         for (const it of q.items) {
           const sku = getItemSku(it);
           const codigoFabricante = getItemManufacturerCode(it);
-          const skuNorm = normSku(sku || codigoFabricante);
+          const ean = getItemEan(it);
+          const skuNorm = normSku(sku);
           const nome = getItemName(it);
           const cat = findCatalogProduct(sku, nome) || findCatalogProduct(codigoFabricante, nome);
           const sales = skuNorm ? data?.salesBySku?.[skuNorm] : undefined;
           out.push({
             fornecedor: s.name, quote: q.quote, invoice: q.invoice, trade: q.trade,
             embarque: q.embarqueChina, previsao: q.previsaoNavio,
-            sku: sku || codigoFabricante, skuNorm, codigoFabricante, nome, qty: getItemQty(it), unit: getItemUnit(it), total: getItemTotal(it),
+            sku, skuNorm, codigoFabricante, ean, nome, qty: getItemQty(it), unit: getItemUnit(it), total: getItemTotal(it),
             photo: getItemPhoto(it) || cat?.image || "",
             catalog: cat, sales,
           });
@@ -955,7 +972,7 @@ export default function ComprasChinaPage() {
       if (productMatchFilter === "com_sku" && !it.skuNorm) return false;
       if (productMatchFilter === "sem_sku" && it.skuNorm) return false;
       if (productMatchFilter === "divergencia" && !(it.catalog && normalizeCrossMatchSku(it.sku) && normalizeCrossMatchSku(it.sku) !== normalizeCrossMatchSku(it.catalog.sku))) return false;
-      if (q && ![it.sku, it.codigoFabricante, it.nome, it.fornecedor, it.invoice, it.quote, it.catalog?.title, it.catalog?.brand, ...Object.values(it).filter(value => typeof value === "string")].some(v => norm(v).includes(q))) return false;
+      if (q && ![it.sku, it.codigoFabricante, it.ean, it.nome, it.fornecedor, it.invoice, it.quote, it.catalog?.title, it.catalog?.brand, ...Object.values(it).filter(value => typeof value === "string")].some(v => norm(v).includes(q))) return false;
       if (productFilter === "giro") return (it.sales?.qty90 || 0) >= 5;
       if (productFilter === "sem_giro") return !it.sales || (it.sales.qty365 === 0);
       if (productFilter === "sem_catalogo") return !it.catalog;
@@ -1388,7 +1405,7 @@ export default function ComprasChinaPage() {
                                 </div>
                               </div>
                             </td>
-                            <td className="px-2 py-2 font-mono whitespace-nowrap">{it.sku || <span className="text-amber-600">sem SKU/código</span>}{it.codigoFabricante && it.codigoFabricante !== it.sku ? <div className="text-[10px] text-muted-foreground">Fab.: {it.codigoFabricante}</div> : null}</td>
+                            <td className="px-2 py-2 font-mono whitespace-nowrap">{it.sku || <span className="text-amber-600">sem SKU identificado</span>}{it.codigoFabricante ? <div className="text-[10px] text-muted-foreground">Fab.: {it.codigoFabricante}</div> : null}{it.ean ? <div className="text-[10px] text-muted-foreground">EAN: {it.ean}</div> : null}</td>
                             <td className="px-2 py-2 min-w-[180px]"><div className="font-medium">{it.fornecedor}</div><div className="text-muted-foreground">Q:{it.quote || "—"} · Inv:{it.invoice || "—"}</div></td>
                             <td className="px-2 py-2 font-mono">{num(it.qty)}</td>
                             <td className="px-2 py-2 font-mono">{money(it.unit)}</td>

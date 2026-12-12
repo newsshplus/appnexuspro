@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage from "./ComprasChinaPage";
+import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -37,5 +37,28 @@ describe("abertura de Compras China", () => {
       fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0, ctrlKey: false });
     }
     expect(screen.getByRole("tab", { name: "DI / Fretes / Aux" })).toBeTruthy();
+  });
+});
+
+describe("identificação dos códigos dos produtos", () => {
+  it("não confunde EAN/GTIN com SKU", () => {
+    const row = {
+      "GTIN (EAN)": "7908140000000",
+      "Código Fabricante": "JY-018",
+      "SKU Compra": "CH-018",
+    };
+    expect(getItemSku(row)).toBe("CH-018");
+    expect(getItemManufacturerCode(row)).toBe("JY-018");
+    expect(getItemEan(row)).toBe("7908140000000");
+  });
+
+  it("não inventa SKU quando a planilha só tem EAN e código do fabricante", () => {
+    const row = {
+      "EAN/GTIN": "7908140000000",
+      "Código do Fabricante": "JY-018",
+    };
+    expect(getItemSku(row)).toBe("");
+    expect(getItemManufacturerCode(row)).toBe("JY-018");
+    expect(getItemEan(row)).toBe("7908140000000");
   });
 });
