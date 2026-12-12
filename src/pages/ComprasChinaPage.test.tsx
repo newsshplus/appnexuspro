@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku } from "./ComprasChinaPage";
+import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -256,5 +256,54 @@ describe("associação segura de produtos ao catálogo por SKU", () => {
     const normalizeSku = (value: string) => value.trim().toUpperCase();
     const index = buildUniqueCatalogSkuIndex([product("00123")], normalizeSku);
     expect(findCatalogProductByUniqueSku(index, "", normalizeSku)).toBeUndefined();
+  });
+});
+
+
+describe("geração de candidatos para comparação de produtos", () => {
+  it("encontra nomes com pelo menos três tokens em comum", () => {
+    const items = [
+      { fornecedor: "Fábrica A", nome: "Furadeira profissional industrial 18V" },
+      { fornecedor: "Fábrica B", nome: "Furadeira profissional industrial compacta" },
+      { fornecedor: "Fábrica C", nome: "Serra circular profissional industrial" },
+    ];
+    expect(buildProductComparisonCandidates(items)).toContainEqual([0, 1]);
+    expect(buildProductComparisonCandidates(items)).not.toContainEqual([0, 2]);
+  });
+
+  it("inclui correspondências por SKU, código de fabricante e EAN", () => {
+    const items = [
+      { fornecedor: "A", sku: "SKU-1" },
+      { fornecedor: "B", sku: "SKU-1" },
+      { fornecedor: "C", codigoFabricante: "FAB-2" },
+      { fornecedor: "D", codigoFabricante: "FAB-2" },
+      { fornecedor: "E", ean: "1234567890123" },
+      { fornecedor: "F", ean: "1234567890123" },
+    ];
+    const pairs = buildProductComparisonCandidates(items);
+    expect(pairs).toContainEqual([0, 1]);
+    expect(pairs).toContainEqual([2, 3]);
+    expect(pairs).toContainEqual([4, 5]);
+  });
+
+  it("não cria candidatos entre dois itens do mesmo fornecedor", () => {
+    const items = [
+      { fornecedor: "Mesmo fornecedor", sku: "SKU-1", nome: "Furadeira profissional industrial" },
+      { fornecedor: "Mesmo fornecedor", sku: "SKU-1", nome: "Furadeira profissional industrial" },
+      { fornecedor: "Outro fornecedor", sku: "SKU-1", nome: "Furadeira profissional industrial" },
+    ];
+    const pairs = buildProductComparisonCandidates(items);
+    expect(pairs).not.toContainEqual([0, 1]);
+    expect(pairs).toContainEqual([0, 2]);
+    expect(pairs).toContainEqual([1, 2]);
+  });
+
+  it("remove pares duplicados quando partilham vários trios de tokens", () => {
+    const items = [
+      { fornecedor: "A", nome: "Furadeira profissional industrial compacta" },
+      { fornecedor: "B", nome: "Furadeira profissional industrial portátil" },
+    ];
+    const pairs = buildProductComparisonCandidates(items);
+    expect(pairs.filter(pair => pair[0] === 0 && pair[1] === 1)).toHaveLength(1);
   });
 });
