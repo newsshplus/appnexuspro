@@ -78,7 +78,7 @@ interface NavGroup {
   items: NavItem[];
 }
 
-const navGroups: NavGroup[] = [
+export const navGroups: NavGroup[] = [
   {
     key: "visao-geral",
     label: "Visão Geral",
