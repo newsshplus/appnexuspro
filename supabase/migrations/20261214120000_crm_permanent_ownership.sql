@@ -117,7 +117,9 @@ BEGIN
     RAISE EXCEPTION 'O novo responsável não tem perfil de vendedor activo e atribuição comercial';
   END IF;
 
+  PERFORM set_config('app.crm_owner_change', 'true', true);
   UPDATE public.crm_contacts SET assigned_to = _new_owner WHERE id = _contact_id;
+  PERFORM set_config('app.crm_owner_change', 'false', true);
 
   INSERT INTO public.crm_contact_ownership_history(
     contact_id, previous_owner_id, new_owner_id, action, reason, actor_user_id
@@ -303,17 +305,26 @@ BEGIN
 
   INSERT INTO public.crm_contact_channels(contact_id, channel, conversation_id, inbox_id, external_id)
   VALUES (v_contact_id, 'whatsapp', NEW.id, NEW.inbox_id, NEW.id::text)
-  ON CONFLICT (conversation_id)
-  DO UPDATE SET contact_id = EXCLUDED.contact_id, inbox_id = EXCLUDED.inbox_id;
+  ON CONFLICT (conversation_id) DO NOTHING;
 
   IF v_owner IS NULL AND NEW.assigned_to IS NOT NULL THEN
-    UPDATE public.crm_contacts SET assigned_to = NEW.assigned_to
-     WHERE id = v_contact_id AND assigned_to IS NULL;
-    INSERT INTO public.crm_contact_ownership_history(
-      contact_id, previous_owner_id, new_owner_id, action, reason, actor_user_id
-    ) VALUES (v_contact_id, NULL, NEW.assigned_to, 'assigned',
-              'Primeira atribuição recebida da caixa WhatsApp', auth.uid());
-    v_owner := NEW.assigned_to;
+    IF EXISTS (
+      SELECT 1 FROM public.user_roles r
+      JOIN public.seller_assignments sa ON sa.user_id = r.user_id
+      WHERE r.user_id = NEW.assigned_to AND r.role::text = 'seller'
+    ) THEN
+      PERFORM set_config('app.crm_owner_change', 'true', true);
+      UPDATE public.crm_contacts SET assigned_to = NEW.assigned_to
+       WHERE id = v_contact_id AND assigned_to IS NULL;
+      PERFORM set_config('app.crm_owner_change', 'false', true);
+      INSERT INTO public.crm_contact_ownership_history(
+        contact_id, previous_owner_id, new_owner_id, action, reason, actor_user_id
+      ) VALUES (v_contact_id, NULL, NEW.assigned_to, 'assigned',
+                'Primeira atribuição recebida da caixa WhatsApp', auth.uid());
+      v_owner := NEW.assigned_to;
+    ELSE
+      UPDATE public.whatsapp_conversations SET assigned_to = NULL WHERE id = NEW.id;
+    END IF;
   ELSIF v_owner IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM public.crm_contact_ownership_history h
     WHERE h.contact_id = v_contact_id AND h.new_owner_id = v_owner
@@ -346,3 +357,48 @@ JOIN public.crm_contacts c
  AND c.phone_normalized = NULLIF(regexp_replace(COALESCE(w.contact_phone, ''), '[^0-9]', '', 'g'), '')
 WHERE NULLIF(regexp_replace(COALESCE(w.contact_phone, ''), '[^0-9]', '', 'g'), '') IS NOT NULL
 ON CONFLICT (conversation_id) DO NOTHING;
+
+
+-- Impede alteração directa do proprietário pela API do navegador.
+-- Só as funções validadas e o sincronizador de conversas podem abrir esta operação.
+CREATE OR REPLACE FUNCTION public.crm_protect_contact_owner()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  IF OLD.assigned_to IS DISTINCT FROM NEW.assigned_to
+     AND COALESCE(current_setting('app.crm_owner_change', true), 'false') <> 'true' THEN
+    RAISE EXCEPTION 'A alteração do responsável exige uma operação autorizada de carteira';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS crm_contacts_protect_owner ON public.crm_contacts;
+CREATE TRIGGER crm_contacts_protect_owner
+  BEFORE UPDATE OF assigned_to ON public.crm_contacts
+  FOR EACH ROW EXECUTE FUNCTION public.crm_protect_contact_owner();
+
+-- Novas fichas criadas manualmente ou a partir de uma conversa começam com
+-- o histórico da primeira atribuição, sem depender de um prazo de actividade.
+CREATE OR REPLACE FUNCTION public.crm_record_initial_owner()
+RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NEW.assigned_to IS NOT NULL THEN
+    INSERT INTO public.crm_contact_ownership_history(
+      contact_id, previous_owner_id, new_owner_id, action, reason, actor_user_id
+    ) VALUES (
+      NEW.id, NULL, NEW.assigned_to, 'assigned',
+      'Primeira atribuição da ficha CRM', COALESCE(NEW.created_by, auth.uid())
+    );
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS crm_contacts_record_initial_owner ON public.crm_contacts;
+CREATE TRIGGER crm_contacts_record_initial_owner
+  AFTER INSERT ON public.crm_contacts
+  FOR EACH ROW EXECUTE FUNCTION public.crm_record_initial_owner();
