@@ -5,7 +5,7 @@ const sb = adminClient();
 const encoder = new TextEncoder();
 const bridgeUrl = () => (Deno.env.get("SIP_BRIDGE_URL") || "").replace(/\/$/, "");
 const bridgeKey = () => Deno.env.get("SIP_BRIDGE_API_KEY") || "";
-const webhookSecret = () => Deno.env.get("SIP_BRIDGE_WEBHOOK_SECRET") || "";
+const webhookSecret = () => Deno.env.get("SIP_BRIDGE_WEBHOOK_SECRET") || bridgeKey();
 const encryptionKey = async () => {
   const raw = Deno.env.get("TELEPHONY_ENCRYPTION_KEY") || "";
   if (!raw) throw new Error("TELEPHONY_ENCRYPTION_KEY não configurada.");
@@ -48,7 +48,7 @@ Deno.serve(async req => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" } });
   try {
     const body = await req.json().catch(() => ({}));
-    if (body.action === "bridge_webhook") {
+    if (body.action === "bridge_webhook" || req.headers.has("X-Sip-Chave")) {
       const provided = req.headers.get("X-Sip-Chave") || "";
       if (!webhookSecret() || !safeEqual(provided, webhookSecret())) return json({ error: "unauthorized" }, 401);
       const bridgeAccountId = String(body.conta || "");
@@ -113,7 +113,7 @@ Deno.serve(async req => {
       const wsBase = bridgeUrl().replace(/^http/,"ws");
       return json({call_id:call.id,provider_call_id:callId,websocket_url:wsBase+"/api/sessions/nexuspro/calls/"+callId+"/ws?token="+encodeURIComponent(token),hangup_url:wsBase+"/api/sessions/nexuspro/calls/"+callId});
     }
-    if (body.action === "hangup") {
+    if (body.action === "answer_inbound") {\n      const account = await accountFor(String(body.account_id),actor.id,admin);\n      if (!account.can_receive_calls) throw new Error("Esta linha não recebe chamadas.");\n      const { data: call, error } = await sb.from("nexuspro_telephony_call_sessions").select("id,provider_call_id").eq("id",String(body.call_id)).eq("account_id",account.id).eq("direction","inbound").eq("status","ringing").single();\n      if (error || !call?.provider_call_id) throw new Error("Chamada recebida não encontrada ou já atendida.");\n      const token = await browserToken(String(call.provider_call_id));\n      const wsBase = bridgeUrl().replace(/^http/,"ws");\n      await sb.from("nexuspro_telephony_call_sessions").update({status:"answered",answered_at:new Date().toISOString()}).eq("id",call.id);\n      await audit(sb,actor.id,"inbound_call_answered",{account_id:account.id,call_id:call.id});\n      return json({call_id:call.id,provider_call_id:call.provider_call_id,websocket_url:wsBase+"/api/sessions/nexuspro/calls/"+call.provider_call_id+"/ws?token="+encodeURIComponent(token)});\n    }\n    if (body.action === "hangup") {
       const account = await accountFor(String(body.account_id),actor.id,admin);
       const { data: secret } = await sb.from("nexuspro_telephony_sip_credentials").select("ciphertext,nonce").eq("account_id",account.id).single();
       const { data: call } = await sb.from("nexuspro_telephony_call_sessions").select("id,provider_call_id").eq("id",String(body.call_id)).eq("account_id",account.id).single();
