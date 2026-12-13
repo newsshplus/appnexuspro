@@ -137,7 +137,7 @@ serve(withAuth("user", async (req) => {
       const selected = catalogProducts.find((product) => product.sku === decision.sku);
       const product = selected;
       const quantity = decision.quantity;
-      if (!product || !product.sku) {
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {\n        decision.handoff = true;\n        decision.reason = "Quantidade inválida. É necessária confirmação do cliente.";\n      } else if (!product || !product.sku) {
         decision.handoff = true;
         decision.reason = "Produto não identificado de forma inequívoca no catálogo Magento.";
       } else if (product.inStock !== true || product.stockQty === null || product.stockQty < quantity) {
