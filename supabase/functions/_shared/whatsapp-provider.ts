@@ -5,7 +5,7 @@ export interface WhatsAppInteractiveButton { id:string; text:string; type?:"quic
 export interface WhatsAppInteractiveListRow { id:string; title:string; description?:string }
 export interface WhatsAppCarouselCard { imageUrl:string; title:string; body?:string; buttons:WhatsAppInteractiveButton[] }
 export interface WhatsAppInteractive { kind:"buttons"|"list"|"carousel"|"interactive"; title?:string; body:string; footer?:string; buttonText?:string; buttons?:WhatsAppInteractiveButton[]; rows?:WhatsAppInteractiveListRow[]; cards?:WhatsAppCarouselCard[] }
-export interface WhatsAppSendInput { provider:string; inbox:{evolution_api_url?:string|null;instance_name?:string|null}; secrets:WhatsAppProviderSecrets; phone:string; content:string; mediaUrl?:string|null; mediaType?:string|null; mediaName?:string|null; interactive?:WhatsAppInteractive|null }
+export interface WhatsAppSendInput { provider:string; inbox:{id?:string;evolution_api_url?:string|null;instance_name?:string|null}; secrets:WhatsAppProviderSecrets; phone:string; content:string; mediaUrl?:string|null; mediaType?:string|null; mediaName?:string|null; interactive?:WhatsAppInteractive|null }
 const timeout=()=>typeof AbortSignal.timeout==="function"?AbortSignal.timeout(25000):undefined;
 const error=(message:string,status:number)=>new Response(JSON.stringify({error:message}),{status,headers:{"Content-Type":"application/json"}});
 const mediaValue=(url:string)=>url.startsWith("data:")?url.split(",")[1]:url;
@@ -27,7 +27,7 @@ export async function sendWhatsAppMessage(input:WhatsAppSendInput):Promise<Respo
  }
  const base=String(inbox.evolution_api_url||"").replace(/\/+$/,"");const instance=String(inbox.instance_name||"").trim();const key=secrets.evolutionApiKey||"";
  if(!base||!instance||!key)return error("Configuração da API WhatsApp incompleta nesta caixa.",409);
- const headers={apikey:key,"X-API-Key":key};const session=`/api/sessions/${encodeURIComponent(instance)}/messages`;
+ const headers={apikey:key,"X-API-Key":key,...(inbox.id?{"X-Client-Id":`bebrave-${inbox.id}`}:{})};const session=`/api/sessions/${encodeURIComponent(instance)}/messages`;
  if(provider==="astracall_api"||provider==="chcall_api"){
   if(interactive){const cards=interactive.cards||[];
    if(interactive.kind==="carousel"&&cards.length)return post(base+session+"/carousel",headers,{to:phone,body:interactive.body,cards:cards.map(c=>({imageUrl:c.imageUrl,title:c.title,body:c.body||"",buttons:(c.buttons||[]).map(b=>b.type==="cta_url"?{type:"cta_url",displayText:b.text,url:b.value}:{type:"quick_reply",displayText:b.text,id:b.id})}))});
