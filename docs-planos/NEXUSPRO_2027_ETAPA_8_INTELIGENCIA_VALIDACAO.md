@@ -8,7 +8,8 @@ Concluir a camada de dashboards e inteligência do plano NexusPro 2027, usando d
 
 - Substituir os valores demonstrativos do painel `/ai-insights` por consultas reais ao RPC `fn_faturamento_resumo`.
 - Utilizar a vista `vw_faturamento_diario` para a evolução diária e agregações por vendedor e canal.
-- Comparar períodos consecutivos de 7, 30 e 60 dias.
+- Permitir seleccionar 7, 30, 60 dias ou mês actual (do primeiro dia do mês até hoje).
+- Permitir comparar com o período imediatamente anterior ou com as mesmas datas do ano anterior. Exemplo: 01/12/2026 a 15/12/2026 contra 01/12/2025 a 15/12/2025.
 - Apresentar faturamento líquido, pedidos faturados, ticket médio e devoluções.
 - Criar leituras automáticas baseadas em regras explícitas e nos resultados efectivamente consultados. Não apresentar percentagens de confiança inventadas nem recomendações que pareçam vir de um modelo quando não foram geradas por IA.
 - Manter o acesso condicionado à feature flag `enable_ai_insights`.
