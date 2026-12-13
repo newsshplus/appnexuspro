@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  Sparkles, MessageSquare, Send, Paperclip, Mic, MicOff, Search, CheckCheck, Clock, Loader2, ImageIcon, Inbox as InboxIcon
+  Sparkles, MessageSquare, Send, Paperclip, Mic, MicOff, Search, CheckCheck, Clock, Loader2, ImageIcon, Inbox as InboxIcon, UserRound, Bot, History
 } from "lucide-react";
 import { toast } from "sonner";
 import { edgeErrorMessage } from "@/lib/edgeError";
@@ -36,6 +36,19 @@ interface Conversation {
   last_message_preview: string;
   unread_count: number;
   status: string;
+  assigned_to?: string | null;
+  bot_paused_until?: string | null;
+  handoff_status?: "none" | "pending" | "accepted" | "resolved";
+  handoff_reason?: string | null;
+  handoff_requested_at?: string | null;
+}
+
+interface HandoffEvent {
+  id: string;
+  event_type: "requested" | "accepted" | "resumed";
+  reason: string | null;
+  actor_user_id: string | null;
+  created_at: string;
 }
 
 interface Message {
@@ -60,6 +73,8 @@ export default function WhatsappInbox() {
   const [selectedInboxId, setSelectedInboxId] = useState<string>("");
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [handoffEvents, setHandoffEvents] = useState<HandoffEvent[]>([]);
+  const [handoffBusy, setHandoffBusy] = useState(false);
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
 
   const [loadingInboxes, setLoadingInboxes] = useState(true);
@@ -221,8 +236,70 @@ export default function WhatsappInbox() {
     }
   }, []);
 
+  const loadHandoffEvents = useCallback(async (conversationId: string) => {
+    const { data, error } = await (supabase as any).from("whatsapp_handoff_events")
+      .select("id, event_type, reason, actor_user_id, created_at")
+      .eq("conversation_id", conversationId).order("created_at", { ascending: false }).limit(20);
+    if (error) { toast.error("Não foi possível carregar o histórico de transferência: " + error.message); return; }
+    setHandoffEvents(data || []);
+  }, []);
+
+  const handleTakeover = async () => {
+    if (!selectedConversation || !user || handoffBusy) return;
+    setHandoffBusy(true);
+    try {
+      const { data, error } = await (supabase as any).from("whatsapp_conversations")
+        .update({ assigned_to: user.id, bot_paused_until: null, handoff_status: "accepted" })
+        .eq("id", selectedConversation.id).is("assigned_to", null).select("*").maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("Esta conversa já foi assumida por outra pessoa. Actualize a lista.");
+      await (supabase as any).from("whatsapp_handoff_events").insert({
+        organization_id: (selectedConversation as any).organization_id,
+        inbox_id: selectedConversation.inbox_id,
+        conversation_id: selectedConversation.id,
+        event_type: "accepted",
+        reason: selectedConversation.handoff_reason || "Atendimento assumido manualmente.",
+        actor_user_id: user.id,
+      });
+      setSelectedConversation(data);
+      setConversations((prev) => prev.map((c) => c.id === data.id ? data : c));
+      await loadHandoffEvents(data.id);
+      toast.success("Atendimento assumido. O bot ficará pausado nesta conversa.");
+    } catch (e: any) { toast.error("Não foi possível assumir: " + e.message); }
+    finally { setHandoffBusy(false); }
+  };
+
+  const handleResumeBot = async () => {
+    if (!selectedConversation || !user || handoffBusy) return;
+    if (selectedConversation.assigned_to && selectedConversation.assigned_to !== user.id && !isAdmin) {
+      toast.error("Só a pessoa responsável ou um administrador pode retomar o bot."); return;
+    }
+    setHandoffBusy(true);
+    try {
+      const { data, error } = await (supabase as any).from("whatsapp_conversations")
+        .update({ assigned_to: null, bot_paused_until: null, handoff_status: "resolved", handoff_resolved_at: new Date().toISOString(), handoff_resolved_by: user.id })
+        .eq("id", selectedConversation.id).select("*").single();
+      if (error) throw error;
+      const { error: eventError } = await (supabase as any).from("whatsapp_handoff_events").insert({
+        organization_id: (selectedConversation as any).organization_id,
+        inbox_id: selectedConversation.inbox_id,
+        conversation_id: selectedConversation.id,
+        event_type: "resumed",
+        reason: "Atendimento humano concluído. Bot retomado manualmente.",
+        actor_user_id: user.id,
+      });
+      if (eventError) throw eventError;
+      setSelectedConversation(data);
+      setConversations((prev) => prev.map((c) => c.id === data.id ? data : c));
+      await loadHandoffEvents(data.id);
+      toast.success("Bot retomado nesta conversa.");
+    } catch (e: any) { toast.error("Não foi possível retomar o bot: " + e.message); }
+    finally { setHandoffBusy(false); }
+  };
+
   const handleSelectConversation = (conversation: Conversation) => {
     setSelectedConversation(conversation);
+    loadHandoffEvents(conversation.id);
     setSuggestions([]);
     loadMessages(conversation.id);
     if (conversation.unread_count > 0) {
@@ -468,11 +545,42 @@ export default function WhatsappInbox() {
                     {(selectedConversation.contact_name || selectedConversation.contact_phone).slice(0, 2).toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
-                <div>
+                <div className="min-w-0 flex-1">
                   <p className="font-semibold text-sm">{selectedConversation.contact_name || selectedConversation.contact_phone}</p>
                   <p className="text-[10px] text-muted-foreground">{selectedConversation.contact_phone}</p>
+                  <p className="text-[10px] mt-0.5 text-muted-foreground">
+                    {selectedConversation.assigned_to
+                      ? selectedConversation.assigned_to === user?.id ? "Atendimento assumido por si" : "Atendimento com outro responsável"
+                      : selectedConversation.handoff_status === "pending" ? "A aguardar atendimento humano" : "Bot disponível"}
+                  </p>
                 </div>
+                {selectedConversation.assigned_to === user?.id || (selectedConversation.assigned_to && isAdmin)
+                  ? <Button size="sm" variant="outline" onClick={handleResumeBot} disabled={handoffBusy}><Bot className="w-4 h-4 mr-1" /> Retomar bot</Button>
+                  : !selectedConversation.assigned_to
+                    ? <Button size="sm" variant="outline" onClick={handleTakeover} disabled={handoffBusy}><UserRound className="w-4 h-4 mr-1" /> Assumir</Button>
+                    : <Button size="sm" variant="outline" disabled><UserRound className="w-4 h-4 mr-1" /> Em atendimento</Button>}
               </div>
+
+              {selectedConversation.handoff_status === "pending" && (
+                <div className="px-4 py-2 border-b border-amber-500/30 bg-amber-500/10 text-xs">
+                  <p className="font-semibold text-amber-700 dark:text-amber-300">Transferência solicitada pelo assistente</p>
+                  <p className="text-muted-foreground mt-0.5">{selectedConversation.handoff_reason || "É necessária intervenção humana."}</p>
+                </div>
+              )}
+              {handoffEvents.length > 0 && (
+                <details className="px-4 py-2 border-b border-border text-xs">
+                  <summary className="cursor-pointer flex items-center gap-2 font-medium"><History className="w-3.5 h-3.5" /> Histórico de atendimento ({handoffEvents.length})</summary>
+                  <div className="mt-2 space-y-2">
+                    {handoffEvents.map((event) => (
+                      <div key={event.id} className="border-l-2 border-border pl-2">
+                        <p className="font-medium">{event.event_type === "requested" ? "Transferência solicitada" : event.event_type === "accepted" ? "Atendimento assumido" : "Bot retomado"}</p>
+                        {event.reason && <p className="text-muted-foreground">{event.reason}</p>}
+                        <p className="text-[10px] text-muted-foreground">{new Date(event.created_at).toLocaleString("pt-BR")}</p>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
 
               <ScrollArea className="flex-1 p-4">
                 <div className="flex flex-col gap-3 max-w-2xl mx-auto w-full">
