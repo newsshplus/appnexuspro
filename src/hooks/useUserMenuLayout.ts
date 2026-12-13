@@ -130,6 +130,23 @@ export function useUserMenuLayout(userId: string | undefined, groups: MenuGroupD
     void persist({ ...layout, itemOrder: { ...layout.itemOrder, [groupKey]: nextItems } });
   }, [layout, persist]);
 
+  const moveItemToGroup = useCallback((sourceGroupKey: string, targetGroupKey: string, path: string, beforePath?: string) => {
+    if (sourceGroupKey === targetGroupKey) {
+      if (beforePath) reorderItems(sourceGroupKey, path, beforePath);
+      return;
+    }
+    const sourceGroup = groups.find((group) => group.key === sourceGroupKey);
+    const targetGroup = groups.find((group) => group.key === targetGroupKey);
+    if (!sourceGroup?.items.some((item) => item.path === path) || !targetGroup) return;
+    const sourceOrder = [...(layout.itemOrder[sourceGroupKey] || sourceGroup.items.map((item) => item.path))];
+    const targetOrder = [...(layout.itemOrder[targetGroupKey] || targetGroup.items.map((item) => item.path))];
+    if (!sourceOrder.includes(path) || targetOrder.includes(path)) return;
+    sourceOrder.splice(sourceOrder.indexOf(path), 1);
+    const insertionIndex = beforePath ? targetOrder.indexOf(beforePath) : -1;
+    targetOrder.splice(insertionIndex >= 0 ? insertionIndex : targetOrder.length, 0, path);
+    void persist({ ...layout, itemOrder: { ...layout.itemOrder, [sourceGroupKey]: sourceOrder, [targetGroupKey]: targetOrder } });
+  }, [groups, layout, persist, reorderItems]);
+
   const toggleGroup = useCallback((groupKey: string, defaultOpen = false) => {
     void persist({
       ...layout,
@@ -172,5 +189,5 @@ export function useUserMenuLayout(userId: string | undefined, groups: MenuGroupD
     return layout.groupOrder.map((key) => byKey.get(key)).filter((group): group is MenuGroupDefinition => Boolean(group));
   }, [groups, layout.groupOrder]);
 
-  return { layout, loading, saving, orderedGroups, reorderGroups, reorderItems, toggleGroup, setCollapsed, restore };
+  return { layout, loading, saving, orderedGroups, reorderGroups, reorderItems, moveItemToGroup, toggleGroup, setCollapsed, restore };
 }
