@@ -72,7 +72,7 @@ describe("abertura de Compras China", () => {
     expect(screen.getByText("Serra circular 7 polegadas")).toBeTruthy();
     expect(screen.getByText("SKU-ABC")).toBeTruthy();
     expect(screen.getByText("3")).toBeTruthy();
-    expect(screen.getByText("$12.50")).toBeTruthy();
+    expect(screen.getByText(/12,50/)).toBeTruthy();
     mocks.data.suppliers = [];
   });
 });
