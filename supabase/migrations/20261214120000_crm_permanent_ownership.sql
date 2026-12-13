@@ -328,17 +328,23 @@ BEGIN
     ) THEN
       PERFORM set_config('app.crm_owner_change', 'true', true);
       UPDATE public.crm_contacts SET assigned_to = NEW.assigned_to
-       WHERE id = v_contact_id AND assigned_to IS NULL;
+       WHERE id = v_contact_id AND assigned_to IS NULL
+       RETURNING assigned_to INTO v_owner;
       PERFORM set_config('app.crm_owner_change', 'false', true);
-      INSERT INTO public.crm_contact_ownership_history(
-        contact_id, previous_owner_id, new_owner_id, action, reason, actor_user_id
-      ) VALUES (v_contact_id, NULL, NEW.assigned_to, 'assigned',
-                'Primeira atribuição recebida da caixa WhatsApp', auth.uid());
-      v_owner := NEW.assigned_to;
+      IF FOUND THEN
+        INSERT INTO public.crm_contact_ownership_history(
+          contact_id, previous_owner_id, new_owner_id, action, reason, actor_user_id
+        ) VALUES (v_contact_id, NULL, v_owner, 'assigned',
+                  'Primeira atribuição recebida da caixa WhatsApp', auth.uid());
+      ELSE
+        SELECT assigned_to INTO v_owner FROM public.crm_contacts WHERE id = v_contact_id;
+      END IF;
     ELSE
       UPDATE public.whatsapp_conversations SET assigned_to = NULL WHERE id = NEW.id;
     END IF;
-  ELSIF v_owner IS NOT NULL AND NOT EXISTS (
+  END IF;
+
+  IF v_owner IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM public.crm_contact_ownership_history h
     WHERE h.contact_id = v_contact_id AND h.new_owner_id = v_owner
   ) THEN
