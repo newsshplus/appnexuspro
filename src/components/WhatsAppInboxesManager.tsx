@@ -41,6 +41,7 @@ export default function WhatsAppInboxesManager() {
   const [newMetaPhoneNumberId, setNewMetaPhoneNumberId] = useState("");
   const [newMetaAccessToken, setNewMetaAccessToken] = useState("");
   const [newMetaApiVersion, setNewMetaApiVersion] = useState("");
+  const [metaAppSecrets, setMetaAppSecrets] = useState<Record<string, string>>({});
 
   useEffect(() => {
     loadAll();
@@ -120,6 +121,28 @@ export default function WhatsAppInboxesManager() {
       loadAll();
     } catch (e: any) {
       toast.error("Webhook: " + e.message);
+    } finally {
+      setHooking(null);
+    }
+  };
+
+  const saveMetaAppSecret = async (id: string) => {
+    const appSecret = metaAppSecrets[id]?.trim();
+    if (!appSecret) {
+      toast.error("Informe o App Secret da aplicação Meta.");
+      return;
+    }
+    setHooking(id);
+    try {
+      const { error } = await (supabase as any).rpc("set_whatsapp_meta_app_secret", {
+        _inbox_id: id,
+        _app_secret: appSecret,
+      });
+      if (error) throw error;
+      setMetaAppSecrets((current) => ({ ...current, [id]: "" }));
+      toast.success("App Secret guardado com segurança. O webhook Meta já pode validar assinaturas.");
+    } catch (e: any) {
+      toast.error("Não foi possível guardar o App Secret: " + e.message);
     } finally {
       setHooking(null);
     }
@@ -295,7 +318,25 @@ export default function WhatsAppInboxesManager() {
                     <p className="text-[9px] text-muted-foreground mt-1">Na Evolution API ative os eventos: MESSAGES_UPSERT, MESSAGES_UPDATE, CONNECTION_UPDATE e QRCODE_UPDATED.</p>
                   </div>
                   ) : (
-                    <p className="text-[10px] text-muted-foreground mt-2">Webhook da Meta será configurado na etapa 2. Esta caixa ainda não recebe mensagens pela Meta nesta versão.</p>
+                    <div className="bg-secondary/50 p-2 rounded mt-2 space-y-2">
+                      <p className="font-semibold text-foreground">Webhook Meta</p>
+                      <p className="text-[9px] text-muted-foreground">Use este endereço como Callback URL no painel Meta. O token de verificação é o mesmo segredo exibido no endereço.</p>
+                      <code className="text-[9px] block bg-background p-1 rounded border select-all break-all">
+                        {\x60${SUPABASE_URL}/functions/v1/whatsapp-webhook?inbox=${inbox.id}&secret=${inbox.webhook_secret}\x60}
+                      </code>
+                      <p className="text-[9px] text-muted-foreground">No produto Webhooks da Meta, seleccione WhatsApp Business Account e subscreva o campo messages.</p>
+                      <Input
+                        type="password"
+                        placeholder="App Secret da aplicação Meta"
+                        value={metaAppSecrets[inbox.id] || ""}
+                        onChange={(e) => setMetaAppSecrets((current) => ({ ...current, [inbox.id]: e.target.value }))}
+                      />
+                      <Button type="button" variant="outline" size="sm" className="h-7 text-[10px] w-full" disabled={hooking === inbox.id} onClick={() => saveMetaAppSecret(inbox.id)}>
+                        {hooking === inbox.id ? <RefreshCw className="w-3 h-3 mr-1 animate-spin" /> : <Key className="w-3 h-3 mr-1" />}
+                        Guardar App Secret
+                      </Button>
+                      <p className="text-[9px] text-muted-foreground">As mensagens só são aceites com assinatura X-Hub-Signature-256 válida. O App Secret fica no servidor e nunca é devolvido ao navegador.</p>
+                    </div>
                   )}
                 </div>
 
