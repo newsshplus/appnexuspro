@@ -1021,6 +1021,15 @@ export function getItemDisplayCurrencies(it: AnyRow): {
     conflict: hasItemCurrencyConflict(it),
   };
 }
+export function getComparablePurchaseTotal(total: number | null, currency: ItemCurrency): number | null {
+  return currency === "USD" ? total : null;
+}
+
+export function getCatalogMargin(unitPrice: number | null, unitCurrency: ItemCurrency, catalogPriceBrl: number | null): number | null {
+  if (unitPrice === null || unitPrice <= 0 || catalogPriceBrl === null || unitCurrency !== "BRL") return null;
+  return ((catalogPriceBrl - unitPrice) / unitPrice) * 100;
+}
+
 export function hasItemCurrencyConflict(it: AnyRow): boolean {
   const unitCurrency = getItemUnitCurrency(it);
   const totalCurrency = getItemTotalCurrency(it);
@@ -1849,7 +1858,7 @@ export default function ComprasChinaPage() {
       return true;
     });
     list = [...list].sort((a,b) => {
-      if (productSort === "valor_compra") { const totalB = b.totalCurrency === "USD" ? b.total ?? Number.NEGATIVE_INFINITY : Number.NEGATIVE_INFINITY; const totalA = a.totalCurrency === "USD" ? a.total ?? Number.NEGATIVE_INFINITY : Number.NEGATIVE_INFINITY; return totalB - totalA; }
+      if (productSort === "valor_compra") { const totalB = getComparablePurchaseTotal(b.total, b.totalCurrency) ?? Number.NEGATIVE_INFINITY; const totalA = getComparablePurchaseTotal(a.total, a.totalCurrency) ?? Number.NEGATIVE_INFINITY; return totalB - totalA; }
       if (productSort === "valor_venda") return (b.sales?.valor90 || 0) - (a.sales?.valor90 || 0);
       if (productSort === "ultima_venda") return (b.sales?.ultimaVenda || "").localeCompare(a.sales?.ultimaVenda || "");
       return (b.sales?.qty90 || 0) - (a.sales?.qty90 || 0);
@@ -2447,7 +2456,7 @@ export default function ComprasChinaPage() {
                         const cat = it.catalog || findCatalogProduct(it.sku, it.nome);
                         const s = it.sales;
                         const fiscal = data?.fiscalBySku?.[it.skuNorm];
-                        const margem = (cat?.price && it.unit && it.currency === "BRL") ? ((cat.price - it.unit) / it.unit) * 100 : null;
+                        const margem = getCatalogMargin(it.unit, it.currency, cat?.price ?? null);
                         const giroAlto = (s?.qty90 || 0) >= 10;
                         const semVenda = !s || (s.qty365 === 0);
                         const codigoDivergente = !!(cat && normalizeCrossMatchSku(it.sku) && normalizeCrossMatchSku(it.sku) !== normalizeCrossMatchSku(cat.sku));
