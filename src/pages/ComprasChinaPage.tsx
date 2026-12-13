@@ -2354,18 +2354,23 @@ export default function ComprasChinaPage() {
                             ) : q.items.map((it, ii) => {
                               const get = (...keys: string[]) => keys.map(k => it[k]).find(v => toText(v)) || "";
                               const sku = getItemSku(it);
-                              const cat = findCatalogProduct(sku, getItemName(it));
+                              const productName = getItemName(it) || get("PRODUTO", "Produto", "ITEM", "Descrição");
+                              const quantity = getItemQty(it);
+                              const unitPrice = getItemUnit(it);
+                              const totalPrice = getItemTotal(it) ?? (unitPrice !== null && quantity !== null ? unitPrice * quantity : null);
+                              const currency = getItemCurrency(it);
+                              const cat = findCatalogProduct(sku, productName);
                               const sales = data?.salesBySku?.[normalizeInventorySku(sku)];
                               const imageSources = [...getItemPhotoCandidates(it), cat?.image || "", magentoImages[normalizeCrossMatchSku(sku)] || ""];
                               return (
                                 <tr key={ii} className="border-t align-top">
                                   <td className="px-2 py-1.5"><ProductPhoto sources={imageSources} /></td>
-                                  <td className="px-2 py-1.5 min-w-[220px]"><div className="font-medium">{get("PRODUTO","Produto","ITEM","Descrição")}</div>{cat?.title && <div className="text-muted-foreground line-clamp-1">{cat.title}</div>}</td>
-                                  <td className="px-2 py-1.5 min-w-[200px] text-muted-foreground whitespace-pre-wrap">{get("Caracteristica","Característica","DESCRIÇÃO","Descricao")}</td>
-                                  <td className="px-2 py-1.5 font-mono">{get("QTY","Qtd","QUANTIDADE")}</td>
-                                  <td className="px-2 py-1.5 font-mono">{get("VALOR DE COMPRA","VALOR UNITARIO","Valor Unitário")}</td>
-                                  <td className="px-2 py-1.5 font-mono">{get("TOTAL QTYxVALOR","TOTAL","VALOR TOTAL")}</td>
-                                  <td className="px-2 py-1.5 font-mono">{sku || "—"}</td>
+                                  <td className="px-2 py-1.5 min-w-[220px]"><div className="font-medium">{productName || "—"}</div>{cat?.title && cat.title !== productName && <div className="text-muted-foreground line-clamp-1">{cat.title}</div>}</td>
+                                  <td className="px-2 py-1.5 min-w-[200px] text-muted-foreground whitespace-pre-wrap">{get("Caracteristica","Característica","DESCRIÇÃO","Descricao","Description","Specification") || "—"}</td>
+                                  <td className="px-2 py-1.5 font-mono">{quantity !== null ? num(quantity) : "—"}</td>
+                                  <td className="px-2 py-1.5 font-mono">{unitPrice !== null ? money(unitPrice, currency) : "—"}</td>
+                                  <td className="px-2 py-1.5 font-mono">{totalPrice !== null ? money(totalPrice, currency) : "—"}</td>
+                                  <td className="px-2 py-1.5 font-mono">{sku || getItemManufacturerCode(it) || getItemEan(it) || "—"}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("PESO UNITARIO ","PESO UNITARIO","PESO UNITARIO COM EMBALAGEM EM KILO")}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("CBM UNITARIO","CBM UNITARIO ")}</td>
                                   <td className="px-2 py-1.5">{cat ? <div className="text-emerald-700">Catálogo: {money(cat.price, "BRL")}</div> : <div className="text-muted-foreground">Sem match</div>}{sales ? <div className="text-muted-foreground">Vendas 90d: {num(sales.qty90)} un</div> : null}</td>
