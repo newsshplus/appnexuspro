@@ -395,6 +395,17 @@ describe("geração de candidatos para comparação de produtos", () => {
     expect(pairs).not.toContainEqual([0, 2]);
   });
 
+  it("não cruza tipos de produto diferentes só porque partilham termos técnicos", () => {
+    const items = [
+      { fornecedor: "Fornecedor A", nome: "Carrinho ergonômico para chave de impacto bateria brushless industrial" },
+      { fornecedor: "Fornecedor B", nome: "Chave de impacto bateria brushless profissional" },
+      { fornecedor: "Fornecedor C", nome: "Carrinho ergonômico para ferramentas bateria brushless industrial" },
+    ];
+    const pairs = buildProductComparisonCandidates(items);
+    expect(pairs).not.toContainEqual([0, 1]);
+    expect(pairs).toContainEqual([0, 2]);
+  });
+
   it("inclui correspondências por SKU, código de fabricante e EAN", () => {
     const items = [
       { fornecedor: "A", sku: "SKU-1" },

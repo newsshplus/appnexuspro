@@ -1073,6 +1073,11 @@ function productComparisonTokens(value: unknown): Set<string> {
   );
 }
 
+function productIdentityAnchor(value: unknown): string {
+  return productNameKey(value).split(/[^a-z0-9]+/)
+    .find(token => token.length >= 2 && !/^\d+$/.test(token) && !GENERIC_PRODUCT_TOKENS.has(token)) || "";
+}
+
 export function buildMagentoImageMap(products: Array<{ sku?: unknown; image_url?: unknown }>): Record<string, string> {
   const images: Record<string, string> = {};
   for (const product of products) {
@@ -1359,9 +1364,19 @@ export function buildProductComparisonCandidates<T extends {
       }
     }
   });
+  const identityAnchors = items.map(item =>
+    productIdentityAnchor(`${item.nome || ""} ${item.catalog?.title || ""}`),
+  );
   for (const indexes of tripleIndex.values()) {
     for (let i = 0; i < indexes.length; i++) {
-      for (let j = i + 1; j < indexes.length; j++) addPair(indexes[i], indexes[j]);
+      for (let j = i + 1; j < indexes.length; j++) {
+        const left = indexes[i], right = indexes[j];
+        // Nomes parecidos só são candidatos quando começam pelo mesmo tipo de produto.
+        // Correspondências por SKU/código/EAN continuam independentes desta regra.
+        if (identityAnchors[left] && identityAnchors[left] === identityAnchors[right]) {
+          addPair(left, right);
+        }
+      }
     }
   }
 
