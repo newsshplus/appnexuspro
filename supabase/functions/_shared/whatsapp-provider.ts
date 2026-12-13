@@ -21,6 +21,11 @@ export interface WhatsAppSendInput {
   mediaName?: string | null;
 }
 
+function requestTimeoutSignal(): AbortSignal | undefined {
+  // Deno/Node provide AbortSignal.timeout; the jsdom test runtime may not.
+  return typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(20000) : undefined;
+}
+
 function jsonResponseError(message: string, status: number): Response {
   return new Response(JSON.stringify({ error: message }), {
     status,
@@ -58,7 +63,7 @@ export async function sendWhatsAppMessage(input: WhatsAppSendInput): Promise<Res
         type: "text",
         text: { preview_url: false, body: content },
       }),
-      signal: AbortSignal.timeout(20000),
+      signal: requestTimeoutSignal(),
     });
   }
 
@@ -90,6 +95,6 @@ export async function sendWhatsAppMessage(input: WhatsAppSendInput): Promise<Res
     method: "POST",
     headers,
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(20000),
+    signal: requestTimeoutSignal(),
   });
 }
