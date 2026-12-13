@@ -77,7 +77,8 @@ serve(withAuth("user", async (req) => {
       .order("created_at", { ascending: false }).limit(14);
     const transcript = (messages || []).reverse().map((message: any) =>
       `${message.direction === "in" ? "CLIENTE" : "ATENDIMENTO"}: ${message.content || "[" + (message.media_type || "mídia") + "]"}`
-    ).join("\n");
+    ).join("
+");
 
     const { data: shoppingCart } = await sb.from("whatsapp_shopping_carts").select("items, status, checkout_order_id")
       .eq("conversation_id", conversation_id).maybeSingle();
@@ -99,7 +100,8 @@ serve(withAuth("user", async (req) => {
         return json({ ok: true, handoff: true, reason: "catalog_lookup_unavailable" });
       }
       catalogProducts = catalog.products;
-      catalogContext = catalog.products.map((product) => `SKU: ${product.sku} | Produto: ${product.name} | Preço Magento: ${product.price === null ? "não informado" : `${product.price} (moeda não informada)`} | Stock confirmado: ${product.stockQty === null ? "não consultado" : product.stockQty} | Disponibilidade: ${product.inStock === null ? "não confirmada" : product.inStock ? "em stock" : "sem stock"}`).join("\n");
+      catalogContext = catalog.products.map((product) => `SKU: ${product.sku} | Produto: ${product.name} | Preço Magento: ${product.price === null ? "não informado" : `${product.price} (moeda não informada)`} | Stock confirmado: ${product.stockQty === null ? "não consultado" : product.stockQty} | Disponibilidade: ${product.inStock === null ? "não confirmada" : product.inStock ? "em stock" : "sem stock"}`).join("
+");
     }
 
     const route = await resolveAiRoute(sb, "copy", "openai/gpt-oss-120b");
@@ -117,8 +119,22 @@ serve(withAuth("user", async (req) => {
       "Usa checkout apenas quando o cliente pedir para fechar/finalizar a compra e existir carrinho com itens. Se houver ambiguidade, usa none e pergunta o que falta.",
       "quantity deve ser um inteiro entre 1 e 100. Não afirmes que adicionaste itens ou criaste pedido antes da confirmação do sistema.",
       systemPrompt,
-    ].filter(Boolean).join("\n");
-    const prompt = `Cliente: ${conversation.contact_name || "não identificado"}\nMensagem recebida: ${inbound.content || "[" + (inbound.media_type || "mídia") + "]"}\n\nHistórico recente:\n${transcript}\n\nCATÁLOGO MAGENTO CONSULTADO EM TEMPO REAL:\n${catalogContext || "Não foi necessária consulta ao catálogo."}\n\nCARRINHO ACTUAL (dados persistidos):\n${JSON.stringify(cartItems)}\nEstado do carrinho: ${shoppingCart?.status || "vazio"}\n\nQuando houver dados de catálogo, usa exclusivamente os dados fornecidos. Nunca inventes preço, SKU, stock ou características. Se o produto não estiver confirmado, não adiciones. Devolve cart_action=add_item e o SKU exacto apenas quando houver correspondência inequívoca. Para finalizar, devolve cart_action=checkout. Se puderes responder com segurança, escreve uma resposta breve. Se precisares de intervenção humana, usa handoff=true.`
+    ].filter(Boolean).join("
+");
+    const prompt = `Cliente: ${conversation.contact_name || "não identificado"}
+Mensagem recebida: ${inbound.content || "[" + (inbound.media_type || "mídia") + "]"}
+
+Histórico recente:
+${transcript}
+
+CATÁLOGO MAGENTO CONSULTADO EM TEMPO REAL:
+${catalogContext || "Não foi necessária consulta ao catálogo."}
+
+CARRINHO ACTUAL (dados persistidos):
+${JSON.stringify(cartItems)}
+Estado do carrinho: ${shoppingCart?.status || "vazio"}
+
+Quando houver dados de catálogo, usa exclusivamente os dados fornecidos. Nunca inventes preço, SKU, stock ou características. Se o produto não estiver confirmado, não adiciones. Devolve cart_action=add_item e o SKU exacto apenas quando houver correspondência inequívoca. Para finalizar, devolve cart_action=checkout. Se puderes responder com segurança, escreve uma resposta breve. Se precisares de intervenção humana, usa handoff=true.`
 
     const response = await fetch(route.apiUrl, {
       method: "POST",
@@ -137,7 +153,10 @@ serve(withAuth("user", async (req) => {
       const selected = catalogProducts.find((product) => product.sku === decision.sku);
       const product = selected;
       const quantity = decision.quantity;
-      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {\n        decision.handoff = true;\n        decision.reason = "Quantidade inválida. É necessária confirmação do cliente.";\n      } else if (!product || !product.sku) {
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+        decision.handoff = true;
+        decision.reason = "Quantidade inválida. É necessária confirmação do cliente.";
+      } else if (!product || !product.sku) {
         decision.handoff = true;
         decision.reason = "Produto não identificado de forma inequívoca no catálogo Magento.";
       } else if (product.inStock !== true || product.stockQty === null || product.stockQty < quantity) {
@@ -201,7 +220,9 @@ serve(withAuth("user", async (req) => {
           if (cartUpdateError) throw new Error("Proposta criada, mas não foi possível actualizar o carrinho: " + cartUpdateError.message);
         }
         checkoutOrderId = checkout.pdv_order_id;
-        decision.reply = `A sua proposta foi criada no PDV com os valores confirmados pelo Magento. Total: ${Number(checkout.total_value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}. Para concluir o pagamento, aceda ao link seguro: ${checkout.checkout_url}\n\nO pedido só será considerado pago após confirmação do Magento.`;
+        decision.reply = `A sua proposta foi criada no PDV com os valores confirmados pelo Magento. Total: ${Number(checkout.total_value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}. Para concluir o pagamento, aceda ao link seguro: ${checkout.checkout_url}
+
+O pedido só será considerado pago após confirmação do Magento.`;
       }
     }
 
