@@ -311,3 +311,74 @@ JOIN public.crm_contacts c
  AND c.phone_normalized = NULLIF(regexp_replace(COALESCE(w.contact_phone, ''), '[^0-9]', '', 'g'), '')
 WHERE NULLIF(regexp_replace(COALESCE(w.contact_phone, ''), '[^0-9]', '', 'g'), '') IS NOT NULL
 ON CONFLICT (conversation_id) DO NOTHING;
+
+
+-- Regista também alterações no funil e nas tarefas na timeline do cliente.
+CREATE OR REPLACE FUNCTION public.crm_log_related_activity()
+RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_old JSONB := CASE WHEN TG_OP = 'UPDATE' THEN to_jsonb(OLD) ELSE '{}'::jsonb END;
+  v_new JSONB := to_jsonb(NEW);
+  v_type TEXT;
+  v_summary TEXT;
+  v_actor UUID;
+  v_details JSONB;
+BEGIN
+  v_actor := COALESCE(NULLIF(v_new->>'created_by', '')::UUID, auth.uid());
+
+  IF TG_TABLE_NAME = 'crm_opportunities' THEN
+    IF TG_OP = 'INSERT' THEN
+      v_type := 'opportunity.created';
+      v_summary := 'Oportunidade criada: ' || COALESCE(v_new->>'title', 'Sem título');
+    ELSIF v_old->>'stage' IS DISTINCT FROM v_new->>'stage' THEN
+      v_type := 'opportunity.stage_changed';
+      v_summary := 'Oportunidade alterada para ' || COALESCE(v_new->>'stage', 'sem etapa');
+    ELSE
+      v_type := 'opportunity.updated';
+      v_summary := 'Oportunidade actualizada: ' || COALESCE(v_new->>'title', 'Sem título');
+    END IF;
+    v_details := jsonb_build_object(
+      'opportunity_id', v_new->>'id',
+      'title', v_new->>'title',
+      'previous_stage', v_old->>'stage',
+      'stage', v_new->>'stage',
+      'amount', v_new->>'amount'
+    );
+  ELSE
+    IF TG_OP = 'INSERT' THEN
+      v_type := 'task.created';
+      v_summary := 'Tarefa criada: ' || COALESCE(v_new->>'title', 'Sem título');
+    ELSIF v_old->>'status' IS DISTINCT FROM v_new->>'status' THEN
+      v_type := 'task.status_changed';
+      v_summary := 'Tarefa alterada para ' || COALESCE(v_new->>'status', 'sem estado');
+    ELSE
+      v_type := 'task.updated';
+      v_summary := 'Tarefa actualizada: ' || COALESCE(v_new->>'title', 'Sem título');
+    END IF;
+    v_details := jsonb_build_object(
+      'task_id', v_new->>'id',
+      'title', v_new->>'title',
+      'previous_status', v_old->>'status',
+      'status', v_new->>'status',
+      'due_at', v_new->>'due_at'
+    );
+  END IF;
+
+  INSERT INTO public.crm_timeline_events(contact_id, event_type, summary, details, channel, actor_user_id)
+  VALUES ((v_new->>'contact_id')::UUID, v_type, v_summary, v_details, 'crm', v_actor);
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS crm_opportunities_log_activity ON public.crm_opportunities;
+CREATE TRIGGER crm_opportunities_log_activity
+  AFTER INSERT OR UPDATE ON public.crm_opportunities
+  FOR EACH ROW EXECUTE FUNCTION public.crm_log_related_activity();
+
+DROP TRIGGER IF EXISTS crm_tasks_log_activity ON public.crm_tasks;
+CREATE TRIGGER crm_tasks_log_activity
+  AFTER INSERT OR UPDATE ON public.crm_tasks
+  FOR EACH ROW EXECUTE FUNCTION public.crm_log_related_activity();
