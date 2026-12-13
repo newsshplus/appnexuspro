@@ -1006,6 +1006,21 @@ export function getItemCurrency(it: AnyRow): ItemCurrency {
   // A moeda do preço unitário continua a orientar a comparação de preços.
   return getItemUnitCurrency(it) || getItemTotalCurrency(it) || "USD";
 }
+
+export function getItemDisplayCurrencies(it: AnyRow): {
+  unitCurrency: ItemCurrency;
+  totalCurrency: ItemCurrency;
+  conflict: boolean;
+} {
+  const unitCurrency = getItemUnitCurrency(it) || getItemTotalCurrency(it) || "USD";
+  const declaredTotalCurrency = getItemTotalCurrency(it);
+  const hasExplicitTotal = getItemTotal(it) !== null;
+  return {
+    unitCurrency,
+    totalCurrency: hasExplicitTotal ? declaredTotalCurrency || unitCurrency : unitCurrency,
+    conflict: hasItemCurrencyConflict(it),
+  };
+}
 export function hasItemCurrencyConflict(it: AnyRow): boolean {
   const unitCurrency = getItemUnitCurrency(it);
   const totalCurrency = getItemTotalCurrency(it);
@@ -2672,8 +2687,9 @@ export default function ComprasChinaPage() {
                               const productName = getItemName(it) || get("PRODUTO", "Produto", "ITEM", "Descrição");
                               const quantity = getItemQty(it);
                               const unitPrice = getItemUnit(it);
-                              const totalPrice = getItemTotal(it) ?? (unitPrice !== null && quantity !== null ? unitPrice * quantity : null);
-                              const currency = getItemCurrency(it);
+                              const declaredTotal = getItemTotal(it);
+                              const totalPrice = declaredTotal ?? (unitPrice !== null && quantity !== null ? unitPrice * quantity : null);
+                              const displayCurrencies = getItemDisplayCurrencies(it);
                               const cat = findCatalogProduct(sku, productName);
                               const sales = data?.salesBySku?.[normalizeInventorySku(sku)];
                               const imageSources = [...getItemPhotoCandidates(it), cat?.image || "", magentoImages[normalizeCrossMatchSku(sku)] || ""];
@@ -2683,8 +2699,11 @@ export default function ComprasChinaPage() {
                                   <td className="px-2 py-1.5 min-w-[220px]"><div className="font-medium">{productName || "—"}</div>{cat?.title && cat.title !== productName && <div className="text-muted-foreground line-clamp-1">{cat.title}</div>}</td>
                                   <td className="px-2 py-1.5 min-w-[200px] text-muted-foreground whitespace-pre-wrap">{get("Caracteristica","Característica","DESCRIÇÃO","Descricao","Description","Specification") || "—"}</td>
                                   <td className="px-2 py-1.5 font-mono">{quantity !== null ? num(quantity) : "—"}</td>
-                                  <td className="px-2 py-1.5 font-mono">{unitPrice !== null ? money(unitPrice, currency) : "—"}</td>
-                                  <td className="px-2 py-1.5 font-mono">{totalPrice !== null ? money(totalPrice, currency) : "—"}</td>
+                                  <td className="px-2 py-1.5 font-mono">{unitPrice !== null ? money(unitPrice, displayCurrencies.unitCurrency) : "—"}</td>
+                                  <td className="px-2 py-1.5 font-mono">
+                                    {totalPrice !== null ? money(totalPrice, displayCurrencies.totalCurrency) : "—"}
+                                    {displayCurrencies.conflict ? <div className="text-[10px] text-amber-700 font-sans" title="A moeda do preço unitário difere da moeda do total da linha.">Moedas divergentes: unitário {displayCurrencies.unitCurrency} · total {displayCurrencies.totalCurrency}</div> : null}
+                                  </td>
                                   <td className="px-2 py-1.5 font-mono">{sku || getItemManufacturerCode(it) || getItemEan(it) || "—"}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("PESO UNITARIO ","PESO UNITARIO","PESO UNITARIO COM EMBALAGEM EM KILO")}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("CBM UNITARIO","CBM UNITARIO ")}</td>
