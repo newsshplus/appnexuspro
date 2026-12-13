@@ -117,16 +117,18 @@ DECLARE
   v_is_seller BOOLEAN;
   v_provider_enabled BOOLEAN;
 BEGIN
-  IF NEW.status = 'disabled' OR NOT NEW.is_enabled THEN
+  IF NEW.status = 'disabled' THEN
     RETURN NEW;
   END IF;
 
-  SELECT is_enabled INTO v_provider_enabled
-  FROM public.nexuspro_telephony_providers
-  WHERE provider_key = NEW.provider_key;
+  IF NEW.is_enabled THEN
+    SELECT is_enabled INTO v_provider_enabled
+    FROM public.nexuspro_telephony_providers
+    WHERE provider_key = NEW.provider_key;
 
-  IF NOT COALESCE(v_provider_enabled, FALSE) THEN
-    RAISE EXCEPTION 'O fornecedor SIP ainda não foi validado e activado';
+    IF NOT COALESCE(v_provider_enabled, FALSE) THEN
+      RAISE EXCEPTION 'O fornecedor SIP ainda não foi validado e activado';
+    END IF;
   END IF;
 
   IF NEW.assigned_user_id IS NULL THEN
@@ -151,8 +153,7 @@ BEGIN
   FROM public.nexuspro_telephony_sip_accounts a
   WHERE a.assigned_user_id = NEW.assigned_user_id
     AND a.id IS DISTINCT FROM NEW.id
-    AND a.status <> 'disabled'
-    AND a.is_enabled = TRUE;
+    AND a.status <> 'disabled';
 
   IF v_count >= 2 THEN
     RAISE EXCEPTION 'Cada vendedor pode ter no máximo duas contas SIP activas';
