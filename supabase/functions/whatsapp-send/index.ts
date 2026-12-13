@@ -7,7 +7,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { normalizeBrPhone, digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
-import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
+import { sendWhatsAppMessage, type WhatsAppInteractive } from "../_shared/whatsapp-provider.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 
 const corsHeaders = {
@@ -25,16 +25,16 @@ serve(withAuth("user", async (req) => {
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
     // Autenticação: só usuários logados com acesso à caixa podem enviar.
-    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
     const { data: userData } = token ? await supabase.auth.getUser(token) : { data: { user: null } };
     const user = userData?.user;
     if (!user) return json({ error: "Não autenticado" }, 401);
 
-    const { inbox_id, conversation_id, contact_phone, contact_name, content, media_url, media_type, media_name } =
+    const { inbox_id, conversation_id, contact_phone, contact_name, content, media_url, media_type, media_name, interactive } =
       await req.json();
 
-    if (!inbox_id || (!conversation_id && !contact_phone) || (!content && !media_url)) {
-      return json({ error: "inbox_id, (conversation_id ou contact_phone) e content são obrigatórios" }, 400);
+    if (!inbox_id || (!conversation_id && !contact_phone) || (!content && !media_url && !interactive?.body)) {
+      return json({ error: "inbox_id, (conversation_id ou contact_phone) e conteúdo da mensagem são obrigatórios" }, 400);
     }
 
     const { data: inbox } = await supabase.from("whatsapp_inboxes").select("*").eq("id", inbox_id).single();
@@ -103,6 +103,7 @@ serve(withAuth("user", async (req) => {
       mediaUrl: media_url || null,
       mediaType: media_type || null,
       mediaName: media_name || null,
+      interactive: (interactive || null) as WhatsAppInteractive | null,
     });
     const sendData = await sendResponse.clone().json().catch(() => ({}));
     const externalId = sendData?.key?.id || sendData?.messageId || sendData?.messages?.[0]?.id || null;
@@ -114,7 +115,7 @@ serve(withAuth("user", async (req) => {
         inbox_id: inbox.id,
         organization_id: inbox.organization_id,
         direction: "out",
-        content: content || null,
+        content: content || interactive?.body || null,
         media_url: media_url && !String(media_url).startsWith("data:") ? media_url : null,
         media_type: media_type || null,
         media_name: media_name || null,
