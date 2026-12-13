@@ -169,6 +169,7 @@ DECLARE
 BEGIN
   IF _seller_id IS NULL THEN RETURN 0; END IF;
 
+  PERFORM set_config('app.crm_owner_change', 'true', true);
   WITH changed AS (
     UPDATE public.crm_contacts
        SET assigned_to = NULL
@@ -176,6 +177,7 @@ BEGIN
      RETURNING id
   )
   SELECT COALESCE(array_agg(id), ARRAY[]::UUID[]) INTO v_contact_ids FROM changed;
+  PERFORM set_config('app.crm_owner_change', 'false', true);
 
   v_count := COALESCE(array_length(v_contact_ids, 1), 0);
   IF v_count = 0 THEN RETURN 0; END IF;
