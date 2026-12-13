@@ -12,9 +12,11 @@ const mediaValue=(url:string)=>url.startsWith("data:")?url.split(",")[1]:url;
 const post=(url:string,headers:Record<string,string>,payload:unknown)=>fetch(url,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(payload),signal:timeout()});
 export async function sendWhatsAppMessage(input:WhatsAppSendInput):Promise<Response>{
  const {provider,inbox,secrets,phone,content,mediaUrl,mediaType,mediaName,interactive}=input;
+ const supportedProviders=["meta_cloud_api","astracall_api","chcall_api","go_evolution_api","evolution_api"];
+ if(!supportedProviders.includes(provider))return error("Fornecedor WhatsApp não suportado.",422);
  if(provider==="meta_cloud_api"){
   const {metaAccessToken:token,metaPhoneNumberId:id,metaApiVersion:version}=secrets;
-  if(!token||!id||!version||!/^v[0-9]+\.[0-9]+$/.test(version))return error("Credenciais da Meta Cloud API incompletas ou versão inválida.",409);
+  if(!token||!id||!version||!/^v[0-9]+\\.[0-9]+$/.test(version))return error("Credenciais da Meta Cloud API incompletas ou versão inválida.",409);
   const endpoint=`https://graph.facebook.com/${version}/${encodeURIComponent(id)}/messages`; let payload:any={messaging_product:"whatsapp",recipient_type:"individual",to:phone};
   if(interactive?.kind==="buttons")payload={...payload,type:"interactive",interactive:{type:"button",body:{text:interactive.body},action:{buttons:(interactive.buttons||[]).filter(b=>!b.type||b.type==="quick_reply").slice(0,3).map(b=>({type:"reply",reply:{id:b.id,title:b.text}}))}}};
   else if(interactive?.kind==="list")payload={...payload,type:"interactive",interactive:{type:"list",body:{text:interactive.body},action:{button:interactive.buttonText||"Ver opções",sections:[{title:interactive.title||"Opções",rows:(interactive.rows||[]).slice(0,10).map(r=>({id:r.id,title:r.title,description:r.description}))}]} }};
@@ -23,7 +25,7 @@ export async function sendWhatsAppMessage(input:WhatsAppSendInput):Promise<Respo
   else payload={...payload,type:"text",text:{preview_url:false,body:content}};
   return post(endpoint,{Authorization:`Bearer ${token}`},payload);
  }
- const base=String(inbox.evolution_api_url||"").replace(/\/+$/,"");const instance=String(inbox.instance_name||"").trim();const key=secrets.evolutionApiKey||"";
+ const base=String(inbox.evolution_api_url||"").replace(/\\/+$/,"");const instance=String(inbox.instance_name||"").trim();const key=secrets.evolutionApiKey||"";
  if(!base||!instance||!key)return error("Configuração da API WhatsApp incompleta nesta caixa.",409);
  const headers={apikey:key,"X-API-Key":key};const session=`/api/sessions/${encodeURIComponent(instance)}/messages`;
  if(provider==="astracall_api"||provider==="chcall_api"){
@@ -36,8 +38,7 @@ export async function sendWhatsAppMessage(input:WhatsAppSendInput):Promise<Respo
   if(mediaUrl){const type=["image","video","audio","document","sticker"].includes(mediaType||"")?mediaType:"document";return post(base+`/api/sessions/${encodeURIComponent(instance)}/messages/${type}`,headers,{to:phone,type,mimetype:mediaType||"application/octet-stream",base64:mediaValue(mediaUrl),media:mediaValue(mediaUrl),caption:content||"",fileName:mediaName||"ficheiro",ptt:type==="audio"});}
   return post(base+session+"/text",headers,{to:phone,number:phone,text:content});
  }
- if(provider==="go_evolution_api"){const goHeaders={apikey:key,Authorization:`Bearer ${key}`,...( /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(instance)?{instanceId:instance}:{})};if(interactive)return error("Mensagens interativas GoEvolution dependem da versão instalada e ainda não foram validadas.",422);if(mediaUrl){const type=["image","video","audio"].includes(mediaType||"")?mediaType:"document";return post(base+"/send/media",goHeaders,{number:phone,type,url:mediaValue(mediaUrl),fileName:mediaName||"ficheiro",caption:content||""});}return post(base+"/send/text",goHeaders,{number:phone,text:content});}
- if(provider!=="evolution_api")return error("Fornecedor WhatsApp não suportado.",422);
+ if(provider==="go_evolution_api"){const goHeaders={apikey:key,Authorization:`Bearer ${key}`,...(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(instance)?{instanceId:instance}:{})};if(interactive)return error("Mensagens interativas GoEvolution dependem da versão instalada e ainda não foram validadas.",422);if(mediaUrl){const type=["image","video","audio"].includes(mediaType||"")?mediaType:"document";return post(base+"/send/media",goHeaders,{number:phone,type,url:mediaValue(mediaUrl),fileName:mediaName||"ficheiro",caption:content||""});}return post(base+"/send/text",goHeaders,{number:phone,text:content});}
  if(interactive)return error("Mensagens interativas ainda não foram validadas para esta versão da Evolution API.",422);
  if(mediaUrl){const type=["image","video","audio"].includes(mediaType||"")?mediaType:"document";return type==="audio"?post(base+`/message/sendWhatsAppAudio/${encodeURIComponent(instance)}`,{apikey:key},{number:phone,audio:mediaValue(mediaUrl),ptt:true}):post(base+`/message/sendMedia/${encodeURIComponent(instance)}`,{apikey:key},{number:phone,mediatype:type,media:mediaValue(mediaUrl),fileName:mediaName||"ficheiro",caption:content||""});}
  return post(base+`/message/sendText/${encodeURIComponent(instance)}`,{apikey:key},{number:phone,text:content});
