@@ -956,10 +956,10 @@ export function getItemUnit(it: AnyRow): number | null {
 type ItemCurrency = "USD" | "BRL" | "EUR" | "CNY";
 
 function getDeclaredCurrency(raw: string): ItemCurrency | null {
-  if (/R\\$|\\bBRL\\b/.test(raw)) return "BRL";
-  if (/€|\\bEUR\\b/.test(raw)) return "EUR";
-  if (/¥|\\bCNY\\b|\\bRMB\\b/.test(raw)) return "CNY";
-  if (/US\\$|\\bUSD\\b/.test(raw)) return "USD";
+  if (/R\$|\bBRL\b/.test(raw)) return "BRL";
+  if (/€|\bEUR\b/.test(raw)) return "EUR";
+  if (/¥|\bCNY\b|\bRMB\b/.test(raw)) return "CNY";
+  if (/US\$|\bUSD\b/.test(raw)) return "USD";
   return null;
 }
 
