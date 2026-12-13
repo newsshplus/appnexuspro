@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate } from "./ComprasChinaPage";
+import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, resolveReorderProductName } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -454,5 +454,19 @@ describe("filtro de produtos na sugestão de recompra", () => {
     expect(shouldIncludeReorderCandidate(0, 19)).toBe(true);
     expect(shouldIncludeReorderCandidate(0, 20)).toBe(false);
     expect(shouldIncludeReorderCandidate(0, 80)).toBe(false);
+  });
+});
+
+
+describe("nome do produto na sugestão de recompra", () => {
+  it("prioriza o título do catálogo", () => {
+    expect(resolveReorderProductName("Furadeira 18V", "Furadeira profissional", "00123")).toBe("Furadeira 18V");
+  });
+  it("usa o nome da última compra quando não existe título no catálogo", () => {
+    expect(resolveReorderProductName("", "Carrinho ergonómico", "00123")).toBe("Carrinho ergonómico");
+  });
+  it("usa o SKU como último recurso sem inventar uma descrição", () => {
+    expect(resolveReorderProductName(null, "", "00123")).toBe("00123");
+    expect(resolveReorderProductName(null, null, "")).toBe("—");
   });
 });
