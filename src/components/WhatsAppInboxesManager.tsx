@@ -237,12 +237,15 @@ export default function WhatsAppInboxesManager() {
               <Select value={newProvider} onValueChange={setNewProvider}>
                 <SelectTrigger><SelectValue placeholder="Escolher provider" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="evolution_api">Evolution API (não oficial)</SelectItem>
-                  <SelectItem value="meta_cloud_api">Meta Cloud API (oficial)</SelectItem>
+                  <SelectItem value="evolution_api">Evolution API</SelectItem>
+                  <SelectItem value="go_evolution_api">GoEvolution</SelectItem>
+                  <SelectItem value="astracall_api">AstraCall</SelectItem>
+                  <SelectItem value="chcall_api">CHCall</SelectItem>
+                  <SelectItem value="meta_cloud_api">Meta WhatsApp Cloud API (oficial)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
-            {newProvider === "evolution_api" ? (
+            {newProvider !== "meta_cloud_api" ? (
               <>
                 <div className="space-y-2">
                   <label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Instância</label>
@@ -311,7 +314,7 @@ export default function WhatsAppInboxesManager() {
                 <div className="text-[10px] space-y-1">
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <Layout className="w-3 h-3" />
-                    <span>Provider: <strong className="text-foreground">{inbox.provider === "meta_cloud_api" ? "Meta Cloud API" : "Evolution API"}</strong></span>
+                    <span>Provider: <strong className="text-foreground">{({ evolution_api: "Evolution API", go_evolution_api: "GoEvolution", astracall_api: "AstraCall", chcall_api: "CHCall", meta_cloud_api: "Meta Cloud API" } as Record<string, string>)[inbox.provider] || inbox.provider}</strong></span>
                   </div>
                   {inbox.provider !== "meta_cloud_api" && <div className="flex items-center gap-2 text-muted-foreground"><Globe className="w-3 h-3" /><span className="truncate">URL: {inbox.evolution_api_url}</span></div>}
                   <div className="rounded border bg-secondary/50 p-2 space-y-2">
@@ -343,7 +346,7 @@ export default function WhatsAppInboxesManager() {
                     </Button>
                     <p className="text-[9px] text-muted-foreground mt-1">Na Evolution API ative os eventos: MESSAGES_UPSERT, MESSAGES_UPDATE, CONNECTION_UPDATE e QRCODE_UPDATED.</p>
                   </div>
-                  ) : (
+                  ) : inbox.provider === "meta_cloud_api" ? (
                     <div className="bg-secondary/50 p-2 rounded mt-2 space-y-2">
                       <p className="font-semibold text-foreground">Webhook Meta</p>
                       <p className="text-[9px] text-muted-foreground">Use este endereço como Callback URL no painel Meta. O token de verificação é o mesmo segredo exibido no endereço.</p>
@@ -362,6 +365,11 @@ export default function WhatsAppInboxesManager() {
                         Guardar App Secret
                       </Button>
                       <p className="text-[9px] text-muted-foreground">As mensagens só são aceites com assinatura X-Hub-Signature-256 válida. O App Secret fica no servidor e nunca é devolvido ao navegador.</p>
+                    </div>
+                  ) : (
+                    <div className="bg-secondary/50 p-2 rounded mt-2">
+                      <p className="font-semibold text-foreground">Integração {inbox.provider === "chcall_api" ? "CHCall" : "AstraCall / GoEvolution"}</p>
+                      <p className="text-[9px] text-muted-foreground">A ligação e os webhooks deste fornecedor ainda estão a ser concluídos. A caixa não será marcada como conectada sem confirmação do fornecedor.</p>
                     </div>
                   )}
                 </div>
@@ -406,11 +414,11 @@ export default function WhatsAppInboxesManager() {
                 <Button variant="outline" size="sm" disabled={hooking === inbox.id} onClick={() => reconfigureWebhook(inbox.id)}>
                   <RefreshCw className={`w-4 h-4 mr-1 ${hooking === inbox.id ? "animate-spin" : ""}`} /> Reconfigurar webhook
                 </Button>
-              ) : (
+              ) : inbox.provider === "meta_cloud_api" ? (
                 <Button variant="outline" size="sm" disabled={hooking === inbox.id} onClick={() => verifyMetaConnection(inbox.id)}>
                   <RefreshCw className={`w-4 h-4 mr-1 ${hooking === inbox.id ? "animate-spin" : ""}`} /> Verificar Meta
                 </Button>
-              )}
+              ) : null}
               <Button variant="outline" size="sm" className="bg-red-50 text-red-600 hover:bg-red-100 hover:text-red-700 border-red-200" onClick={() => handleDelete(inbox.id)}>
                 <Trash2 className="w-3 h-3" />
               </Button>
