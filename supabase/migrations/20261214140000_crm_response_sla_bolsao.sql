@@ -577,3 +577,80 @@ DROP TRIGGER IF EXISTS crm_validate_business_timezone ON public.crm_business_set
 CREATE TRIGGER crm_validate_business_timezone
   BEFORE INSERT OR UPDATE OF timezone ON public.crm_business_settings
   FOR EACH ROW EXECUTE FUNCTION public.crm_validate_business_timezone();
+
+
+-- Autorização e reserva atómica do proprietário ANTES de enviar para o provider.
+-- A função só pode ser chamada pela Edge Function com service role.
+CREATE OR REPLACE FUNCTION public.crm_authorize_whatsapp_send(
+  _conversation_id UUID,
+  _actor_user_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_contact_id UUID;
+  v_inbox_id UUID;
+  v_owner UUID;
+  v_is_admin BOOLEAN;
+  v_is_seller BOOLEAN;
+  v_rows INTEGER := 0;
+BEGIN
+  IF _actor_user_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Utilizador não autenticado');
+  END IF;
+
+  SELECT cc.contact_id, c.assigned_to, wc.inbox_id
+    INTO v_contact_id, v_owner, v_inbox_id
+    FROM public.crm_contact_channels cc
+    JOIN public.crm_contacts c ON c.id = cc.contact_id
+    JOIN public.whatsapp_conversations wc ON wc.id = cc.conversation_id
+   WHERE cc.conversation_id = _conversation_id
+   FOR UPDATE OF c;
+
+  IF v_contact_id IS NULL THEN
+    RETURN jsonb_build_object('ok', true, 'linked', false);
+  END IF;
+
+  SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _actor_user_id AND role::text = 'admin')
+    INTO v_is_admin;
+  SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _actor_user_id AND role::text = 'seller')
+         AND EXISTS (SELECT 1 FROM public.seller_assignments WHERE user_id = _actor_user_id)
+    INTO v_is_seller;
+
+  IF NOT v_is_admin AND NOT v_is_seller THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Só vendedores autorizados ou administradores podem enviar mensagens pelo CRM');
+  END IF;
+  IF NOT v_is_admin AND NOT public.app_can_read_inbox(_actor_user_id, v_inbox_id) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Sem permissão para atender esta caixa');
+  END IF;
+
+  IF v_owner IS NULL AND v_is_seller THEN
+    PERFORM set_config('app.crm_owner_change', 'true', true);
+    UPDATE public.crm_contacts SET assigned_to = _actor_user_id
+     WHERE id = v_contact_id AND assigned_to IS NULL;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    PERFORM set_config('app.crm_owner_change', 'false', true);
+
+    IF v_rows > 0 THEN
+      INSERT INTO public.crm_contact_ownership_history(
+        contact_id, previous_owner_id, new_owner_id, action, reason, actor_user_id
+      ) VALUES (v_contact_id, NULL, _actor_user_id, 'assigned',
+                'Primeiro envio humano pela caixa WhatsApp', _actor_user_id);
+      UPDATE public.whatsapp_conversations SET assigned_to = _actor_user_id WHERE id = _conversation_id;
+      v_owner := _actor_user_id;
+    ELSE
+      SELECT assigned_to INTO v_owner FROM public.crm_contacts WHERE id = v_contact_id;
+    END IF;
+  END IF;
+
+  IF v_owner IS NOT NULL AND v_owner <> _actor_user_id AND NOT v_is_admin THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Este contacto pertence a outro vendedor. Assuma o lead no bolsão antes de enviar.');
+  END IF;
+
+  RETURN jsonb_build_object('ok', true, 'linked', true, 'owner_id', v_owner);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.crm_authorize_whatsapp_send(UUID, UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_authorize_whatsapp_send(UUID, UUID) TO service_role;
