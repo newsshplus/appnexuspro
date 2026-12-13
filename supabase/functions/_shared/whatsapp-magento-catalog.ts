@@ -19,7 +19,7 @@ export function extractCatalogSearchTerm(message: string): string {
   let value = String(message || "").trim().replace(/[?!.,;:]+$/g, "");
   value = value.replace(/^(?:olá[, ]*)?(?:vocês|voces|vc)?\s*(?:têm|tem|possui|vendem|vende|procuro|preciso de|quero comprar|quero|busco)\s+/i, "");
   value = value.replace(/^(?:qual(?: é| e)? o preço|qual preço|quanto custa|preço de|preço do|preço da|valor de|valor do|valor da)\s+/i, "");
-  value = value.replace(/^(?:estoque de|stock de|disponibilidade de)\s+/i, "");
+  value = value.replace(/^(?:estoque|stock|disponibilidade)\s+(?:do|da|de)\s+/i, "");
   value = value.replace(/^(?:o|a|os|as|um|uma|do|da|dos|das)\s+/i, "");
   return value.trim().slice(0, 100);
 }
