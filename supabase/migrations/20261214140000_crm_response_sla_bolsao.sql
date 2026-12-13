@@ -559,7 +559,7 @@ BEGIN
    WHERE id = 1;
   RETURN v_count;
 END;
-$;
+$$;
 REVOKE ALL ON FUNCTION public.crm_process_response_sla() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.crm_process_response_sla() TO service_role;
 
