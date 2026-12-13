@@ -41,6 +41,7 @@ const NexusIntelligencePage = lazy(() => import("./pages/NexusIntelligencePage")
 const OpportunityCenterPage = lazy(() => import("./pages/OpportunityCenterPage"));
 const CrmPage = lazy(() => import("./pages/CrmPage"));
 const TelephonyPage = lazy(() => import("./pages/TelephonyPage"));
+const Ga4AnalyticsPage = lazy(() => import("./pages/Ga4AnalyticsPage"));
 
 // Dev-only preview (revisão visual isolada)
 const ModuleCardPreview = lazy(() => import("./pages/dev/ModuleCardPreview"));
@@ -153,6 +154,7 @@ const AppRoutes = () => (
           <Route path="/opportunities" element={withRoutePermission(<OpportunityCenterPage />)} />
           <Route path="/crm" element={withRoutePermission(<CrmPage />)} />
           <Route path="/telefonia" element={withRoutePermission(<TelephonyPage />)} />
+          <Route path="/ga4" element={withRoutePermission(<Ga4AnalyticsPage />)} />
 
           {/* Dev-only: preview isolado de componentes */}
           <Route path="/dev/module-card-preview" element={<ModuleCardPreview />} />
