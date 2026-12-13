@@ -144,7 +144,8 @@ async function createCheckoutLink(body: any) {
     if (addResp.ok) addedCount++;
     else warnings.push(`Item ${item.sku}: ${(await addResp.text()).slice(0, 150)}`);
   }
-  if (addedCount === 0) throw new Error(`Nenhum item pôde ser adicionado ao carrinho. ${warnings[0] || ""}`);\n  if (body.require_all_items && addedCount !== items.length) throw new Error(`Não foi possível validar todos os itens no Magento. ${warnings.join(" | ")}`);
+  if (addedCount === 0) throw new Error(`Nenhum item pôde ser adicionado ao carrinho. ${warnings[0] || ""}`);
+  if (body.require_all_items && addedCount !== items.length) throw new Error(`Não foi possível validar todos os itens no Magento. ${warnings.join(" | ")}`);
 
   // 3. Cupom do consultor/vendedor
   const sellerCoupon = body.seller_coupon ? String(body.seller_coupon).trim() : "";
@@ -182,7 +183,9 @@ async function createCheckoutLink(body: any) {
 
   // 4. Totais
   const totalsResp = await fetch(`${url}/V1/guest-carts/${maskedId}/totals`, { headers });
-  if (body.require_live_totals && !totalsResp.ok) throw new Error("O Magento não confirmou os totais do carrinho.");\n  const totals = totalsResp.ok ? await totalsResp.json() : { grand_total: body?.totals?.grand_total || 0 };\n  if (body.require_live_totals && (!Number.isFinite(Number(totals?.grand_total)) || Number(totals.grand_total) <= 0)) throw new Error("O Magento devolveu um total inválido para o carrinho.");
+  if (body.require_live_totals && !totalsResp.ok) throw new Error("O Magento não confirmou os totais do carrinho.");
+  const totals = totalsResp.ok ? await totalsResp.json() : { grand_total: body?.totals?.grand_total || 0 };
+  if (body.require_live_totals && (!Number.isFinite(Number(totals?.grand_total)) || Number(totals.grand_total) <= 0)) throw new Error("O Magento devolveu um total inválido para o carrinho.");
 
   // 5. Cliente existente (apenas registro; o link usa o carrinho guest)
   const linkedCustomerId: number | null = customer.customer_id ?? null;
