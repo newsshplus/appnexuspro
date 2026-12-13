@@ -34,7 +34,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, getItemTotalCurrency, getItemDisplayCurrencies, hasItemCurrencyConflict, sumItemTotalsUsd, getDeclaredQuoteTotalUsd, summarizeSupplierPrices, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, getItemPhotoCandidates, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis, productSpecSignature, hasConflictingProductSpecs } from "./ComprasChinaPage";
+import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, getItemTotalCurrency, getItemDisplayCurrencies, getComparablePurchaseTotal, getCatalogMargin, hasItemCurrencyConflict, sumItemTotalsUsd, getDeclaredQuoteTotalUsd, summarizeSupplierPrices, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, getItemPhotoCandidates, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis, productSpecSignature, hasConflictingProductSpecs } from "./ComprasChinaPage";
 
 describe("limite do histórico de compras", () => {
   it("identifica quando o histórico foi truncado nos 2.000 registos mais recentes", () => {
@@ -724,6 +724,20 @@ describe("total USD declarado na cotação", () => {
       [],
       [{ "Line Total USD": "100.00" }],
     )).toBe(100);
+  });
+});
+
+describe("integridade de moeda na tabela de produtos", () => {
+  it("só considera totais USD na ordenação por valor de compra USD", () => {
+    expect(getComparablePurchaseTotal(120, "USD")).toBe(120);
+    expect(getComparablePurchaseTotal(900, "EUR")).toBeNull();
+    expect(getComparablePurchaseTotal(500, "CNY")).toBeNull();
+  });
+
+  it("só calcula margem quando custo e catálogo estão em BRL", () => {
+    expect(getCatalogMargin(50, "BRL", 75)).toBe(50);
+    expect(getCatalogMargin(50, "USD", 75)).toBeNull();
+    expect(getCatalogMargin(50, "EUR", 75)).toBeNull();
   });
 });
 
