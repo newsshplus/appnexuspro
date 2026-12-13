@@ -283,6 +283,7 @@ DECLARE
   v_contact_id UUID;
   v_owner UUID;
   v_initial_owner UUID;
+  v_rows INTEGER := 0;
 BEGIN
   v_phone := NULLIF(regexp_replace(COALESCE(NEW.contact_phone, ''), '[^0-9]', '', 'g'), '');
   IF v_phone IS NULL THEN RETURN NEW; END IF;
@@ -330,8 +331,9 @@ BEGIN
       UPDATE public.crm_contacts SET assigned_to = NEW.assigned_to
        WHERE id = v_contact_id AND assigned_to IS NULL
        RETURNING assigned_to INTO v_owner;
+      GET DIAGNOSTICS v_rows = ROW_COUNT;
       PERFORM set_config('app.crm_owner_change', 'false', true);
-      IF FOUND THEN
+      IF v_rows > 0 THEN
         INSERT INTO public.crm_contact_ownership_history(
           contact_id, previous_owner_id, new_owner_id, action, reason, actor_user_id
         ) VALUES (v_contact_id, NULL, v_owner, 'assigned',
