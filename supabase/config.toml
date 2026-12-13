@@ -60,3 +60,22 @@ verify_jwt = false
 
 [functions.magento-proxy]
 verify_jwt = false
+
+# Runtime privado de gravações e resumos, integrado na conversa WhatsApp existente.
+[functions.telephony-recording-consent]
+verify_jwt = false
+
+[functions.telephony-recording-ingest]
+verify_jwt = false
+
+[functions.telephony-recording-access]
+verify_jwt = false
+
+[functions.telephony-call-summary]
+verify_jwt = false
+
+[functions.telephony-recording-cleanup]
+verify_jwt = false
+
+[functions.telephony-link-call]
+verify_jwt = false
