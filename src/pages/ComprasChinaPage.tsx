@@ -809,9 +809,10 @@ async function loadInventoryMap(): Promise<Record<string, InventoryInfo>> {
       if (error) break;
       const rows = (data || []) as any[];
       for (const r of rows) {
-        const sku = normSku(r.sku);
+        const sku = normalizeInventorySku(r.sku);
         if (!sku) continue;
-        map[sku] = { sku: toText(r.sku), qty: r.qty === null || r.qty === undefined ? null : Number(r.qty), isInStock: r.is_in_stock ?? null, updatedAt: toText(r.updated_at) };
+        const parsedQty = r.qty === null || r.qty === undefined || r.qty === "" ? null : Number(r.qty);
+        map[sku] = { sku: toText(r.sku), qty: parsedQty !== null && Number.isFinite(parsedQty) ? parsedQty : null, isInStock: r.is_in_stock ?? null, updatedAt: toText(r.updated_at) };
       }
       if (rows.length < 1000) break;
       from += 1000;
@@ -1010,6 +1011,10 @@ export function findCatalogProductByUniqueName(
 }
 
 // SKU usado no cruzamento: mantém zeros à esquerda para não unir códigos diferentes.
+export function normalizeInventorySku(value: unknown): string {
+  return toText(value).toUpperCase().replace(/\s+/g, "");
+}
+
 function normalizeCrossMatchSku(value: unknown): string {
   return toText(value).toUpperCase().replace(/\s+/g, "");
 }
@@ -1259,7 +1264,7 @@ export default function ComprasChinaPage() {
             embarque: q.embarqueChina, previsao: q.previsaoNavio,
             sku, skuNorm, codigoFabricante, ean, nome, qty: getItemQty(it), unit: getItemUnit(it), currency: getItemCurrency(it), total: getItemTotal(it),
             photo: getItemPhoto(it) || cat?.image || "",
-            catalog: cat, sales, inventory: skuNorm ? data?.inventoryBySku?.[skuNorm] : undefined,
+            catalog: cat, sales, inventory: sku ? data?.inventoryBySku?.[normalizeInventorySku(sku)] : undefined,
           });
         }
       }
@@ -1537,7 +1542,7 @@ export default function ComprasChinaPage() {
         return {
           ...item,
           sales: data?.salesBySku?.[legacyKey],
-          inventory: data?.inventoryBySku?.[legacyKey],
+          inventory: data?.inventoryBySku?.[normalizeInventorySku(item.sku)],
           fiscal: data?.fiscalBySku?.[legacyKey],
         };
       })
@@ -1560,7 +1565,10 @@ export default function ComprasChinaPage() {
       }).length,
       salesMatchedCount: allItems.filter(item => (item.sales?.qty365 || 0) > 0).length,
       fiscalMatchedCount: allItems.filter(item => !!item.skuNorm && !!data?.fiscalBySku?.[item.skuNorm]).length,
-      inventoryMatchedCount: allItems.filter(item => !!item.skuNorm && data?.inventoryBySku?.[item.skuNorm]?.qty !== null && data?.inventoryBySku?.[item.skuNorm]?.qty !== undefined).length,
+      inventoryMatchedCount: allItems.filter(item => {
+        const inventory = data?.inventoryBySku?.[normalizeInventorySku(item.sku)];
+        return inventory?.qty !== null && inventory?.qty !== undefined;
+      }).length,
     };
   }, [allItems, data?.catalog, data?.salesBySku, data?.inventoryBySku, data?.fiscalBySku]);
 
@@ -1809,7 +1817,7 @@ export default function ComprasChinaPage() {
                     <tbody>
                       {recompras.length === 0 ? <tr><td colSpan={9} className="px-2 py-6 text-center text-muted-foreground">Sem dados suficientes para sugestão (precisa de match por SKU entre compras e vendas).</td></tr> :
                         recompras.map((r) => {
-                          const inv = data?.inventoryBySku?.[r.skuNorm];
+                          const inv = data?.inventoryBySku?.[normalizeInventorySku(r.sku)];
                           const qt = inv?.qty ?? null;
                           const coberturaDias = qt !== null && r.qty90 > 0 ? Math.round(qt / (r.qty90 / 90)) : null;
                           const sugere = qt === null ? "Sem dado de estoque" : qt <= 0 && r.qty90 > 0 ? "Sem estoque" : coberturaDias !== null && coberturaDias <= 30 ? "Cobertura baixa" : "Acompanhar";
