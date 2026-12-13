@@ -78,6 +78,20 @@ serve(withAuth("user", async (req) => {
       conversation = data;
     }
 
+    // Verifica e reserva a carteira antes do envio externo, evitando mensagens
+    // enviadas ao provider mas recusadas depois pelo controlo de propriedade.
+    const { data: crmAuthorization, error: crmAuthorizationError } = await supabase.rpc("crm_authorize_whatsapp_send", {
+      _conversation_id: conversation.id,
+      _actor_user_id: user.id,
+    });
+    if (crmAuthorizationError) {
+      console.error("[whatsapp-send] validação CRM falhou:", crmAuthorizationError);
+      return json({ error: "Não foi possível validar o responsável deste contacto. Tente novamente." }, 503);
+    }
+    if (!crmAuthorization?.ok) {
+      return json({ error: crmAuthorization?.error || "Este contacto não está disponível para a sua carteira." }, 403);
+    }
+
     const secrets = await getInboxSecrets(supabase, inbox);
     const number = digitsOnly(conversation.contact_phone);
     const sendResponse = await sendWhatsAppMessage({
