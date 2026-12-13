@@ -155,10 +155,10 @@ export function useUserMenuLayout(userId: string | undefined, groups: MenuGroupD
       if (beforePath) reorderItems(sourceGroupKey, path, beforePath);
       return;
     }
-    const sourceGroup = groups.find((group) => group.key === sourceGroupKey);
+    const allItems = new Map(groups.flatMap((group) => group.items.map((item) => [item.path, item] as const)));
     const targetGroup = groups.find((group) => group.key === targetGroupKey);
-    if (!sourceGroup?.items.some((item) => item.path === path) || !targetGroup) return;
-    const sourceOrder = [...(layout.itemOrder[sourceGroupKey] || sourceGroup.items.map((item) => item.path))];
+    if (!allItems.has(path) || !targetGroup) return;
+    const sourceOrder = [...(layout.itemOrder[sourceGroupKey] || [])];
     const targetOrder = [...(layout.itemOrder[targetGroupKey] || targetGroup.items.map((item) => item.path))];
     if (!sourceOrder.includes(path) || targetOrder.includes(path)) return;
     sourceOrder.splice(sourceOrder.indexOf(path), 1);
