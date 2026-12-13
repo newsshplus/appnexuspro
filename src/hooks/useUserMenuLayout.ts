@@ -89,6 +89,7 @@ export function useUserMenuLayout(userId: string | undefined, groups: MenuGroupD
 
   const persist = useCallback(async (next: UserMenuLayout) => {
     setLayout(next);
+    window.dispatchEvent(new CustomEvent("nexus-menu-layout-updated", { detail: { userId, layout: next } }));
     if (!userId) return;
     setSaving(true);
     const { error } = await (supabase as any)
@@ -129,10 +130,10 @@ export function useUserMenuLayout(userId: string | undefined, groups: MenuGroupD
     void persist({ ...layout, itemOrder: { ...layout.itemOrder, [groupKey]: nextItems } });
   }, [layout, persist]);
 
-  const toggleGroup = useCallback((groupKey: string) => {
+  const toggleGroup = useCallback((groupKey: string, defaultOpen = false) => {
     void persist({
       ...layout,
-      openGroups: { ...layout.openGroups, [groupKey]: !(layout.openGroups[groupKey] ?? false) },
+      openGroups: { ...layout.openGroups, [groupKey]: !(layout.openGroups[groupKey] ?? defaultOpen) },
     });
   }, [layout, persist]);
 
@@ -153,8 +154,18 @@ export function useUserMenuLayout(userId: string | undefined, groups: MenuGroupD
       return false;
     }
     setLayout(defaults);
+    window.dispatchEvent(new CustomEvent("nexus-menu-layout-updated", { detail: { userId, layout: defaults } }));
     return true;
   }, [defaults, userId]);
+
+  useEffect(() => {
+    const syncLayout = (event: Event) => {
+      const detail = (event as CustomEvent<{ userId: string; layout: UserMenuLayout }>).detail;
+      if (detail?.userId === userId) setLayout(detail.layout);
+    };
+    window.addEventListener("nexus-menu-layout-updated", syncLayout);
+    return () => window.removeEventListener("nexus-menu-layout-updated", syncLayout);
+  }, [userId]);
 
   const orderedGroups = useMemo(() => {
     const byKey = new Map(groups.map((group) => [group.key, group]));
