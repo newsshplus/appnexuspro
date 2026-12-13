@@ -10,7 +10,7 @@ describe("WhatsApp Magento catalog intent", () => {
   it("extracts the product phrase instead of sending the full question to Magento", () => {
     expect(extractCatalogSearchTerm("Vocês têm chave de impacto?")).toBe("chave de impacto");
     expect(extractCatalogSearchTerm("Qual o preço da furadeira?")).toBe("furadeira");
-    expect(extractCatalogSearchTerm("Tem estoque do SKU ABC-123?")).toBe("do SKU ABC-123");
+    expect(extractCatalogSearchTerm("Tem estoque do SKU ABC-123?")).toBe("SKU ABC-123");
   });
   it("does not classify ordinary greetings as catalog searches", () => {
     expect(isCatalogQuestion("Olá, tudo bem?")).toBe(false);
