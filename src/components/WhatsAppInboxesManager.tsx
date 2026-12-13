@@ -43,6 +43,8 @@ export default function WhatsAppInboxesManager() {
   const [newMetaAccessToken, setNewMetaAccessToken] = useState("");
   const [newMetaApiVersion, setNewMetaApiVersion] = useState("");
   const [metaAppSecrets, setMetaAppSecrets] = useState<Record<string, string>>({});
+  const [chcallForms, setChcallForms] = useState<Record<string, { accountId: string; inboxId: string; accessToken: string; inboxIdentifier: string }>>({});
+
 
   useEffect(() => {
     loadAll();
@@ -144,6 +146,32 @@ export default function WhatsAppInboxesManager() {
       toast.success("App Secret guardado com segurança. O webhook Meta já pode validar assinaturas.");
     } catch (e: any) {
       toast.error("Não foi possível guardar o App Secret: " + e.message);
+    } finally {
+      setHooking(null);
+    }
+  };
+
+  const saveChcallConfig = async (id: string) => {
+    const values = chcallForms[id] || { accountId: "", inboxId: "", accessToken: "", inboxIdentifier: "" };
+    if (!values.accountId.trim() || !values.inboxId.trim() || !values.inboxIdentifier.trim() || !values.accessToken.trim()) {
+      toast.error("Preencha Account ID, Inbox ID, Access Token e Inbox Identifier.");
+      return;
+    }
+    setHooking(id);
+    try {
+      const { error } = await (supabase as any).rpc("set_whatsapp_chcall_config", {
+        _inbox_id: id,
+        _account_id: values.accountId,
+        _chcall_inbox_id: values.inboxId,
+        _access_token: values.accessToken,
+        _inbox_identifier: values.inboxIdentifier,
+        _enabled: true,
+      });
+      if (error) throw error;
+      setChcallForms((current) => ({ ...current, [id]: { ...values, accessToken: "" } }));
+      toast.success("Credenciais CHCall guardadas no servidor.");
+    } catch (e: any) {
+      toast.error("Não foi possível guardar a configuração CHCall: " + e.message);
     } finally {
       setHooking(null);
     }
@@ -365,6 +393,20 @@ export default function WhatsAppInboxesManager() {
                         Guardar App Secret
                       </Button>
                       <p className="text-[9px] text-muted-foreground">As mensagens só são aceites com assinatura X-Hub-Signature-256 válida. O App Secret fica no servidor e nunca é devolvido ao navegador.</p>
+                    </div>
+                  ) : inbox.provider === "chcall_api" ? (
+                    <div className="bg-secondary/50 p-2 rounded mt-2 space-y-2">
+                      <p className="font-semibold text-foreground">Integração CHCall / Chatwoot</p>
+                      <p className="text-[9px] text-muted-foreground">Configure os identificadores e o token fornecidos pelo CHCall. O token é guardado apenas no servidor e não volta a ser apresentado.</p>
+                      <Input placeholder="Account ID" value={chcallForms[inbox.id]?.accountId || ""} onChange={(e) => setChcallForms((current) => ({ ...current, [inbox.id]: { accountId: e.target.value, inboxId: current[inbox.id]?.inboxId || "", accessToken: current[inbox.id]?.accessToken || "", inboxIdentifier: current[inbox.id]?.inboxIdentifier || "" } }))} />
+                      <Input placeholder="Inbox ID" value={chcallForms[inbox.id]?.inboxId || ""} onChange={(e) => setChcallForms((current) => ({ ...current, [inbox.id]: { accountId: current[inbox.id]?.accountId || "", inboxId: e.target.value, accessToken: current[inbox.id]?.accessToken || "", inboxIdentifier: current[inbox.id]?.inboxIdentifier || "" } }))} />
+                      <Input placeholder="Inbox Identifier" value={chcallForms[inbox.id]?.inboxIdentifier || ""} onChange={(e) => setChcallForms((current) => ({ ...current, [inbox.id]: { accountId: current[inbox.id]?.accountId || "", inboxId: current[inbox.id]?.inboxId || "", accessToken: current[inbox.id]?.accessToken || "", inboxIdentifier: e.target.value } }))} />
+                      <Input type="password" placeholder="Access Token CHCall" value={chcallForms[inbox.id]?.accessToken || ""} onChange={(e) => setChcallForms((current) => ({ ...current, [inbox.id]: { accountId: current[inbox.id]?.accountId || "", inboxId: current[inbox.id]?.inboxId || "", accessToken: e.target.value, inboxIdentifier: current[inbox.id]?.inboxIdentifier || "" } }))} />
+                      <Button type="button" variant="outline" size="sm" className="w-full" disabled={hooking === inbox.id} onClick={() => saveChcallConfig(inbox.id)}>
+                        {hooking === inbox.id ? <RefreshCw className="w-3 h-3 mr-1 animate-spin" /> : <Key className="w-3 h-3 mr-1" />}
+                        Guardar configuração CHCall
+                      </Button>
+                      <p className="text-[9px] text-muted-foreground">O envio e a recepção CHCall só serão activados após concluir a ligação dos webhooks e validar a API instalada.</p>
                     </div>
                   ) : (
                     <div className="bg-secondary/50 p-2 rounded mt-2">
