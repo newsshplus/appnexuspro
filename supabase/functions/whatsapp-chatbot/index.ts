@@ -77,8 +77,7 @@ serve(withAuth("user", async (req) => {
       .order("created_at", { ascending: false }).limit(14);
     const transcript = (messages || []).reverse().map((message: any) =>
       `${message.direction === "in" ? "CLIENTE" : "ATENDIMENTO"}: ${message.content || "[" + (message.media_type || "mídia") + "]"}`
-    ).join("
-");
+    ).join("\n");
 
     const { data: shoppingCart } = await sb.from("whatsapp_shopping_carts").select("items, status, checkout_order_id")
       .eq("conversation_id", conversation_id).maybeSingle();
@@ -100,8 +99,7 @@ serve(withAuth("user", async (req) => {
         return json({ ok: true, handoff: true, reason: "catalog_lookup_unavailable" });
       }
       catalogProducts = catalog.products;
-      catalogContext = catalog.products.map((product) => `SKU: ${product.sku} | Produto: ${product.name} | Preço Magento: ${product.price === null ? "não informado" : `${product.price} (moeda não informada)`} | Stock confirmado: ${product.stockQty === null ? "não consultado" : product.stockQty} | Disponibilidade: ${product.inStock === null ? "não confirmada" : product.inStock ? "em stock" : "sem stock"}`).join("
-");
+      catalogContext = catalog.products.map((product) => `SKU: ${product.sku} | Produto: ${product.name} | Preço Magento: ${product.price === null ? "não informado" : `${product.price} (moeda não informada)`} | Stock confirmado: ${product.stockQty === null ? "não consultado" : product.stockQty} | Disponibilidade: ${product.inStock === null ? "não confirmada" : product.inStock ? "em stock" : "sem stock"}`).join("\n");
     }
 
     const route = await resolveAiRoute(sb, "copy", "openai/gpt-oss-120b");
@@ -119,8 +117,7 @@ serve(withAuth("user", async (req) => {
       "Usa checkout apenas quando o cliente pedir para fechar/finalizar a compra e existir carrinho com itens. Se houver ambiguidade, usa none e pergunta o que falta.",
       "quantity deve ser um inteiro entre 1 e 100. Não afirmes que adicionaste itens ou criaste pedido antes da confirmação do sistema.",
       systemPrompt,
-    ].filter(Boolean).join("
-");
+    ].filter(Boolean).join("\n");
     const prompt = `Cliente: ${conversation.contact_name || "não identificado"}
 Mensagem recebida: ${inbound.content || "[" + (inbound.media_type || "mídia") + "]"}
 
