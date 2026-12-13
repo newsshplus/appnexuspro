@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, CalendarClock, CircleDollarSign, ContactRound, ListTodo, Plus, RefreshCw, Search, UserRound } from "lucide-react";
+import { Activity, CalendarClock, CircleDollarSign, ContactRound, ListTodo, Plus, RefreshCw, Search, UserRound, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -32,13 +32,16 @@ const stageLabel = (value: string) => STAGES.find(s => s.value === value)?.label
 const money = (value: number | null, currency: string) => value == null ? "Valor por definir" : new Intl.NumberFormat("pt-PT", { style: "currency", currency }).format(value);
 
 export default function CrmPage() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const crmDb = supabase as any;
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [selected, setSelected] = useState<Contact | null>(null);
   const [timeline, setTimeline] = useState<TimelineEvent[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [sellerOptions, setSellerOptions] = useState<{ user_id: string; seller_name: string }[]>([]);
+  const [selectedOwner, setSelectedOwner] = useState("");
+  const [ownerReason, setOwnerReason] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
@@ -70,6 +73,7 @@ export default function CrmPage() {
 
   const loadContactDetail = useCallback(async (contact: Contact) => {
     setSelected(contact);
+    setSelectedOwner(contact.assigned_to ?? "");
     const [events, contactTasks, channels] = await Promise.all([
       crmDb.from("crm_timeline_events").select("id, event_type, summary, details, channel, occurred_at").eq("contact_id", contact.id).order("occurred_at", { ascending: false }).limit(100),
       crmDb.from("crm_tasks").select("id, title, status, priority, due_at").eq("contact_id", contact.id).order("due_at", { ascending: true }).limit(50),
@@ -105,6 +109,27 @@ export default function CrmPage() {
   }, []);
 
   useEffect(() => { void loadData(); }, [loadData]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const loadSellers = async () => {
+      const [roles, assignments] = await Promise.all([
+        crmDb.from("user_roles").select("user_id").eq("role", "seller"),
+        crmDb.from("seller_assignments").select("user_id, seller_name"),
+      ]);
+      if (roles.error || assignments.error) {
+        toast.error("Não foi possível carregar a lista de vendedores.");
+        return;
+      }
+      const activeIds = new Set((roles.data ?? []).map((r: { user_id: string }) => r.user_id));
+      const unique = new Map<string, { user_id: string; seller_name: string }>();
+      (assignments.data ?? []).forEach((a: { user_id: string; seller_name: string }) => {
+        if (activeIds.has(a.user_id) && !unique.has(a.user_id)) unique.set(a.user_id, a);
+      });
+      setSellerOptions([...unique.values()]);
+    };
+    void loadSellers();
+  }, [isAdmin]);
 
   const filteredContacts = useMemo(() => {
     const term = search.trim().toLocaleLowerCase();
@@ -175,6 +200,27 @@ export default function CrmPage() {
     else if (selected) await loadContactDetail(selected);
   };
 
+  const transferContact = async () => {
+    if (!selected || !selectedOwner || selectedOwner === selected.assigned_to) return;
+    setSaving(true);
+    try {
+      const { error } = await crmDb.rpc("crm_transfer_contact", {
+        _contact_id: selected.id,
+        _new_owner: selectedOwner,
+        _reason: ownerReason.trim() || null,
+      });
+      if (error) throw error;
+      const next = { ...selected, assigned_to: selectedOwner };
+      setSelected(next);
+      setOwnerReason("");
+      await loadData();
+      await loadContactDetail(next);
+      toast.success("Responsável actualizado. O histórico anterior foi preservado.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível transferir o cliente.");
+    } finally { setSaving(false); }
+  };
+
   const createOpportunity = async () => {
     if (!user || !opportunityForm.contact_id || !opportunityForm.title.trim()) return;
     setSaving(true);
@@ -243,6 +289,19 @@ export default function CrmPage() {
                 <CardHeader><div className="flex items-start justify-between gap-2"><div className="min-w-0"><CardTitle className="truncate text-lg">{selected.full_name}</CardTitle><p className="mt-1 text-xs text-muted-foreground">{selected.company || "Cliente"} · {selected.source}</p></div><Badge>{selected.lifecycle_stage}</Badge></div></CardHeader>
                 <CardContent className="space-y-5">
                   <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2"><p><span className="text-muted-foreground">Telefone:</span> {selected.phone || "Não informado"}</p><p><span className="text-muted-foreground">Email:</span> {selected.email || "Não informado"}</p></div>
+                  <div className="rounded-lg border border-border p-3">
+                    <p className="mb-2 flex items-center gap-2 text-sm font-semibold"><ShieldCheck className="h-4 w-4" />Responsável da carteira</p>
+                    <p className="text-xs text-muted-foreground">{selected.assigned_to ? (sellerOptions.find(s => s.user_id === selected.assigned_to)?.seller_name || (selected.assigned_to === user?.id ? "A sua carteira" : "Vendedor atribuído")) : "Sem responsável. Disponível para atribuição autorizada."}</p>
+                    {isAdmin && <div className="mt-3 space-y-2">
+                      <Select value={selectedOwner} onValueChange={setSelectedOwner}>
+                        <SelectTrigger><SelectValue placeholder="Seleccione o novo vendedor" /></SelectTrigger>
+                        <SelectContent>{sellerOptions.map(seller => <SelectItem key={seller.user_id} value={seller.user_id}>{seller.seller_name}</SelectItem>)}</SelectContent>
+                      </Select>
+                      <Input value={ownerReason} onChange={e => setOwnerReason(e.target.value)} placeholder="Motivo da transferência (opcional)" />
+                      <Button size="sm" onClick={() => void transferContact()} disabled={saving || !selectedOwner || selectedOwner === selected.assigned_to}>Confirmar transferência</Button>
+                    </div>}
+                    <p className="mt-2 text-[11px] text-muted-foreground">A atribuição não expira por falta de actividade. Apenas uma transferência autorizada ou a desactivação do vendedor altera a carteira.</p>
+                  </div>
                   <div className="space-y-2"><h3 className="flex items-center gap-2 text-sm font-semibold"><Activity className="h-4 w-4" />Histórico do cliente</h3><div className="max-h-52 space-y-2 overflow-y-auto rounded-lg border border-border p-3">
                     {timeline.length === 0 ? <p className="text-xs text-muted-foreground">Ainda não existem eventos registados.</p> : timeline.map(event => <div key={event.id} className="border-l-2 border-primary/40 pl-3"><p className="text-sm text-foreground">{event.summary}</p><p className="text-[11px] text-muted-foreground">{new Date(event.occurred_at).toLocaleString("pt-PT")} · {event.channel}</p></div>)}
                   </div><div className="flex gap-2"><Input value={note} onChange={e => setNote(e.target.value)} placeholder="Adicionar nota ao histórico..." /><Button size="icon" onClick={() => void addNote()} disabled={saving || !note.trim()} aria-label="Adicionar nota"><Plus className="h-4 w-4" /></Button></div></div>
