@@ -154,7 +154,7 @@ describe("compatibilidade de unidades nas especificações", () => {
 
   it("reconhece unidades equivalentes escritas de formas diferentes", () => {
     expect(productSpecSignature("Caixa com 96 pcs")).toEqual(new Set(["96pcs"]));
-    expect(productSpecSignature("Caixa com 96 unidades")).toEqual(new Set(["96unidades"]));
+    expect(productSpecSignature("Caixa com 96 unidades")).toEqual(new Set(["96pcs"]));
     expect(hasConflictingProductSpecs(
       productSpecSignature("Caixa com 96 pcs"),
       productSpecSignature("Caixa com 96 unidades"),
