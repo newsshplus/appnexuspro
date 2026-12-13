@@ -1015,6 +1015,18 @@ export function normalizeInventorySku(value: unknown): string {
   return toText(value).toUpperCase().replace(/\s+/g, "");
 }
 
+export function countUniqueSkuMatches<T extends { sku?: unknown }>(
+  items: T[],
+  predicate: (item: T) => boolean,
+): number {
+  const matched = new Set<string>();
+  for (const item of items) {
+    const sku = normalizeCrossMatchSku(item.sku);
+    if (sku && predicate(item)) matched.add(sku);
+  }
+  return matched.size;
+}
+
 function normalizeCrossMatchSku(value: unknown): string {
   return toText(value).toUpperCase().replace(/\s+/g, "");
 }
@@ -1563,12 +1575,12 @@ export default function ComprasChinaPage() {
         const sku = normalizeCrossMatchSku(item.sku);
         return !!sku && !catalogSkus.has(sku);
       }).length,
-      salesMatchedCount: allItems.filter(item => (item.sales?.qty365 || 0) > 0).length,
-      fiscalMatchedCount: allItems.filter(item => !!item.skuNorm && !!data?.fiscalBySku?.[item.skuNorm]).length,
-      inventoryMatchedCount: allItems.filter(item => {
+      salesMatchedCount: countUniqueSkuMatches(allItems, item => (item.sales?.qty365 || 0) > 0),
+      fiscalMatchedCount: countUniqueSkuMatches(allItems, item => !!item.skuNorm && !!data?.fiscalBySku?.[item.skuNorm]),
+      inventoryMatchedCount: countUniqueSkuMatches(allItems, item => {
         const inventory = data?.inventoryBySku?.[normalizeInventorySku(item.sku)];
         return inventory?.qty !== null && inventory?.qty !== undefined;
-      }).length,
+      }),
     };
   }, [allItems, data?.catalog, data?.salesBySku, data?.inventoryBySku, data?.fiscalBySku]);
 

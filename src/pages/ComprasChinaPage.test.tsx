@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, normalizeInventorySku } from "./ComprasChinaPage";
+import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, normalizeInventorySku, countUniqueSkuMatches } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -402,5 +402,27 @@ describe("correspondência do estoque Magento", () => {
     expect(normalizeInventorySku("123")).toBe("123");
     expect(normalizeInventorySku(" ab 01 ")).toBe("AB01");
     expect(normalizeInventorySku("00123")).not.toBe(normalizeInventorySku("123"));
+  });
+});
+
+
+describe("contagem de correspondências por SKU", () => {
+  it("conta cada produto uma única vez mesmo quando aparece em várias compras", () => {
+    const rows = [
+      { sku: "ZT-053", matched: true },
+      { sku: " ZT-053 ", matched: true },
+      { sku: "ZT-053", matched: false },
+      { sku: "AB-100", matched: true },
+      { sku: "", matched: true },
+    ];
+    expect(countUniqueSkuMatches(rows, row => row.matched)).toBe(2);
+  });
+
+  it("não junta SKUs diferentes apenas por zeros à esquerda", () => {
+    const rows = [
+      { sku: "00123", matched: true },
+      { sku: "123", matched: true },
+    ];
+    expect(countUniqueSkuMatches(rows, row => row.matched)).toBe(2);
   });
 });
