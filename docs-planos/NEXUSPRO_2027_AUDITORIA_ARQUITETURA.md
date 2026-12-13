@@ -123,3 +123,8 @@ A migration `20261213220000_whatsapp_final_validation.sql` existe no repositóri
 ## 9. Limites desta auditoria
 
 A análise foi feita por leitura estática da árvore e de ficheiros seleccionados. Não foram executadas consultas na base de dados de produção, não foram testadas credenciais SIP/GA4, não foram feitas chamadas reais, não foram ouvidos ficheiros de gravação e não foi verificada a aplicação das migrations no servidor. Esses pontos ficam como validações operacionais próprias, não como funcionalidades concluídas.
+
+
+## Revalidação de segurança realizada no início da etapa 2
+
+O ficheiro `.env` versionado foi inspeccionado sem divulgar valores. Continha apenas comentários e espaços, sem variáveis activas nem credenciais configuradas. A sua remoção do controlo de versão foi incluída na etapa 2; o `.gitignore` já contém regras para impedir novo rastreio de ficheiros de ambiente. Portanto, a presença do ficheiro era uma falha de higiene do repositório, mas não foi encontrada exposição de segredo nesse ficheiro.
