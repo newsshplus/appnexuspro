@@ -80,7 +80,7 @@ Deno.serve(async req => {
       const secret = await seal({ servidor:String(sip.servidor), porta:Number(sip.porta || 5060), usuario:String(sip.usuario), senha:String(sip.senha), dominio:String(sip.dominio || sip.servidor) });
       const { error: secretError } = await sb.from("nexuspro_telephony_sip_credentials").insert({ account_id:account.id, ...secret, updated_by:actor.id }); if (secretError) throw secretError;
       try {
-        await bridge("/contas", { method:"POST", body:JSON.stringify({ id:account.id, sip:{ servidor:String(sip.servidor), porta:Number(sip.porta || 5060), usuario:String(sip.usuario), senha:String(sip.senha), dominio:String(sip.dominio || sip.servidor) }, webhook: Deno.env.get("SIP_BRIDGE_WEBHOOK_URL") }) });
+        await bridge("/contas", { method:"POST", body:JSON.stringify({ id:account.id, sip:{ servidor:String(sip.servidor), porta:Number(sip.porta || 5060), usuario:String(sip.usuario), senha:String(sip.senha), dominio:String(sip.dominio || sip.servidor) }, webhook: webhookUrl }) });
       } catch (e) {
         await sb.from("nexuspro_telephony_sip_accounts").update({ status:"error" }).eq("id",account.id);
         throw e;
