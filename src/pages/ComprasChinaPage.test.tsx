@@ -34,7 +34,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, getItemTotalCurrency, hasItemCurrencyConflict, sumItemTotalsUsd, getDeclaredQuoteTotalUsd, summarizeSupplierPrices, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, getItemPhotoCandidates, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis, productSpecSignature, hasConflictingProductSpecs } from "./ComprasChinaPage";
+import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, getItemTotalCurrency, getItemDisplayCurrencies, hasItemCurrencyConflict, sumItemTotalsUsd, getDeclaredQuoteTotalUsd, summarizeSupplierPrices, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, getItemPhotoCandidates, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis, productSpecSignature, hasConflictingProductSpecs } from "./ComprasChinaPage";
 
 describe("limite do histórico de compras", () => {
   it("identifica quando o histórico foi truncado nos 2.000 registos mais recentes", () => {
@@ -743,6 +743,28 @@ describe("totais de fornecedores por moeda", () => {
     expect(getItemCurrency({ "Line Total CNY": "500.00" })).toBe("CNY");
     expect(getItemCurrency({ "Unit Price": "12.50", "Line Total (EUR)": "100.00" })).toBe("EUR");
     expect(getItemCurrency({ "Order Total EUR": "900.00", "Line Total USD": "100.00" })).toBe("USD");
+  });
+
+  it("apresenta unitário e total nas moedas declaradas quando existe conflito", () => {
+    expect(getItemDisplayCurrencies({
+      "Unit Price USD": "12.50",
+      "Line Total EUR": "100.00",
+    })).toEqual({
+      unitCurrency: "USD",
+      totalCurrency: "EUR",
+      conflict: true,
+    });
+  });
+
+  it("usa a moeda do unitário quando o total é calculado pela quantidade", () => {
+    expect(getItemDisplayCurrencies({
+      "Unit Price EUR": "12.50",
+      "Quantity": "4",
+    })).toEqual({
+      unitCurrency: "EUR",
+      totalCurrency: "EUR",
+      conflict: false,
+    });
   });
 
   it("identifica conflito entre moeda unitária e moeda do total", () => {
