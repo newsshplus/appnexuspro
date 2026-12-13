@@ -1,6 +1,6 @@
 
 -- Table: fiscal_items (CDItem Industrial - from IPI_Itens.xlsx)
-CREATE TABLE public.fiscal_items (
+CREATE TABLE IF NOT EXISTS public.fiscal_items (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   sku text NOT NULL,
   descricao text NOT NULL DEFAULT '',
@@ -14,7 +14,7 @@ CREATE TABLE public.fiscal_items (
 );
 
 -- Table: google_feed_products (Google Shopping XML)
-CREATE TABLE public.google_feed_products (
+CREATE TABLE IF NOT EXISTS public.google_feed_products (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   product_id text NOT NULL,
   title text NOT NULL DEFAULT '',
@@ -31,7 +31,7 @@ CREATE TABLE public.google_feed_products (
 );
 
 -- Table: tipi_ncm (TIPI Oficial)
-CREATE TABLE public.tipi_ncm (
+CREATE TABLE IF NOT EXISTS public.tipi_ncm (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   ncm text NOT NULL,
   ex text,
@@ -41,7 +41,7 @@ CREATE TABLE public.tipi_ncm (
 );
 
 -- Table: ncm_directory (Diretório NESH / NCM todos)
-CREATE TABLE public.ncm_directory (
+CREATE TABLE IF NOT EXISTS public.ncm_directory (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   codigo text NOT NULL,
   descricao text NOT NULL DEFAULT '',
