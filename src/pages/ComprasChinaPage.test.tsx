@@ -676,6 +676,7 @@ describe("totais de fornecedores por moeda", () => {
   it("identifica a moeda do total da linha quando não existe preço unitário", () => {
     expect(getItemCurrency({ "Total Value (EUR)": "80.00" })).toBe("EUR");
     expect(getItemCurrency({ "Line Total CNY": "500.00" })).toBe("CNY");
+    expect(getItemCurrency({ "Unit Price": "12.50", "Line Total (EUR)": "100.00" })).toBe("EUR");
     expect(getItemCurrency({ "Order Total EUR": "900.00", "Line Total USD": "100.00" })).toBe("USD");
   });
 
