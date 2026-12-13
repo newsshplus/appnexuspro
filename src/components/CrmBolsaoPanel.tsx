@@ -31,6 +31,15 @@ type Holiday = { holiday_date: string; label: string };
 type SlaEvent = { id: string; sla_id: string; contact_id: string; event_type: string; previous_owner_id: string | null; new_owner_id: string | null; occurred_at: string };
 type WonOpportunity = { contact_id: string; stage: string; updated_at: string };
 
+const formatDuration = (start: string | undefined, end: string) => {
+  if (!start) return "Não disponível";
+  const minutes = Math.max(0, Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000));
+  if (minutes < 60) return `${minutes} min`;
+  const hoursCount = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hoursCount} h ${rest} min` : `${hoursCount} h`;
+};
+
 const WEEKDAYS = [
   { value: 1, label: "Segunda-feira" },
   { value: 2, label: "Terça-feira" },
@@ -133,14 +142,6 @@ export default function CrmBolsaoPanel({
     if (ownerId === user?.id) return "Você";
     return isAdmin ? (sellerNames[ownerId] || "Vendedor") : "Outro vendedor";
   };
-  const formatDuration = (start: string | undefined, end: string) => {
-    if (!start) return "Não disponível";
-    const minutes = Math.max(0, Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000));
-    if (minutes < 60) return `${minutes} min`;
-    const hoursCount = Math.floor(minutes / 60);
-    const rest = minutes % 60;
-    return rest ? `${hoursCount} h ${rest} min` : `${hoursCount} h`;
-  };
   const reportRows = useMemo(() => slaEvents
     .filter(event => event.event_type === "pooled" || event.event_type === "claimed")
     .map(event => {
@@ -150,7 +151,7 @@ export default function CrmBolsaoPanel({
       const durationStart = event.event_type === "claimed" ? lastPool?.occurred_at : start?.occurred_at;
       const converted = wonOpportunities.some(opportunity => opportunity.contact_id === event.contact_id && new Date(opportunity.updated_at) >= new Date(event.occurred_at));
       return { ...event, contact: contactById.get(event.contact_id), duration: formatDuration(durationStart, event.occurred_at), converted };
-    }), [slaEvents, wonOpportunities, contactById, user?.id, isAdmin, sellerNames, formatDuration]);
+    }), [slaEvents, wonOpportunities, contactById, user?.id, isAdmin, sellerNames]);
 
   const updateHour = (weekday: number, patch: Partial<BusinessHour>) => {
     setHours(current => current.map(hour => hour.weekday === weekday ? { ...hour, ...patch } : hour));
