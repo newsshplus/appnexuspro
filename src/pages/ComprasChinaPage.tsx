@@ -335,6 +335,24 @@ function parseImportacoes(rows: string[][]): CronogramaItem[] {
   return items;
 }
 
+export function getDeclaredQuoteTotalUsd(
+  quoteHeaders: string[],
+  meta: string[],
+  meta2: string[],
+  items: AnyRow[],
+): number {
+  // Só aceita o total da cotação quando o próprio cabeçalho declara USD.
+  // Cabeçalhos genéricos ou outras moedas não podem alimentar agregados USD.
+  const totalIndex = (quoteHeaders || []).findIndex(header =>
+    /(?:total|amount|valor).*(?:\\bUSD\\b|US\\$)|(?:\\bUSD\\b|US\\$).*(?:total|amount|valor)/i.test(norm(header)),
+  );
+  if (totalIndex >= 0) {
+    const declaredUsdTotal = parseNumber(meta?.[totalIndex]) ?? parseNumber(meta2?.[totalIndex]);
+    if (declaredUsdTotal !== null) return declaredUsdTotal;
+  }
+  return sumItemTotalsUsd(items || []);
+}
+
 function parseSupplierSheet(name: string, rows: string[][]): SupplierSheet {
   const quotes: SupplierQuote[] = [];
   const isQuoteHeader = (row: string[]) => {
@@ -412,7 +430,7 @@ function parseSupplierSheet(name: string, rows: string[][]): SupplierSheet {
       }
     }
     const quoteNo = toText(meta[0]) || toText(quoteRow[0]);
-    const totalUsd = parseNumber(meta[2]) ?? parseNumber(meta2[2]) ?? sumItemTotalsUsd(items);
+    const totalUsd = getDeclaredQuoteTotalUsd(quoteRow, meta, meta2, items);
     const pagamentos = [toText(meta[4]), toText(meta[5]), toText(meta[7]), toText(meta[8])].filter(Boolean).join(" | ");
     quotes.push({
       quote: quoteNo, importador: toText(meta[1]), totalUsd: totalUsd ?? null, pagamentos,
