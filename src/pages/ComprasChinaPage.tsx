@@ -699,17 +699,20 @@ async function fetchWorkbook(): Promise<{ rowsBySheet: Record<string, string[][]
   }
 }
 
-async function loadCatalog(): Promise<CatalogProduct[]> {
+async function loadCatalog(warnings: string[] = []): Promise<CatalogProduct[]> {
+  const all: CatalogProduct[] = [];
+  let from = 0;
   try {
-    const all: CatalogProduct[] = [];
-    let from = 0;
     while (from < 5000) {
       const { data, error } = await supabase
         .from("google_feed_products")
         .select("product_id,title,image_link,price,sale_price,availability,brand,link")
         .order("product_id", { ascending: true })
         .range(from, from + 999);
-      if (error) break;
+      if (error) {
+        warnings.push(`Catálogo: falha ao carregar a partir do registo ${from + 1}. Os dados apresentados podem estar incompletos (${error.message}).`);
+        break;
+      }
       const rows = (data || []) as any[];
       for (const r of rows) {
         all.push({
@@ -725,20 +728,21 @@ async function loadCatalog(): Promise<CatalogProduct[]> {
       if (rows.length < 1000) break;
       from += 1000;
     }
-    return all;
-  } catch {
-    return [];
+    if (from >= 5000) warnings.push("Catálogo: foi atingido o limite de 5.000 registos. Podem existir produtos que não foram carregados.");
+  } catch (error: any) {
+    warnings.push(`Catálogo: erro inesperado durante a leitura. Os dados apresentados podem estar incompletos (${error?.message || "erro desconhecido"}).`);
   }
+  return all;
 }
 
-async function loadSalesAgg(): Promise<Record<string, SalesAgg>> {
+async function loadSalesAgg(warnings: string[] = []): Promise<Record<string, SalesAgg>> {
   let map: Record<string, SalesAgg> = {};
+  let from = 0;
   try {
     const since = new Date();
     since.setDate(since.getDate() - 365);
     const sinceStr = since.toISOString().slice(0, 10);
     const cutoff90 = Date.now() - 90 * 24 * 60 * 60 * 1000;
-    let from = 0;
     while (from < 20000) {
       const { data, error } = await supabase
         .from("sales_orders")
@@ -746,27 +750,36 @@ async function loadSalesAgg(): Promise<Record<string, SalesAgg>> {
         .gte("data_pedido", sinceStr)
         .order("id", { ascending: true })
         .range(from, from + 999);
-      if (error) break;
+      if (error) {
+        warnings.push(`Vendas: falha ao carregar a partir do registo ${from + 1}. As métricas de vendas podem estar incompletas (${error.message}).`);
+        break;
+      }
       const rows = (data || []) as any[];
       map = aggregateSalesRows(rows, cutoff90, map);
       if (rows.length < 1000) break;
       from += 1000;
     }
-  } catch { /* sem vendas = segue sem cruzamento */ }
+    if (from >= 20000) warnings.push("Vendas: foi atingido o limite de 20.000 registos dos últimos 365 dias. As métricas podem estar incompletas.");
+  } catch (error: any) {
+    warnings.push(`Vendas: erro inesperado durante a leitura. As métricas podem estar incompletas (${error?.message || "erro desconhecido"}).`);
+  }
   return map;
 }
 
-async function loadFiscalMap(): Promise<Record<string, FiscalItem>> {
+async function loadFiscalMap(warnings: string[] = []): Promise<Record<string, FiscalItem>> {
   const map: Record<string, FiscalItem> = {};
+  let from = 0;
   try {
-    let from = 0;
     while (from < 5000) {
       const { data, error } = await supabase
         .from("fiscal_items")
         .select("sku,descricao,ncm,ipi_percent,valor_vista")
         .order("sku", { ascending: true })
         .range(from, from + 999);
-      if (error) break;
+      if (error) {
+        warnings.push(`Dados fiscais: falha ao carregar a partir do registo ${from + 1}. O cruzamento fiscal pode estar incompleto (${error.message}).`);
+        break;
+      }
       const rows = (data || []) as any[];
       for (const r of rows) {
         const sku = normalizeInventorySku(r.sku);
@@ -776,19 +789,27 @@ async function loadFiscalMap(): Promise<Record<string, FiscalItem>> {
       if (rows.length < 1000) break;
       from += 1000;
     }
-  } catch { /* opcional */ }
+    if (from >= 5000) warnings.push("Dados fiscais: foi atingido o limite de 5.000 registos. O cruzamento fiscal pode estar incompleto.");
+  } catch (error: any) {
+    warnings.push(`Dados fiscais: erro inesperado durante a leitura. O cruzamento pode estar incompleto (${error?.message || "erro desconhecido"}).`);
+  }
   return map;
 }
 
-async function loadPurchases(): Promise<PurchaseRecord[]> {
+async function loadPurchases(warnings: string[] = []): Promise<PurchaseRecord[]> {
   try {
     const { data, error } = await supabase
       .from("purchases")
       .select("sku,product_name,supplier,purchase_date,quantity_bought,total_value_usd,unit_cost_total_brl")
       .order("purchase_date", { ascending: false })
       .limit(2000);
-    if (error) return [];
-    return ((data || []) as any[]).map((r) => ({
+    if (error) {
+      warnings.push(`Histórico de compras: não foi possível carregar os registos (${error.message}).`);
+      return [];
+    }
+    const rows = (data || []) as any[];
+    if (rows.length === 2000) warnings.push("Histórico de compras: foram carregados 2.000 registos, o limite actual. O histórico pode não estar completo.");
+    return rows.map((r) => ({
       sku: toText(r.sku),
       productName: toText(r.product_name),
       supplier: toText(r.supplier),
@@ -797,20 +818,26 @@ async function loadPurchases(): Promise<PurchaseRecord[]> {
       totalUsd: parseNumber(r.total_value_usd),
       unitBrl: parseNumber(r.unit_cost_total_brl),
     }));
-  } catch { return []; }
+  } catch (error: any) {
+    warnings.push(`Histórico de compras: erro inesperado durante a leitura (${error?.message || "erro desconhecido"}).`);
+    return [];
+  }
 }
 
-async function loadInventoryMap(): Promise<Record<string, InventoryInfo>> {
+async function loadInventoryMap(warnings: string[] = []): Promise<Record<string, InventoryInfo>> {
   const map: Record<string, InventoryInfo> = {};
+  let from = 0;
   try {
-    let from = 0;
     while (from < 10000) {
       const { data, error } = await supabase
         .from("magento_inventory")
         .select("sku,qty,is_in_stock,updated_at")
         .order("sku", { ascending: true })
         .range(from, from + 999);
-      if (error) break;
+      if (error) {
+        warnings.push(`Stock Magento: falha ao carregar a partir do registo ${from + 1}. O cruzamento de stock pode estar incompleto (${error.message}).`);
+        break;
+      }
       const rows = (data || []) as any[];
       for (const r of rows) {
         const sku = normalizeInventorySku(r.sku);
@@ -821,7 +848,10 @@ async function loadInventoryMap(): Promise<Record<string, InventoryInfo>> {
       if (rows.length < 1000) break;
       from += 1000;
     }
-  } catch { /* estoque opcional */ }
+    if (from >= 10000) warnings.push("Stock Magento: foi atingido o limite de 10.000 registos. O cruzamento de stock pode estar incompleto.");
+  } catch (error: any) {
+    warnings.push(`Stock Magento: erro inesperado durante a leitura. O cruzamento pode estar incompleto (${error?.message || "erro desconhecido"}).`);
+  }
   return map;
 }
 
@@ -844,8 +874,16 @@ function buildData(rowsBySheet: Record<string, string[][]>, source: "xlsx" | "cs
 }
 
 export async function loadComprasChina(): Promise<ComprasChinaData> {
-  const [wb, catalog, salesBySku, fiscalBySku, purchases, inventoryBySku] = await Promise.all([fetchWorkbook(), loadCatalog(), loadSalesAgg(), loadFiscalMap(), loadPurchases(), loadInventoryMap()]);
-  return buildData(wb.rowsBySheet, wb.source, wb.warnings, catalog, salesBySku, fiscalBySku, purchases, inventoryBySku);
+  const sourceWarnings: string[] = [];
+  const [wb, catalog, salesBySku, fiscalBySku, purchases, inventoryBySku] = await Promise.all([
+    fetchWorkbook(),
+    loadCatalog(sourceWarnings),
+    loadSalesAgg(sourceWarnings),
+    loadFiscalMap(sourceWarnings),
+    loadPurchases(sourceWarnings),
+    loadInventoryMap(sourceWarnings),
+  ]);
+  return buildData(wb.rowsBySheet, wb.source, [...wb.warnings, ...sourceWarnings], catalog, salesBySku, fiscalBySku, purchases, inventoryBySku);
 }
 
 const statusColor = (s: string) => {
