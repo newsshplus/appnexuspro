@@ -405,6 +405,216 @@ function parseAuxSheet(name: string, rows: string[][]): AuxSheet {
 }
 
 
+export const COMPRAS_CHINA_SHEETS = [
+  {
+    "name": "IMPORTAÇÕES",
+    "gid": 348555235
+  },
+  {
+    "name": "ABC TOOLS Serena",
+    "gid": 1397566175
+  },
+  {
+    "name": "BELLA_Moveis_Metaniture",
+    "gid": 1525213624
+  },
+  {
+    "name": "Longarina Winner",
+    "gid": 348333388
+  },
+  {
+    "name": "DONG",
+    "gid": 1234865056
+  },
+  {
+    "name": "LONGWIN",
+    "gid": 977087256
+  },
+  {
+    "name": "WOXIN",
+    "gid": 322321356
+  },
+  {
+    "name": "XIEHENG Xenia sales6@",
+    "gid": 1985599962
+  },
+  {
+    "name": "WELFOR",
+    "gid": 1925900974
+  },
+  {
+    "name": "SLN Empilhadeiras Pobre Nana",
+    "gid": 308045462
+  },
+  {
+    "name": "XIAN XIAN Joy",
+    "gid": 1591290116
+  },
+  {
+    "name": "ETK",
+    "gid": 1759240113
+  },
+  {
+    "name": "GLORIES Steven",
+    "gid": 1899681100
+  },
+  {
+    "name": "JBS TECH - Doris",
+    "gid": 1546264390
+  },
+  {
+    "name": "HF",
+    "gid": 1933004639
+  },
+  {
+    "name": "GUICHANG Nora",
+    "gid": 1206666720
+  },
+  {
+    "name": "CROWNMAN",
+    "gid": 1399871124
+  },
+  {
+    "name": "HUAFENG _moveis",
+    "gid": 738060358
+  },
+  {
+    "name": "BAWA",
+    "gid": 1313938790
+  },
+  {
+    "name": "LEE-DING",
+    "gid": 114093612
+  },
+  {
+    "name": "FIXMAN",
+    "gid": 1628045981
+  },
+  {
+    "name": "MAOBANG-Torres",
+    "gid": 381832110
+  },
+  {
+    "name": "Gift Promos - Flora - Baldes e Guarda Sol",
+    "gid": 1100207297
+  },
+  {
+    "name": "FINGTEX Maquinas de Costura",
+    "gid": 1926681837
+  },
+  {
+    "name": "XIESHENG - Churrasqueiras Gas",
+    "gid": 711533153
+  },
+  {
+    "name": "MONSTER",
+    "gid": 1891988602
+  },
+  {
+    "name": "PERFECT",
+    "gid": 668478771
+  },
+  {
+    "name": "NINGBO MIND",
+    "gid": 1061032408
+  },
+  {
+    "name": "EAGLE - LUCY",
+    "gid": 653180308
+  },
+  {
+    "name": "DATONG",
+    "gid": 965808280
+  },
+  {
+    "name": "SUMORE",
+    "gid": 1478502516
+  },
+  {
+    "name": "MODEL Taixing Empilhadeira YVONNE",
+    "gid": 1234984642
+  },
+  {
+    "name": "NYLONKONG_Churrasq",
+    "gid": 884916601
+  },
+  {
+    "name": "USA",
+    "gid": 1504292420
+  },
+  {
+    "name": "Ex: Modelo para pesquisa JY - Churrasqueira",
+    "gid": 809497572
+  },
+  {
+    "name": "QDELIT",
+    "gid": 706999264
+  },
+  {
+    "name": "SINSKI_Scooter",
+    "gid": 971993589
+  },
+  {
+    "name": "DI",
+    "gid": 1950679296
+  },
+  {
+    "name": "ListaSKU",
+    "gid": 1812914286
+  },
+  {
+    "name": "Fabrica ou Representante",
+    "gid": 1782128321
+  },
+  {
+    "name": "JY - Churrasqueira Carvao",
+    "gid": 450795495
+  },
+  {
+    "name": "HC POR ANO",
+    "gid": 1508346262
+  },
+  {
+    "name": "FRETES",
+    "gid": 409517387
+  },
+  {
+    "name": "Clif",
+    "gid": 627228495
+  },
+  {
+    "name": "Planner - Datas Comemorativas",
+    "gid": 1404313888
+  }
+] as const;
+
+export function parseCsvRows(csv: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  const input = csv.replace(/^\uFEFF/, "");
+  for (let index = 0; index < input.length; index++) {
+    const char = input[index];
+    if (char === '"') {
+      if (quoted && input[index + 1] === '"') { cell += '"'; index++; }
+      else quoted = !quoted;
+    } else if (char === "," && !quoted) {
+      row.push(cell); cell = "";
+    } else if ((char === "\n" || char === "\r") && !quoted) {
+      if (char === "\r" && input[index + 1] === "\n") index++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else {
+      cell += char;
+    }
+  }
+  if (cell.length > 0 || row.length > 0 || input.endsWith(",")) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
 async function fetchWorkbook(): Promise<{ rowsBySheet: Record<string, string[][]>; source: "xlsx" | "csv"; warnings: string[] }> {
   const warnings: string[] = [];
   const xlsxUrl = `https://docs.google.com/spreadsheets/d/1_3-HqgglVEQw37jICmjvFT_XX6z9bccyjOgoML2SSg4/export?format=xlsx`;
@@ -421,23 +631,32 @@ async function fetchWorkbook(): Promise<{ rowsBySheet: Record<string, string[][]
     }
     return { rowsBySheet, source: "xlsx", warnings };
   } catch (err: any) {
-    warnings.push(`Leitura XLSX completa indisponível (${err?.message || "erro"}). Usando fallback CSV da aba IMPORTAÇÕES.`);
+    warnings.push(`Leitura XLSX completa indisponível (${err?.message || "erro"}). A iniciar fallback CSV individual das 45 abas.`);
     const rowsBySheet: Record<string, string[][]> = {};
-    const byNameUrl = `https://docs.google.com/spreadsheets/d/1_3-HqgglVEQw37jICmjvFT_XX6z9bccyjOgoML2SSg4/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent("IMPORTAÇÕES")}`;
-    const res = await fetch(byNameUrl);
-    if (!res.ok) throw new Error(`Falha ao ler planilha (${res.status})`);
-    const text = await res.text();
-    const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
-    rowsBySheet["IMPORTAÇÕES"] = lines.map((line) => {
-      const out: string[] = []; let cur = ""; let q = false;
-      for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        if (ch === '"') { if (q && line[i + 1] === '"') { cur += '"'; i++; } else q = !q; }
-        else if (ch === "," && !q) { out.push(cur); cur = ""; }
-        else cur += ch;
+    const failures: string[] = [];
+    let nextIndex = 0;
+    const worker = async () => {
+      while (true) {
+        const current = nextIndex++;
+        if (current >= COMPRAS_CHINA_SHEETS.length) return;
+        const sheet = COMPRAS_CHINA_SHEETS[current];
+        try {
+          const url = `https://docs.google.com/spreadsheets/d/1_3-HqgglVEQw37jICmjvFT_XX6z9bccyjOgoML2SSg4/export?format=csv&gid=${sheet.gid}`;
+          const response = await fetch(url);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          rowsBySheet[sheet.name] = parseCsvRows(await response.text());
+        } catch (error: any) {
+          failures.push(`${sheet.name}: ${error?.message || "falha de leitura"}`);
+        }
       }
-      out.push(cur); return out;
-    });
+    };
+    await Promise.all(Array.from({ length: Math.min(4, COMPRAS_CHINA_SHEETS.length) }, () => worker()));
+    if (Object.keys(rowsBySheet).length === 0) {
+      throw new Error("Não foi possível ler nenhuma aba da planilha pelo fallback CSV.");
+    }
+    if (failures.length > 0) {
+      warnings.push(`Falha ao ler ${failures.length} de ${COMPRAS_CHINA_SHEETS.length} abas: ${failures.join("; ")}`);
+    }
     return { rowsBySheet, source: "csv", warnings };
   }
 }

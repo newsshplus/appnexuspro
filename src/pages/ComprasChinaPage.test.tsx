@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap } from "./ComprasChinaPage";
+import ComprasChinaPage, { COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -327,5 +327,24 @@ describe("geração de candidatos para comparação de produtos", () => {
     ];
     const pairs = buildProductComparisonCandidates(items);
     expect(pairs.filter(pair => pair[0] === 0 && pair[1] === 1)).toHaveLength(1);
+  });
+});
+
+describe("parser CSV da planilha Compras China", () => {
+  it("preserva vírgulas, aspas escapadas e quebras de linha dentro de campos", () => {
+    expect(parseCsvRows('SKU,Descrição,Nota\r\n00123,"Carrinho, profissional","linha 1\nlinha 2"\r\n')).toEqual([
+      ["SKU", "Descrição", "Nota"],
+      ["00123", "Carrinho, profissional", "linha 1\nlinha 2"],
+    ]);
+  });
+  it("preserva zeros à esquerda e células vazias", () => {
+    expect(parseCsvRows('SKU,Preço,Observação\n000012,,""\n')).toEqual([
+      ["SKU", "Preço", "Observação"], ["000012", "", ""],
+    ]);
+  });
+  it("reconhece as 45 abas com identificadores confirmados", () => {
+    expect(COMPRAS_CHINA_SHEETS).toHaveLength(45);
+    expect(COMPRAS_CHINA_SHEETS[0]).toEqual({ name: "IMPORTAÇÕES", gid: 348555235 });
+    expect(COMPRAS_CHINA_SHEETS[44]).toEqual({ name: "Planner - Datas Comemorativas", gid: 1404313888 });
   });
 });
