@@ -8,13 +8,17 @@ import { useFeatureFlags } from "@/hooks/useFeatureFlags";
 import { AnimatedCard, AnimatedPage } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  Sparkles, MessageSquare, Send, Paperclip, Mic, MicOff, Search, CheckCheck, Clock, Loader2, ImageIcon, Inbox as InboxIcon, UserRound, Bot, History
+  Sparkles, MessageSquare, Send, Paperclip, Mic, MicOff, Search, CheckCheck, Clock, Loader2, ImageIcon, Inbox as InboxIcon, UserRound, Bot, History,
+  Phone, FileText, FileAudio, LockKeyhole, Link2
 } from "lucide-react";
 import { toast } from "sonner";
 import { edgeErrorMessage } from "@/lib/edgeError";
@@ -64,6 +68,47 @@ interface Message {
   sent_by: string | null;
 }
 
+interface TelephonyCall {
+  id: string;
+  assigned_user_id: string;
+  direction: "inbound" | "outbound" | "internal";
+  status: string;
+  remote_party: string | null;
+  started_at: string;
+  ended_at: string | null;
+  duration_seconds: number | null;
+}
+
+interface PrivateCallSummary {
+  call_session_id: string;
+  summary_text: string;
+  key_points: string[];
+  follow_up_items: string[];
+  generated_at: string;
+}
+
+interface PrivateCallRecording {
+  id: string;
+  call_session_id: string;
+  status: string;
+  retention_until: string | null;
+}
+
+interface PrivateCallConsent {
+  call_session_id: string;
+  caller_status: string;
+  callee_status: string;
+  notice_presented_at: string | null;
+  notice_version: string;
+  withdrawn_at: string | null;
+}
+
+interface PrivateRecordingPolicy {
+  enabled: boolean;
+  retention_days: number | null;
+  notice_version: string | null;
+}
+
 export default function WhatsappInbox() {
   const navigate = useNavigate();
   const { user, isAdmin } = useAuth();
@@ -75,6 +120,25 @@ export default function WhatsappInbox() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [handoffEvents, setHandoffEvents] = useState<HandoffEvent[]>([]);
   const [handoffBusy, setHandoffBusy] = useState(false);
+  const [privateCalls, setPrivateCalls] = useState<TelephonyCall[]>([]);
+  const [privateCallSummaries, setPrivateCallSummaries] = useState<PrivateCallSummary[]>([]);
+  const [privateCallRecordings, setPrivateCallRecordings] = useState<PrivateCallRecording[]>([]);
+  const [privateCallConsents, setPrivateCallConsents] = useState<PrivateCallConsent[]>([]);
+  const [recordingPolicy, setRecordingPolicy] = useState<PrivateRecordingPolicy | null>(null);
+  const [privateAudioUrls, setPrivateAudioUrls] = useState<Record<string, string>>({});
+  const [privateCallsLoading, setPrivateCallsLoading] = useState(false);
+  const [privateTelephonyReady, setPrivateTelephonyReady] = useState(false);
+  const [linkCandidates, setLinkCandidates] = useState<TelephonyCall[]>([]);
+  const [linkDialogOpen, setLinkDialogOpen] = useState(false);
+  const [summaryDialogCall, setSummaryDialogCall] = useState<TelephonyCall | null>(null);
+  const [summaryTranscript, setSummaryTranscript] = useState("");
+  const [noticeDialogCall, setNoticeDialogCall] = useState<TelephonyCall | null>(null);
+  const [noticeReadConfirmed, setNoticeReadConfirmed] = useState(false);
+  const [consentDialogCall, setConsentDialogCall] = useState<TelephonyCall | null>(null);
+  const [consentParticipant, setConsentParticipant] = useState<"caller" | "callee">("caller");
+  const [consentAction, setConsentAction] = useState<"grant" | "refuse" | "withdraw">("grant");
+  const [consentMethod, setConsentMethod] = useState("verbal");
+  const [consentConfirmed, setConsentConfirmed] = useState(false);
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
 
   const [loadingInboxes, setLoadingInboxes] = useState(true);
@@ -243,6 +307,201 @@ export default function WhatsappInbox() {
     if (error) { toast.error("Não foi possível carregar o histórico de transferência: " + error.message); return; }
     setHandoffEvents(data || []);
   }, []);
+
+  const loadPrivateCalls = useCallback(async (conversationId: string) => {
+    if (!user) return;
+    setPrivateCallsLoading(true);
+    setPrivateTelephonyReady(false);
+    setPrivateCalls([]);
+    setPrivateCallSummaries([]);
+    setPrivateCallRecordings([]);
+    setPrivateCallConsents([]);
+    setPrivateAudioUrls({});
+    setRecordingPolicy(null);
+    try {
+      const db = supabase as any;
+      const policyResult = await db.from("nexuspro_telephony_recording_policy")
+        .select("enabled, retention_days, notice_version").eq("id", true).maybeSingle();
+      if (policyResult.error) throw policyResult.error;
+      setRecordingPolicy(policyResult.data as PrivateRecordingPolicy | null);
+      const callResult = await db.from("nexuspro_telephony_call_sessions")
+        .select("id, assigned_user_id, direction, status, remote_party, started_at, ended_at, duration_seconds")
+        .eq("whatsapp_conversation_id", conversationId)
+        .order("started_at", { ascending: false }).limit(20);
+      if (callResult.error) throw callResult.error;
+      const calls = (callResult.data || []) as TelephonyCall[];
+      setPrivateCalls(calls);
+      const ids = calls.map((call) => call.id);
+      if (!ids.length) {
+        setPrivateCallSummaries([]);
+        setPrivateCallRecordings([]);
+        setPrivateCallConsents([]);
+        setPrivateAudioUrls({});
+        setPrivateTelephonyReady(true);
+        return;
+      }
+      const [summaryResult, recordingResult, consentResult] = await Promise.all([
+        db.from("nexuspro_telephony_call_summaries")
+          .select("call_session_id, summary_text, key_points, follow_up_items, generated_at")
+          .in("call_session_id", ids),
+        db.from("nexuspro_telephony_recordings")
+          .select("id, call_session_id, status, retention_until").in("call_session_id", ids),
+        db.from("nexuspro_telephony_recording_consents")
+          .select("call_session_id, caller_status, callee_status, notice_presented_at, notice_version, withdrawn_at").in("call_session_id", ids),
+      ]);
+      if (summaryResult.error) throw summaryResult.error;
+      if (recordingResult.error) throw recordingResult.error;
+      if (consentResult.error) throw consentResult.error;
+      setPrivateCallSummaries(summaryResult.data || []);
+      setPrivateCallRecordings(recordingResult.data || []);
+      setPrivateCallConsents(consentResult.data || []);
+      setPrivateAudioUrls({});
+      setPrivateTelephonyReady(true);
+    } catch (error: any) {
+      setPrivateTelephonyReady(false);
+      const code = String(error?.code ?? "");
+      const message = String(error?.message ?? "");
+      const missingSchema = ["42P01", "42703", "PGRST204", "PGRST205"].includes(code) ||
+        /does not exist|schema cache|could not find the .* column/i.test(message);
+      if (!missingSchema) toast.error("Não foi possível carregar as notas privadas das chamadas: " + (message || "erro desconhecido"));
+    } finally {
+      setPrivateCallsLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!selectedConversation?.id || !user) {
+      setPrivateCalls([]);
+      setPrivateCallSummaries([]);
+      setPrivateCallRecordings([]);
+      setPrivateCallConsents([]);
+      setPrivateAudioUrls({});
+      setRecordingPolicy(null);
+      setPrivateTelephonyReady(false);
+      return;
+    }
+    void loadPrivateCalls(selectedConversation.id);
+  }, [selectedConversation?.id, user, loadPrivateCalls]);
+
+  const openLinkCallDialog = async () => {
+    if (!selectedConversation || !user || !privateTelephonyReady) return;
+    try {
+      const { data, error } = await (supabase as any).from("nexuspro_telephony_call_sessions")
+        .select("id, assigned_user_id, direction, status, remote_party, started_at, ended_at, duration_seconds")
+        .eq("assigned_user_id", user.id).is("whatsapp_conversation_id", null)
+        .in("status", ["created", "ringing", "answered", "completed"])
+        .order("started_at", { ascending: false }).limit(30);
+      if (error) throw error;
+      const contactDigits = selectedConversation.contact_phone.replace(/\D/g, "");
+      const matches = ((data || []) as TelephonyCall[]).filter((call) =>
+        (call.remote_party || "").replace(/\D/g, "") === contactDigits && Boolean(contactDigits)
+      );
+      setLinkCandidates(matches);
+      setLinkDialogOpen(true);
+    } catch (error: any) {
+      toast.error("Não foi possível procurar chamadas recentes: " + (error?.message || "erro desconhecido"));
+    }
+  };
+
+  const linkCallToConversation = async (call: TelephonyCall) => {
+    if (!selectedConversation || !user) return;
+    setPrivateCallsLoading(true);
+    try {
+      const { error } = await supabase.functions.invoke("telephony-link-call", {
+        body: { call_session_id: call.id, conversation_id: selectedConversation.id },
+      });
+      if (error) throw error;
+      toast.success("Chamada associada. O registo e o resumo ficarão privados nesta conversa.");
+      setLinkDialogOpen(false);
+      await loadPrivateCalls(selectedConversation.id);
+    } catch (error: any) {
+      toast.error("Não foi possível associar a chamada: " + (error?.message || "erro desconhecido"));
+    } finally {
+      setPrivateCallsLoading(false);
+    }
+  };
+
+  const openNoticeDialog = (call: TelephonyCall) => {
+    setNoticeDialogCall(call);
+    setNoticeReadConfirmed(false);
+  };
+
+  const saveNoticePresented = async () => {
+    if (!noticeDialogCall || !noticeReadConfirmed) return;
+    try {
+      const { error } = await supabase.functions.invoke("telephony-recording-consent", {
+        body: { call_session_id: noticeDialogCall.id, action: "present_notice", notice_read: true },
+      });
+      if (error) throw error;
+      toast.success("Aviso registado. Agora é necessário obter o consentimento dos dois participantes.");
+      setNoticeDialogCall(null);
+      setNoticeReadConfirmed(false);
+      if (selectedConversation) await loadPrivateCalls(selectedConversation.id);
+    } catch (error: any) {
+      toast.error("Não foi possível registar o aviso: " + (error?.message || "erro desconhecido"));
+    }
+  };
+
+  const openCallConsentDialog = (call: TelephonyCall, participant: "caller" | "callee", action: "grant" | "refuse" | "withdraw") => {
+    setConsentDialogCall(call);
+    setConsentParticipant(participant);
+    setConsentAction(action);
+    setConsentConfirmed(false);
+  };
+
+  const saveCallConsent = async () => {
+    if (!consentDialogCall || (consentAction === "grant" && !consentConfirmed)) return;
+    try {
+      const { error } = await supabase.functions.invoke("telephony-recording-consent", {
+        body: {
+          call_session_id: consentDialogCall.id,
+          action: consentAction,
+          participant: consentParticipant,
+          method: consentAction === "grant" ? consentMethod : undefined,
+          confirmed: consentAction === "grant" ? consentConfirmed : undefined,
+        },
+      });
+      if (error) throw error;
+      toast.success(consentAction === "grant" ? "Consentimento registado." : consentAction === "refuse" ? "Recusa registada." : "Consentimento retirado. A gravação será eliminada.");
+      setConsentDialogCall(null);
+      setConsentConfirmed(false);
+      if (selectedConversation) await loadPrivateCalls(selectedConversation.id);
+    } catch (error: any) {
+      toast.error("Não foi possível actualizar o consentimento: " + (error?.message || "erro desconhecido"));
+    }
+  };
+
+  const openPrivateRecording = async (recording: PrivateCallRecording) => {
+    try {
+      const { data, error } = await supabase.functions.invoke("telephony-recording-access", {
+        body: { action: "signed_url", recording_id: recording.id },
+      });
+      if (error) throw error;
+      if (!data?.signed_url) throw new Error("O acesso temporário não foi emitido.");
+      setPrivateAudioUrls((current) => ({ ...current, [recording.id]: data.signed_url }));
+    } catch (error: any) {
+      toast.error("Não foi possível abrir a gravação: " + (error?.message || "erro desconhecido"));
+    }
+  };
+
+  const generatePrivateCallSummary = async () => {
+    if (!summaryDialogCall || !selectedConversation) return;
+    setPrivateCallsLoading(true);
+    try {
+      const { error } = await supabase.functions.invoke("telephony-call-summary", {
+        body: { call_session_id: summaryDialogCall.id, transcript: summaryTranscript },
+      });
+      if (error) throw error;
+      toast.success("Resumo privado adicionado à conversa.");
+      setSummaryDialogCall(null);
+      setSummaryTranscript("");
+      await loadPrivateCalls(selectedConversation.id);
+    } catch (error: any) {
+      toast.error("Não foi possível gerar o resumo: " + (error?.message || "erro desconhecido"));
+    } finally {
+      setPrivateCallsLoading(false);
+    }
+  };
 
   const handleTakeover = async () => {
     if (!selectedConversation || !user || handoffBusy) return;
@@ -582,6 +841,14 @@ export default function WhatsappInbox() {
                 </details>
               )}
 
+              {selectedConversation && privateTelephonyReady && (
+                <div className="px-4 py-2 border-b border-border flex justify-end">
+                  <Button size="sm" variant="outline" onClick={openLinkCallDialog}>
+                    <Link2 className="w-3.5 h-3.5 mr-2" /> Associar chamada recente
+                  </Button>
+                </div>
+              )}
+
               <ScrollArea className="flex-1 p-4">
                 <div className="flex flex-col gap-3 max-w-2xl mx-auto w-full">
                   {messages.map((msg) => (
@@ -619,6 +886,105 @@ export default function WhatsappInbox() {
                       </div>
                     </div>
                   ))}
+                  {privateCalls.length > 0 && (
+                    <div className="pt-3 mt-2 border-t border-dashed border-border space-y-3">
+                      <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                        <LockKeyhole className="w-3.5 h-3.5" /> Notas privadas de chamadas
+                      </div>
+                      {privateCalls.map((call) => {
+                        const summary = privateCallSummaries.find((item) => item.call_session_id === call.id);
+                        const recording = privateCallRecordings.find((item) => item.call_session_id === call.id && item.status === "available");
+                        const consent = privateCallConsents.find((item) => item.call_session_id === call.id);
+                        const isCallOwner = call.assigned_user_id === user?.id;
+                        const activeCall = !["completed", "failed", "cancelled", "missed"].includes(call.status);
+                        const consentClosed = Boolean(consent?.withdrawn_at) ||
+                          ["refused", "withdrawn"].includes(consent?.caller_status ?? "") ||
+                          ["refused", "withdrawn"].includes(consent?.callee_status ?? "");
+                        const bothGranted = consent?.caller_status === "granted" && consent?.callee_status === "granted" && !consent.withdrawn_at;
+                        const canSummarize = isCallOwner && call.status === "completed" && bothGranted;
+                        return (
+                          <div key={call.id} className="flex justify-start">
+                            <div className="w-full max-w-[85%] rounded-2xl border border-primary/25 bg-primary/5 px-3.5 py-3 text-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="flex items-center gap-2 font-semibold"><Phone className="w-3.5 h-3.5" /> Nota privada da chamada</p>
+                                <Badge variant="outline"><LockKeyhole className="w-3 h-3 mr-1" /> {isCallOwner ? "Só vendedor" : "Acesso temporário"}</Badge>
+                              </div>
+                              <p className="mt-1 text-[10px] text-muted-foreground">
+                                {call.direction === "inbound" ? "Recebida" : call.direction === "outbound" ? "Efectuada" : "Interna"} · {new Date(call.started_at).toLocaleString("pt-PT")} · {call.remote_party || "Número não identificado"}
+                              </p>
+                              {consent && (
+                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                  <Badge variant={consent.caller_status === "granted" ? "default" : "outline"}>Origem: {consent.caller_status}</Badge>
+                                  <Badge variant={consent.callee_status === "granted" ? "default" : "outline"}>Destino: {consent.callee_status}</Badge>
+                                  {consent.notice_presented_at && <span className="text-[10px] text-muted-foreground self-center">Aviso {consent.notice_version}</span>}
+                                </div>
+                              )}
+                              {activeCall && recordingPolicy?.enabled && !consent?.notice_presented_at && (
+                                <Button size="sm" variant="outline" className="mt-2" onClick={() => openNoticeDialog(call)}>Apresentar aviso de gravação</Button>
+                              )}
+                              {activeCall && recordingPolicy?.enabled && consent?.notice_presented_at && consentClosed && (
+                                <Button size="sm" variant="outline" className="mt-2" onClick={() => void presentCallNotice(call)}>Apresentar novo aviso</Button>
+                              )}
+                              {activeCall && recordingPolicy?.enabled && consent?.notice_presented_at && !consentClosed && (
+                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                  {consent.caller_status === "pending" && <Button size="sm" variant="outline" onClick={() => openCallConsentDialog(call, "caller", "grant")}>Consentimento da origem</Button>}
+                                  {consent.callee_status === "pending" && <Button size="sm" variant="outline" onClick={() => openCallConsentDialog(call, "callee", "grant")}>Consentimento do destino</Button>}
+                                  {consent.caller_status === "pending" && <Button size="sm" variant="ghost" onClick={() => openCallConsentDialog(call, "caller", "refuse")}>Recusa da origem</Button>}
+                                  {consent.callee_status === "pending" && <Button size="sm" variant="ghost" onClick={() => openCallConsentDialog(call, "callee", "refuse")}>Recusa do destino</Button>}
+                                </div>
+                              )}
+                              {consent?.caller_status === "granted" && <Button size="sm" variant="ghost" className="mt-2" onClick={() => openCallConsentDialog(call, "caller", "withdraw")}>Retirar consentimento da origem</Button>}
+                              {consent?.callee_status === "granted" && <Button size="sm" variant="ghost" className="mt-2" onClick={() => openCallConsentDialog(call, "callee", "withdraw")}>Retirar consentimento do destino</Button>}
+                              {activeCall && !recordingPolicy?.enabled && (
+                                <p className="mt-2 text-[10px] text-muted-foreground">Gravação desligada. O administrador ainda não activou a política de privacidade.</p>
+                              )}
+                              {summary ? (
+                                <div className="mt-3 space-y-2">
+                                  <p className="whitespace-pre-wrap">{summary.summary_text}</p>
+                                  {summary.key_points?.length > 0 && (
+                                    <div><p className="font-semibold text-muted-foreground mb-1">Pontos-chave</p><ul className="list-disc pl-4 space-y-1">{summary.key_points.map((point, index) => <li key={index}>{point}</li>)}</ul></div>
+                                  )}
+                                  {summary.follow_up_items?.length > 0 && (
+                                    <div><p className="font-semibold text-muted-foreground mb-1">Próximos passos</p><ul className="list-disc pl-4 space-y-1">{summary.follow_up_items.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
+                                  )}
+                                  <p className="text-[10px] text-muted-foreground">Resumo gerado em {new Date(summary.generated_at).toLocaleString("pt-PT")}. Não foi enviado ao contacto.</p>
+                                </div>
+                              ) : (
+                                <div className="mt-3">
+                                  {canSummarize ? (
+                                    <Button size="sm" variant="outline" onClick={() => setSummaryDialogCall(call)}>
+                                      <FileText className="w-3.5 h-3.5 mr-2" /> Gerar resumo com IA
+                                    </Button>
+                                  ) : !isCallOwner ? (
+                                    <p className="text-muted-foreground">Esta gravação foi partilhada temporariamente. O resumo continua privado do vendedor responsável.</p>
+                                  ) : activeCall ? (
+                                    <p className="text-muted-foreground">O resumo ficará disponível depois de a chamada terminar e de existir consentimento bilateral.</p>
+                                  ) : (
+                                    <p className="text-muted-foreground">Resumo bloqueado até existir consentimento válido dos dois participantes.</p>
+                                  )}
+                                </div>
+                              )}
+                              {recording && (
+                                <div className="mt-3 pt-2 border-t border-border/70">
+                                  {privateAudioUrls[recording.id] ? (
+                                    <div className="space-y-2">
+                                      <audio controls preload="none" className="w-full" src={privateAudioUrls[recording.id]} />
+                                      <Button size="sm" variant="ghost" onClick={() => void openPrivateRecording(recording)}>Renovar acesso temporário</Button>
+                                    </div>
+                                  ) : (
+                                    <Button size="sm" variant="ghost" onClick={() => void openPrivateRecording(recording)}>
+                                      <FileAudio className="w-3.5 h-3.5 mr-2" /> Ouvir gravação privada
+                                    </Button>
+                                  )}
+                                  {recording.retention_until && <p className="mt-1 text-[10px] text-muted-foreground">Retenção até {new Date(recording.retention_until).toLocaleDateString("pt-PT")}</p>}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                   <div ref={messagesEndRef} />
                 </div>
               </ScrollArea>
@@ -685,6 +1051,100 @@ export default function WhatsappInbox() {
           )}
         </div>
       </div>
+      <Dialog open={linkDialogOpen} onOpenChange={setLinkDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Associar chamada a esta conversa</DialogTitle>
+            <DialogDescription>São apresentadas chamadas em curso ou concluídas da tua conta cujo número coincide exactamente com o contacto seleccionado. A associação não envia qualquer mensagem ao cliente.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 max-h-72 overflow-y-auto">
+            {linkCandidates.length === 0 ? (
+              <p className="text-sm text-muted-foreground py-4">Não foram encontradas chamadas recentes com o mesmo número.</p>
+            ) : linkCandidates.map((call) => (
+              <div key={call.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium">{call.direction === "inbound" ? "Recebida" : "Efectuada"} · {call.remote_party}</p>
+                  <p className="text-xs text-muted-foreground">{new Date(call.started_at).toLocaleString("pt-PT")}</p>
+                </div>
+                <Button size="sm" onClick={() => void linkCallToConversation(call)} disabled={privateCallsLoading}>Associar</Button>
+              </div>
+            ))}
+          </div>
+          <DialogFooter><Button variant="outline" onClick={() => setLinkDialogOpen(false)}>Fechar</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(noticeDialogCall)} onOpenChange={(open) => { if (!open) { setNoticeDialogCall(null); setNoticeReadConfirmed(false); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Aviso de gravação e resumo por IA</DialogTitle>
+            <DialogDescription>Este texto deve ser comunicado aos dois participantes antes de pedir qualquer consentimento.</DialogDescription>
+          </DialogHeader>
+          <div className="rounded-lg border bg-muted/40 p-3 text-sm leading-relaxed space-y-2">
+            <p>Esta chamada poderá ser gravada, transcrita e analisada por inteligência artificial para produzir um resumo privado de apoio ao vendedor. O resumo não será enviado ao contacto nem publicado na timeline partilhada do CRM.</p>
+            <p>O áudio será guardado num espaço privado durante {recordingPolicy?.retention_days ?? "o prazo definido na política"} dias. A recusa não impede o atendimento. Cada participante pode retirar o consentimento; nesse caso, o acesso ao áudio é bloqueado e a eliminação é iniciada.</p>
+            <p className="text-xs text-muted-foreground">Versão do aviso: {recordingPolicy?.notice_version ?? "não definida"}.</p>
+          </div>
+          <label className="flex items-start gap-2 text-sm">
+            <Checkbox checked={noticeReadConfirmed} onCheckedChange={(checked) => setNoticeReadConfirmed(checked === true)} />
+            <span>Confirmo que li este aviso e o comuniquei aos dois participantes antes de registar as respostas.</span>
+          </label>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setNoticeDialogCall(null)}>Cancelar</Button>
+            <Button onClick={() => void saveNoticePresented()} disabled={!noticeReadConfirmed}>Registar aviso apresentado</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(consentDialogCall)} onOpenChange={(open) => { if (!open) { setConsentDialogCall(null); setConsentConfirmed(false); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{consentAction === "grant" ? "Registar consentimento" : consentAction === "refuse" ? "Registar recusa" : "Retirar consentimento"}</DialogTitle>
+            <DialogDescription>
+              {consentAction === "grant"
+                ? "Confirma apenas depois de o participante ter recebido o aviso e autorizado expressamente a gravação."
+                : consentAction === "refuse"
+                  ? "A recusa bloqueia a gravação desta chamada."
+                  : "A retirada bloqueia o acesso e coloca a gravação existente para eliminação."}
+            </DialogDescription>
+          </DialogHeader>
+          {consentAction === "grant" && (
+            <div className="space-y-4">
+              <Select value={consentMethod} onValueChange={setConsentMethod}>
+                <SelectTrigger><SelectValue placeholder="Método de consentimento" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="verbal">Consentimento verbal</SelectItem>
+                  <SelectItem value="written">Consentimento escrito</SelectItem>
+                </SelectContent>
+              </Select>
+              <label className="flex items-start gap-2 text-sm">
+                <Checkbox checked={consentConfirmed} onCheckedChange={(checked) => setConsentConfirmed(checked === true)} />
+                <span>Confirmo que este participante foi informado e autorizou expressamente a gravação.</span>
+              </label>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConsentDialogCall(null)}>Cancelar</Button>
+            <Button variant={consentAction === "withdraw" ? "destructive" : "default"} onClick={() => void saveCallConsent()} disabled={consentAction === "grant" && !consentConfirmed}>
+              {consentAction === "grant" ? "Confirmar consentimento" : consentAction === "refuse" ? "Registar recusa" : "Retirar consentimento"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(summaryDialogCall)} onOpenChange={(open) => { if (!open) { setSummaryDialogCall(null); setSummaryTranscript(""); } }}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Resumo privado da chamada</DialogTitle>
+            <DialogDescription>Cola a transcrição para gerar o resumo. O texto é enviado à IA, não fica guardado e o resultado aparece apenas como nota privada nesta conversa.</DialogDescription>
+          </DialogHeader>
+          <Textarea value={summaryTranscript} onChange={(event) => setSummaryTranscript(event.target.value)} rows={9} placeholder="Cola aqui a transcrição da chamada..." />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSummaryDialogCall(null)}>Cancelar</Button>
+            <Button onClick={() => void generatePrivateCallSummary()} disabled={summaryTranscript.trim().length < 40 || privateCallsLoading}>Gerar resumo</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </AnimatedPage>
   );
 }
