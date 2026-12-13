@@ -174,7 +174,7 @@ const RepositorioFiscal = () => {
         valor_promo_vista: colPromoVista ? parseNumeric(r[colPromoVista]) || null : (numericCols[4] ? parseNumeric(r[numericCols[4]]) || null : null),
         valor_lancar: colLancar ? parseNumeric(r[colLancar]) || null : (numericCols[5] ? parseNumeric(r[numericCols[5]]) || null : null),
       };
-    }).filter(r => r.sku);
+    });
   };
 
   const parseGoogleFeed = (xmlText: string) => {
@@ -348,10 +348,16 @@ const RepositorioFiscal = () => {
 
       let conflictColumn: string;
       if (categoryKey === "fiscal_items") {
-        parsed = dedupeBy(parsed.filter((row) => row.sku), "sku");
+        if (parsed.some((row) => !String(row.sku || "").trim())) {
+          throw new Error("O ficheiro contém linhas sem SKU. Corrija o ficheiro; os dados existentes foram mantidos.");
+        }
+        parsed = dedupeBy(parsed, "sku");
         conflictColumn = "sku";
       } else if (categoryKey === "google_feed") {
-        parsed = dedupeBy(parsed.filter((row) => row.product_id), "product_id");
+        if (parsed.some((row) => !String(row.product_id || "").trim())) {
+          throw new Error("O feed contém produtos sem identificador. Corrija a origem; os dados existentes foram mantidos.");
+        }
+        parsed = dedupeBy(parsed, "product_id");
         conflictColumn = "product_id";
       } else {
         throw new Error("Esta categoria deve ser importada pelo serviço fiscal do servidor.");
