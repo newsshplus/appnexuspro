@@ -1,10 +1,11 @@
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
-// Webhook para receber mensagens do WhatsApp via Evolution API
+// Webhook universal para receber eventos de Evolution API e Meta Cloud API
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets, inboxMatchesSecret } from "../_shared/inbox-secrets.ts";
+import { constantTimeEqual, normalizeMetaMessage, verifyMetaSignature } from "../_shared/whatsapp-meta-webhook.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
@@ -14,47 +15,6 @@ const corsHeaders = {
 const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { ...corsHeaders, "Content-Type": "application/json" },
 });
-
-function constantTimeEqual(a: string, b: string): boolean {
-  const x = new TextEncoder().encode(a);
-  const y = new TextEncoder().encode(b);
-  if (x.length !== y.length) return false;
-  let diff = 0;
-  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
-  return diff === 0;
-}
-
-async function verifyMetaSignature(rawBody: string, signature: string | null, appSecret: string): Promise<boolean> {
-  if (!signature?.startsWith("sha256=") || !appSecret) return false;
-  const key = await crypto.subtle.importKey(
-    "raw", new TextEncoder().encode(appSecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
-  );
-  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(rawBody)));
-  const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return constantTimeEqual(signature.slice(7).toLowerCase(), hex);
-}
-
-function metaMessageContent(message: any): { content: string; mediaType: string | null; mediaMime: string | null; mediaName: string | null } {
-  const type = String(message?.type || "");
-  const node = message?.[type] || {};
-  const content = type === "text" ? node.body
-    : type === "interactive" ? (node.button_reply?.title || node.list_reply?.title || "[interação]")
-    : type === "button" ? (node.text || "[botão]")
-    : type === "location" ? "[localização]"
-    : type === "contacts" ? "[contacto]"
-    : type === "reaction" ? (node.emoji || "[reação]")
-    : ["image", "audio", "video", "document", "sticker"].includes(type)
-      ? (node.caption || `[${type === "sticker" ? "sticker" : type}]`)
-      : "[mensagem]";
-  const mediaType = ["image", "audio", "video", "document", "sticker"].includes(type)
-    ? (type === "sticker" ? "image" : type) : null;
-  return {
-    content: String(content || "[mensagem]"),
-    mediaType,
-    mediaMime: node.mime_type || null,
-    mediaName: node.filename || null,
-  };
-}
 
 async function processMetaPayload(sb: any, inbox: any, secrets: any, payload: any): Promise<{ processed: number }> {
   if (payload?.object !== "whatsapp_business_account" || !Array.isArray(payload?.entry)) {
@@ -79,7 +39,7 @@ async function processMetaPayload(sb: any, inbox: any, secrets: any, payload: an
         if (!id || !["sent", "delivered", "read", "failed"].includes(status)) continue;
         const { data: current } = await sb.from("whatsapp_messages")
           .select("status").eq("external_message_id", id).maybeSingle();
-        const rank: Record<string, number> = { failed: 0, sent: 1, delivered: 2, read: 3 };
+        const rank: Record<string, number> = { sent: 1, delivered: 2, read: 3, failed: 4 };
         if (current && (rank[status] ?? -1) > (rank[current.status] ?? -1)) {
           await sb.from("whatsapp_messages").update({ status }).eq("external_message_id", id);
         }
@@ -91,7 +51,7 @@ async function processMetaPayload(sb: any, inbox: any, secrets: any, payload: an
         const phone = digitsOnly(String(message?.from || ""));
         if (!externalId || !phone) continue;
         const contactName = contacts.get(String(message.from)) || "";
-        const normalized = metaMessageContent(message);
+        const normalized = normalizeMetaMessage(message);
         const timestamp = Number(message.timestamp);
         const createdAt = new Date((Number.isFinite(timestamp) && timestamp > 0 ? timestamp : Date.now() / 1000) * 1000).toISOString();
         const { data: conversation, error: conversationError } = await sb.from("whatsapp_conversations")
