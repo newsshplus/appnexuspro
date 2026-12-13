@@ -150,19 +150,20 @@ Quando houver dados de catálogo, usa exclusivamente os dados fornecidos. Nunca 
       const selected = catalogProducts.find((product) => product.sku === decision.sku);
       const product = selected;
       const quantity = decision.quantity;
+      const existingItem = product ? cartItems.find((item) => item.sku === product.sku) : null;
+      const requestedTotal = quantity + Number(existingItem?.quantity || 0);
       if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
         decision.handoff = true;
         decision.reason = "Quantidade inválida. É necessária confirmação do cliente.";
       } else if (!product || !product.sku) {
         decision.handoff = true;
         decision.reason = "Produto não identificado de forma inequívoca no catálogo Magento.";
-      } else if (product.inStock !== true || product.stockQty === null || product.stockQty < quantity) {
+      } else if (product.inStock !== true || product.stockQty === null || product.stockQty < requestedTotal) {
         decision.handoff = true;
         decision.reason = product.inStock === false ? "Produto sem stock confirmado no Magento." : "Stock insuficiente ou não confirmado pelo Magento.";
       } else {
-        const existing = cartItems.find((item) => item.sku === product.sku);
-        cartItems = existing
-          ? cartItems.map((item) => item.sku === product.sku ? { ...item, quantity: item.quantity + quantity } : item)
+        cartItems = existingItem
+          ? cartItems.map((item) => item.sku === product.sku ? { ...item, quantity: requestedTotal } : item)
           : [...cartItems, { sku: product.sku, name: product.name, quantity, unit_price: product.price }];
         const { error: cartError } = await sb.from("whatsapp_shopping_carts").upsert({
           organization_id: inbox.organization_id,
