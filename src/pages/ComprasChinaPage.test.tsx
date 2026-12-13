@@ -34,7 +34,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, getItemTotalCurrency, hasItemCurrencyConflict, sumItemTotalsUsd, summarizeSupplierPrices, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, getItemPhotoCandidates, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis, productSpecSignature, hasConflictingProductSpecs } from "./ComprasChinaPage";
+import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, getItemTotalCurrency, hasItemCurrencyConflict, sumItemTotalsUsd, getDeclaredQuoteTotalUsd, summarizeSupplierPrices, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, getItemPhotoCandidates, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis, productSpecSignature, hasConflictingProductSpecs } from "./ComprasChinaPage";
 
 describe("limite do histórico de compras", () => {
   it("identifica quando o histórico foi truncado nos 2.000 registos mais recentes", () => {
@@ -693,6 +693,39 @@ describe("análise de evolução de preços e fornecedores", () => {
   });
 });
 
+
+describe("total USD declarado na cotação", () => {
+  it("usa a coluna explicitamente identificada como total USD, não uma posição fixa", () => {
+    expect(getDeclaredQuoteTotalUsd(
+      ["Quote", "Importador", "Pagamento 30%", "Total USD", "Invoice"],
+      ["Q-1", "Fábrica", "30%", "125.50", "INV-1"],
+      [],
+      [{ "Line Total USD": "100.00" }],
+    )).toBe(125.5);
+  });
+
+  it("não trata total de outra moeda como USD e soma apenas linhas USD", () => {
+    expect(getDeclaredQuoteTotalUsd(
+      ["Quote", "Importador", "Total EUR"],
+      ["Q-1", "Fábrica", "900.00"],
+      [],
+      [
+        { "Line Total USD": "100.00" },
+        { "Line Total EUR": "900.00" },
+        { "Line Total CNY": "500.00" },
+      ],
+    )).toBe(100);
+  });
+
+  it("não assume que um cabeçalho genérico Total representa USD", () => {
+    expect(getDeclaredQuoteTotalUsd(
+      ["Quote", "Importador", "Total"],
+      ["Q-1", "Fábrica", "900.00"],
+      [],
+      [{ "Line Total USD": "100.00" }],
+    )).toBe(100);
+  });
+});
 
 describe("totais de fornecedores por moeda", () => {
   it("soma no total USD apenas linhas declaradas em USD", () => {
