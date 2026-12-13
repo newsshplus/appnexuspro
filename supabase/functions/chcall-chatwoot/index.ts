@@ -84,7 +84,9 @@ serve(withAuth("public", async req => {
     const messageMatch = rest.match(/^\/contacts\/([^/]+)\/conversations\/([^/]+)\/messages\/?$/)
       || rest.match(/^\/conversations\/([^/]+)\/messages\/?$/);
     if (messageMatch && req.method === "POST") {
-      const phone = phoneFrom(body) || digits(decodeURIComponent(messageMatch[messageMatch.length - 2] || messageMatch[1]));
+      // O CHCall usa o ID da conversa como número do contacto. Na rota pública, o telefone está no segundo grupo; na rota de aplicação, no primeiro.
+      const conversationPhone = messageMatch[2] ? digits(decodeURIComponent(messageMatch[2])) : digits(decodeURIComponent(messageMatch[1]));
+      const phone = phoneFrom(body) || (conversationPhone.length >= 8 && conversationPhone.length <= 15 ? conversationPhone : "");
       if (!phone) return json({ error: "conversation not resolved" }, 422);
       const content = messageText(body);
       if (!content) return json({ error: "message content required" }, 422);
