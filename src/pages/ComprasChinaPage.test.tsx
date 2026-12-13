@@ -766,6 +766,14 @@ describe("totais de fornecedores por moeda", () => {
     ])).toBe(150);
   });
 
+  it("não assume USD quando a linha não declara moeda", () => {
+    expect(sumItemTotalsUsd([
+      { "Unit Price": "12.50", "Line Total": "125.00" },
+      { "Unit Price EUR": "10.00", "Line Total EUR": "100.00" },
+      { "Unit Price USD": "8.00", "Line Total USD": "80.00" },
+    ])).toBe(80);
+  });
+
   it("mantém o total USD como zero quando todas as linhas estão noutras moedas", () => {
     expect(sumItemTotalsUsd([
       { "Line Total (EUR)": "80.00" },
