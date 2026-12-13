@@ -17,7 +17,7 @@ export function isCatalogQuestion(message: string): boolean {
 
 export function extractCatalogSearchTerm(message: string): string {
   let value = String(message || "").trim().replace(/[?!.,;:]+$/g, "");
-  value = value.replace(/^(?:olá[, ]*)?(?:vocês|voces|vc)?\s*(?:têm|tem|possui|vendem|vende|procuro|preciso de|quero comprar|quero|busco)\s+/i, "");
+  value = value.replace(/^(?:olá[, ]*)?(?:vocês|voces|vc)?\s*(?:têm|tem|possui|vendem|vende|procuro|preciso de|quero comprar|quero|busco|adiciona(?:r)?|coloca(?:r)?|inclui(?:r)?)(?:\s+(?:mais|no carrinho|ao carrinho))?\s+/i, "");
   value = value.replace(/^(?:qual(?: é| e)? o preço|qual preço|quanto custa|preço de|preço do|preço da|valor de|valor do|valor da)\s+/i, "");
   value = value.replace(/^(?:estoque|stock|disponibilidade)\s+(?:do|da|de)\s+/i, "");
   value = value.replace(/^\d{1,3}\s+(?:unidades?\s+de\s+|peças?\s+de\s+)?/i, "");
