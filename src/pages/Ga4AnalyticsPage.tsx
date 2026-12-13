@@ -15,6 +15,7 @@ type DashboardData = {
   missing?: string[];
   propertyId?: string;
   currencyCode?: string | null;
+  realtime?: { activeUsers: number; windowMinutes: number };
   overview?: Record<string, number>;
   daily?: Row[];
   channels?: Row[];
@@ -183,6 +184,15 @@ export default function Ga4AnalyticsPage() {
                   </AnimatedCard>
                 );
               })}
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl border border-border bg-card p-4">
+              <div>
+                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Utilizadores em tempo real</p>
+                <p className="mt-1 text-2xl font-semibold text-foreground">{number(data.realtime?.activeUsers)}</p>
+                <p className="text-xs text-muted-foreground">Actividade nos últimos {data.realtime?.windowMinutes || 30} minutos</p>
+              </div>
+              <span className="flex items-center gap-2 text-xs text-emerald-600"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" /> Ao vivo</span>
             </div>
 
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
