@@ -1,11 +1,13 @@
 // Endpoint compatível com a API pública Chatwoot usada pelo CHCall.
 // As credenciais são verificadas por caixa; nunca devolve Access Token.
+import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
+import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 
-const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, api_access_token, content-type", "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS" };
+const headers = { "Access-Control-Allow-Origin": ALLOWED_ORIGIN, "Access-Control-Allow-Headers": "authorization, api_access_token, content-type", "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...headers, "Content-Type": "application/json" } });
 const digits = (value: unknown) => String(value ?? "").replace(/\D/g, "");
 const obj = (value: unknown): Record<string, any> => value && typeof value === "object" ? value as Record<string, any> : {};
@@ -33,7 +35,7 @@ async function runChatbot(inboxId: string, conversationId: string, messageId: st
   const runtime = (globalThis as any).EdgeRuntime;
   if (typeof runtime?.waitUntil === "function") runtime.waitUntil(task); else await task;
 }
-serve(async req => {
+serve(withAuth("public", async req => {
   if (req.method === "OPTIONS") return new Response("ok", { headers });
   try {
     const url = new URL(req.url);
@@ -121,4 +123,4 @@ serve(async req => {
     console.error("[chcall-chatwoot] erro:", error);
     return json({ error: error instanceof Error ? error.message : "internal error" }, 500);
   }
-});
+}));
