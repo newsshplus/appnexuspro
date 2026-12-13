@@ -46,7 +46,7 @@ async function accountFor(id: string, userId: string, admin: boolean) {
   return data;
 }
 Deno.serve(withAuth("public", async req => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" } });
+  if (req.method === "OPTIONS") return new Response("ok", { headers: { "Access-Control-Allow-Origin": "https://appnexuspro.com", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" } });
   try {
     const body = await req.json().catch(() => ({}));
     if (body.action === "bridge_webhook" || req.headers.has("X-Sip-Chave")) {
