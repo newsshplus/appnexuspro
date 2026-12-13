@@ -1083,6 +1083,10 @@ export function buildReorderCandidateSkus(
   });
 }
 
+export function isPurchaseHistoryLimited(warnings: string[] = []): boolean {
+  return warnings.some((warning) => warning.includes("Histórico de compras: foram carregados 2.000 registos"));
+}
+
 export function buildLatestPurchaseBySku(purchases: PurchaseRecord[]): Map<string, PurchaseRecord> {
   const latest = new Map<string, PurchaseRecord>();
   for (const purchase of purchases || []) {
@@ -2159,6 +2163,7 @@ export default function ComprasChinaPage() {
                 {expandedProductSku ? (() => {
                   const current = allItems.filter(item => item.skuNorm === expandedProductSku);
                   const past = (data?.purchases || []).filter(item => normalizeInventorySku(item.sku) === expandedProductSku);
+                  const purchaseHistoryLimited = isPurchaseHistoryLimited(data?.warnings || []);
                   const qty = current.reduce((sum, item) => sum + (item.qty || 0), 0);
                   const total = current.reduce((sum, item) => sum + (item.total || 0), 0);
                   return (
@@ -2176,7 +2181,7 @@ export default function ComprasChinaPage() {
                             {current.length ? <div className="overflow-x-auto"><table className="w-full text-[11px]"><thead><tr className="border-b text-left"><th className="p-2">Fornecedor</th><th className="p-2">Quote / Invoice</th><th className="p-2">Qtd.</th><th className="p-2">Unit. USD</th><th className="p-2">Total USD</th><th className="p-2">Embarque</th></tr></thead><tbody>{current.map((item, index) => <tr key={index} className="border-b"><td className="p-2">{item.fornecedor}</td><td className="p-2">{item.quote || "—"} / {item.invoice || "—"}</td><td className="p-2">{num(item.qty)}</td><td className="p-2">{money(item.unit, item.currency || getItemCurrency(item))}</td><td className="p-2">{money(item.total, item.currency || getItemCurrency(item))}</td><td className="p-2">{item.embarque || item.previsao || "—"}</td></tr>)}</tbody></table></div> : <p className="text-xs text-muted-foreground">Sem registos actuais.</p>}
                           </div>
                           <div className="rounded border p-2"><div className="mb-2 text-xs font-semibold">Histórico anterior no sistema</div>
-                            {past.length ? <div className="overflow-x-auto"><table className="w-full text-[11px]"><thead><tr className="border-b text-left"><th className="p-2">Data</th><th className="p-2">Fornecedor</th><th className="p-2">Qtd.</th><th className="p-2">Total USD</th><th className="p-2">Unit. BRL</th></tr></thead><tbody>{past.map((item, index) => <tr key={index} className="border-b"><td className="p-2">{item.purchaseDate || "—"}</td><td className="p-2">{item.supplier || "—"}</td><td className="p-2">{num(item.qty)}</td><td className="p-2">{money(item.totalUsd)}</td><td className="p-2">{money(item.unitBrl, "BRL")}</td></tr>)}</tbody></table></div> : <p className="text-xs text-muted-foreground">Não há compras anteriores deste SKU na tabela de histórico.</p>}
+                            {past.length ? <div className="space-y-2"><div className="overflow-x-auto"><table className="w-full text-[11px]"><thead><tr className="border-b text-left"><th className="p-2">Data</th><th className="p-2">Fornecedor</th><th className="p-2">Qtd.</th><th className="p-2">Total USD</th><th className="p-2">Unit. BRL</th></tr></thead><tbody>{past.map((item, index) => <tr key={index} className="border-b"><td className="p-2">{item.purchaseDate || "—"}</td><td className="p-2">{item.supplier || "—"}</td><td className="p-2">{num(item.qty)}</td><td className="p-2">{money(item.totalUsd)}</td><td className="p-2">{money(item.unitBrl, "BRL")}</td></tr>)}</tbody></table></div>{purchaseHistoryLimited ? <p className="text-[10px] text-amber-700">Atenção: o sistema carregou apenas os 2.000 registos mais recentes. Podem existir compras mais antigas deste SKU que não aparecem aqui.</p> : null}</div> : <p className="text-xs text-muted-foreground">{purchaseHistoryLimited ? "Este SKU não aparece nos 2.000 registos mais recentes. Podem existir compras anteriores fora do limite carregado." : "Não há compras anteriores deste SKU na tabela de histórico."}</p>}
                           </div>
                         </div>
                         <p className="text-[10px] text-muted-foreground">Correspondência por código exacto normalizado. Os valores actuais em USD e os custos históricos em BRL ficam separados para evitar comparar moedas diferentes.</p>
