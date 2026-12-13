@@ -1,9 +1,7 @@
 import { ReactNode, Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Tabs } from "@/components/ui/tabs";
-import { Loader2, LayoutGrid, type LucideIcon } from "lucide-react";
+import { Loader2, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ModuleCard } from "@/components/ui/module-card";
 import { BreadcrumbNav } from "@/components/BreadcrumbNav";
 import { PageHeader } from "@/components/design-system";
 
@@ -11,7 +9,6 @@ export interface HubTab {
   value: string;
   label: string;
   description?: string;
-  icon?: LucideIcon;
   render: () => ReactNode;
   hidden?: boolean;
 }
@@ -60,37 +57,23 @@ export function HubTabs({ title, description, tabs, defaultTab, className }: Hub
           className="mb-4 border-b-0 pb-0"
         />
 
-        <Tabs value={current} onValueChange={setTab} className="w-full">
-          <div className="sticky top-0 z-20 -mx-3 sm:-mx-4 md:-mx-8 border-b border-border/60 bg-background/95 px-3 py-2 backdrop-blur-md sm:px-4 md:px-8">
-            <div
-              role="tablist"
-              aria-label={`Módulos de ${title}`}
-              className={cn(
-                "flex gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:thin] md:grid md:overflow-visible md:pb-0",
-                "md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7",
-              )}
+        <div className="mb-2 flex items-center justify-end">
+          <label className="sr-only" htmlFor="hub-module-select">Seleccionar módulo de {title}</label>
+          <div className="relative w-full max-w-xs">
+            <select
+              id="hub-module-select"
+              value={current}
+              onChange={(event) => setTab(event.target.value)}
+              aria-label={`Seleccionar módulo de ${title}`}
+              className="h-9 w-full appearance-none rounded-lg border border-border bg-card px-3 pr-9 text-sm font-medium text-foreground shadow-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary/40"
             >
-              {visibleTabs.map((t) => {
-                const Icon = t.icon ?? LayoutGrid;
-                const isActive = t.value === current;
-                return (
-                  <ModuleCard
-                    key={t.value}
-                    role="tab"
-                    aria-selected={isActive}
-                    aria-controls={`hub-panel-${t.value}`}
-                    icon={Icon}
-                    title={t.label}
-                    description={t.description}
-                    active={isActive}
-                    onSelect={() => setTab(t.value)}
-                    className="w-[176px] shrink-0 md:w-full md:min-w-0"
-                  />
-                );
-              })}
-            </div>
+              {visibleTabs.map((tab) => (
+                <option key={tab.value} value={tab.value}>{tab.label}</option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           </div>
-        </Tabs>
+        </div>
       </div>
 
       {visibleTabs.filter((tab) => visitedTabs.has(tab.value)).map((tab) => (
