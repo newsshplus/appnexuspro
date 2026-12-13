@@ -98,7 +98,7 @@ export default function CrmBolsaoPanel({
       if (queueResult.error) throw queueResult.error;
       if (eventResult.error) throw eventResult.error;
       if (opportunityResult.error) throw opportunityResult.error;
-      setQueue(((queueResult.data ?? []) as QueueItem[]).filter(item => item.status === 'pool' || new Date(item.due_at).getTime() <= Date.now()));
+      setQueue(((queueResult.data ?? []) as QueueItem[]).filter(item => item.status === "pool"));
       setSlaEvents((eventResult.data ?? []) as SlaEvent[]);
       setWonOpportunities((opportunityResult.data ?? []) as WonOpportunity[]);
       if (isAdmin) {
