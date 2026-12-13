@@ -17,6 +17,28 @@ async function markRun(sb: any, id: string, status: string, extra: Record<string
   }).eq("id", id);
 }
 
+async function recordHandoff(sb: any, inboxId: string, conversation: any, runId: string, reason: string) {
+  const now = new Date().toISOString();
+  const { error } = await sb.from("whatsapp_conversations").update({
+    bot_paused_until: null,
+    handoff_status: "pending",
+    handoff_reason: reason.slice(0, 500),
+    handoff_requested_at: now,
+    handoff_resolved_at: null,
+    handoff_resolved_by: null,
+  }).eq("id", conversation.id).eq("inbox_id", inboxId);
+  if (error) throw new Error("Não foi possível registar a transferência: " + error.message);
+  const { error: eventError } = await sb.from("whatsapp_handoff_events").insert({
+    organization_id: conversation.organization_id,
+    inbox_id: inboxId,
+    conversation_id: conversation.id,
+    bot_run_id: runId,
+    event_type: "requested",
+    reason: reason.slice(0, 500),
+  });
+  if (eventError) throw new Error("Não foi possível guardar o histórico da transferência: " + eventError.message);
+}
+
 serve(withAuth("user", async (req) => {
   if (req.method !== "POST") return json({ error: "Método não suportado." }, 405);
 
@@ -34,13 +56,13 @@ serve(withAuth("user", async (req) => {
     const sb = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey);
     const [{ data: inbox }, { data: conversation }, { data: inbound }] = await Promise.all([
       sb.from("whatsapp_inboxes").select("id, organization_id, provider, evolution_api_url, instance_name, bot_enabled, bot_system_prompt").eq("id", inbox_id).maybeSingle(),
-      sb.from("whatsapp_conversations").select("id, inbox_id, contact_phone, contact_name, assigned_to, status, bot_paused_until").eq("id", conversation_id).eq("inbox_id", inbox_id).maybeSingle(),
+      sb.from("whatsapp_conversations").select("id, inbox_id, organization_id, contact_phone, contact_name, assigned_to, status, bot_paused_until, handoff_status").eq("id", conversation_id).eq("inbox_id", inbox_id).maybeSingle(),
       sb.from("whatsapp_messages").select("id, direction, content, media_type, created_at").eq("id", inbound_message_id).eq("conversation_id", conversation_id).maybeSingle(),
     ]);
 
     if (!inbox || !conversation || !inbound || inbound.direction !== "in") return json({ error: "Evento de entrada inválido." }, 404);
     if (!inbox.bot_enabled) return json({ ok: true, skipped: "bot_disabled" });
-    if (conversation.status !== "open" || conversation.assigned_to) return json({ ok: true, skipped: "human_owned" });
+    if (conversation.status !== "open" || conversation.assigned_to || conversation.handoff_status === "pending") return json({ ok: true, skipped: "human_owned" });
     if (conversation.bot_paused_until && new Date(conversation.bot_paused_until).getTime() > Date.now()) {
       return json({ ok: true, skipped: "bot_paused" });
     }
@@ -64,10 +86,9 @@ serve(withAuth("user", async (req) => {
     const incomingText = String(inbound.content || "").toLowerCase();
     const requestedHandoff = findHumanHandoffRequest(incomingText);
     if (requestedHandoff) {
-      await sb.from("whatsapp_conversations").update({
-        bot_paused_until: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-      }).eq("id", conversation_id);
-      await markRun(sb, runId, "handoff", { handoff_reason: "Pedido de atendimento humano: " + requestedHandoff });
+      const reason = "Pedido de atendimento humano: " + requestedHandoff;
+      await recordHandoff(sb, inbox_id, conversation, runId, reason);
+      await markRun(sb, runId, "handoff", { handoff_reason: reason });
       return json({ ok: true, handoff: true, reason: "human_requested" });
     }
 
@@ -90,12 +111,9 @@ serve(withAuth("user", async (req) => {
     if (catalogQuestion) {
       const catalog = await searchMagentoCatalog(sb, String(inbound.content || ""));
       if (!catalog.configured || !catalog.available || catalog.products.length === 0) {
-        await sb.from("whatsapp_conversations").update({
-          bot_paused_until: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-        }).eq("id", conversation_id);
-        await markRun(sb, runId, "handoff", {
-          handoff_reason: !catalog.configured ? "Consulta de produto sem integração Magento configurada." : !catalog.available ? "Não foi possível consultar o catálogo Magento em tempo real." : "Nenhum produto correspondente foi confirmado no catálogo Magento.",
-        });
+        const reason = !catalog.configured ? "Consulta de produto sem integração Magento configurada." : !catalog.available ? "Não foi possível consultar o catálogo Magento em tempo real." : "Nenhum produto correspondente foi confirmado no catálogo Magento.";
+        await recordHandoff(sb, inbox_id, conversation, runId, reason);
+        await markRun(sb, runId, "handoff", { handoff_reason: reason });
         return json({ ok: true, handoff: true, reason: "catalog_lookup_unavailable" });
       }
       catalogProducts = catalog.products;
@@ -225,23 +243,20 @@ O pedido só será considerado pago após confirmação do Magento.`;
     }
 
     if (!canAutoReply(decision)) {
-      await sb.from("whatsapp_conversations").update({
-        bot_paused_until: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-      }).eq("id", conversation_id);
-      await markRun(sb, runId, "handoff", {
-        handoff_reason: decision?.reason || "A IA não conseguiu responder com confiança suficiente.",
-      });
+      const reason = decision?.reason || "A IA não conseguiu responder com confiança suficiente.";
+      await recordHandoff(sb, inbox_id, conversation, runId, reason);
+      await markRun(sb, runId, "handoff", { handoff_reason: reason });
       return json({ ok: true, handoff: true, reason: "low_confidence_or_sensitive" });
     }
 
     const [{ data: latestBeforeSend }, { data: currentConversation }, { data: currentInbox }] = await Promise.all([
       sb.from("whatsapp_messages").select("id, direction").eq("conversation_id", conversation_id)
         .order("created_at", { ascending: false }).limit(1).maybeSingle(),
-      sb.from("whatsapp_conversations").select("assigned_to, status, bot_paused_until")
+      sb.from("whatsapp_conversations").select("assigned_to, status, bot_paused_until, handoff_status")
         .eq("id", conversation_id).maybeSingle(),
       sb.from("whatsapp_inboxes").select("bot_enabled").eq("id", inbox_id).maybeSingle(),
     ]);
-    if (!currentInbox?.bot_enabled || currentConversation?.status !== "open" || currentConversation?.assigned_to
+    if (!currentInbox?.bot_enabled || currentConversation?.status !== "open" || currentConversation?.assigned_to || currentConversation?.handoff_status === "pending"
       || (currentConversation?.bot_paused_until && new Date(currentConversation.bot_paused_until).getTime() > Date.now())
       || latestBeforeSend?.id !== inbound_message_id || latestBeforeSend?.direction !== "in") {
       await markRun(sb, runId, "skipped", { handoff_reason: "A conversa mudou ou foi assumida por uma pessoa antes do envio." });
