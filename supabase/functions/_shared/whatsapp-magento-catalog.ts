@@ -12,7 +12,7 @@ export type MagentoCatalogSearch = { configured: boolean; available: boolean; pr
 export function isCatalogQuestion(message: string): boolean {
   const value = String(message || "").trim().toLowerCase();
   if (!value) return false;
-  return /\b(tem|têm|possui|vende|vendem|procuro|preciso de|quero comprar|quanto custa|qual o preço|qual preço|preço|valor|estoque|stock|disponível|disponibilidade|sku|código do produto|modelo|produto|produtos)\b/i.test(value);
+  return /\b(tem|têm|possui|vende|vendem|procuro|preciso de|quero comprar|adiciona|adicionar|coloca|colocar|inclui|incluir|quanto custa|qual o preço|qual preço|preço|valor|estoque|stock|disponível|disponibilidade|sku|código do produto|modelo|produto|produtos)\b/i.test(value);
 }
 
 export function extractCatalogSearchTerm(message: string): string {
@@ -20,6 +20,8 @@ export function extractCatalogSearchTerm(message: string): string {
   value = value.replace(/^(?:olá[, ]*)?(?:vocês|voces|vc)?\s*(?:têm|tem|possui|vendem|vende|procuro|preciso de|quero comprar|quero|busco)\s+/i, "");
   value = value.replace(/^(?:qual(?: é| e)? o preço|qual preço|quanto custa|preço de|preço do|preço da|valor de|valor do|valor da)\s+/i, "");
   value = value.replace(/^(?:estoque|stock|disponibilidade)\s+(?:do|da|de)\s+/i, "");
+  value = value.replace(/^\d{1,3}\s+(?:unidades?\s+de\s+|peças?\s+de\s+)?/i, "");
+  value = value.replace(/\s+(?:ao|no) carrinho$/i, "");
   value = value.replace(/^(?:o|a|os|as|um|uma|do|da|dos|das)\s+/i, "");
   return value.trim().slice(0, 100);
 }
