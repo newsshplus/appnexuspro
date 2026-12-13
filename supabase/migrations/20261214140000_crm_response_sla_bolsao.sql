@@ -200,6 +200,7 @@ DECLARE
   v_sla_status TEXT;
   v_due_at TIMESTAMPTZ;
   v_sla_minutes INTEGER;
+  v_previous_owner UUID;
 BEGIN
   SELECT cc.contact_id, c.assigned_to, wc.status
     INTO v_contact_id, v_owner, v_conversation_status
@@ -259,21 +260,42 @@ BEGIN
     END IF;
 
   ELSIF NEW.direction = 'out' AND NEW.sent_by IS NOT NULL THEN
-    UPDATE public.crm_response_sla
-       SET status = 'responded',
-           first_human_response_at = COALESCE(first_human_response_at, NEW.created_at),
-           updated_at = NOW()
+    SELECT id, contact_id, status, due_at, owner_user_id
+      INTO v_sla_id, v_contact_id, v_sla_status, v_due_at, v_previous_owner
+      FROM public.crm_response_sla
      WHERE conversation_id = NEW.conversation_id
        AND status IN ('waiting', 'pool', 'claimed')
-    RETURNING id, contact_id INTO v_sla_id, v_contact_id;
+     FOR UPDATE;
 
     IF FOUND THEN
+      -- Se a resposta chegou depois do limite, regista primeiro a entrada no bolsão.
+      IF v_sla_status IN ('waiting', 'claimed') AND v_due_at <= NEW.created_at THEN
+        UPDATE public.crm_response_sla
+           SET status = 'pool', pooled_at = COALESCE(pooled_at, v_due_at), updated_at = NOW()
+         WHERE id = v_sla_id;
+        INSERT INTO public.crm_response_sla_events(
+          sla_id, contact_id, conversation_id, inbox_id, event_type, actor_user_id,
+          previous_owner_id, new_owner_id, details, occurred_at
+        ) VALUES (
+          v_sla_id, v_contact_id, NEW.conversation_id, NEW.inbox_id, 'pooled', NULL,
+          v_previous_owner, v_previous_owner,
+          jsonb_build_object('reason', 'Prazo de resposta humana ultrapassado', 'due_at', v_due_at),
+          v_due_at
+        );
+      END IF;
+
+      UPDATE public.crm_response_sla
+         SET status = 'responded',
+             first_human_response_at = COALESCE(first_human_response_at, NEW.created_at),
+             updated_at = NOW()
+       WHERE id = v_sla_id;
+
       INSERT INTO public.crm_response_sla_events(
         sla_id, contact_id, conversation_id, inbox_id, event_type, actor_user_id,
         previous_owner_id, new_owner_id, details, occurred_at
       ) VALUES (
         v_sla_id, v_contact_id, NEW.conversation_id, NEW.inbox_id, 'human_response', NEW.sent_by,
-        v_owner, v_owner, jsonb_build_object('message_id', NEW.id), NEW.created_at
+        v_previous_owner, v_previous_owner, jsonb_build_object('message_id', NEW.id), NEW.created_at
       );
     END IF;
   END IF;
@@ -654,3 +676,26 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.crm_authorize_whatsapp_send(UUID, UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.crm_authorize_whatsapp_send(UUID, UUID) TO service_role;
+
+
+-- Mantém o proprietário da fila sincronizado com a ficha canónica em transferências,
+-- claims e libertações por desactivação.
+CREATE OR REPLACE FUNCTION public.crm_sync_sla_owner()
+RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF OLD.assigned_to IS DISTINCT FROM NEW.assigned_to THEN
+    UPDATE public.crm_response_sla
+       SET owner_user_id = NEW.assigned_to, updated_at = NOW()
+     WHERE contact_id = NEW.id
+       AND status IN ('waiting', 'pool', 'claimed');
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS crm_sync_sla_owner ON public.crm_contacts;
+CREATE TRIGGER crm_sync_sla_owner
+  AFTER UPDATE OF assigned_to ON public.crm_contacts
+  FOR EACH ROW EXECUTE FUNCTION public.crm_sync_sla_owner();
