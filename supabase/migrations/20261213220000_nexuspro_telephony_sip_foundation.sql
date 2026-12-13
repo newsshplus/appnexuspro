@@ -115,9 +115,18 @@ AS $$
 DECLARE
   v_count INTEGER;
   v_is_seller BOOLEAN;
+  v_provider_enabled BOOLEAN;
 BEGIN
   IF NEW.status = 'disabled' OR NOT NEW.is_enabled THEN
     RETURN NEW;
+  END IF;
+
+  SELECT is_enabled INTO v_provider_enabled
+  FROM public.nexuspro_telephony_providers
+  WHERE provider_key = NEW.provider_key;
+
+  IF NOT COALESCE(v_provider_enabled, FALSE) THEN
+    RAISE EXCEPTION 'O fornecedor SIP ainda não foi validado e activado';
   END IF;
 
   IF NEW.assigned_user_id IS NULL THEN
