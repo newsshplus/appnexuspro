@@ -1,160 +1,62 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowRightLeft, LockKeyhole, Phone, RefreshCw, Server, ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Phone, PhoneCall, PhoneOff, RefreshCw, ShieldCheck, UserRound, Plus, Trash2, Headphones } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { isSipProviderReady } from "@/lib/telephony-provider-gate";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-
-type Provider = {
-  provider_key: string;
-  display_name: string;
-  integration_status: string;
-  supports_sip_wss: boolean;
-  supports_ephemeral_credentials: boolean;
-  is_enabled: boolean;
-};
-
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+type SipAccount = { id:string; assigned_user_id:string; account_label:string; extension:string; status:string; is_enabled:boolean; can_receive_calls:boolean; can_transfer:boolean };
+type CallRow = { id:string; account_id:string; provider_call_id:string; direction:string; remote_party:string|null; status:string; started_at:string; assigned_user_id:string };
+type Seller = { user_id:string; seller_name:string };
 export default function TelephonyPage() {
-  const { isAdmin } = useAuth();
-  const [providers, setProviders] = useState<Provider[]>([]);
-  const [accountCount, setAccountCount] = useState(0);
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    if (!isAdmin) return;
-    setLoading(true);
-    try {
-      const db = supabase as any;
-      const [providerResult, accountResult] = await Promise.all([
-        db.from("nexuspro_telephony_providers")
-          .select("provider_key, display_name, integration_status, supports_sip_wss, supports_ephemeral_credentials, is_enabled")
-          .order("display_name"),
-        db.from("nexuspro_telephony_sip_accounts")
-          .select("id", { count: "exact", head: true }),
-      ]);
-      if (providerResult.error) throw providerResult.error;
-      if (accountResult.error) throw accountResult.error;
-      setProviders((providerResult.data ?? []) as Provider[]);
-      setAccountCount(accountResult.count ?? 0);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível carregar a configuração de telefonia.");
-    } finally {
-      setLoading(false);
-    }
-  }, [isAdmin]);
-
-  useEffect(() => { void load(); }, [load]);
-
-  if (!isAdmin) {
-    return (
-      <div className="p-6">
-        <Card className="max-w-xl">
-          <CardHeader>
-            <CardTitle>Acesso reservado</CardTitle>
-            <CardDescription>A configuração da telefonia está disponível apenas para administradores.</CardDescription>
-          </CardHeader>
-        </Card>
-      </div>
-    );
-  }
-
-  return (
-    <div className="mx-auto w-full max-w-6xl space-y-6 p-4 md:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <Phone className="h-5 w-5 text-primary" />
-            <h1 className="text-2xl font-semibold">Telefonia SIP</h1>
-            <Badge variant="secondary">Preparação</Badge>
-          </div>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Base preparada para integrar o fornecedor escolhido, sem activar chamadas nem expor credenciais.
-          </p>
-        </div>
-        <Button variant="outline" onClick={() => void load()} disabled={loading}>
-          <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-          Actualizar
-        </Button>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-3">
-        <Card>
-          <CardContent className="flex items-center gap-3 p-5">
-            <div className="rounded-lg bg-primary/10 p-2"><Server className="h-5 w-5 text-primary" /></div>
-            <div><p className="text-sm text-muted-foreground">Fornecedores catalogados</p><p className="text-2xl font-semibold">{providers.length}</p></div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="flex items-center gap-3 p-5">
-            <div className="rounded-lg bg-primary/10 p-2"><Phone className="h-5 w-5 text-primary" /></div>
-            <div><p className="text-sm text-muted-foreground">Contas SIP criadas</p><p className="text-2xl font-semibold">{accountCount}</p></div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="flex items-center gap-3 p-5">
-            <div className="rounded-lg bg-primary/10 p-2"><ShieldCheck className="h-5 w-5 text-primary" /></div>
-            <div><p className="text-sm text-muted-foreground">Fornecedores activos</p><p className="text-2xl font-semibold">{providers.filter(isSipProviderReady).length}</p></div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2"><LockKeyhole className="h-5 w-5" /> Segurança e regras</CardTitle>
-          <CardDescription>As chamadas permanecem desligadas até existir um fornecedor tecnicamente validado.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3 md:grid-cols-2">
-          <div className="rounded-lg border p-3 text-sm">Até duas contas SIP por vendedor, com limite verificado na base de dados.</div>
-          <div className="rounded-lg border p-3 text-sm">Credenciais cifradas no servidor. A tabela de segredos não permite leitura pelo browser.</div>
-          <div className="rounded-lg border p-3 text-sm">Transferências apenas para ramais activos e autorizados.</div>
-          <div className="rounded-lg border p-3 text-sm">Chamadas exclusivamente humanas. A IA não atende nem fala com clientes.</div>
-          <div className="rounded-lg border p-3 text-sm">Gravações e resumos privados ficam reservados para a etapa 6.</div>
-          <div className="rounded-lg border p-3 text-sm">O fornecedor só pode ser activado após validar SIP sobre WSS e credenciais temporárias.</div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Catálogo de fornecedores</CardTitle>
-          <CardDescription>Nenhuma ligação está activa. A compatibilidade de cada fornecedor ainda precisa de validação técnica.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loading ? (
-            <p className="text-sm text-muted-foreground">A carregar fornecedores...</p>
-          ) : providers.length === 0 ? (
-            <p className="text-sm text-muted-foreground">O catálogo ainda não foi instalado.</p>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {providers.map(provider => {
-                const ready = isSipProviderReady(provider);
-                return (
-                  <div key={provider.provider_key} className="rounded-lg border p-4">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="font-medium">{provider.display_name}</p>
-                      <Badge variant={ready ? "default" : "outline"}>{ready ? "Validado" : "Por validar"}</Badge>
-                    </div>
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      {provider.integration_status === "catalogued" ? "Catalogado, sem configuração ou activação." : provider.integration_status}
-                    </p>
-                    <div className="mt-3 space-y-1 text-xs text-muted-foreground">
-                      <p>SIP WSS: {provider.supports_sip_wss ? "Validado" : "Por validar"}</p>
-                      <p>Credenciais temporárias: {provider.supports_ephemeral_credentials ? "Validado" : "Por validar"}</p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <div className="flex items-start gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-        <ArrowRightLeft className="mt-0.5 h-4 w-4 shrink-0" />
-        <p>O módulo está preparado para receber o fornecedor e os dados SIP escolhidos. Até essa validação, não existe registo SIP, chamada, transferência ou publicação de credenciais.</p>
-      </div>
-    </div>
-  );
+ const {user,isAdmin}=useAuth(); const [accounts,setAccounts]=useState<SipAccount[]>([]); const [sellers,setSellers]=useState<Seller[]>([]); const [calls,setCalls]=useState<CallRow[]>([]); const [loading,setLoading]=useState(true); const [saving,setSaving]=useState(false);
+ const [assigned,setAssigned]=useState(""); const [label,setLabel]=useState("Linha Virtual"); const [extension,setExtension]=useState(""); const [server,setServer]=useState(""); const [port,setPort]=useState("5060"); const [domain,setDomain]=useState(""); const [sipUser,setSipUser]=useState(""); const [sipPassword,setSipPassword]=useState(""); const [receive,setReceive]=useState(true); const [transfer,setTransfer]=useState(true); const [dialNumber,setDialNumber]=useState(""); const [selectedAccount,setSelectedAccount]=useState("");
+ const [activeCall,setActiveCall]=useState<{id:string;account_id:string;provider_call_id:string;websocket_url:string}|null>(null); const [callState,setCallState]=useState("inactiva");
+ const socketRef=useRef<WebSocket|null>(null); const mediaRef=useRef<MediaStream|null>(null); const audioRef=useRef<AudioContext|null>(null); const processorRef=useRef<ScriptProcessorNode|null>(null);
+ const invoke=async(payload:Record<string,unknown>)=>{const {data,error}=await supabase.functions.invoke("telephony-control",{body:payload});if(error)throw error;if(data?.error)throw new Error(data.error);return data;};
+ const load=useCallback(async()=>{if(!user)return;try{const [a,c]=await Promise.all([invoke({action:"list"}),(supabase as any).from("nexuspro_telephony_call_sessions").select("id,account_id,provider_call_id,direction,remote_party,status,started_at,assigned_user_id").order("started_at",{ascending:false}).limit(30)]);if(c.error)throw c.error;setAccounts(a.accounts||[]);setCalls((c.data||[]) as CallRow[]);if(isAdmin){const {data,error}=await (supabase as any).from("seller_assignments").select("user_id,seller_name").order("seller_name");if(error)throw error;setSellers((data||[]) as Seller[]);}}catch(e){toast.error(e instanceof Error?e.message:"Não foi possível carregar a telefonia.");}finally{setLoading(false);}},[user,isAdmin]);
+ useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),5000);return()=>window.clearInterval(timer);},[load]);
+ const stopAudio=useCallback(()=>{processorRef.current?.disconnect();processorRef.current=null;mediaRef.current?.getTracks().forEach(t=>t.stop());mediaRef.current=null;socketRef.current?.close();socketRef.current=null;void audioRef.current?.close();audioRef.current=null;setActiveCall(null);setCallState("inactiva");},[]);
+ useEffect(()=>()=>stopAudio(),[stopAudio]);
+ const connectAudio=async(data:{id:string;account_id:string;provider_call_id:string;websocket_url:string})=>{const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});const ctx=new AudioContext({sampleRate:16000});const ws=new WebSocket(data.websocket_url);ws.binaryType="arraybuffer";mediaRef.current=stream;audioRef.current=ctx;socketRef.current=ws;
+ ws.onopen=()=>{const source=ctx.createMediaStreamSource(stream);const processor=ctx.createScriptProcessor(4096,1,1);processor.onaudioprocess=e=>{if(ws.readyState!==WebSocket.OPEN)return;const input=e.inputBuffer.getChannelData(0);const pcm=new Int16Array(input.length);for(let i=0;i<input.length;i++)pcm[i]=Math.max(-1,Math.min(1,input[i]))*32767;ws.send(pcm.buffer);};source.connect(processor);processor.connect(ctx.destination);processorRef.current=processor;setCallState("a ligar");};
+ ws.onmessage=e=>{if(typeof e.data==="string"){try{const msg=JSON.parse(e.data);if(msg.type==="call-status")setCallState("em chamada");if(msg.type==="call-ended"){toast.message("A chamada terminou.");stopAudio();}}catch{}return;}if(e.data instanceof ArrayBuffer){const pcm=new Int16Array(e.data);const buffer=ctx.createBuffer(1,pcm.length,8000);const channel=buffer.getChannelData(0);for(let i=0;i<pcm.length;i++)channel[i]=pcm[i]/32768;const source=ctx.createBufferSource();source.buffer=buffer;source.connect(ctx.destination);source.start();}};
+ ws.onerror=()=>toast.error("Falha na ligação de áudio SIP.");ws.onclose=()=>{if(socketRef.current===ws)stopAudio();};setActiveCall(data);};
+ const startCall=async()=>{if(!selectedAccount&&!usable[0])return toast.error("Não existe uma linha activa.");if(!dialNumber.trim())return toast.error("Introduza o número.");try{const result=await invoke({action:"start_call",account_id:selectedAccount||usable[0].id,phone:dialNumber});await connectAudio(result);toast.success("Chamada iniciada.");void load();}catch(e){toast.error(e instanceof Error?e.message:"Não foi possível iniciar a chamada.");}};
+ const answer=async(call:CallRow)=>{try{const result=await invoke({action:"answer_inbound",account_id:call.account_id,call_id:call.id});await connectAudio(result);toast.success("A atender chamada.");void load();}catch(e){toast.error(e instanceof Error?e.message:"Não foi possível atender.");}};
+ const hangup=async()=>{try{if(activeCall)await invoke({action:"hangup",account_id:activeCall.account_id,call_id:activeCall.id});}catch(e){toast.error(e instanceof Error?e.message:"Erro ao desligar.");}finally{stopAudio();void load();}};
+ const saveAccount=async()=>{if(!assigned||!server||!sipUser||!sipPassword)return toast.error("Preencha vendedor, servidor, utilizador e palavra-passe SIP.");setSaving(true);try{await invoke({action:"save_account",assigned_user_id:assigned,account_label:label,extension:extension||sipUser,can_receive_calls:receive,can_transfer:transfer,sip:{servidor:server,porta:Number(port||5060),dominio:domain||server,usuario:sipUser,senha:sipPassword}});toast.success("Linha SIP registada e atribuída ao vendedor.");setSipPassword("");setSipUser("");setExtension("");setServer("");setDomain("");await load();}catch(e){toast.error(e instanceof Error?e.message:"Não foi possível guardar a linha.");}finally{setSaving(false);}};
+ const removeAccount=async(id:string)=>{if(!window.confirm("Desactivar esta linha SIP?"))return;try{await invoke({action:"delete_account",account_id:id});toast.success("Linha desactivada.");await load();}catch(e){toast.error(e instanceof Error?e.message:"Não foi possível desactivar.");}};
+ const usable=accounts.filter(a=>a.is_enabled&&a.status==="ready"); const myRinging=calls.filter(c=>c.direction==="inbound"&&c.status==="ringing"&&accounts.some(a=>a.id===c.account_id));
+ return <div className="mx-auto w-full max-w-6xl space-y-6 p-4 md:p-6">
+ <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><Phone className="h-6 w-6 text-primary"/><div><h1 className="text-2xl font-semibold">Telefonia SIP</h1><p className="text-sm text-muted-foreground">Linha Virtual PABX · chamadas humanas</p></div></div><Button variant="outline" onClick={()=>void load()} disabled={loading}><RefreshCw className="mr-2 h-4 w-4"/>Actualizar</Button></div>
+ {isAdmin&&<Card><CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5"/>Configurar linha do vendedor</CardTitle><CardDescription>Credenciais cifradas no servidor. Máximo de duas linhas por vendedor.</CardDescription></CardHeader><CardContent className="grid gap-4 md:grid-cols-2">
+ <div className="space-y-2"><Label>Vendedor</Label><Select value={assigned} onValueChange={setAssigned}><SelectTrigger><SelectValue placeholder="Seleccionar vendedor"/></SelectTrigger><SelectContent>{sellers.map(s=><SelectItem key={s.user_id} value={s.user_id}>{s.seller_name} · {s.user_id.slice(0,8)}</SelectItem>)}</SelectContent></Select></div>
+ <div className="space-y-2"><Label>Nome da linha</Label><Input value={label} onChange={e=>setLabel(e.target.value)}/></div>
+ <div className="space-y-2"><Label>Servidor SIP</Label><Input value={server} onChange={e=>setServer(e.target.value)} placeholder="sip.operadora.com"/></div>
+ <div className="space-y-2"><Label>Porta</Label><Input value={port} onChange={e=>setPort(e.target.value)} inputMode="numeric"/></div>
+ <div className="space-y-2"><Label>Domínio SIP (opcional)</Label><Input value={domain} onChange={e=>setDomain(e.target.value)}/></div>
+ <div className="space-y-2"><Label>Utilizador / ramal SIP</Label><Input value={sipUser} onChange={e=>setSipUser(e.target.value)}/></div>
+ <div className="space-y-2"><Label>Palavra-passe SIP</Label><Input type="password" value={sipPassword} onChange={e=>setSipPassword(e.target.value)} autoComplete="new-password"/></div>
+ <div className="space-y-2"><Label>Identificação do ramal</Label><Input value={extension} onChange={e=>setExtension(e.target.value)} placeholder="Usa o utilizador SIP se ficar vazio"/></div>
+ <div className="flex items-center justify-between rounded-lg border p-3"><Label>Receber chamadas</Label><Switch checked={receive} onCheckedChange={setReceive}/></div>
+ <div className="flex items-center justify-between rounded-lg border p-3"><Label>Permitir transferência</Label><Switch checked={transfer} onCheckedChange={setTransfer}/></div>
+ <div className="md:col-span-2"><Button onClick={()=>void saveAccount()} disabled={saving}><Plus className="mr-2 h-4 w-4"/>{saving?"A guardar...":"Guardar linha SIP"}</Button></div>
+ </CardContent></Card>}
+ <div className="grid gap-4 lg:grid-cols-2">
+ <Card><CardHeader><CardTitle className="flex items-center gap-2"><PhoneCall className="h-5 w-5"/>Discador</CardTitle><CardDescription>Escolha uma linha e ligue para o número pretendido.</CardDescription></CardHeader><CardContent className="space-y-3">
+ {usable.length===0?<p className="text-sm text-muted-foreground">Ainda não existe uma linha SIP activa atribuída à sua conta.</p>:<><Label>Linha</Label><Select value={selectedAccount||usable[0].id} onValueChange={setSelectedAccount}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{usable.map(a=><SelectItem key={a.id} value={a.id}>{a.account_label} · {a.extension}</SelectItem>)}</SelectContent></Select><Label>Número de telefone</Label><Input value={dialNumber} onChange={e=>setDialNumber(e.target.value)} placeholder="+351... ou indicativo internacional" inputMode="tel"/><div className="flex flex-wrap gap-2"><Button onClick={()=>void startCall()} disabled={!!activeCall}><PhoneCall className="mr-2 h-4 w-4"/>Ligar</Button>{activeCall&&<Button variant="destructive" onClick={()=>void hangup()}><PhoneOff className="mr-2 h-4 w-4"/>Desligar</Button>}</div></>}
+ {activeCall&&<div className="rounded-lg border p-3 text-sm"><Badge>{callState}</Badge><p className="mt-2">Chamada activa · {activeCall.provider_call_id.slice(0,10)}</p></div>}
+ </CardContent></Card>
+ <Card><CardHeader><CardTitle className="flex items-center gap-2"><Headphones className="h-5 w-5"/>Chamadas recebidas</CardTitle><CardDescription>Chamadas a tocar nas linhas atribuídas à sua conta.</CardDescription></CardHeader><CardContent className="space-y-3">
+ {myRinging.length===0?<p className="text-sm text-muted-foreground">Não existem chamadas a tocar.</p>:myRinging.map(c=><div key={c.id} className="flex items-center justify-between gap-3 rounded-lg border p-3"><div><p className="font-medium">{c.remote_party||"Número privado"}</p><p className="text-xs text-muted-foreground">{new Date(c.started_at).toLocaleTimeString()}</p></div><Button onClick={()=>void answer(c)} disabled={!!activeCall}><Phone className="mr-2 h-4 w-4"/>Atender</Button></div>)}
+ </CardContent></Card></div>
+ <Card><CardHeader><CardTitle className="flex items-center gap-2"><UserRound className="h-5 w-5"/>Linhas atribuídas</CardTitle><CardDescription>{isAdmin?"Linhas configuradas por vendedor.":"As suas linhas SIP."}</CardDescription></CardHeader><CardContent className="space-y-2">
+ {accounts.length===0?<p className="text-sm text-muted-foreground">Nenhuma linha configurada.</p>:accounts.map(a=><div key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3"><div><p className="font-medium">{a.account_label} · {a.extension}</p><p className="text-xs text-muted-foreground">{isAdmin?"Vendedor: "+(sellers.find(s=>s.user_id===a.assigned_user_id)?.seller_name||a.assigned_user_id):"Atribuída à sua conta"} · {a.can_receive_calls?"Recebe chamadas":"Só saída"}</p></div><div className="flex items-center gap-2"><Badge variant={a.is_enabled&&a.status==="ready"?"default":"secondary"}>{a.status}</Badge>{isAdmin&&<Button size="icon" variant="destructive" onClick={()=>void removeAccount(a.id)} aria-label="Desactivar linha"><Trash2 className="h-4 w-4"/></Button>}</div></div>)}
+ </CardContent></Card><p className="text-xs text-muted-foreground">A ligação depende da configuração da ponte SIP no servidor e da aplicação das migrações pendentes. Sem gravação ou atendimento por IA.</p></div>;
 }
