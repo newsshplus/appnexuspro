@@ -4,7 +4,7 @@
 
 CREATE TABLE IF NOT EXISTS public.crm_contact_ownership_history (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  contact_id UUID NOT NULL REFERENCES public.crm_contacts(id) ON DELETE CASCADE,
+  contact_id UUID NOT NULL REFERENCES public.crm_contacts(id) ON DELETE RESTRICT,
   -- IDs sem FK: preservam a identidade histórica mesmo se a conta for eliminada.
   previous_owner_id UUID,
   new_owner_id UUID,
