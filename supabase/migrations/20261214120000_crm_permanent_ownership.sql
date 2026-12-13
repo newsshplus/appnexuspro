@@ -5,11 +5,12 @@
 CREATE TABLE IF NOT EXISTS public.crm_contact_ownership_history (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   contact_id UUID NOT NULL REFERENCES public.crm_contacts(id) ON DELETE CASCADE,
-  previous_owner_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
-  new_owner_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  -- IDs sem FK: preservam a identidade histórica mesmo se a conta for eliminada.
+  previous_owner_id UUID,
+  new_owner_id UUID,
   action TEXT NOT NULL CHECK (action IN ('assigned', 'transferred', 'released', 'imported')),
   reason TEXT,
-  actor_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  actor_user_id UUID,
   occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS crm_owner_history_contact_time_idx
@@ -414,3 +415,21 @@ DROP TRIGGER IF EXISTS crm_contacts_record_initial_owner ON public.crm_contacts;
 CREATE TRIGGER crm_contacts_record_initial_owner
   AFTER INSERT ON public.crm_contacts
   FOR EACH ROW EXECUTE FUNCTION public.crm_record_initial_owner();
+
+
+-- Se a conta for eliminada directamente em Supabase Auth, libertar a carteira
+-- antes de os FKs de assigned_to serem definidos como NULL.
+CREATE OR REPLACE FUNCTION public.crm_release_before_user_delete()
+RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  PERFORM public.crm_release_seller_contacts_internal(OLD.id, 'Conta de utilizador eliminada');
+  RETURN OLD;
+END;
+$$;
+DROP TRIGGER IF EXISTS crm_release_before_user_delete ON auth.users;
+CREATE TRIGGER crm_release_before_user_delete
+  BEFORE DELETE ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.crm_release_before_user_delete();
