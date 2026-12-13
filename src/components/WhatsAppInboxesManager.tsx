@@ -22,6 +22,7 @@ interface Inbox {
   status: string;
   phone_number: string | null;
   provider: string;
+  bot_enabled: boolean;
 }
 
 export default function WhatsAppInboxesManager() {
@@ -51,7 +52,7 @@ export default function WhatsAppInboxesManager() {
     setLoading(true);
     try {
       const [inboxRes, userRes, permRes, hookRes] = await Promise.all([
-        (supabase as any).from("whatsapp_inboxes").select("id, name, instance_name, evolution_api_url, status, phone_number, provider, created_at").order("created_at"),
+        (supabase as any).from("whatsapp_inboxes").select("id, name, instance_name, evolution_api_url, status, phone_number, provider, bot_enabled, created_at").order("created_at"),
         (supabase as any).from("users").select("id, email, full_name"),
         (supabase as any).from("whatsapp_inbox_permissions").select("*"),
         // Segredos do webhook: RPC restrita a administradores (a tabela de segredos não é legível pelo navegador).
@@ -143,6 +144,20 @@ export default function WhatsAppInboxesManager() {
       toast.success("App Secret guardado com segurança. O webhook Meta já pode validar assinaturas.");
     } catch (e: any) {
       toast.error("Não foi possível guardar o App Secret: " + e.message);
+    } finally {
+      setHooking(null);
+    }
+  };
+
+  const toggleChatbot = async (id: string, enabled: boolean) => {
+    setHooking(id);
+    try {
+      const { error } = await (supabase as any).from("whatsapp_inboxes").update({ bot_enabled: enabled }).eq("id", id);
+      if (error) throw error;
+      toast.success(enabled ? "Atendimento automático activado nesta caixa." : "Atendimento automático desactivado.");
+      await loadAll();
+    } catch (e: any) {
+      toast.error("Não foi possível alterar o atendimento automático: " + e.message);
     } finally {
       setHooking(null);
     }
@@ -299,6 +314,17 @@ export default function WhatsAppInboxesManager() {
                     <span>Provider: <strong className="text-foreground">{inbox.provider === "meta_cloud_api" ? "Meta Cloud API" : "Evolution API"}</strong></span>
                   </div>
                   {inbox.provider !== "meta_cloud_api" && <div className="flex items-center gap-2 text-muted-foreground"><Globe className="w-3 h-3" /><span className="truncate">URL: {inbox.evolution_api_url}</span></div>}
+                  <div className="rounded border bg-secondary/50 p-2 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-foreground">Atendimento automático com IA</span>
+                      <Badge variant={inbox.bot_enabled ? "default" : "secondary"}>{inbox.bot_enabled ? "Activo" : "Desactivado"}</Badge>
+                    </div>
+                    <Button type="button" variant={inbox.bot_enabled ? "destructive" : "outline"} size="sm" className="w-full h-7 text-[10px]" disabled={hooking === inbox.id} onClick={() => toggleChatbot(inbox.id, !inbox.bot_enabled)}>
+                      {hooking === inbox.id ? <RefreshCw className="w-3 h-3 mr-1 animate-spin" /> : null}
+                      {inbox.bot_enabled ? "Desactivar atendimento automático" : "Activar atendimento automático"}
+                    </Button>
+                    <p className="text-[9px] text-muted-foreground">Responde apenas a mensagens novas. Pedidos de atendente e assuntos sensíveis pausam a IA por 24 horas. A caixa começa desligada.</p>
+                  </div>
                   {inbox.provider === "evolution_api" ? (
                   <div className="bg-secondary/50 p-2 rounded mt-2">
                     <p className="font-semibold text-foreground mb-1">Webhook URL:</p>
