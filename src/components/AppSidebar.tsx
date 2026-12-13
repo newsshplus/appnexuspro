@@ -226,7 +226,7 @@ const MobileHeader = () => {
   const [customizing, setCustomizing] = useState(false);
   const { isActive, isAllowed, isGroupActive, isAdmin, location, customLinks } = useNavHelpers();
   const { signOut, user } = useAuth();
-  const { layout, orderedGroups, reorderGroups, reorderItems, toggleGroup: saveGroupToggle, restore, saving } = useUserMenuLayout(user?.id, navGroups);
+  const { layout, orderedGroups, reorderGroups, reorderItems, moveItemToGroup, toggleGroup: saveGroupToggle, restore, saving } = useUserMenuLayout(user?.id, navGroups);
   const { theme, toggleTheme } = useTheme();
 
   const navigate = useNavigate();
@@ -280,7 +280,7 @@ const MobileHeader = () => {
                 const item = visibleItems[0];
                 const Icon = item.icon;
                 return (
-                  <div key={group.key} draggable={customizing} onDragStart={event => { if (customizing) event.dataTransfer.setData("text/plain", `group:${group.key}`); }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const source = event.dataTransfer.getData("text/plain"); if (source.startsWith("group:")) reorderGroups(source.slice(6), group.key); }} className="flex items-center gap-1">
+                  <div key={group.key} draggable={customizing} onDragStart={event => { if (customizing) event.dataTransfer.setData("text/plain", `group:${group.key}`); }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const source = event.dataTransfer.getData("text/plain"); if (source.startsWith("group:")) reorderGroups(source.slice(6), group.key); else if (source.startsWith("item:")) { const [, sourceGroup, ...pathParts] = source.split(":"); moveItemToGroup(sourceGroup, group.key, pathParts.join(":")); } }} className="flex items-center gap-1">
                   {customizing && <><GripVertical className="h-4 w-4 shrink-0 cursor-grab text-muted-foreground" /><div className="flex flex-col"><Button size="icon" variant="ghost" className="h-5 w-5" onClick={() => moveGroup(group.key, -1)} aria-label="Mover grupo para cima"><ChevronUp className="h-3 w-3" /></Button><Button size="icon" variant="ghost" className="h-5 w-5" onClick={() => moveGroup(group.key, 1)} aria-label="Mover grupo para baixo"><ChevronDownIcon className="h-3 w-3" /></Button></div></>}
                   <button onClick={() => go(item.path)}
                     className={cn(
@@ -295,7 +295,7 @@ const MobileHeader = () => {
               }
 
               return (
-                <div key={group.key} draggable={customizing} onDragStart={event => { if (customizing) event.dataTransfer.setData("text/plain", `group:${group.key}`); }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const source = event.dataTransfer.getData("text/plain"); if (source.startsWith("group:")) reorderGroups(source.slice(6), group.key); }}>
+                <div key={group.key} draggable={customizing} onDragStart={event => { if (customizing) event.dataTransfer.setData("text/plain", `group:${group.key}`); }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const source = event.dataTransfer.getData("text/plain"); if (source.startsWith("group:")) reorderGroups(source.slice(6), group.key); else if (source.startsWith("item:")) { const [, sourceGroup, ...pathParts] = source.split(":"); moveItemToGroup(sourceGroup, group.key, pathParts.join(":")); } }}>
                   <div className="flex items-center gap-1">{customizing && <><GripVertical className="h-4 w-4 shrink-0 cursor-grab text-muted-foreground" /><div className="flex flex-col"><Button size="icon" variant="ghost" className="h-5 w-5" onClick={() => moveGroup(group.key, -1)} aria-label="Mover grupo para cima"><ChevronUp className="h-3 w-3" /></Button><Button size="icon" variant="ghost" className="h-5 w-5" onClick={() => moveGroup(group.key, 1)} aria-label="Mover grupo para baixo"><ChevronDownIcon className="h-3 w-3" /></Button></div></>}
                   <button onClick={() => toggleGroup(group.key)}
                     className={cn(
@@ -488,7 +488,7 @@ const AppSidebar = () => {
               const Icon = item.icon;
               const active = isActive(item.path);
               return (
-                <div key={group.key} draggable={customizing} onDragStart={event => { if (customizing) event.dataTransfer.setData("text/plain", `group:${group.key}`); }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const source = event.dataTransfer.getData("text/plain"); if (source.startsWith("group:")) reorderGroups(source.slice(6), group.key); }} className="flex items-center gap-1">
+                <div key={group.key} draggable={customizing} onDragStart={event => { if (customizing) event.dataTransfer.setData("text/plain", `group:${group.key}`); }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const source = event.dataTransfer.getData("text/plain"); if (source.startsWith("group:")) reorderGroups(source.slice(6), group.key); else if (source.startsWith("item:")) { const [, sourceGroup, ...pathParts] = source.split(":"); moveItemToGroup(sourceGroup, group.key, pathParts.join(":")); } }} className="flex items-center gap-1">
                 {customizing && <><GripVertical className="h-4 w-4 shrink-0 cursor-grab text-muted-foreground" /><div className="flex flex-col"><Button size="icon" variant="ghost" className="h-5 w-5" onClick={() => moveGroup(group.key, -1)} aria-label="Mover grupo para cima"><ChevronUp className="h-3 w-3" /></Button><Button size="icon" variant="ghost" className="h-5 w-5" onClick={() => moveGroup(group.key, 1)} aria-label="Mover grupo para baixo"><ChevronDownIcon className="h-3 w-3" /></Button></div></>}
                 <button onClick={() => go(item.path)}
                   className={cn(
@@ -509,7 +509,7 @@ const AppSidebar = () => {
             }
 
             return (
-              <div key={group.key} draggable={customizing} onDragStart={event => { if (customizing) event.dataTransfer.setData("text/plain", `group:${group.key}`); }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const source = event.dataTransfer.getData("text/plain"); if (source.startsWith("group:")) reorderGroups(source.slice(6), group.key); }}>
+              <div key={group.key} draggable={customizing} onDragStart={event => { if (customizing) event.dataTransfer.setData("text/plain", `group:${group.key}`); }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const source = event.dataTransfer.getData("text/plain"); if (source.startsWith("group:")) reorderGroups(source.slice(6), group.key); else if (source.startsWith("item:")) { const [, sourceGroup, ...pathParts] = source.split(":"); moveItemToGroup(sourceGroup, group.key, pathParts.join(":")); } }}>
                 <div className="flex items-center gap-1">{customizing && <><GripVertical className="h-4 w-4 shrink-0 cursor-grab text-muted-foreground" /><div className="flex flex-col"><Button size="icon" variant="ghost" className="h-5 w-5" onClick={() => moveGroup(group.key, -1)} aria-label="Mover grupo para cima"><ChevronUp className="h-3 w-3" /></Button><Button size="icon" variant="ghost" className="h-5 w-5" onClick={() => moveGroup(group.key, 1)} aria-label="Mover grupo para baixo"><ChevronDownIcon className="h-3 w-3" /></Button></div></>}
                 <button onClick={() => isExpanded ? toggleGroup(group.key) : go(visibleItems[0].path)}
                   className={cn(
