@@ -35,7 +35,7 @@ export function parseChatbotDecision(raw: string): ChatbotDecision | null {
       confidence: Math.max(0, Math.min(1, confidence)),
       cartAction: ["add_item", "checkout"].includes(String(value.cart_action || "").toLowerCase()) ? String(value.cart_action).toLowerCase() as "add_item" | "checkout" : "none",
       sku: String(value.sku || "").trim().slice(0, 100),
-      quantity: Number.isInteger(Number(value.quantity)) && Number(value.quantity) >= 1 && Number(value.quantity) <= 100 ? Number(value.quantity) : 1,
+      quantity: Number.isInteger(Number(value.quantity ?? 1)) && Number(value.quantity ?? 1) >= 1 && Number(value.quantity ?? 1) <= 100 ? Number(value.quantity ?? 1) : 0,
     };
   } catch {
     return null;
