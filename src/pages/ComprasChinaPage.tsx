@@ -997,11 +997,11 @@ export function getItemPhotoCandidates(it: AnyRow): string[] {
     const keyLooksLikeImage = imageHeaders.some((header) => norm(key).includes(norm(header)));
     // O CSV pode trazer a fórmula =IMAGE("https://...") em vez do URL puro.
     // Extrai o endereço sem executar nem interpretar a fórmula da folha.
-    const urls = value.match(/https?:\\/\\/[^\\s"'<>),]+/gi) || [];
+    const urls = value.match(/https?:\/\/[^\s"'<>),]+/gi) || [];
     for (const rawUrl of urls) {
       const url = rawUrl.replace(/[.;]+$/, "");
-      const urlLooksLikeImage = /\\.(png|jpe?g|webp|gif|avif)(\\?|#|$)/i.test(url)
-        || /googleusercontent\\.com|drive\\.google\\.com\\/.*(thumbnail|uc\\?)/i.test(url);
+      const urlLooksLikeImage = /\.(png|jpe?g|webp|gif|avif)(\?|#|$)/i.test(url)
+        || /googleusercontent\.com|drive\.google\.com\/.*(thumbnail|uc\?)/i.test(url);
       if (keyLooksLikeImage || urlLooksLikeImage) candidates.push(url);
     }
   }
