@@ -402,7 +402,32 @@ BEGIN
    WHERE id = _sla_id
    FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Lead não encontrado no bolsão'; END IF;
-  IF v_sla.status <> 'pool' THEN RAISE EXCEPTION 'Este lead já não está disponível no bolsão'; END IF;
+  IF v_sla.status IN ('waiting', 'claimed') AND v_sla.due_at <= NOW() THEN
+    IF EXISTS (
+      SELECT 1 FROM public.whatsapp_messages m
+       WHERE m.conversation_id = v_sla.conversation_id
+         AND m.direction = 'out' AND m.sent_by IS NOT NULL
+         AND m.created_at >= v_sla.started_at
+    ) THEN
+      UPDATE public.crm_response_sla SET status = 'responded',
+        first_human_response_at = COALESCE(first_human_response_at, NOW()), updated_at = NOW()
+       WHERE id = _sla_id;
+      RAISE EXCEPTION 'Este lead já recebeu uma resposta humana';
+    END IF;
+    UPDATE public.crm_response_sla
+       SET status = 'pool', pooled_at = COALESCE(pooled_at, NOW()), updated_at = NOW()
+     WHERE id = _sla_id;
+    INSERT INTO public.crm_response_sla_events(
+      sla_id, contact_id, conversation_id, inbox_id, event_type, actor_user_id,
+      previous_owner_id, new_owner_id, details
+    ) VALUES (
+      _sla_id, v_sla.contact_id, v_sla.conversation_id, v_sla.inbox_id, 'pooled', NULL,
+      v_sla.owner_user_id, v_sla.owner_user_id,
+      jsonb_build_object('reason', 'Prazo de resposta humana ultrapassado', 'due_at', v_sla.due_at)
+    );
+    v_sla.status := 'pool';
+  END IF;
+  IF v_sla.status <> 'pool' THEN RAISE EXCEPTION 'Este lead ainda não está disponível no bolsão'; END IF;
   IF NOT public.app_can_read_inbox(auth.uid(), v_sla.inbox_id) THEN
     RAISE EXCEPTION 'Sem permissão para atender esta caixa WhatsApp';
   END IF;
