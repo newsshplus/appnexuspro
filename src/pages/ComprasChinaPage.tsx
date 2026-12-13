@@ -1318,17 +1318,37 @@ export function buildProductComparisonCandidates<T extends {
     .map(key => key.split(":").map(Number) as [number, number])
     .sort((left, right) => left[0] - right[0] || left[1] - right[1]);
 }
-function productSpecSignature(value: unknown): Set<string> {
-  const source = norm(value).replace(/(\d)\s+(v|w|kg|mm|cm|pol|inch)\b/g, "$1$2");
-  const specs = source.match(/\b\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)?(?:v|w|kg|g|mm|cm|m|psi|rpm|pol|inch)\b/g) || [];
+export function productSpecSignature(value: unknown): Set<string> {
+  // Normaliza unidades escritas separadas do número e mantém a unidade:
+  // 96 peças, 96 pcs e 96 unidades passam a ser identificadores comparáveis.
+  const source = norm(value).replace(/(\d)\s+(v|w|kg|mm|cm|pol|inch|l|litros?|pcs?|pecas?|unidades?|unid)\b/g, "$1$2");
+  const specs = source.match(/\b\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)?(?:v|w|kg|g|mm|cm|m|psi|rpm|pol|inch|l|litros?|pcs?|pecas?|unidades?|unid)\b/g) || [];
   return new Set(specs.map(item => item.replace(/,/g, ".")));
 }
-function hasConflictingProductSpecs(left: Set<string>, right: Set<string>): boolean {
+export function hasConflictingProductSpecs(left: Set<string>, right: Set<string>): boolean {
   if (!left.size || !right.size) return false;
-  const dimensions = [/v$/, /w$/, /kg$/, /g$/, /mm$/, /cm$/, /m$/, /psi$/, /rpm$/, /pol$/, /inch$/];
-  for (const pattern of dimensions) {
-    const a = [...left].filter(value => pattern.test(value));
-    const b = [...right].filter(value => pattern.test(value));
+  const dimensions = [
+    { name: "voltage", pattern: /v$/ },
+    { name: "power", pattern: /w$/ },
+    { name: "mass-kg", pattern: /kg$/ },
+    { name: "mass-g", pattern: /g$/ },
+    { name: "length-mm", pattern: /mm$/ },
+    { name: "length-cm", pattern: /cm$/ },
+    { name: "length-m", pattern: /m$/ },
+    { name: "pressure", pattern: /psi$/ },
+    { name: "speed", pattern: /rpm$/ },
+    { name: "length-inch", pattern: /(pol|inch)$/ },
+    { name: "volume", pattern: /l$/ },
+    { name: "count", pattern: /(pcs?|pecas?|unidades?|unid)$/ },
+  ];
+  const leftKinds = dimensions.filter(d => [...left].some(value => d.pattern.test(value))).map(d => d.name);
+  const rightKinds = dimensions.filter(d => [...right].some(value => d.pattern.test(value))).map(d => d.name);
+  // Se ambos os nomes declaram especificações, unidades de naturezas distintas
+  // (por exemplo, 96 peças e 96 litros) não podem ser tratadas como equivalentes.
+  if (leftKinds.length && rightKinds.length && !leftKinds.some(kind => rightKinds.includes(kind))) return true;
+  for (const dimension of dimensions) {
+    const a = [...left].filter(value => dimension.pattern.test(value));
+    const b = [...right].filter(value => dimension.pattern.test(value));
     if (a.length && b.length && !a.some(value => b.includes(value))) return true;
   }
   return false;
