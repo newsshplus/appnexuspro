@@ -225,10 +225,12 @@ async function createCheckoutLink(body: any) {
     total_value: t.grand_total ?? totals.grand_total ?? 0,
     payment_mode: body.payment_mode || null,
     notes: body.notes || null,
-    source: body.source === "abandoned_cart" ? "abandoned_cart" : "pdv",
+    source: body.source === "whatsapp" ? "whatsapp" : body.source === "abandoned_cart" ? "abandoned_cart" : "pdv",
+    whatsapp_conversation_id: body.whatsapp_conversation_id || null,
     status: "awaiting_payment",
     payment_link: checkoutUrl,
   }).select("id").single();
+  if (saveErr && body.require_persisted_order) throw new Error(`Não foi possível registrar a proposta no PDV: ${saveErr.message}`);
   if (saveErr) {
     console.warn("[magento-pdv] pdv_orders não gravado:", saveErr.message);
     warnings.push(`Proposta não registrada no histórico: ${saveErr.message}`);
