@@ -327,6 +327,7 @@ DECLARE
   v_owner UUID;
   v_sender_is_seller BOOLEAN;
   v_sender_is_admin BOOLEAN;
+  v_sender_can_send BOOLEAN;
   v_rows INTEGER := 0;
 BEGIN
   IF NEW.direction <> 'out' OR NEW.sent_by IS NULL THEN RETURN NEW; END IF;
@@ -345,6 +346,12 @@ BEGIN
     INTO v_sender_is_seller;
   SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = NEW.sent_by AND role::text = 'admin')
     INTO v_sender_is_admin;
+  SELECT EXISTS (
+    SELECT 1 FROM public.whatsapp_inbox_permissions p
+    JOIN public.crm_contact_channels cc ON cc.inbox_id = p.inbox_id
+    WHERE cc.conversation_id = NEW.conversation_id
+      AND p.user_id = NEW.sent_by AND p.can_send IS DISTINCT FROM FALSE
+  ) INTO v_sender_can_send;
 
   IF v_owner IS NULL AND v_sender_is_seller THEN
     PERFORM set_config('app.crm_owner_change', 'true', true);
@@ -366,8 +373,8 @@ BEGIN
     RAISE EXCEPTION 'Este contacto pertence a outro vendedor. Reclame o lead no bolsão ou solicite uma transferência autorizada.';
   END IF;
 
-  IF v_owner IS NULL AND NOT v_sender_is_seller AND NOT v_sender_is_admin THEN
-    RAISE EXCEPTION 'Só um vendedor autorizado pode iniciar o atendimento humano deste contacto.';
+  IF NOT v_sender_is_admin AND NOT COALESCE(v_sender_can_send, FALSE) THEN
+    RAISE EXCEPTION 'O utilizador não tem permissão de envio nesta caixa WhatsApp.';
   END IF;
 
   RETURN NEW;
