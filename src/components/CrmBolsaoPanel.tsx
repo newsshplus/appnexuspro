@@ -27,6 +27,8 @@ type QueueItem = {
 };
 type BusinessHour = { weekday: number; is_open: boolean; opens_at: string; closes_at: string };
 type Holiday = { holiday_date: string; label: string };
+type SlaEvent = { id: string; sla_id: string; contact_id: string; event_type: string; previous_owner_id: string | null; new_owner_id: string | null; occurred_at: string };
+type WonOpportunity = { contact_id: string; stage: string; updated_at: string };
 
 const WEEKDAYS = [
   { value: 1, label: "Segunda-feira" },
@@ -48,6 +50,9 @@ export default function CrmBolsaoPanel({
   const { user, isAdmin, sellerAssignment } = useAuth();
   const crmDb = supabase as any;
   const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [slaEvents, setSlaEvents] = useState<SlaEvent[]>([]);
+  const [wonOpportunities, setWonOpportunities] = useState<WonOpportunity[]>([]);
+  const [sellerNames, setSellerNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [claiming, setClaiming] = useState<string | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -63,13 +68,31 @@ export default function CrmBolsaoPanel({
   const loadQueue = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await crmDb.from("crm_response_sla")
-        .select("id, contact_id, conversation_id, inbox_id, owner_user_id, started_at, due_at, pooled_at")
-        .eq("status", "pool")
-        .order("pooled_at", { ascending: false })
-        .limit(200);
-      if (error) throw error;
-      setQueue((data ?? []) as QueueItem[]);
+      const [queueResult, eventResult, opportunityResult, sellerResult] = await Promise.all([
+        crmDb.from("crm_response_sla")
+          .select("id, contact_id, conversation_id, inbox_id, owner_user_id, started_at, due_at, pooled_at")
+          .eq("status", "pool")
+          .order("pooled_at", { ascending: false })
+          .limit(200),
+        crmDb.from("crm_response_sla_events")
+          .select("id, sla_id, contact_id, event_type, previous_owner_id, new_owner_id, occurred_at")
+          .in("event_type", ["timer_started", "pooled", "claimed"])
+          .order("occurred_at", { ascending: false })
+          .limit(1000),
+        crmDb.from("crm_opportunities").select("contact_id, stage, updated_at").eq("stage", "won").limit(1000),
+        isAdmin ? crmDb.from("seller_assignments").select("user_id, seller_name") : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (queueResult.error) throw queueResult.error;
+      if (eventResult.error) throw eventResult.error;
+      if (opportunityResult.error) throw opportunityResult.error;
+      setQueue((queueResult.data ?? []) as QueueItem[]);
+      setSlaEvents((eventResult.data ?? []) as SlaEvent[]);
+      setWonOpportunities((opportunityResult.data ?? []) as WonOpportunity[]);
+      if (isAdmin) {
+        const names: Record<string, string> = {};
+        (sellerResult.data ?? []).forEach((seller: { user_id: string; seller_name: string }) => { names[seller.user_id] = seller.seller_name; });
+        setSellerNames(names);
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível carregar o bolsão.");
     } finally { setLoading(false); }
@@ -96,6 +119,30 @@ export default function CrmBolsaoPanel({
 
   useEffect(() => { void loadQueue(); }, [loadQueue]);
   useEffect(() => { void loadBusinessConfig(); }, [loadBusinessConfig]);
+
+  const ownerLabel = (ownerId: string | null) => {
+    if (!ownerId) return "Sem responsável";
+    if (ownerId === user?.id) return "Você";
+    return isAdmin ? (sellerNames[ownerId] || "Vendedor") : "Outro vendedor";
+  };
+  const formatDuration = (start: string | undefined, end: string) => {
+    if (!start) return "Não disponível";
+    const minutes = Math.max(0, Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000));
+    if (minutes < 60) return `${minutes} min`;
+    const hoursCount = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return rest ? `${hoursCount} h ${rest} min` : `${hoursCount} h`;
+  };
+  const reportRows = useMemo(() => slaEvents
+    .filter(event => event.event_type === "pooled" || event.event_type === "claimed")
+    .map(event => {
+      const related = slaEvents.filter(item => item.sla_id === event.sla_id && new Date(item.occurred_at) <= new Date(event.occurred_at));
+      const start = related.filter(item => item.event_type === "timer_started").sort((a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime())[0];
+      const lastPool = related.filter(item => item.event_type === "pooled").sort((a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime())[0];
+      const durationStart = event.event_type === "claimed" ? lastPool?.occurred_at : start?.occurred_at;
+      const converted = wonOpportunities.some(opportunity => opportunity.contact_id === event.contact_id && new Date(opportunity.updated_at) >= new Date(event.occurred_at));
+      return { ...event, contact: contactById.get(event.contact_id), duration: formatDuration(durationStart, event.occurred_at), converted };
+    }), [slaEvents, wonOpportunities, contactById, user?.id, isAdmin, sellerNames]);
 
   const updateHour = (weekday: number, patch: Partial<BusinessHour>) => {
     setHours(current => current.map(hour => hour.weekday === weekday ? { ...hour, ...patch } : hour));
@@ -198,6 +245,24 @@ export default function CrmBolsaoPanel({
             </Card>;
           })}
       </div>
+
+      <Card>
+        <CardHeader><CardTitle className="text-base">Relatório de perdas e recuperações</CardTitle><CardDescription>Mostra quem ficou sem responder, quanto tempo demorou a recuperação e se houve uma venda ganha depois do evento.</CardDescription></CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Leads enviados ao bolsão</p><p className="text-xl font-semibold">{slaEvents.filter(event => event.event_type === "pooled").length}</p></div>
+            <div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Leads recuperados</p><p className="text-xl font-semibold">{slaEvents.filter(event => event.event_type === "claimed").length}</p></div>
+            <div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Conversões após o evento</p><p className="text-xl font-semibold">{reportRows.filter(row => row.event_type === "claimed" && row.converted).length}</p></div>
+          </div>
+          {reportRows.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">Ainda não existem perdas ou recuperações registadas.</p> :
+            <div className="space-y-2">{reportRows.slice(0, 100).map(row => <div key={row.id} className="grid gap-2 rounded-lg border border-border p-3 text-sm sm:grid-cols-[1.2fr_1fr_1fr_auto] sm:items-center">
+              <div className="min-w-0"><p className="truncate font-medium">{row.contact?.full_name || "Contacto WhatsApp"}</p><p className="text-xs text-muted-foreground">{new Date(row.occurred_at).toLocaleString("pt-PT")}</p></div>
+              <div><p className="text-xs text-muted-foreground">{row.event_type === "pooled" ? "Responsável original" : "Recuperado por"}</p><p className="font-medium">{ownerLabel(row.event_type === "pooled" ? row.previous_owner_id : row.new_owner_id)}</p></div>
+              <div><p className="text-xs text-muted-foreground">{row.event_type === "pooled" ? "Tempo até ao bolsão" : "Tempo até à recuperação"}</p><p className="font-medium">{row.duration}</p></div>
+              <Badge variant={row.converted ? "default" : "outline"}>{row.converted ? "Venda ganha depois" : row.event_type === "pooled" ? "Sem resposta" : "A acompanhar"}</Badge>
+            </div>)}</div>}
+        </CardContent>
+      </Card>
 
       {isAdmin && <Card>
         <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Settings2 className="h-4 w-4" />Horário comercial e feriados</CardTitle><CardDescription>O relógio do SLA só avança dentro destes períodos. Fins de semana e feriados ficam automaticamente excluídos.</CardDescription></CardHeader>
