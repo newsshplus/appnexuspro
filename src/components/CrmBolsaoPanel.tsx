@@ -245,11 +245,11 @@ export default function CrmBolsaoPanel({
             const contact = contactById.get(item.contact_id);
             return <Card key={item.id} className="min-w-0">
               <CardHeader className="pb-2">
-                <div className="flex items-start justify-between gap-3"><div className="min-w-0"><CardTitle className="truncate text-base">{contact?.full_name || "Contacto WhatsApp"}</CardTitle><CardDescription>{contact?.phone || "Telefone não disponível"}{contact?.company ? ` · ${contact.company}` : ""}</CardDescription></div><Badge variant="outline">No bolsão</Badge></div>
+                <div className="flex items-start justify-between gap-3"><div className="min-w-0"><CardTitle className="truncate text-base">{contact?.full_name || "Contacto WhatsApp"}</CardTitle><CardDescription>{contact?.phone || "Telefone não disponível"}{contact?.company ? ` · ${contact.company}` : ""}</CardDescription></div><Badge variant="outline">{item.status === "pool" ? "No bolsão" : "Prazo vencido"}</Badge></div>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
-                  <div><p>Entrou no bolsão</p><p className="mt-1 font-medium text-foreground">{item.pooled_at ? new Date(item.pooled_at).toLocaleString("pt-PT") : "A aguardar"}</p></div>
+                  <div><p>Entrou no bolsão</p><p className="mt-1 font-medium text-foreground">{item.pooled_at ? new Date(item.pooled_at).toLocaleString("pt-PT") : "Prazo vencido, pronto para assumir"}</p></div>
                   <div><p>Prazo original</p><p className="mt-1 font-medium text-foreground">{new Date(item.due_at).toLocaleString("pt-PT")}</p></div>
                 </div>
                 <p className="text-xs text-muted-foreground">{contact?.assigned_to ? "O responsável anterior fica registado no histórico." : "Este lead ainda não tinha responsável."}</p>
