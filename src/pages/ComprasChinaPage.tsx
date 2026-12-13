@@ -1065,6 +1065,33 @@ export function shouldIncludeReorderCandidate(qty90: number, stockQty: number | 
   return qty90 > 0 || (stockQty !== null && stockQty !== undefined && Number.isFinite(stockQty) && stockQty < 20);
 }
 
+export function buildReorderCandidateSkus(
+  salesBySku: Record<string, SalesAgg>,
+  inventoryBySku: Record<string, InventoryInfo>,
+): string[] {
+  return Array.from(new Set([
+    ...Object.keys(salesBySku || {}),
+    ...Object.keys(inventoryBySku || {}),
+  ])).filter((sku) => {
+    const sales = salesBySku?.[sku];
+    const stock = inventoryBySku?.[normalizeInventorySku(sku)]?.qty;
+    return shouldIncludeReorderCandidate(sales?.qty90 || 0, stock);
+  });
+}
+
+export function buildLatestPurchaseBySku(purchases: PurchaseRecord[]): Map<string, PurchaseRecord> {
+  const latest = new Map<string, PurchaseRecord>();
+  for (const purchase of purchases || []) {
+    const sku = normalizeInventorySku(purchase.sku);
+    if (!sku) continue;
+    const current = latest.get(sku);
+    if (!current || toText(purchase.purchaseDate).localeCompare(toText(current.purchaseDate)) > 0) {
+      latest.set(sku, purchase);
+    }
+  }
+  return latest;
+}
+
 export function countUniqueSkuMatches<T extends { sku?: unknown }>(
   items: T[],
   predicate: (item: T) => boolean,
@@ -1650,10 +1677,13 @@ export default function ComprasChinaPage() {
       map.set(k, e);
     }
     return Array.from(map.values())
-      .filter(x => x.qty90 >= 3)
+      .filter(x => {
+        const stock = data?.inventoryBySku?.[normalizeInventorySku(x.sku)]?.qty;
+        return x.qty90 >= 3 || (stock !== null && stock !== undefined && Number.isFinite(stock) && stock < 20);
+      })
       .sort((a,b)=> b.qty90 - a.qty90)
       .slice(0, 20);
-  }, [allItems]);
+  }, [allItems, data?.inventoryBySku]);
 
   const activeSupplier = useMemo(() => {
     const list = data?.suppliers || [];
@@ -2428,14 +2458,19 @@ export default function ComprasChinaPage() {
                     const inventoryBySku = data?.inventoryBySku || {};
                     const purchases = data?.purchases || [];
                     const catalog = data?.catalog || [];
-                    const recompras = Object.keys(salesBySku).map(sku => {
+                    const latestPurchaseBySku = buildLatestPurchaseBySku(purchases);
+                    const catalogBySku = new Map<string, CatalogProduct>();
+                    for (const product of catalog) {
+                      const key = normalizeInventorySku(product.sku);
+                      if (key && !catalogBySku.has(key)) catalogBySku.set(key, product);
+                    }
+                    const recompras = buildReorderCandidateSkus(salesBySku, inventoryBySku).map(sku => {
                       const sales = salesBySku[sku];
-                      const inv = inventoryBySku[sku];
+                      const inv = inventoryBySku[normalizeInventorySku(sku)];
                       const skuKey = normalizeInventorySku(sku);
-                      const skuPurchases = purchases.filter(p => normalizeInventorySku(p.sku) === skuKey).sort((a, b) => toText(b.purchaseDate).localeCompare(toText(a.purchaseDate)));
-                      const lastPurchase = skuPurchases[0];
-                      const qty90 = sales.qty90;
-                      const qty365 = sales.qty365;
+                      const lastPurchase = latestPurchaseBySku.get(skuKey);
+                      const qty90 = sales?.qty90 || 0;
+                      const qty365 = sales?.qty365 || 0;
                       const estoqueAtual = inv?.qty ?? null;
                       const coberturaDias = estoqueAtual !== null && qty90 > 0 ? Math.round(estoqueAtual / (qty90 / 90)) : null;
                       const alvo60Dias = qty90 > 0 ? Math.ceil((qty90 / 90) * 60) : 0;
@@ -2443,9 +2478,9 @@ export default function ComprasChinaPage() {
                       const falta = estoqueAtual !== null && qty90 > 0 && (estoqueAtual <= 0 || (coberturaDias !== null && coberturaDias <= 30));
                       const sugerir = estoqueAtual === null ? "Sem dado de stock" : qty90 <= 0 ? "Sem vendas recentes" : estoqueAtual <= 0 ? "Sem stock" : coberturaDias !== null && coberturaDias <= 30 ? "Cobertura baixa" : "Acompanhar";
                       const classe = estoqueAtual === null ? "bg-slate-100 text-slate-700" : falta ? "bg-amber-500 text-white" : "bg-emerald-600 text-white";
-                      const catalogProduct = catalog.find(c => normalizeInventorySku(c.sku) === skuKey);
+                      const catalogProduct = catalogBySku.get(skuKey);
                       return { sku, nome: resolveReorderProductName(catalogProduct?.title, lastPurchase?.productName, sku), qty90, qty365, estoqueAtual, coberturaDias, alvo60Dias, quantidadeSugerida, falta, sugerir, classe, ultimaCompra: lastPurchase?.purchaseDate || "—", ultimoFornecedor: lastPurchase?.supplier || "—", ultimoPreco: lastPurchase?.totalUsd != null && lastPurchase.qty > 0 ? money(lastPurchase.totalUsd / lastPurchase.qty) : "—", matchCatalog: !!catalogProduct };
-                    }).filter(r => shouldIncludeReorderCandidate(r.qty90, r.estoqueAtual));
+                    });
 
                     return (
                       <div>

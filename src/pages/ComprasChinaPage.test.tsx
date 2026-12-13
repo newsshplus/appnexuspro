@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, resolveReorderProductName } from "./ComprasChinaPage";
+import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -440,6 +440,28 @@ describe("contagem de correspondências por SKU", () => {
 
 
 describe("filtro de produtos na sugestão de recompra", () => {
+  it("inclui SKUs com stock baixo mesmo sem qualquer venda registada", () => {
+    const sales = {
+      "SKU-VENDA": { sku: "SKU-VENDA", qty90: 4, qty365: 8, valor90: 40, valor365: 80, pedidos: 2, ultimaVenda: "2026-12-10" },
+    };
+    const inventory = {
+      "SKU-VENDA": { sku: "SKU-VENDA", qty: 100, isInStock: true, updatedAt: "" },
+      "SKU-BAIXO": { sku: "SKU-BAIXO", qty: 3, isInStock: true, updatedAt: "" },
+      "SKU-ZERO": { sku: "SKU-ZERO", qty: 0, isInStock: false, updatedAt: "" },
+      "SKU-DESCONHECIDO": { sku: "SKU-DESCONHECIDO", qty: null, isInStock: null, updatedAt: "" },
+    };
+    expect(buildReorderCandidateSkus(sales, inventory)).toEqual(expect.arrayContaining(["SKU-VENDA", "SKU-BAIXO", "SKU-ZERO"]));
+    expect(buildReorderCandidateSkus(sales, inventory)).not.toContain("SKU-DESCONHECIDO");
+  });
+
+  it("separa SKUs com zeros à esquerda na lista de candidatos", () => {
+    const inventory = {
+      "00123": { sku: "00123", qty: 4, isInStock: true, updatedAt: "" },
+      "123": { sku: "123", qty: 90, isInStock: true, updatedAt: "" },
+    };
+    expect(buildReorderCandidateSkus({}, inventory)).toEqual(["00123"]);
+  });
+
   it("não interpreta stock desconhecido como zero nem como stock baixo", () => {
     expect(shouldIncludeReorderCandidate(0, null)).toBe(false);
     expect(shouldIncludeReorderCandidate(0, undefined)).toBe(false);
@@ -470,3 +492,16 @@ describe("nome do produto na sugestão de recompra", () => {
     expect(resolveReorderProductName(null, null, "")).toBe("—");
   });
 });
+
+describe("índice da última compra por SKU", () => {
+  it("selecciona a compra mais recente sem juntar códigos com zeros à esquerda", () => {
+    const result = buildLatestPurchaseBySku([
+      { sku: "00123", productName: "Produto A", supplier: "Fornecedor antigo", purchaseDate: "2026-01-01", qty: 1, totalUsd: 10, unitBrl: null },
+      { sku: "00123", productName: "Produto A", supplier: "Fornecedor recente", purchaseDate: "2026-12-01", qty: 2, totalUsd: 30, unitBrl: null },
+      { sku: "123", productName: "Produto B", supplier: "Outro fornecedor", purchaseDate: "2026-11-01", qty: 1, totalUsd: 20, unitBrl: null },
+    ]);
+    expect(result.get("00123")?.supplier).toBe("Fornecedor recente");
+    expect(result.get("123")?.supplier).toBe("Outro fornecedor");
+  });
+});
+
