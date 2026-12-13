@@ -70,14 +70,38 @@ export default function CrmPage() {
 
   const loadContactDetail = useCallback(async (contact: Contact) => {
     setSelected(contact);
-    const [events, contactTasks] = await Promise.all([
+    const [events, contactTasks, channels] = await Promise.all([
       crmDb.from("crm_timeline_events").select("id, event_type, summary, details, channel, occurred_at").eq("contact_id", contact.id).order("occurred_at", { ascending: false }).limit(100),
       crmDb.from("crm_tasks").select("id, title, status, priority, due_at").eq("contact_id", contact.id).order("due_at", { ascending: true }).limit(50),
+      crmDb.from("crm_contact_channels").select("conversation_id").eq("contact_id", contact.id).not("conversation_id", "is", null),
     ]);
     if (events.error) toast.error("Não foi possível carregar a actividade do cliente.");
-    else setTimeline((events.data ?? []) as TimelineEvent[]);
     if (contactTasks.error) toast.error("Não foi possível carregar as tarefas.");
-    else setTasks((contactTasks.data ?? []) as Task[]);
+    if (channels.error) toast.error("Não foi possível carregar os canais ligados ao cliente.");
+
+    const conversationIds = (channels.data ?? []).map((item: { conversation_id: string | null }) => item.conversation_id).filter(Boolean) as string[];
+    let messageEvents: TimelineEvent[] = [];
+    if (conversationIds.length > 0) {
+      const { data: messages, error: messagesError } = await crmDb.from("whatsapp_messages")
+        .select("id, direction, content, media_type, created_at")
+        .in("conversation_id", conversationIds)
+        .order("created_at", { ascending: false })
+        .limit(100);
+      if (messagesError) toast.error("Não foi possível carregar as mensagens WhatsApp do cliente.");
+      else messageEvents = (messages ?? []).map((message: { id: string; direction: string; content: string | null; media_type: string | null; created_at: string }) => ({
+        id: `whatsapp-${message.id}`,
+        event_type: message.direction === "in" ? "whatsapp.received" : "whatsapp.sent",
+        summary: `${message.direction === "in" ? "Cliente" : "Equipa"}: ${message.content || (message.media_type ? "[ficheiro multimédia]" : "[mensagem sem texto]")}`,
+        details: {},
+        channel: "WhatsApp",
+        occurred_at: message.created_at,
+      }));
+    }
+    const allEvents = [...((events.data ?? []) as TimelineEvent[]), ...messageEvents]
+      .sort((a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime())
+      .slice(0, 150);
+    setTimeline(allEvents);
+    setTasks((contactTasks.data ?? []) as Task[]);
   }, []);
 
   useEffect(() => { void loadData(); }, [loadData]);
