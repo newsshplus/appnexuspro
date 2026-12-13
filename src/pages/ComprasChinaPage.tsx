@@ -343,9 +343,10 @@ export function getDeclaredQuoteTotalUsd(
 ): number {
   // Só aceita o total da cotação quando o próprio cabeçalho declara USD.
   // Cabeçalhos genéricos ou outras moedas não podem alimentar agregados USD.
-  const totalIndex = (quoteHeaders || []).findIndex(header =>
-    /(?:total|amount|valor).*(?:\\bUSD\\b|US\\$)|(?:\\bUSD\\b|US\\$).*(?:total|amount|valor)/i.test(norm(header)),
-  );
+  const totalIndex = (quoteHeaders || []).findIndex(header => {
+    const normalizedHeader = norm(header);
+    return /\\busd\\b/.test(normalizedHeader) && /(total|amount|valor)/.test(normalizedHeader);
+  });
   if (totalIndex >= 0) {
     const declaredUsdTotal = parseNumber(meta?.[totalIndex]) ?? parseNumber(meta2?.[totalIndex]);
     if (declaredUsdTotal !== null) return declaredUsdTotal;
