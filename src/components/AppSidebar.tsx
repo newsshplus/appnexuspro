@@ -226,7 +226,7 @@ const MobileHeader = () => {
   const [customizing, setCustomizing] = useState(false);
   const { isActive, isAllowed, isGroupActive, isAdmin, location, customLinks } = useNavHelpers();
   const { signOut, user } = useAuth();
-  const { layout, orderedGroups, reorderGroups, reorderItems, moveItemToGroup, toggleGroup: saveGroupToggle, restore, saving } = useUserMenuLayout(user?.id, navGroups);
+  const { layout, orderedGroups, orderedItems, reorderGroups, reorderItems, moveItemToGroup, toggleGroup: saveGroupToggle, restore, saving } = useUserMenuLayout(user?.id, navGroups);
   const { theme, toggleTheme } = useTheme();
 
   const navigate = useNavigate();
@@ -270,7 +270,7 @@ const MobileHeader = () => {
           <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto">
             {orderedGroups.map(group => {
               const query = menuSearch.trim().toLocaleLowerCase();
-              const visibleItems = group.items.filter(i => isAllowed(i.path) && (!i.adminOnly || isAdmin) && (!query || i.label.toLocaleLowerCase().includes(query) || group.label.toLocaleLowerCase().includes(query))).sort((a, b) => (layout.itemOrder[group.key] || group.items.map(item => item.path)).indexOf(a.path) - (layout.itemOrder[group.key] || group.items.map(item => item.path)).indexOf(b.path));
+              const visibleItems = orderedItems(group.key).filter(i => isAllowed(i.path) && (!i.adminOnly || isAdmin) && (!query || i.label.toLocaleLowerCase().includes(query) || group.label.toLocaleLowerCase().includes(query))).sort((a, b) => (layout.itemOrder[group.key] || group.items.map(item => item.path)).indexOf(a.path) - (layout.itemOrder[group.key] || group.items.map(item => item.path)).indexOf(b.path));
               if (visibleItems.length === 0) return null;
               const isSingle = visibleItems.length === 1;
               const isOpen = query.length > 0 || (layout.openGroups[group.key] ?? isGroupActive(group));
