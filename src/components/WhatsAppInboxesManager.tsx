@@ -406,7 +406,7 @@ export default function WhatsAppInboxesManager() {
                         {hooking === inbox.id ? <RefreshCw className="w-3 h-3 mr-1 animate-spin" /> : <Key className="w-3 h-3 mr-1" />}
                         Guardar configuração CHCall
                       </Button>
-                      <p className="text-[9px] text-muted-foreground">O envio e a recepção CHCall só serão activados após concluir a ligação dos webhooks e validar a API instalada.</p>
+                      <p className="text-[9px] text-muted-foreground">API compatível Chatwoot: {import.meta.env.VITE_SUPABASE_URL || "URL do Supabase"}/functions/v1/chcall-chatwoot. Use o Inbox Identifier no endpoint público e Account ID + Access Token na API de aplicação. A recepção de mensagens já está ligada ao CRM; valide com um número de teste antes de activar em produção.</p>
                     </div>
                   ) : (
                     <div className="bg-secondary/50 p-2 rounded mt-2">
