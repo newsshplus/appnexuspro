@@ -1323,7 +1323,16 @@ export function productSpecSignature(value: unknown): Set<string> {
   // 96 peças, 96 pcs e 96 unidades passam a ser identificadores comparáveis.
   const source = norm(value).replace(/(\d)\s+(v|w|kg|mm|cm|pol|inch|l|litros?|pcs?|pecas?|unidades?|unid)\b/g, "$1$2");
   const specs = source.match(/\b\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)?(?:v|w|kg|g|mm|cm|m|psi|rpm|pol|inch|l|litros?|pcs?|pecas?|unidades?|unid)\b/g) || [];
-  return new Set(specs.map(item => item.replace(/,/g, ".")));
+  return new Set(specs.map(item => {
+    const normalized = item.replace(/,/g, ".");
+    const match = normalized.match(/^(\\d+(?:\\.\\d+)?(?:x\\d+(?:\\.\\d+)?)?)(.+)$/);
+    if (!match) return normalized;
+    const unit = match[2];
+    const canonicalUnit = /^(pcs?|pecas?|unidades?|unid)$/.test(unit)
+      ? "pcs"
+      : /^litros?$/.test(unit) ? "l" : unit;
+    return `${match[1]}${canonicalUnit}`;
+  }));
 }
 export function hasConflictingProductSpecs(left: Set<string>, right: Set<string>): boolean {
   if (!left.size || !right.size) return false;
