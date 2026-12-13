@@ -34,7 +34,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, sumItemTotalsUsd, summarizeSupplierPrices, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, getItemPhotoCandidates, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis, productSpecSignature, hasConflictingProductSpecs } from "./ComprasChinaPage";
+import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, getItemTotalCurrency, sumItemTotalsUsd, summarizeSupplierPrices, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, getItemPhotoCandidates, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis, productSpecSignature, hasConflictingProductSpecs } from "./ComprasChinaPage";
 
 describe("limite do histórico de compras", () => {
   it("identifica quando o histórico foi truncado nos 2.000 registos mais recentes", () => {
@@ -678,6 +678,21 @@ describe("totais de fornecedores por moeda", () => {
     expect(getItemCurrency({ "Line Total CNY": "500.00" })).toBe("CNY");
     expect(getItemCurrency({ "Unit Price": "12.50", "Line Total (EUR)": "100.00" })).toBe("EUR");
     expect(getItemCurrency({ "Order Total EUR": "900.00", "Line Total USD": "100.00" })).toBe("USD");
+  });
+
+  it("detecta a moeda explicitamente declarada no total da linha", () => {
+    expect(getItemTotalCurrency({ "Unit Price USD": "12.50", "Line Total EUR": "100.00" })).toBe("EUR");
+    expect(getItemTotalCurrency({ "Line Total USD": "100.00" })).toBe("USD");
+    expect(getItemTotalCurrency({ "Line Total": "100.00" })).toBeNull();
+  });
+
+  it("exclui linhas com conflito explícito entre moeda unitária e moeda do total", () => {
+    expect(sumItemTotalsUsd([
+      { "Unit Price USD": "12.50", "Line Total EUR": "100.00" },
+      { "Unit Price EUR": "12.50", "Line Total USD": "100.00" },
+      { "Unit Price USD": "12.50", "Line Total USD": "100.00" },
+      { "Unit Price": "12.50", "Line Total USD": "50.00" },
+    ])).toBe(150);
   });
 
   it("mantém o total USD como zero quando todas as linhas estão noutras moedas", () => {
