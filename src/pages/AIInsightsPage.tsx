@@ -269,7 +269,7 @@ const AIInsightsPage = () => {
           </div>
         </div>
 
-        {errorMessage && (
+        {errorMessage && data && (
           <div className="mb-5 flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
             <div className="min-w-0 flex-1">
@@ -280,7 +280,7 @@ const AIInsightsPage = () => {
           </div>
         )}
 
-        {loading && !data ? (
+        {errorMessage && !data ? (\n          <Card className="mb-5 border-destructive/30">\n            <CardContent className="flex flex-col items-center gap-2 p-8 text-center">\n              <AlertCircle className="h-8 w-8 text-destructive" />\n              <p className="font-medium">Os indicadores não estão disponíveis.</p>\n              <p className="max-w-xl text-sm text-muted-foreground">{errorMessage}</p>\n              <Button size="sm" variant="outline" onClick={() => void loadData()}>Tentar novamente</Button>\n            </CardContent>\n          </Card>\n        ) : loading && !data ? (
           <div className="flex min-h-[30vh] items-center justify-center gap-3 text-muted-foreground">
             <Loader2 className="h-6 w-6 animate-spin" /> A consultar o faturamento autorizado...
           </div>
