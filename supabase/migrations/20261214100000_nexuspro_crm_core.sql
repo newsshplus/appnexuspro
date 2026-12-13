@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS public.crm_contacts (
   organization_id UUID NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
   full_name TEXT NOT NULL,
   phone TEXT,
-  phone_normalized TEXT GENERATED ALWAYS AS (NULLIF(regexp_replace(COALESCE(phone, ''), '\\D', '', 'g'), '')) STORED,
+  phone_normalized TEXT GENERATED ALWAYS AS (NULLIF(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'), '')) STORED,
   email TEXT,
   email_normalized TEXT GENERATED ALWAYS AS (NULLIF(LOWER(BTRIM(COALESCE(email, ''))), '')) STORED,
   company TEXT,
@@ -280,9 +280,9 @@ CREATE TRIGGER crm_contacts_log_change
 -- Importação inicial: uma ficha por telefone normalizado e organização.
 -- Mantém todas as conversas originais ligadas à ficha através da tabela de canais.
 WITH normalized_conversations AS (
-  SELECT DISTINCT ON (organization_id, NULLIF(regexp_replace(COALESCE(contact_phone, ''), '\\D', '', 'g'), ''))
+  SELECT DISTINCT ON (organization_id, NULLIF(regexp_replace(COALESCE(contact_phone, ''), '[^0-9]', '', 'g'), ''))
     organization_id,
-    NULLIF(regexp_replace(COALESCE(contact_phone, ''), '\\D', '', 'g'), '') AS phone_normalized,
+    NULLIF(regexp_replace(COALESCE(contact_phone, ''), '[^0-9]', '', 'g'), '') AS phone_normalized,
     contact_phone,
     contact_name,
     assigned_to,
@@ -290,9 +290,9 @@ WITH normalized_conversations AS (
     inbox_id,
     last_message_at
   FROM public.whatsapp_conversations
-  WHERE NULLIF(regexp_replace(COALESCE(contact_phone, ''), '\\D', '', 'g'), '') IS NOT NULL
+  WHERE NULLIF(regexp_replace(COALESCE(contact_phone, ''), '[^0-9]', '', 'g'), '') IS NOT NULL
   ORDER BY organization_id,
-    NULLIF(regexp_replace(COALESCE(contact_phone, ''), '\\D', '', 'g'), ''),
+    NULLIF(regexp_replace(COALESCE(contact_phone, ''), '[^0-9]', '', 'g'), ''),
     last_message_at DESC NULLS LAST
 )
 INSERT INTO public.crm_contacts(organization_id, full_name, phone, source, assigned_to)
@@ -308,6 +308,6 @@ SELECT c.id, 'whatsapp', w.id, w.inbox_id, w.id::text
 FROM public.whatsapp_conversations w
 JOIN public.crm_contacts c
   ON c.organization_id = w.organization_id
- AND c.phone_normalized = NULLIF(regexp_replace(COALESCE(w.contact_phone, ''), '\\D', '', 'g'), '')
-WHERE NULLIF(regexp_replace(COALESCE(w.contact_phone, ''), '\\D', '', 'g'), '') IS NOT NULL
+ AND c.phone_normalized = NULLIF(regexp_replace(COALESCE(w.contact_phone, ''), '[^0-9]', '', 'g'), '')
+WHERE NULLIF(regexp_replace(COALESCE(w.contact_phone, ''), '[^0-9]', '', 'g'), '') IS NOT NULL
 ON CONFLICT (conversation_id) DO NOTHING;
