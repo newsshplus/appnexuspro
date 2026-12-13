@@ -1061,8 +1061,12 @@ export function resolveReorderProductName(catalogTitle: unknown, purchaseName: u
   return toText(catalogTitle) || toText(purchaseName) || toText(sku) || "—";
 }
 
+export function isLowStockWithoutRecentSales(qty90: number, stockQty: number | null | undefined): boolean {
+  return qty90 <= 0 && stockQty !== null && stockQty !== undefined && Number.isFinite(stockQty) && stockQty < 20;
+}
+
 export function shouldIncludeReorderCandidate(qty90: number, stockQty: number | null | undefined): boolean {
-  return qty90 > 0 || (stockQty !== null && stockQty !== undefined && Number.isFinite(stockQty) && stockQty < 20);
+  return qty90 > 0 || isLowStockWithoutRecentSales(qty90, stockQty);
 }
 
 export function buildReorderCandidateSkus(
@@ -2476,16 +2480,17 @@ export default function ComprasChinaPage() {
                       const alvo60Dias = qty90 > 0 ? Math.ceil((qty90 / 90) * 60) : 0;
                       const quantidadeSugerida = estoqueAtual !== null && qty90 > 0 ? Math.max(0, alvo60Dias - estoqueAtual) : null;
                       const falta = estoqueAtual !== null && qty90 > 0 && (estoqueAtual <= 0 || (coberturaDias !== null && coberturaDias <= 30));
-                      const sugerir = estoqueAtual === null ? "Sem dado de stock" : qty90 <= 0 ? "Sem vendas recentes" : estoqueAtual <= 0 ? "Sem stock" : coberturaDias !== null && coberturaDias <= 30 ? "Cobertura baixa" : "Acompanhar";
+                      const stockBaixoSemVendas = isLowStockWithoutRecentSales(qty90, estoqueAtual);
+                      const sugerir = estoqueAtual === null ? "Sem dado de stock" : stockBaixoSemVendas ? "Stock baixo, validar vendas" : qty90 <= 0 ? "Sem vendas recentes" : estoqueAtual <= 0 ? "Sem stock" : coberturaDias !== null && coberturaDias <= 30 ? "Cobertura baixa" : "Acompanhar";
                       const classe = estoqueAtual === null ? "bg-slate-100 text-slate-700" : falta ? "bg-amber-500 text-white" : "bg-emerald-600 text-white";
                       const catalogProduct = catalogBySku.get(skuKey);
-                      return { sku, nome: resolveReorderProductName(catalogProduct?.title, lastPurchase?.productName, sku), qty90, qty365, estoqueAtual, coberturaDias, alvo60Dias, quantidadeSugerida, falta, sugerir, classe, ultimaCompra: lastPurchase?.purchaseDate || "—", ultimoFornecedor: lastPurchase?.supplier || "—", ultimoPreco: lastPurchase?.totalUsd != null && lastPurchase.qty > 0 ? money(lastPurchase.totalUsd / lastPurchase.qty) : "—", matchCatalog: !!catalogProduct };
+                      return { sku, nome: resolveReorderProductName(catalogProduct?.title, lastPurchase?.productName, sku), qty90, qty365, estoqueAtual, coberturaDias, alvo60Dias, quantidadeSugerida, falta, stockBaixoSemVendas, sugerir, classe, ultimaCompra: lastPurchase?.purchaseDate || "—", ultimoFornecedor: lastPurchase?.supplier || "—", ultimoPreco: lastPurchase?.totalUsd != null && lastPurchase.qty > 0 ? money(lastPurchase.totalUsd / lastPurchase.qty) : "—", matchCatalog: !!catalogProduct };
                     });
 
                     return (
                       <div>
                         {recompras.length === 0 ? (
-                          <p className="text-sm text-muted-foreground">Nenhum produto com atividade de venda detectada para sugestão de recompra.</p>
+                          <p className="text-sm text-muted-foreground">Nenhum produto com vendas recentes ou stock Magento conhecido abaixo de 20 unidades para análise de recompra.</p>
                         ) : (
                           <Table>
                             <TableHeader>
@@ -2516,7 +2521,7 @@ export default function ComprasChinaPage() {
                                   <TableCell>{r.ultimaCompra}</TableCell>
                                   <TableCell>{r.ultimoFornecedor}</TableCell>
                                   <TableCell className="font-mono">{r.ultimoPreco}</TableCell>
-                                  <TableCell><Badge variant={r.falta ? "destructive" : r.estoqueAtual === null ? "outline" : "secondary"}>{r.sugerir}</Badge></TableCell>
+                                  <TableCell><Badge variant={r.falta || r.stockBaixoSemVendas ? "destructive" : r.estoqueAtual === null ? "outline" : "secondary"}>{r.sugerir}</Badge></TableCell>
                                 </TableRow>
                               ))}
                             </TableBody>

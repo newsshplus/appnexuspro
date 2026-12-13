@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku } from "./ComprasChinaPage";
+import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -505,3 +505,16 @@ describe("índice da última compra por SKU", () => {
   });
 });
 
+
+describe("indicação de stock baixo sem vendas recentes", () => {
+  it("sinaliza stock conhecido abaixo de 20 para validação manual", () => {
+    expect(isLowStockWithoutRecentSales(0, 0)).toBe(true);
+    expect(isLowStockWithoutRecentSales(0, 19)).toBe(true);
+  });
+
+  it("não sinaliza stock confortável, desconhecido ou produtos com vendas recentes", () => {
+    expect(isLowStockWithoutRecentSales(0, 20)).toBe(false);
+    expect(isLowStockWithoutRecentSales(0, null)).toBe(false);
+    expect(isLowStockWithoutRecentSales(5, 3)).toBe(false);
+  });
+});
