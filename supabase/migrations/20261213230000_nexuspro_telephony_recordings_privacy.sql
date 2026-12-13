@@ -190,7 +190,8 @@ BEGIN
     IF NOT FOUND
       OR v_consent.caller_status <> 'granted'
       OR v_consent.callee_status <> 'granted'
-      OR v_consent.withdrawn_at IS NOT NULL THEN
+      OR v_consent.withdrawn_at IS NOT NULL
+      OR v_consent.notice_presented_at IS NULL THEN
       RAISE EXCEPTION 'A gravação exige consentimento explícito dos dois participantes';
     END IF;
 
@@ -200,6 +201,10 @@ BEGIN
 
     IF NOT FOUND OR NOT v_policy.enabled OR v_policy.retention_days IS NULL THEN
       RAISE EXCEPTION 'A política de gravação e retenção não está configurada';
+    END IF;
+
+    IF v_consent.notice_version <> v_policy.notice_version THEN
+      RAISE EXCEPTION 'A versão do aviso apresentada não corresponde à política activa';
     END IF;
 
     IF NEW.retention_until IS NULL
@@ -229,3 +234,61 @@ COMMENT ON TABLE public.nexuspro_telephony_call_summaries IS
   'Resumo e follow-ups da chamada, visíveis apenas ao responsável e administradores.';
 COMMENT ON TABLE public.nexuspro_telephony_recording_policy IS
   'Gravação desligada por defeito. Retenção e versão do aviso exigem configuração explícita.';
+
+-- A retirada de consentimento ou a alteração do estado para recusado/pendente
+-- retira imediatamente a gravação da listagem disponível. A eliminação física
+-- do objecto é executada posteriormente por uma Edge Function privilegiada.
+CREATE OR REPLACE FUNCTION public.nexuspro_telephony_revoke_recording_access()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NEW.caller_status <> 'granted'
+    OR NEW.callee_status <> 'granted'
+    OR NEW.withdrawn_at IS NOT NULL THEN
+    UPDATE public.nexuspro_telephony_recordings
+    SET status = 'deletion_pending'
+    WHERE call_session_id = NEW.call_session_id
+      AND status = 'available';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.nexuspro_telephony_revoke_recording_access() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS nexuspro_telephony_revoke_recording_access ON public.nexuspro_telephony_recording_consents;
+CREATE TRIGGER nexuspro_telephony_revoke_recording_access
+  AFTER UPDATE OF caller_status, callee_status, withdrawn_at
+  ON public.nexuspro_telephony_recording_consents
+  FOR EACH ROW
+  EXECUTE FUNCTION public.nexuspro_telephony_revoke_recording_access();
+
+-- Desactivar la política ou mudar a versão do aviso invalida a disponibilidade
+-- de gravações existentes até nova validação explícita.
+CREATE OR REPLACE FUNCTION public.nexuspro_telephony_apply_recording_policy()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT NEW.enabled
+    OR NEW.notice_version IS DISTINCT FROM OLD.notice_version
+    OR NEW.retention_days IS DISTINCT FROM OLD.retention_days THEN
+    UPDATE public.nexuspro_telephony_recordings
+    SET status = 'deletion_pending'
+    WHERE status = 'available';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.nexuspro_telephony_apply_recording_policy() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS nexuspro_telephony_apply_recording_policy ON public.nexuspro_telephony_recording_policy;
+CREATE TRIGGER nexuspro_telephony_apply_recording_policy
+  AFTER UPDATE OF enabled, notice_version, retention_days
+  ON public.nexuspro_telephony_recording_policy
+  FOR EACH ROW
+  EXECUTE FUNCTION public.nexuspro_telephony_apply_recording_policy();
