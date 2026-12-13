@@ -3,7 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { AnimatedCard, AnimatedPage } from "@/components/AnimatedComponents";
-import { AlertCircle, BarChart3, CalendarDays, CheckCircle2, Clock3, Globe2, MonitorSmartphone, RefreshCw, Users, MousePointerClick, TrendingUp } from "lucide-react";
+import { AlertCircle, BarChart3, CheckCircle2, Clock3, Globe2, MonitorSmartphone, RefreshCw, Users, MousePointerClick, TrendingUp } from "lucide-react";
 import {
   Bar, BarChart, CartesianGrid, Line, LineChart, Pie, PieChart, Cell,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -69,20 +69,26 @@ export default function Ga4AnalyticsPage() {
     if (!isAdmin) return;
     setLoading(true);
     setError("");
-    const { data: result, error: invokeError } = await supabase.functions.invoke("ga4-analytics", {
-      body: { action: "dashboard", ...period },
-    });
-    if (invokeError) {
-      setError(invokeError.message || "Não foi possível consultar a Google Analytics.");
+    try {
+      const { data: result, error: invokeError } = await supabase.functions.invoke("ga4-analytics", {
+        body: { action: "dashboard", ...period },
+      });
+      if (invokeError) {
+        setError(invokeError.message || "Não foi possível consultar a Google Analytics.");
+        setData(null);
+      } else if (result?.error) {
+        setError(result.error);
+        setData(null);
+      } else {
+        setData(result as DashboardData);
+        setLastUpdated(new Date());
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Não foi possível consultar a Google Analytics.");
       setData(null);
-    } else if (result?.error) {
-      setError(result.error);
-      setData(null);
-    } else {
-      setData(result as DashboardData);
-      setLastUpdated(new Date());
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, [isAdmin, period]);
 
   useEffect(() => {
