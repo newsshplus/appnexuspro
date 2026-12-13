@@ -144,7 +144,7 @@ async function createCheckoutLink(body: any) {
     if (addResp.ok) addedCount++;
     else warnings.push(`Item ${item.sku}: ${(await addResp.text()).slice(0, 150)}`);
   }
-  if (addedCount === 0) throw new Error(`Nenhum item pôde ser adicionado ao carrinho. ${warnings[0] || ""}`);
+  if (addedCount === 0) throw new Error(`Nenhum item pôde ser adicionado ao carrinho. ${warnings[0] || ""}`);\n  if (body.require_all_items && addedCount !== items.length) throw new Error(`Não foi possível validar todos os itens no Magento. ${warnings.join(" | ")}`);
 
   // 3. Cupom do consultor/vendedor
   const sellerCoupon = body.seller_coupon ? String(body.seller_coupon).trim() : "";
@@ -182,7 +182,7 @@ async function createCheckoutLink(body: any) {
 
   // 4. Totais
   const totalsResp = await fetch(`${url}/V1/guest-carts/${maskedId}/totals`, { headers });
-  const totals = totalsResp.ok ? await totalsResp.json() : { grand_total: body?.totals?.grand_total || 0 };
+  if (body.require_live_totals && !totalsResp.ok) throw new Error("O Magento não confirmou os totais do carrinho.");\n  const totals = totalsResp.ok ? await totalsResp.json() : { grand_total: body?.totals?.grand_total || 0 };\n  if (body.require_live_totals && (!Number.isFinite(Number(totals?.grand_total)) || Number(totals.grand_total) <= 0)) throw new Error("O Magento devolveu um total inválido para o carrinho.");
 
   // 5. Cliente existente (apenas registro; o link usa o carrinho guest)
   const linkedCustomerId: number | null = customer.customer_id ?? null;
@@ -711,6 +711,34 @@ serve(withAuth("user", async (req) => {
     }
 
     switch (action) {
+      case "create_whatsapp_checkout_link": {
+        const internalToken = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+        if (!serviceRoleKey || internalToken !== serviceRoleKey) {
+          return new Response(JSON.stringify({ error: "Apenas chamadas internas são permitidas." }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        }
+        if (!body?.whatsapp_conversation_id || !body?.organization_id || !body?.customer?.phone || !Array.isArray(body?.items) || body.items.length === 0) {
+          return new Response(JSON.stringify({ error: "Conversa, organização, telefone e itens são obrigatórios." }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        }
+        body.items = body.items.map((item: any) => ({
+          sku: String(item.sku || "").trim(),
+          quantity: Math.max(1, Math.min(100, Math.floor(Number(item.quantity) || 1))),
+          name: String(item.name || "").trim(),
+          unit_price: null,
+          discount_percent: 0,
+          shipping_value: 0,
+        }));
+        if (body.items.some((item: any) => !item.sku || !item.name)) {
+          return new Response(JSON.stringify({ error: "Todos os itens precisam de SKU e nome confirmados." }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        }
+        body.seller_id = null;
+        body.seller_name = "WhatsApp";
+        body.source = "whatsapp";
+        body.payment_mode = "prazo";
+        body.require_all_items = true;
+        body.require_live_totals = true;
+        body.require_persisted_order = true;
+        return new Response(JSON.stringify(await createCheckoutLink(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
       case "create_checkout_link":
         return new Response(JSON.stringify(await createCheckoutLink(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       case "get_abandoned_carts":
