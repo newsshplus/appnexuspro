@@ -231,7 +231,7 @@ const MobileHeader = () => {
 
   const navigate = useNavigate();
   const go = (path: string) => { navigate(path); setOpen(false); setMenuSearch(""); };
-  const toggleGroup = (key: string) => saveGroupToggle(key, isGroupActive(navGroups.find(group => group.key === key)!));
+  const toggleGroup = (key: string) => { const group = navGroups.find(item => item.key === key); saveGroupToggle(key, group ? isGroupActive(group) : false); };
   const moveGroup = (key: string, direction: -1 | 1) => { const index = orderedGroups.findIndex(group => group.key === key); const target = orderedGroups[index + direction]; if (target) reorderGroups(key, target.key); };
   const moveItem = (groupKey: string, path: string, direction: -1 | 1) => { const group = navGroups.find(item => item.key === groupKey); if (!group) return; const order = layout.itemOrder[groupKey] || group.items.map(item => item.path); const index = order.indexOf(path); if (order[index + direction]) reorderItems(groupKey, path, order[index + direction]); };
   const restoreMenu = async () => { const ok = await restore(); if (ok) { setCustomizing(false); toast.success("Menu restaurado para a organização original."); } else toast.error("Não foi possível restaurar o menu. Tente novamente."); };
