@@ -494,6 +494,8 @@ AS $$
 DECLARE
   v_row RECORD;
   v_count INTEGER := 0;
+  v_response_actor UUID;
+  v_response_at TIMESTAMPTZ;
 BEGIN
   FOR v_row IN
     SELECT s.id, s.contact_id, s.conversation_id, s.inbox_id, s.owner_user_id, s.started_at, s.due_at
@@ -503,25 +505,28 @@ BEGIN
      LIMIT 250
      FOR UPDATE SKIP LOCKED
   LOOP
-    IF EXISTS (
-      SELECT 1 FROM public.whatsapp_messages m
-       WHERE m.conversation_id = v_row.conversation_id
-         AND m.direction = 'out'
-         AND m.sent_by IS NOT NULL
-         AND m.created_at >= v_row.started_at
-    ) THEN
+    SELECT m.sent_by, m.created_at INTO v_response_actor, v_response_at
+      FROM public.whatsapp_messages m
+     WHERE m.conversation_id = v_row.conversation_id
+       AND m.direction = 'out'
+       AND m.sent_by IS NOT NULL
+       AND m.created_at >= v_row.started_at
+     ORDER BY m.created_at
+     LIMIT 1;
+
+    IF FOUND THEN
       UPDATE public.crm_response_sla
          SET status = 'responded',
-             first_human_response_at = COALESCE(first_human_response_at, NOW()),
+             first_human_response_at = COALESCE(first_human_response_at, v_response_at),
              updated_at = NOW()
        WHERE id = v_row.id;
 
       INSERT INTO public.crm_response_sla_events(
         sla_id, contact_id, conversation_id, inbox_id, event_type, actor_user_id,
-        previous_owner_id, new_owner_id, details
+        previous_owner_id, new_owner_id, details, occurred_at
       ) VALUES (
-        v_row.id, v_row.contact_id, v_row.conversation_id, v_row.inbox_id, 'human_response', NULL,
-        v_row.owner_user_id, v_row.owner_user_id, jsonb_build_object('detected_by_sla_sweep', true)
+        v_row.id, v_row.contact_id, v_row.conversation_id, v_row.inbox_id, 'human_response', v_response_actor,
+        v_row.owner_user_id, v_row.owner_user_id, jsonb_build_object('detected_by_sla_sweep', true), v_response_at
       );
     ELSE
       UPDATE public.crm_response_sla
