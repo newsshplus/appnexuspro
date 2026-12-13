@@ -75,7 +75,7 @@ serve(withAuth("public", async req => {
         ? json({ id: phone, source_id: phone, pubsub_token: phone, name, phone_number: phone, avatar_url: null })
         : json({ payload: { contact: { id: phone, name, phone_number: phone, identifier: phone, avatar_url: null, contact_inboxes: [{ source_id: phone, inbox: { id: secrets.chcallInboxId } }] } } });
     }
-    let contactMatch = rest.match(/^\/contacts\/([^/]+)\/conversations\/?$/);
+    const contactMatch = rest.match(/^\/contacts\/([^/]+)\/conversations\/?$/);
     if (contactMatch && req.method === "POST") {
       const phone = digits(decodeURIComponent(contactMatch[1])) || phoneFrom(body);
       if (!phone) return json({ error: "phone_number required" }, 422);
