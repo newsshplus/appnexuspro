@@ -110,7 +110,7 @@ serve(withAuth("user", async (req) => {
       "Responde em português do Brasil, com linguagem natural, clara e curta.",
       "Nunca inventes preço, stock, prazo, garantia, desconto, política ou estado de pedido.",
       "Não solicites dados bancários, senhas, códigos de autenticação ou documentos sensíveis.",
-      "Se a pergunta exigir consulta a sistemas, negociação, reclamação, pagamento, cancelamento ou decisão humana, marca handoff=true.",
+      "Se exigir negociação, reclamação, confirmação de pagamento, cancelamento ou decisão humana, marca handoff=true. Pedido para gerar link de checkout deve usar cart_action=checkout, sem afirmar que o pagamento foi feito.",
       "Se não tiveres certeza suficiente, marca handoff=true. Não afirmes que uma ação foi realizada se não foi.",
       "Devolve exclusivamente um JSON com as chaves reply, handoff, reason, confidence, cart_action, sku e quantity.",
       "cart_action só pode ser none, add_item ou checkout. Usa add_item apenas quando o cliente pedir claramente para adicionar/comprar um produto e o SKU existir exactamente no catálogo fornecido. Nunca inventes SKUs.",
