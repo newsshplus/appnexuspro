@@ -953,26 +953,39 @@ export function getItemQty(it: AnyRow): number | null { return parseNumber(getCe
 export function getItemUnit(it: AnyRow): number | null {
   return parseNumber(getCellByHeaderIncludes(it, ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA"], [/total|qty|qtd|quantity|frete|freight|shipping|amount|price.*(total|list|retail)|valor.*(total|compra.*total)/]));
 }
-export function getItemCurrency(it: AnyRow): "USD" | "BRL" | "EUR" | "CNY" {
+type ItemCurrency = "USD" | "BRL" | "EUR" | "CNY";
+
+function getDeclaredCurrency(raw: string): ItemCurrency | null {
+  if (/R\$|\bBRL\b/.test(raw)) return "BRL";
+  if (/€|\bEUR\b/.test(raw)) return "EUR";
+  if (/¥|\bCNY\b|\bRMB\b/.test(raw)) return "CNY";
+  if (/US\$|\bUSD\b/.test(raw)) return "USD";
+  return null;
+}
+
+function getItemCurrencyEntry(it: AnyRow, aliases: string[]): string {
   const excluded = [/order|pedido|invoice|fatura|quote|cotacao|freight|frete|shipping|payment|pagamento|deposit|balance|saldo|tax|imposto|fee|tarifa|subtotal|grand|total geral|total da compra/];
-  const unitAliases = ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA"].map(norm);
-  const totalAliases = ["TOTAL QTYxVALOR", "VALOR TOTAL", "TOTAL VALUE", "ITEM TOTAL", "LINE TOTAL", "TOTAL"].map(norm);
-  const findPriceEntry = (aliases: string[]) => Object.entries(it || {}).find(([key, value]) => {
+  const entry = Object.entries(it || {}).find(([key, value]) => {
     const header = norm(key);
     return !!toText(value) && !excluded.some(pattern => pattern.test(header))
       && aliases.some(alias => header === alias || header.includes(alias));
   });
-  const unitEntry = findPriceEntry(unitAliases);
-  const totalEntry = findPriceEntry(totalAliases);
-  const unitRaw = unitEntry ? `${unitEntry[0]} ${toText(unitEntry[1])}`.toUpperCase() : "";
-  const totalRaw = totalEntry ? `${totalEntry[0]} ${toText(totalEntry[1])}`.toUpperCase() : "";
-  // Se o preço unitário não declarar moeda, aproveita a moeda explícita do total da linha.
-  const unitDeclaresCurrency = /R\$|\bBRL\b|€|\bEUR\b|¥|\bCNY\b|\bRMB\b|US\$|\bUSD\b/.test(unitRaw);
-  const raw = unitDeclaresCurrency || !totalRaw ? unitRaw : totalRaw;
-  if (/R\$|\bBRL\b/.test(raw)) return "BRL";
-  if (/€|\bEUR\b/.test(raw)) return "EUR";
-  if (/¥|\bCNY\b|\bRMB\b/.test(raw)) return "CNY";
-  return "USD";
+  return entry ? `${entry[0]} ${toText(entry[1])}`.toUpperCase() : "";
+}
+
+export function getItemTotalCurrency(it: AnyRow): ItemCurrency | null {
+  const aliases = ["TOTAL QTYxVALOR", "VALOR TOTAL", "TOTAL VALUE", "ITEM TOTAL", "LINE TOTAL", "TOTAL"].map(norm);
+  return getDeclaredCurrency(getItemCurrencyEntry(it, aliases));
+}
+
+function getItemUnitCurrency(it: AnyRow): ItemCurrency | null {
+  const aliases = ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA"].map(norm);
+  return getDeclaredCurrency(getItemCurrencyEntry(it, aliases));
+}
+
+export function getItemCurrency(it: AnyRow): ItemCurrency {
+  // A moeda do preço unitário continua a orientar a comparação de preços.
+  return getItemUnitCurrency(it) || getItemTotalCurrency(it) || "USD";
 }
 export function getItemTotal(it: AnyRow): number | null {
   return parseNumber(getCellByHeaderIncludes(it,
@@ -982,7 +995,13 @@ export function getItemTotal(it: AnyRow): number | null {
 }
 export function sumItemTotalsUsd(items: AnyRow[]): number {
   return (items || []).reduce((sum, item) => {
-    if (getItemCurrency(item) !== "USD") return sum;
+    const unitCurrency = getItemUnitCurrency(item);
+    const totalCurrency = getItemTotalCurrency(item);
+    // Uma linha com moedas explicitamente diferentes é inconsistente e não entra
+    // em nenhum agregado, mesmo que uma das duas moedas seja USD.
+    if (unitCurrency && totalCurrency && unitCurrency !== totalCurrency) return sum;
+    const currency = totalCurrency || unitCurrency || "USD";
+    if (currency !== "USD") return sum;
     return sum + (getItemTotal(item) || 0);
   }, 0);
 }
