@@ -34,7 +34,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, getItemPhotoCandidates, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis } from "./ComprasChinaPage";
+import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, getItemPhotoCandidates, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis, productSpecSignature, hasConflictingProductSpecs } from "./ComprasChinaPage";
 
 describe("limite do histórico de compras", () => {
   it("identifica quando o histórico foi truncado nos 2.000 registos mais recentes", () => {
@@ -141,6 +141,44 @@ function getPriceValue(row: Record<string, string>) {
   return Object.values(row)[0];
 }
 
+
+describe("compatibilidade de unidades nas especificações", () => {
+  it("não confunde quantidade de peças com capacidade em litros", () => {
+    expect(productSpecSignature("Carrinho com 96 peças")).toEqual(new Set(["96pcs"]));
+    expect(productSpecSignature("Carrinho com 96 litros")).toEqual(new Set(["96l"]));
+    expect(hasConflictingProductSpecs(
+      productSpecSignature("Carrinho com 96 peças"),
+      productSpecSignature("Carrinho com 96 litros"),
+    )).toBe(true);
+  });
+
+  it("reconhece unidades equivalentes escritas de formas diferentes", () => {
+    expect(productSpecSignature("Caixa com 96 pcs")).toEqual(new Set(["96pcs"]));
+    expect(productSpecSignature("Caixa com 96 unidades")).toEqual(new Set(["96pcs"]));
+    expect(hasConflictingProductSpecs(
+      productSpecSignature("Caixa com 96 pcs"),
+      productSpecSignature("Caixa com 96 unidades"),
+    )).toBe(false);
+  });
+
+  it("continua a rejeitar diferenças de voltagem e potência", () => {
+    expect(hasConflictingProductSpecs(
+      productSpecSignature("Ferramenta 18V 500W"),
+      productSpecSignature("Ferramenta 20V 700W"),
+    )).toBe(true);
+  });
+
+  it("não confunde milímetros com metros nem quilogramas com gramas", () => {
+    expect(hasConflictingProductSpecs(
+      productSpecSignature("Peça com 120mm"),
+      productSpecSignature("Peça com 120cm"),
+    )).toBe(true);
+    expect(hasConflictingProductSpecs(
+      productSpecSignature("Carga de 5kg"),
+      productSpecSignature("Carga de 5g"),
+    )).toBe(true);
+  });
+});
 
 describe("compatibilidade entre grupos de produtos", () => {
   it("não permite que um produto sem especificações una variantes de 18 V e 20 V", () => {

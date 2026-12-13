@@ -1318,17 +1318,37 @@ export function buildProductComparisonCandidates<T extends {
     .map(key => key.split(":").map(Number) as [number, number])
     .sort((left, right) => left[0] - right[0] || left[1] - right[1]);
 }
-function productSpecSignature(value: unknown): Set<string> {
-  const source = norm(value).replace(/(\d)\s+(v|w|kg|mm|cm|pol|inch)\b/g, "$1$2");
-  const specs = source.match(/\b\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)?(?:v|w|kg|g|mm|cm|m|psi|rpm|pol|inch)\b/g) || [];
-  return new Set(specs.map(item => item.replace(/,/g, ".")));
+export function productSpecSignature(value: unknown): Set<string> {
+  const source = norm(value).replace(/(\d)\s+(v|w|kg|mm|cm|pol|inch|l|litros?|pcs?|pecas?|unidades?|unid)\b/g, "$1$2");
+  const specs = source.match(/\b\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)?(?:v|w|kg|g|mm|cm|m|psi|rpm|pol|inch|l|litros?|pcs?|pecas?|unidades?|unid)\b/g) || [];
+  return new Set(specs.map(item => {
+    const normalized = item.replace(/,/g, ".");
+    const match = normalized.match(/^(\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?)?)(.+)$/);
+    if (!match) return normalized;
+    const unit = match[2];
+    const canonicalUnit = /^(pcs?|pecas?|unidades?|unid)$/.test(unit) ? "pcs" : /^litros?$/.test(unit) ? "l" : unit;
+    return match[1] + canonicalUnit;
+  }));
 }
-function hasConflictingProductSpecs(left: Set<string>, right: Set<string>): boolean {
+export function hasConflictingProductSpecs(left: Set<string>, right: Set<string>): boolean {
   if (!left.size || !right.size) return false;
-  const dimensions = [/v$/, /w$/, /kg$/, /g$/, /mm$/, /cm$/, /m$/, /psi$/, /rpm$/, /pol$/, /inch$/];
-  for (const pattern of dimensions) {
-    const a = [...left].filter(value => pattern.test(value));
-    const b = [...right].filter(value => pattern.test(value));
+  const dimensions = [
+    { name: "voltage", units: ["v"] }, { name: "power", units: ["w"] },
+    { name: "mass-kg", units: ["kg"] }, { name: "mass-g", units: ["g"] },
+    { name: "length-mm", units: ["mm"] }, { name: "length-cm", units: ["cm"] },
+    { name: "length-m", units: ["m"] }, { name: "pressure", units: ["psi"] },
+    { name: "speed", units: ["rpm"] }, { name: "length-inch", units: ["pol", "inch"] },
+    { name: "volume", units: ["l"] }, { name: "count", units: ["pcs"] },
+  ];
+  const getUnit = (value: string) => value.match(/(rpm|psi|inch|pol|pcs|kg|mm|cm|unidades?|unid|pecas?|litros?|v|w|g|m|l)$/)?.[1];
+  const canonicalUnit = (unit: string | undefined) => !unit ? undefined : /^(unidades?|unid|pecas?)$/.test(unit) ? "pcs" : /^litros?$/.test(unit) ? "l" : unit;
+  const getKind = (value: string) => { const unit = canonicalUnit(getUnit(value)); return dimensions.find(d => d.units.includes(unit || ""))?.name; };
+  const leftKinds = [...left].map(getKind).filter(Boolean);
+  const rightKinds = [...right].map(getKind).filter(Boolean);
+  if (leftKinds.length && rightKinds.length && !leftKinds.some(kind => rightKinds.includes(kind))) return true;
+  for (const dimension of dimensions) {
+    const a = [...left].filter(value => getKind(value) === dimension.name);
+    const b = [...right].filter(value => getKind(value) === dimension.name);
     if (a.length && b.length && !a.some(value => b.includes(value))) return true;
   }
   return false;
