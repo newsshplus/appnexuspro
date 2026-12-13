@@ -371,7 +371,7 @@ function parseSupplierSheet(name: string, rows: string[][]): SupplierSheet {
         if ((hasIdentifier || hasName) && hasQuantityOrValue) items.push(obj);
       }
       const quote: SupplierQuote = {
-        quote: name, importador: name, totalUsd: items.reduce((sum, item) => sum + (getItemTotal(item) || 0), 0),
+        quote: name, importador: name, totalUsd: sumItemTotalsUsd(items),
         pagamentos: "", pesoKg: null, cbm: null, qty: "", invoice: "", consolidado: "", trade: "",
         embarqueChina: "", previsaoNavio: "", items,
       };
@@ -412,7 +412,7 @@ function parseSupplierSheet(name: string, rows: string[][]): SupplierSheet {
       }
     }
     const quoteNo = toText(meta[0]) || toText(quoteRow[0]);
-    const totalUsd = parseNumber(meta[2]) ?? parseNumber(meta2[2]) ?? items.reduce((sum, item) => sum + (parseNumber(getCellByHeader(item, ["TOTAL QTYxVALOR", "TOTAL", "VALOR TOTAL", "TOTAL VALUE"])) || 0), 0);
+    const totalUsd = parseNumber(meta[2]) ?? parseNumber(meta2[2]) ?? sumItemTotalsUsd(items);
     const pagamentos = [toText(meta[4]), toText(meta[5]), toText(meta[7]), toText(meta[8])].filter(Boolean).join(" | ");
     quotes.push({
       quote: quoteNo, importador: toText(meta[1]), totalUsd: totalUsd ?? null, pagamentos,
@@ -954,19 +954,24 @@ export function getItemUnit(it: AnyRow): number | null {
   return parseNumber(getCellByHeaderIncludes(it, ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA"], [/total|qty|qtd|quantity|frete|freight|shipping|amount|price.*(total|list|retail)|valor.*(total|compra.*total)/]));
 }
 export function getItemCurrency(it: AnyRow): "USD" | "BRL" | "EUR" | "CNY" {
-  const aliases = ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA"].map(norm);
-  const excluded = [/total|qty|qtd|quantity|frete|freight|shipping|amount|price.*(total|list|retail)|valor.*(total|compra.*total)/];
-  const priceEntry = Object.entries(it || {}).find(([key, value]) => {
+  const excluded = [/order|pedido|invoice|fatura|quote|cotacao|freight|frete|shipping|payment|pagamento|deposit|balance|saldo|tax|imposto|fee|tarifa|subtotal|grand|total geral|total da compra/];
+  const unitAliases = ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA"].map(norm);
+  const totalAliases = ["TOTAL QTYxVALOR", "VALOR TOTAL", "TOTAL VALUE", "ITEM TOTAL", "LINE TOTAL", "TOTAL"].map(norm);
+  const findPriceEntry = (aliases: string[]) => Object.entries(it || {}).find(([key, value]) => {
     const header = norm(key);
     return !!toText(value) && !excluded.some(pattern => pattern.test(header))
       && aliases.some(alias => header === alias || header.includes(alias));
   });
-  // A moeda pode estar declarada no cabeçalho, mesmo quando a célula contém apenas um número.
-  const raw = priceEntry ? `${priceEntry[0]} ${toText(priceEntry[1])}`.toUpperCase() : "";
+  const unitEntry = findPriceEntry(unitAliases);
+  const totalEntry = findPriceEntry(totalAliases);
+  const unitRaw = unitEntry ? `${unitEntry[0]} ${toText(unitEntry[1])}`.toUpperCase() : "";
+  const totalRaw = totalEntry ? `${totalEntry[0]} ${toText(totalEntry[1])}`.toUpperCase() : "";
+  // Se o preço unitário não declarar moeda, aproveita a moeda explícita do total da linha.
+  const unitDeclaresCurrency = /R\$|\bBRL\b|€|\bEUR\b|¥|\bCNY\b|\bRMB\b|US\$|\bUSD\b/.test(unitRaw);
+  const raw = unitDeclaresCurrency || !totalRaw ? unitRaw : totalRaw;
   if (/R\$|\bBRL\b/.test(raw)) return "BRL";
   if (/€|\bEUR\b/.test(raw)) return "EUR";
   if (/¥|\bCNY\b|\bRMB\b/.test(raw)) return "CNY";
-  // Cotações sem indicação explícita mantêm o padrão USD da planilha.
   return "USD";
 }
 export function getItemTotal(it: AnyRow): number | null {
@@ -975,6 +980,13 @@ export function getItemTotal(it: AnyRow): number | null {
     [/order|pedido|invoice|fatura|quote|cotacao|freight|frete|shipping|payment|pagamento|deposit|balance|saldo|tax|imposto|fee|tarifa|subtotal|grand|total geral|total da compra/],
   ));
 }
+export function sumItemTotalsUsd(items: AnyRow[]): number {
+  return (items || []).reduce((sum, item) => {
+    if (getItemCurrency(item) !== "USD") return sum;
+    return sum + (getItemTotal(item) || 0);
+  }, 0);
+}
+
 export function summarizeSupplierPrices(items: Array<{ unit: number | null; qty: number | null; currency: "USD" | "BRL" | "EUR" | "CNY" }>) {
   const byCurrency = new Map<string, Array<{ unit: number; qty: number | null }>>();
   for (const item of items) {
