@@ -144,7 +144,7 @@ function getPriceValue(row: Record<string, string>) {
 
 describe("compatibilidade de unidades nas especificações", () => {
   it("não confunde quantidade de peças com capacidade em litros", () => {
-    expect(productSpecSignature("Carrinho com 96 peças")).toEqual(new Set(["96pecas"]));
+    expect(productSpecSignature("Carrinho com 96 peças")).toEqual(new Set(["96pcs"]));
     expect(productSpecSignature("Carrinho com 96 litros")).toEqual(new Set(["96l"]));
     expect(hasConflictingProductSpecs(
       productSpecSignature("Carrinho com 96 peças"),
