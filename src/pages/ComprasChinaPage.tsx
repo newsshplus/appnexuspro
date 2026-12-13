@@ -2587,7 +2587,7 @@ export default function ComprasChinaPage() {
                 {priceAnalysis.length ? (
                   <div className="overflow-auto rounded-md border">
                     <Table>
-                      <TableHeader><TableRow><TableHeaderCell>Produto / SKU</TableHeaderCell><TableHeaderCell>Moeda</TableHeaderCell><TableHeaderCell>Menor</TableHeaderCell><TableHeaderCell>Maior</TableHeaderCell><TableHeaderCell>Média ponderada</TableHeaderCell><TableHeaderCell>Variação</TableHeaderCell><TableHeaderCell>Fornecedores e registos</TableHeaderCell></TableRow></TableHeader>
+                      <TableHeader><TableRow><TableHeaderCell>Produto / SKU</TableHeaderCell><TableHeaderCell>Moeda</TableHeaderCell><TableHeaderCell>Menor</TableHeaderCell><TableHeaderCell>Maior</TableHeaderCell><TableHeaderCell>Média ponderada</TableHeaderCell><TableHeaderCell>Variação</TableHeaderCell><TableHeaderCell>Evolução por data</TableHeaderCell><TableHeaderCell>Fornecedores e registos</TableHeaderCell></TableRow></TableHeader>
                       <TableBody>
                         {priceAnalysis.slice(0, 50).map(item => <TableRow key={item.sku + item.currency}>
                           <TableCell><div className="font-medium">{item.productName}</div><div className="text-[10px] text-muted-foreground">{item.sku}</div></TableCell>
@@ -2596,6 +2596,7 @@ export default function ComprasChinaPage() {
                           <TableCell className="font-mono">{money(item.max, item.currency)}</TableCell>
                           <TableCell className="font-mono">{money(item.weightedAverage, item.currency)}</TableCell>
                           <TableCell className="font-semibold">{num(item.variationPct)}%</TableCell>
+                          <TableCell className="min-w-[180px] text-xs">{item.points.slice(-4).map((point, index) => <div key={point.date + point.supplier + index} className="whitespace-nowrap"><span className="text-muted-foreground">{point.date || "Data não indicada"}</span>: {money(point.price, item.currency)}</div>)}</TableCell>
                           <TableCell className="min-w-[220px] text-xs">{item.suppliers.map(supplier => <div key={supplier.name}>{supplier.name}: {money(supplier.weightedAverage, item.currency)} ({supplier.observations} reg.)</div>)}</TableCell>
                         </TableRow>)}
                       </TableBody>
