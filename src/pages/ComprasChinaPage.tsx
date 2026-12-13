@@ -1015,6 +1015,10 @@ export function normalizeInventorySku(value: unknown): string {
   return toText(value).toUpperCase().replace(/\s+/g, "");
 }
 
+export function shouldIncludeReorderCandidate(qty90: number, stockQty: number | null | undefined): boolean {
+  return qty90 > 0 || (stockQty !== null && stockQty !== undefined && Number.isFinite(stockQty) && stockQty < 20);
+}
+
 export function countUniqueSkuMatches<T extends { sku?: unknown }>(
   items: T[],
   predicate: (item: T) => boolean,
@@ -2394,7 +2398,7 @@ export default function ComprasChinaPage() {
                       const sugerir = estoqueAtual === null ? "Sem dado de stock" : qty90 <= 0 ? "Sem vendas recentes" : estoqueAtual <= 0 ? "Sem stock" : coberturaDias !== null && coberturaDias <= 30 ? "Cobertura baixa" : "Acompanhar";
                       const classe = estoqueAtual === null ? "bg-slate-100 text-slate-700" : falta ? "bg-amber-500 text-white" : "bg-emerald-600 text-white";
                       return { sku, nome: sales.title || "—", qty90, qty365, estoqueAtual, coberturaDias, alvo60Dias, quantidadeSugerida, falta, sugerir, classe, ultimaCompra: lastPurchase?.purchaseDate || "—", ultimoFornecedor: lastPurchase?.supplier || "—", ultimoPreco: lastPurchase?.totalUsd != null && lastPurchase.qty > 0 ? money(lastPurchase.totalUsd / lastPurchase.qty) : "—", matchCatalog: !!catalog.find(c => normalizeInventorySku(c.sku) === skuKey) };
-                    }).filter(r => r.qty90 > 0 || r.estoqueAtual < 20);
+                    }).filter(r => shouldIncludeReorderCandidate(r.qty90, r.estoqueAtual));
 
                     return (
                       <div>
