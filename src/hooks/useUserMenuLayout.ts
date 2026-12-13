@@ -10,6 +10,7 @@ export interface MenuGroupDefinition {
 export interface UserMenuLayout {
   groupOrder: string[];
   itemOrder: Record<string, string[]>;
+  parentMap: Record<string, string | null>;
   openGroups: Record<string, boolean>;
   collapsed: boolean;
 }
@@ -17,6 +18,7 @@ export interface UserMenuLayout {
 const createDefaultLayout = (groups: MenuGroupDefinition[]): UserMenuLayout => ({
   groupOrder: groups.map((group) => group.key),
   itemOrder: Object.fromEntries(groups.map((group) => [group.key, group.items.map((item) => item.path)])),
+  parentMap: {},
   openGroups: {},
   collapsed: false,
 });
@@ -41,6 +43,23 @@ const normalizeLayout = (value: unknown, groups: MenuGroupDefinition[]): UserMen
     ].filter((path, index, all) => all.indexOf(path) === index);
   });
 
+  const parentMap: Record<string, string | null> = {};
+  const allPaths = new Set(groups.flatMap((group) => group.items.map((item) => item.path)));
+  if (stored.parentMap && typeof stored.parentMap === "object") {
+    Object.entries(stored.parentMap).forEach(([path, parent]) => {
+      if (allPaths.has(path) && (parent === null || (typeof parent === "string" && allPaths.has(parent) && parent !== path))) parentMap[path] = parent;
+    });
+  }
+  Object.keys(parentMap).forEach((path) => {
+    const seen = new Set([path]);
+    let parent = parentMap[path];
+    while (parent) {
+      if (seen.has(parent)) { delete parentMap[path]; break; }
+      seen.add(parent);
+      parent = parentMap[parent] ?? null;
+    }
+  });
+
   const openGroups: Record<string, boolean> = {};
   groups.forEach((group) => {
     if (typeof stored.openGroups?.[group.key] === "boolean") openGroups[group.key] = stored.openGroups[group.key];
@@ -49,6 +68,7 @@ const normalizeLayout = (value: unknown, groups: MenuGroupDefinition[]): UserMen
   return {
     groupOrder,
     itemOrder,
+    parentMap,
     openGroups,
     collapsed: typeof stored.collapsed === "boolean" ? stored.collapsed : defaults.collapsed,
   };
@@ -147,6 +167,18 @@ export function useUserMenuLayout(userId: string | undefined, groups: MenuGroupD
     void persist({ ...layout, itemOrder: { ...layout.itemOrder, [sourceGroupKey]: sourceOrder, [targetGroupKey]: targetOrder } });
   }, [groups, layout, persist, reorderItems]);
 
+  const moveItemInto = useCallback((path: string, parentPath: string | null) => {
+    const allPaths = new Set(groups.flatMap((group) => group.items.map((item) => item.path)));
+    if (!allPaths.has(path) || (parentPath !== null && (!allPaths.has(parentPath) || parentPath === path))) return;
+    let ancestor = parentPath;
+    while (ancestor) {
+      if (ancestor === path) return;
+      ancestor = layout.parentMap[ancestor] ?? null;
+    }
+    const parentMap = { ...layout.parentMap, [path]: parentPath };
+    void persist({ ...layout, parentMap });
+  }, [groups, layout, persist]);
+
   const toggleGroup = useCallback((groupKey: string, defaultOpen = false) => {
     void persist({
       ...layout,
@@ -195,5 +227,5 @@ export function useUserMenuLayout(userId: string | undefined, groups: MenuGroupD
     return layout.groupOrder.map((key) => byKey.get(key)).filter((group): group is MenuGroupDefinition => Boolean(group));
   }, [groups, layout.groupOrder]);
 
-  return { layout, loading, saving, orderedGroups, orderedItems, reorderGroups, reorderItems, moveItemToGroup, toggleGroup, setCollapsed, restore };
+  return { layout, loading, saving, orderedGroups, orderedItems, reorderGroups, reorderItems, moveItemToGroup, moveItemInto, toggleGroup, setCollapsed, restore };
 }
