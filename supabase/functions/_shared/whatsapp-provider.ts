@@ -25,7 +25,7 @@ export async function sendWhatsAppMessage(input:WhatsAppSendInput):Promise<Respo
   else payload={...payload,type:"text",text:{preview_url:false,body:content}};
   return post(endpoint,{Authorization:`Bearer ${token}`},payload);
  }
- const base=String(inbox.evolution_api_url||"").replace(/\\/+$/,"");const instance=String(inbox.instance_name||"").trim();const key=secrets.evolutionApiKey||"";
+ const base=String(inbox.evolution_api_url||"").replace(/\/+$/,"");const instance=String(inbox.instance_name||"").trim();const key=secrets.evolutionApiKey||"";
  if(!base||!instance||!key)return error("Configuração da API WhatsApp incompleta nesta caixa.",409);
  const headers={apikey:key,"X-API-Key":key};const session=`/api/sessions/${encodeURIComponent(instance)}/messages`;
  if(provider==="astracall_api"||provider==="chcall_api"){
