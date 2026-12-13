@@ -39,7 +39,7 @@ serve(withAuth("public", async req => {
   if (req.method === "OPTIONS") return new Response("ok", { headers });
   try {
     const url = new URL(req.url);
-    const path = url.pathname.replace(/^.*\/chcall-chatwoot/, "").replace(/\/$/, "") || "/";
+    const path = url.pathname.replace(/^.*\/chcall-chatwoot/, "").replace(/^\/api\/chatwoot(?=\/|$)/, "").replace(/\/$/, "") || "/";
     const publicMatch = path.match(/^\/public\/api\/v1\/inboxes\/([^/]+)(\/.*)?$/);
     const accountMatch = path.match(/^\/api\/v1\/accounts\/([^/]+)(\/.*)?$/);
     if (!publicMatch && !accountMatch) return json({ error: "Rota Chatwoot não suportada." }, 404);
