@@ -409,9 +409,6 @@ BEGIN
          AND m.direction = 'out' AND m.sent_by IS NOT NULL
          AND m.created_at >= v_sla.started_at
     ) THEN
-      UPDATE public.crm_response_sla SET status = 'responded',
-        first_human_response_at = COALESCE(first_human_response_at, NOW()), updated_at = NOW()
-       WHERE id = _sla_id;
       RAISE EXCEPTION 'Este lead já recebeu uma resposta humana';
     END IF;
     UPDATE public.crm_response_sla
