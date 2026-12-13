@@ -25,7 +25,7 @@ serve(withAuth("user", async (req) => {
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
     // Autenticação: só usuários logados com acesso à caixa podem enviar.
-    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     const { data: userData } = token ? await supabase.auth.getUser(token) : { data: { user: null } };
     const user = userData?.user;
     if (!user) return json({ error: "Não autenticado" }, 401);
