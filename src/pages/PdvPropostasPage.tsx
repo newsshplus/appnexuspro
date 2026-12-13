@@ -157,7 +157,7 @@ export default function PdvPropostasPage() {
                   <td className="p-2 whitespace-nowrap">{new Date(o.created_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</td>
                   <td className="p-2"><div className="font-bold">{o.customer_name || "—"}</div><div className="text-muted-foreground">{o.customer_phone || o.customer_email}</div></td>
                   <td className="p-2">{o.seller_name || "—"}</td>
-                  <td className="p-2">{o.source === "abandoned_cart" ? "Carrinho abandonado" : "PDV"}</td>
+                  <td className="p-2">{o.source === "abandoned_cart" ? "Carrinho abandonado" : o.source === "whatsapp" ? "WhatsApp" : "PDV"}</td>
                   <td className="p-2 text-right font-mono">{brl(o.total_value)}</td>
                   <td className="p-2"><Badge className={STATUS[o.status].cls} variant="outline">{STATUS[o.status].label}</Badge></td>
                   <td className="p-2 whitespace-nowrap">
