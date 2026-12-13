@@ -53,24 +53,36 @@ CREATE TABLE IF NOT EXISTS public.ncm_directory (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
--- RLS: public read access (no auth required for now)
+-- RLS: authenticated access only; later security migration applies role-specific policies.
 ALTER TABLE public.fiscal_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.google_feed_products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tipi_ncm ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ncm_directory ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "Allow public read fiscal_items" ON public.fiscal_items FOR SELECT USING (true);
-CREATE POLICY "Allow public insert fiscal_items" ON public.fiscal_items FOR INSERT WITH CHECK (true);
-CREATE POLICY "Allow public delete fiscal_items" ON public.fiscal_items FOR DELETE USING (true);
+DROP POLICY IF EXISTS "Allow public read fiscal_items" ON public.fiscal_items;
+CREATE POLICY "Allow public read fiscal_items" ON public.fiscal_items FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Allow public insert fiscal_items" ON public.fiscal_items;
+CREATE POLICY "Allow public insert fiscal_items" ON public.fiscal_items FOR INSERT TO authenticated WITH CHECK (true);
+DROP POLICY IF EXISTS "Allow public delete fiscal_items" ON public.fiscal_items;
+CREATE POLICY "Allow public delete fiscal_items" ON public.fiscal_items FOR DELETE TO authenticated USING (true);
 
-CREATE POLICY "Allow public read google_feed" ON public.google_feed_products FOR SELECT USING (true);
-CREATE POLICY "Allow public insert google_feed" ON public.google_feed_products FOR INSERT WITH CHECK (true);
-CREATE POLICY "Allow public delete google_feed" ON public.google_feed_products FOR DELETE USING (true);
+DROP POLICY IF EXISTS "Allow public read google_feed" ON public.google_feed_products;
+CREATE POLICY "Allow public read google_feed" ON public.google_feed_products FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Allow public insert google_feed" ON public.google_feed_products;
+CREATE POLICY "Allow public insert google_feed" ON public.google_feed_products FOR INSERT TO authenticated WITH CHECK (true);
+DROP POLICY IF EXISTS "Allow public delete google_feed" ON public.google_feed_products;
+CREATE POLICY "Allow public delete google_feed" ON public.google_feed_products FOR DELETE TO authenticated USING (true);
 
-CREATE POLICY "Allow public read tipi_ncm" ON public.tipi_ncm FOR SELECT USING (true);
-CREATE POLICY "Allow public insert tipi_ncm" ON public.tipi_ncm FOR INSERT WITH CHECK (true);
-CREATE POLICY "Allow public delete tipi_ncm" ON public.tipi_ncm FOR DELETE USING (true);
+DROP POLICY IF EXISTS "Allow public read tipi_ncm" ON public.tipi_ncm;
+CREATE POLICY "Allow public read tipi_ncm" ON public.tipi_ncm FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Allow public insert tipi_ncm" ON public.tipi_ncm;
+CREATE POLICY "Allow public insert tipi_ncm" ON public.tipi_ncm FOR INSERT TO authenticated WITH CHECK (true);
+DROP POLICY IF EXISTS "Allow public delete tipi_ncm" ON public.tipi_ncm;
+CREATE POLICY "Allow public delete tipi_ncm" ON public.tipi_ncm FOR DELETE TO authenticated USING (true);
 
-CREATE POLICY "Allow public read ncm_directory" ON public.ncm_directory FOR SELECT USING (true);
-CREATE POLICY "Allow public insert ncm_directory" ON public.ncm_directory FOR INSERT WITH CHECK (true);
-CREATE POLICY "Allow public delete ncm_directory" ON public.ncm_directory FOR DELETE USING (true);
+DROP POLICY IF EXISTS "Allow public read ncm_directory" ON public.ncm_directory;
+CREATE POLICY "Allow public read ncm_directory" ON public.ncm_directory FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Allow public insert ncm_directory" ON public.ncm_directory;
+CREATE POLICY "Allow public insert ncm_directory" ON public.ncm_directory FOR INSERT TO authenticated WITH CHECK (true);
+DROP POLICY IF EXISTS "Allow public delete ncm_directory" ON public.ncm_directory;
+CREATE POLICY "Allow public delete ncm_directory" ON public.ncm_directory FOR DELETE TO authenticated USING (true);
