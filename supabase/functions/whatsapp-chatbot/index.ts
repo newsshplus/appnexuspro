@@ -116,6 +116,20 @@ serve(withAuth("user", async (req) => {
       return json({ ok: true, handoff: true, reason: "low_confidence_or_sensitive" });
     }
 
+    const [{ data: latestBeforeSend }, { data: currentConversation }, { data: currentInbox }] = await Promise.all([
+      sb.from("whatsapp_messages").select("id, direction").eq("conversation_id", conversation_id)
+        .order("created_at", { ascending: false }).limit(1).maybeSingle(),
+      sb.from("whatsapp_conversations").select("assigned_to, status, bot_paused_until")
+        .eq("id", conversation_id).maybeSingle(),
+      sb.from("whatsapp_inboxes").select("bot_enabled").eq("id", inbox_id).maybeSingle(),
+    ]);
+    if (!currentInbox?.bot_enabled || currentConversation?.status !== "open" || currentConversation?.assigned_to
+      || (currentConversation?.bot_paused_until && new Date(currentConversation.bot_paused_until).getTime() > Date.now())
+      || latestBeforeSend?.id !== inbound_message_id || latestBeforeSend?.direction !== "in") {
+      await markRun(sb, runId, "skipped", { handoff_reason: "A conversa mudou ou foi assumida por uma pessoa antes do envio." });
+      return json({ ok: true, skipped: "conversation_changed_before_send" });
+    }
+
     const secrets = await getInboxSecrets(sb, inbox);
     const sendResponse = await sendWhatsAppMessage({
       provider: inbox.provider,
