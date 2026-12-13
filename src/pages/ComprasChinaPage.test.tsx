@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, normalizeInventorySku, countUniqueSkuMatches } from "./ComprasChinaPage";
+import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -435,5 +435,24 @@ describe("contagem de correspondências por SKU", () => {
       { sku: "123", matched: true },
     ];
     expect(countUniqueSkuMatches(rows, row => row.matched)).toBe(2);
+  });
+});
+
+
+describe("filtro de produtos na sugestão de recompra", () => {
+  it("não interpreta stock desconhecido como zero nem como stock baixo", () => {
+    expect(shouldIncludeReorderCandidate(0, null)).toBe(false);
+    expect(shouldIncludeReorderCandidate(0, undefined)).toBe(false);
+  });
+
+  it("mantém produtos com vendas recentes mesmo sem informação de stock", () => {
+    expect(shouldIncludeReorderCandidate(1, null)).toBe(true);
+  });
+
+  it("inclui stock baixo conhecido, incluindo zero, e exclui stock confortável sem vendas", () => {
+    expect(shouldIncludeReorderCandidate(0, 0)).toBe(true);
+    expect(shouldIncludeReorderCandidate(0, 19)).toBe(true);
+    expect(shouldIncludeReorderCandidate(0, 20)).toBe(false);
+    expect(shouldIncludeReorderCandidate(0, 80)).toBe(false);
   });
 });
