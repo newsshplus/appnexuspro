@@ -153,6 +153,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { icon: TrendingUp, label: "Relatórios Avançados (E-commerce)", path: "/operacoes?tab=ecommerce&sub=auditoria" },
       { icon: Activity, label: "Saúde E-commerce", path: "/operacoes?tab=ecommerce&sub=visao" },
+      { icon: BarChart3, label: "Google Analytics 4", path: "/ga4", adminOnly: true },
     ],
   },
   {
