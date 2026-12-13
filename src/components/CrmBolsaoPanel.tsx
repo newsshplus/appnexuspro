@@ -24,6 +24,7 @@ type QueueItem = {
   started_at: string;
   due_at: string;
   pooled_at: string | null;
+  status: string;
 };
 type BusinessHour = { weekday: number; is_open: boolean; opens_at: string; closes_at: string };
 type Holiday = { holiday_date: string; label: string };
@@ -73,8 +74,8 @@ export default function CrmBolsaoPanel({
     try {
       const [queueResult, eventResult, opportunityResult, sellerResult] = await Promise.all([
         crmDb.from("crm_response_sla")
-          .select("id, contact_id, conversation_id, inbox_id, owner_user_id, started_at, due_at, pooled_at")
-          .eq("status", "pool")
+          .select("id, contact_id, conversation_id, inbox_id, owner_user_id, started_at, due_at, pooled_at, status")
+          .in("status", ["pool", "waiting", "claimed"])
           .order("pooled_at", { ascending: false })
           .limit(200),
         crmDb.from("crm_response_sla_events")
@@ -88,7 +89,7 @@ export default function CrmBolsaoPanel({
       if (queueResult.error) throw queueResult.error;
       if (eventResult.error) throw eventResult.error;
       if (opportunityResult.error) throw opportunityResult.error;
-      setQueue((queueResult.data ?? []) as QueueItem[]);
+      setQueue(((queueResult.data ?? []) as QueueItem[]).filter(item => item.status === 'pool' || new Date(item.due_at).getTime() <= Date.now()));
       setSlaEvents((eventResult.data ?? []) as SlaEvent[]);
       setWonOpportunities((opportunityResult.data ?? []) as WonOpportunity[]);
       if (isAdmin) {
