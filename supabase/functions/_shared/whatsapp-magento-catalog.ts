@@ -15,6 +15,15 @@ export function isCatalogQuestion(message: string): boolean {
   return /\b(tem|têm|possui|vende|vendem|procuro|preciso de|quero comprar|quanto custa|qual o preço|qual preço|preço|valor|estoque|stock|disponível|disponibilidade|sku|código do produto|modelo|produto|produtos)\b/i.test(value);
 }
 
+export function extractCatalogSearchTerm(message: string): string {
+  let value = String(message || "").trim().replace(/[?!.,;:]+$/g, "");
+  value = value.replace(/^(?:olá[, ]*)?(?:vocês|voces|vc)?\s*(?:têm|tem|possui|vendem|vende|procuro|preciso de|quero comprar|quero|busco)\s+/i, "");
+  value = value.replace(/^(?:qual(?: é| e)? o preço|qual preço|quanto custa|preço de|preço do|preço da|valor de|valor do|valor da)\s+/i, "");
+  value = value.replace(/^(?:estoque de|stock de|disponibilidade de)\s+/i, "");
+  value = value.replace(/^(?:o|a|os|as|um|uma|do|da|dos|das)\s+/i, "");
+  return value.trim().slice(0, 100);
+}
+
 function normalizeBaseUrl(value: string): string {
   return value.trim().replace(/\/+$/, "").replace(/\/rest$/i, "") + "/rest";
 }
@@ -41,7 +50,7 @@ export async function searchMagentoCatalog(sb: any, query: string): Promise<Mage
       if (!auth.ok) return { configured: true, available: false, products: [] };
       token = String(await auth.json());
     }
-    const term = String(query || "").trim().slice(0, 100);
+    const term = extractCatalogSearchTerm(query);
     if (!term) return { configured: true, available: true, products: [] };
     const params = new URLSearchParams({
       "searchCriteria[pageSize]": "5", "searchCriteria[currentPage]": "1",
