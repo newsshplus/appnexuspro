@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap } from "./ComprasChinaPage";
+import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, normalizeInventorySku } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -392,5 +392,15 @@ describe("cruzamento de vendas faturáveis em Compras China", () => {
 
     expect(second["SKU-4"]).toMatchObject({ qty90: 3, qty365: 3, valor90: 150, valor365: 150, pedidos: 2 });
     expect(first["SKU-4"].qty365).toBe(1);
+  });
+});
+
+
+describe("correspondência do estoque Magento", () => {
+  it("preserva zeros à esquerda para não misturar SKUs diferentes", () => {
+    expect(normalizeInventorySku(" 00123 ")).toBe("00123");
+    expect(normalizeInventorySku("123")).toBe("123");
+    expect(normalizeInventorySku(" ab 01 ")).toBe("AB01");
+    expect(normalizeInventorySku("00123")).not.toBe(normalizeInventorySku("123"));
   });
 });
