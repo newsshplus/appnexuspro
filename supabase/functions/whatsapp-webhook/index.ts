@@ -37,6 +37,13 @@ async function triggerChatbot(inboxId: string, conversationId: string, inboundMe
   }
 }
 
+async function scheduleChatbot(inboxId: string, conversationId: string, inboundMessageId: string): Promise<void> {
+  const task = triggerChatbot(inboxId, conversationId, inboundMessageId);
+  const runtime = (globalThis as any).EdgeRuntime;
+  if (typeof runtime?.waitUntil === "function") runtime.waitUntil(task);
+  else await task;
+}
+
 async function processMetaPayload(sb: any, inbox: any, secrets: any, payload: any): Promise<{ processed: number }> {
   if (payload?.object !== "whatsapp_business_account" || !Array.isArray(payload?.entry)) {
     throw new Error("Payload Meta WhatsApp inválido.");
@@ -104,7 +111,7 @@ async function processMetaPayload(sb: any, inbox: any, secrets: any, payload: an
         if (messageError) console.error("[whatsapp-webhook] falha ao gravar mensagem Meta:", messageError);
         else if (savedMessage?.id) {
           processed++;
-          await triggerChatbot(inbox.id, conversation.id, savedMessage.id);
+          await scheduleChatbot(inbox.id, conversation.id, savedMessage.id);
         }
       }
     }
@@ -272,7 +279,7 @@ serve(withAuth("public", async (req) => {
             created_at: ts,
           }, { onConflict: "external_message_id", ignoreDuplicates: true }).select("id").maybeSingle();
         if (saveError) console.error("[whatsapp-webhook] falha ao gravar mensagem Evolution:", saveError);
-        else if (!fromMe && savedMessage?.id) await triggerChatbot(inboxId, conversation.id, savedMessage.id);
+        else if (!fromMe && savedMessage?.id) await scheduleChatbot(inboxId, conversation.id, savedMessage.id);
       }
     }
 
