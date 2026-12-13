@@ -90,6 +90,7 @@ export const navGroups: NavGroup[] = [
     label: "Vendas",
     icon: BarChart3,
     items: [
+      { icon: Users, label: "CRM Comercial", path: "/crm" },
       { icon: BarChart3, label: "Relatórios de Vendas", path: "/vendas?tab=relatorios" },
       { icon: Target, label: "Metas", path: "/vendas?tab=metas" },
       { icon: CreditCard, label: "Relatório de Pagamento", path: "/vendas?tab=pagamento" },
