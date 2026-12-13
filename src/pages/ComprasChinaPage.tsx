@@ -1024,7 +1024,8 @@ export function sumItemTotalsUsd(items: AnyRow[]): number {
     // Uma linha com moedas explicitamente diferentes é inconsistente e não entra
     // em nenhum agregado, mesmo que uma das duas moedas seja USD.
     if (hasItemCurrencyConflict(item)) return sum;
-    const currency = totalCurrency || unitCurrency || "USD";
+    // Sem moeda declarada, não assumir USD: isso pode somar EUR/CNY/BRL como dólares.
+    const currency = totalCurrency || unitCurrency;
     if (currency !== "USD") return sum;
     return sum + (getItemTotal(item) || 0);
   }, 0);
