@@ -395,6 +395,27 @@ describe("geração de candidatos para comparação de produtos", () => {
     expect(pairs).not.toContainEqual([0, 2]);
   });
 
+  it("reconhece sinónimos de produto entre português do Brasil e de Portugal", () => {
+    const items = [
+      { fornecedor: "Fornecedor A", nome: "Furadeira de impacto 18V brushless bateria" },
+      { fornecedor: "Fornecedor B", nome: "Berbequim de impacto 18V brushless bateria" },
+      { fornecedor: "Fornecedor C", nome: "Esmerilhadeira angular 18V brushless bateria" },
+      { fornecedor: "Fornecedor D", nome: "Rebarbadora angular 18V brushless bateria" },
+    ];
+    const pairs = buildProductComparisonCandidates(items);
+    expect(pairs).toContainEqual([0, 1]);
+    expect(pairs).toContainEqual([2, 3]);
+    expect(pairs).not.toContainEqual([0, 2]);
+  });
+
+  it("distingue subtipos de serra com especificações técnicas partilhadas", () => {
+    const items = [
+      { fornecedor: "Fornecedor A", nome: "Serra circular 18V brushless bateria" },
+      { fornecedor: "Fornecedor B", nome: "Serra sabre 18V brushless bateria" },
+    ];
+    expect(buildProductComparisonCandidates(items)).not.toContainEqual([0, 1]);
+  });
+
   it("não cruza tipos de produto diferentes só porque partilham termos técnicos", () => {
     const items = [
       { fornecedor: "Fornecedor A", nome: "Carrinho ergonômico para chave de impacto bateria brushless industrial" },
