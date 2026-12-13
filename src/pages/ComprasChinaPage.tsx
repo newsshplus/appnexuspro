@@ -177,7 +177,7 @@ export function aggregateSalesRows(
   ) as Record<string, SalesAgg>;
   for (const row of rows || []) {
     if (!isCountableSale(row)) continue;
-    const sku = normSku(row.sku);
+    const sku = normalizeInventorySku(row.sku);
     if (!sku) continue;
     const qty = Math.max(0, Number(row.quantidade) || 0);
     const value = saleValue(row);
@@ -766,7 +766,7 @@ async function loadFiscalMap(): Promise<Record<string, FiscalItem>> {
       if (error) break;
       const rows = (data || []) as any[];
       for (const r of rows) {
-        const sku = normSku(r.sku);
+        const sku = normalizeInventorySku(r.sku);
         if (!sku) continue;
         map[sku] = { sku: toText(r.sku), descricao: toText(r.descricao), ncm: toText(r.ncm), ipi: parseNumber(r.ipi_percent), valorVista: parseNumber(r.valor_vista) };
       }
@@ -1267,7 +1267,7 @@ export default function ComprasChinaPage() {
           const sku = getItemSku(it);
           const codigoFabricante = getItemManufacturerCode(it);
           const ean = getItemEan(it);
-          const skuNorm = normSku(sku);
+          const skuNorm = normalizeInventorySku(sku);
           const nome = getItemName(it);
           const cat = findCatalogProduct(sku, nome);
           const sales = skuNorm ? data?.salesBySku?.[skuNorm] : undefined;
@@ -1550,12 +1550,12 @@ export default function ComprasChinaPage() {
         return !!sku && !supplierSkus.has(sku);
       })
       .map(item => {
-        const legacyKey = normSku(item.sku);
+        const exactKey = normalizeInventorySku(item.sku);
         return {
           ...item,
-          sales: data?.salesBySku?.[legacyKey],
+          sales: data?.salesBySku?.[exactKey],
           inventory: data?.inventoryBySku?.[normalizeInventorySku(item.sku)],
-          fiscal: data?.fiscalBySku?.[legacyKey],
+          fiscal: data?.fiscalBySku?.[exactKey],
         };
       })
       .sort((a, b) => (b.sales?.qty90 || 0) - (a.sales?.qty90 || 0));
@@ -2042,7 +2042,7 @@ export default function ComprasChinaPage() {
                 </div>
                 {expandedProductSku ? (() => {
                   const current = allItems.filter(item => item.skuNorm === expandedProductSku);
-                  const past = (data?.purchases || []).filter(item => normSku(item.sku) === expandedProductSku);
+                  const past = (data?.purchases || []).filter(item => normalizeInventorySku(item.sku) === expandedProductSku);
                   const qty = current.reduce((sum, item) => sum + (item.qty || 0), 0);
                   const total = current.reduce((sum, item) => sum + (item.total || 0), 0);
                   return (
@@ -2239,7 +2239,7 @@ export default function ComprasChinaPage() {
                               const get = (...keys: string[]) => keys.map(k => it[k]).find(v => toText(v)) || "";
                               const sku = getItemSku(it);
                               const cat = findCatalogProduct(sku, getItemName(it));
-                              const sales = data?.salesBySku?.[normSku(sku)];
+                              const sales = data?.salesBySku?.[normalizeInventorySku(sku)];
                               const imageSources = [...getItemPhotoCandidates(it), cat?.image || "", magentoImages[normalizeCrossMatchSku(sku)] || ""];
                               return (
                                 <tr key={ii} className="border-t align-top">
@@ -2381,8 +2381,8 @@ export default function ComprasChinaPage() {
                     const recompras = Object.keys(salesBySku).map(sku => {
                       const sales = salesBySku[sku];
                       const inv = inventoryBySku[sku];
-                      const skuKey = normSku(sku);
-                      const skuPurchases = purchases.filter(p => normSku(p.sku) === skuKey).sort((a, b) => toText(b.purchaseDate).localeCompare(toText(a.purchaseDate)));
+                      const skuKey = normalizeInventorySku(sku);
+                      const skuPurchases = purchases.filter(p => normalizeInventorySku(p.sku) === skuKey).sort((a, b) => toText(b.purchaseDate).localeCompare(toText(a.purchaseDate)));
                       const lastPurchase = skuPurchases[0];
                       const qty90 = sales.qty90;
                       const qty365 = sales.qty365;
@@ -2393,7 +2393,7 @@ export default function ComprasChinaPage() {
                       const falta = estoqueAtual !== null && qty90 > 0 && (estoqueAtual <= 0 || (coberturaDias !== null && coberturaDias <= 30));
                       const sugerir = estoqueAtual === null ? "Sem dado de stock" : qty90 <= 0 ? "Sem vendas recentes" : estoqueAtual <= 0 ? "Sem stock" : coberturaDias !== null && coberturaDias <= 30 ? "Cobertura baixa" : "Acompanhar";
                       const classe = estoqueAtual === null ? "bg-slate-100 text-slate-700" : falta ? "bg-amber-500 text-white" : "bg-emerald-600 text-white";
-                      return { sku, nome: sales.title || "—", qty90, qty365, estoqueAtual, coberturaDias, alvo60Dias, quantidadeSugerida, falta, sugerir, classe, ultimaCompra: lastPurchase?.purchaseDate || "—", ultimoFornecedor: lastPurchase?.supplier || "—", ultimoPreco: lastPurchase?.totalUsd != null && lastPurchase.qty > 0 ? money(lastPurchase.totalUsd / lastPurchase.qty) : "—", matchCatalog: !!catalog.find(c => normSku(c.sku) === skuKey) };
+                      return { sku, nome: sales.title || "—", qty90, qty365, estoqueAtual, coberturaDias, alvo60Dias, quantidadeSugerida, falta, sugerir, classe, ultimaCompra: lastPurchase?.purchaseDate || "—", ultimoFornecedor: lastPurchase?.supplier || "—", ultimoPreco: lastPurchase?.totalUsd != null && lastPurchase.qty > 0 ? money(lastPurchase.totalUsd / lastPurchase.qty) : "—", matchCatalog: !!catalog.find(c => normalizeInventorySku(c.sku) === skuKey) };
                     }).filter(r => r.qty90 > 0 || r.estoqueAtual < 20);
 
                     return (

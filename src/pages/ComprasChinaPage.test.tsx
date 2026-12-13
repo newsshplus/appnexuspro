@@ -393,6 +393,17 @@ describe("cruzamento de vendas faturáveis em Compras China", () => {
     expect(second["SKU-4"]).toMatchObject({ qty90: 3, qty365: 3, valor90: 150, valor365: 150, pedidos: 2 });
     expect(first["SKU-4"].qty365).toBe(1);
   });
+
+  it("mantém SKUs com zeros à esquerda separados nas vendas", () => {
+    const result = aggregateSalesRows([
+      { sku: "00123", quantidade: 2, valor_sem_frete: 100, status: "Faturada", categoria: "Normal", data_pedido: "2026-12-10" },
+      { sku: "123", quantidade: 5, valor_sem_frete: 250, status: "Faturada", categoria: "Normal", data_pedido: "2026-12-11" },
+    ], cutoff90);
+
+    expect(result["00123"]).toMatchObject({ qty90: 2, qty365: 2, valor365: 100 });
+    expect(result["123"]).toMatchObject({ qty90: 5, qty365: 5, valor365: 250 });
+    expect(Object.keys(result)).toEqual(expect.arrayContaining(["00123", "123"]));
+  });
 });
 
 
