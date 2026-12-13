@@ -2456,7 +2456,11 @@ export default function ComprasChinaPage() {
                     const purchases = data?.purchases || [];
                     const catalog = data?.catalog || [];
                     const latestPurchaseBySku = buildLatestPurchaseBySku(purchases);
-                    const catalogBySku = new Map(catalog.map(product => [normalizeInventorySku(product.sku), product]));
+                    const catalogBySku = new Map<string, CatalogProduct>();
+                    for (const product of catalog) {
+                      const key = normalizeInventorySku(product.sku);
+                      if (key && !catalogBySku.has(key)) catalogBySku.set(key, product);
+                    }
                     const recompras = buildReorderCandidateSkus(salesBySku, inventoryBySku).map(sku => {
                       const sales = salesBySku[sku];
                       const inv = inventoryBySku[normalizeInventorySku(sku)];
