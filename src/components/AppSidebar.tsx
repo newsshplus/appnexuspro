@@ -353,18 +353,7 @@ const MobileHeader = () => {
                       <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
                         transition={{ duration: 0.2 }} className="overflow-hidden">
                         <div className="pl-2 space-y-0.5 pb-1">
-                          {visibleItems.map(({ icon: Icon, label, path }) => (
-                            <div key={path} draggable={customizing} onDragStart={event => { event.stopPropagation(); if (customizing) event.dataTransfer.setData("text/plain", `item:${group.key}:${path}`); }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); const source = event.dataTransfer.getData("text/plain"); const prefix = `item:${group.key}:`; if (source.startsWith(prefix)) reorderItems(group.key, source.slice(prefix.length), path); }} className="flex items-center gap-1">
-                            {customizing && <><GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-muted-foreground" /><div className="flex flex-col"><Button size="icon" variant="ghost" className="h-5 w-5" onClick={() => moveItem(group.key, path, -1)} aria-label="Mover submenu para cima"><ChevronUp className="h-3 w-3" /></Button><Button size="icon" variant="ghost" className="h-5 w-5" onClick={() => moveItem(group.key, path, 1)} aria-label="Mover submenu para baixo"><ChevronDownIcon className="h-3 w-3" /></Button></div></>}
-                            <button onClick={() => go(path)}
-                              className={cn(
-                                "w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-all duration-150",
-                                isActive(path) ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-                              )}>
-                              <Icon className="w-4 h-4 flex-shrink-0" />
-                              <span>{label}</span>
-                            </button></div>
-                          ))}
+                          <MenuTree items={visibleItems} parentMap={layout.parentMap} customizing={customizing} onMoveInto={moveItemInto} isActive={isActive} onNavigate={go} compact />
                         </div>
                       </motion.div>
                     )}
@@ -576,21 +565,7 @@ const AppSidebar = () => {
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
                       transition={{ duration: 0.2 }} className="overflow-hidden">
                       <div className="pl-2 space-y-0.5 pb-1">
-                        {visibleItems.map(({ icon: Icon, label, path }) => {
-                          const active = isActive(path);
-                          return (
-                            <div key={path} draggable={customizing} onDragStart={event => { event.stopPropagation(); if (customizing) event.dataTransfer.setData("text/plain", `item:${group.key}:${path}`); }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); const source = event.dataTransfer.getData("text/plain"); const prefix = `item:${group.key}:`; if (source.startsWith(prefix)) reorderItems(group.key, source.slice(prefix.length), path); }} className="flex items-center gap-1">
-                            {customizing && <><GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-muted-foreground" /><div className="flex flex-col"><Button size="icon" variant="ghost" className="h-5 w-5" onClick={() => moveItem(group.key, path, -1)} aria-label="Mover submenu para cima"><ChevronUp className="h-3 w-3" /></Button><Button size="icon" variant="ghost" className="h-5 w-5" onClick={() => moveItem(group.key, path, 1)} aria-label="Mover submenu para baixo"><ChevronDownIcon className="h-3 w-3" /></Button></div></>}
-                            <button onClick={() => go(path)}
-                              className={cn(
-                                "w-full flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-all duration-300",
-                                active ? "bg-primary/10 text-primary font-semibold" : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                              )}>
-                              <Icon className="w-3.5 h-3.5 flex-shrink-0" />
-                              <span className="whitespace-nowrap">{label}</span>
-                            </button></div>
-                          );
-                        })}
+                        <MenuTree items={visibleItems} parentMap={layout.parentMap} customizing={customizing} onMoveInto={moveItemInto} isActive={isActive} onNavigate={go} />
                       </div>
                     </motion.div>
                   )}
