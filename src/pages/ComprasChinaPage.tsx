@@ -1940,7 +1940,7 @@ export default function ComprasChinaPage() {
                 {priceComparisons.length ? (
                   <div className="overflow-auto rounded-md border">
                     <Table>
-                      <TableHeader><TableRow><TableHeaderCell>Produto / SKU</TableHeaderCell><TableHeaderCell>Moeda</TableHeaderCell><TableHeaderCell className="text-right">Menor preço</TableHeaderCell><TableHeaderCell className="text-right">Maior preço</TableHeaderCell><TableHeaderCell className="text-right">Variação</TableHeader><TableHeaderCell>Fornecedores</TableHeader></TableRow></TableHeader>
+                      <TableHeader><TableRow><TableHeaderCell>Produto / SKU</TableHeaderCell><TableHeaderCell>Moeda</TableHeaderCell><TableHeaderCell className="text-right">Menor preço</TableHeaderCell><TableHeaderCell className="text-right">Maior preço</TableHeaderCell><TableHeaderCell className="text-right">Variação</TableHeaderCell><TableHeaderCell>Fornecedores</TableHeaderCell></TableRow></TableHeader>
                       <TableBody>{priceComparisons.slice(0, 8).map(item => <TableRow key={item.sku + item.currency}><TableCell><div className="font-medium">{item.productName}</div><div className="text-[10px] text-muted-foreground">{item.sku}</div></TableCell><TableCell>{item.currency}</TableCell><TableCell className="text-right font-mono">{money(item.min, item.currency)}</TableCell><TableCell className="text-right font-mono">{money(item.max, item.currency)}</TableCell><TableCell className="text-right font-semibold">{num(item.variationPct)}%</TableCell><TableCell className="text-xs">{item.suppliers.map(supplier => supplier.name).join(", ")}</TableCell></TableRow>)}</TableBody>
                     </Table>
                   </div>
