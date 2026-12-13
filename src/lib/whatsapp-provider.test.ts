@@ -37,22 +37,35 @@ describe("NexusPro WhatsApp provider adapter", () => {
     });
   });
 
-  it("does not send Meta media through an unsupported path", async () => {
-    const fetchMock = vi.fn();
+  it("sends Meta media using the supported Cloud API link payload", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      messages: [{ id: "wamid.media-123" }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);
 
     const response = await sendWhatsAppMessage({
       provider: "meta_cloud_api",
       inbox: {},
-      secrets: {},
+      secrets: {
+        metaAccessToken: "secret-token",
+        metaPhoneNumberId: "123456789",
+        metaApiVersion: "v23.0",
+      },
       phone: "5511999999999",
       content: "foto",
       mediaUrl: "https://example.com/image.jpg",
       mediaType: "image",
     });
 
-    expect(response.status).toBe(422);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(response.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const options = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(JSON.parse(String(options.body))).toMatchObject({
+      messaging_product: "whatsapp",
+      to: "5511999999999",
+      type: "image",
+      image: { link: "https://example.com/image.jpg", caption: "foto" },
+    });
   });
 
   it("keeps existing Evolution text delivery compatible", async () => {
@@ -76,7 +89,7 @@ describe("NexusPro WhatsApp provider adapter", () => {
     expect(JSON.parse(String(options.body))).toEqual({ number: "5511999999999", text: "Olá!" });
   });
 
-  it("fails closed for an unknown provider", async () => {
+  it("fails closed for an unknown provider before checking inbox credentials", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
