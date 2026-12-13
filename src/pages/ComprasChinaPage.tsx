@@ -918,7 +918,6 @@ export default function ComprasChinaPage() {
   const [magentoImages, setMagentoImages] = useState<Record<string, string>>({});
   const [magentoImagesLoading, setMagentoImagesLoading] = useState(false);
   const [magentoImagesError, setMagentoImagesError] = useState<string | null>(null);
-  const magentoImageRequests = useRef(new Set<string>());
   const [comparisonWidths, setComparisonWidths] = useState([290, 190, 110, 120, 120, 110, 180]);
   const comparisonResize = useRef<{ index: number; startX: number; startWidth: number } | null>(null);
   const startComparisonResize = (event: PointerEvent<HTMLDivElement>, index: number) => {
@@ -1122,43 +1121,58 @@ export default function ComprasChinaPage() {
 
   useEffect(() => {
     let cancelled = false;
-    // Carregar imagens para todos os produtos das abas de fornecedores,
-    // não apenas para os itens que já entraram num grupo de comparação.
+    // Um único carregador abastece tanto o cruzamento como a aba Por fornecedor.
+    // Evita duas consultas Magento para os mesmos SKUs.
     const skuList = Array.from(new Set(
       allItems.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean)
     ));
-    if (!skuList.length) { setMagentoImages({}); return; }
+    if (!skuList.length) {
+      setMagentoImages({});
+      setMagentoImagesLoading(false);
+      setMagentoImagesError(null);
+      return;
+    }
+
     const loadMagentoImages = async () => {
+      setMagentoImagesLoading(true);
+      setMagentoImagesError(null);
       const images: Record<string, string> = {};
       const batches = Array.from({ length: Math.ceil(skuList.length / 50) }, (_, index) =>
         skuList.slice(index * 50, (index + 1) * 50)
       );
-      // A função Magento aceita até 50 SKUs por chamada. Processar todos os
-      // lotes com concorrência limitada evita truncar a lista em 500 produtos
-      // sem disparar dezenas de pedidos simultâneos ao Magento.
       let nextBatch = 0;
+      let failedBatches = 0;
+
+      // A função Magento recebe até 50 SKUs por chamada. Limita a concorrência
+      // para não sobrecarregar a API quando a planilha contém muitos produtos.
       const worker = async () => {
         while (!cancelled) {
           const batchIndex = nextBatch++;
           if (batchIndex >= batches.length) return;
           try {
             const { data: result, error: invokeError } = await supabase.functions.invoke("magento-products", {
-              body: { sku_list: batches[batchIndex], page: 1, pageSize: 1000 },
+              body: { sku_list: batches[batchIndex], page: 1, pageSize: 50 },
             });
-            if (invokeError || !result || !Array.isArray(result.products)) continue;
-            for (const product of result.products) {
-              const key = normalizeCrossMatchSku(product?.sku);
-              const image = toText(product?.image_url);
-              if (key && image.startsWith("http")) images[key] = image;
+            if (invokeError || !result || result.success === false || result.error || !Array.isArray(result.products)) {
+              failedBatches += 1;
+              continue;
             }
+            Object.assign(images, buildMagentoImageMap(result.products));
           } catch (error) {
+            failedBatches += 1;
             console.warn("Falha ao carregar imagens Magento para um lote de SKUs:", error);
           }
         }
       };
+
       await Promise.all(Array.from({ length: Math.min(3, batches.length) }, worker));
-      if (!cancelled) setMagentoImages(images);
+      if (!cancelled) {
+        setMagentoImages(images);
+        if (failedBatches) setMagentoImagesError("Algumas imagens não puderam ser consultadas no Magento.");
+        setMagentoImagesLoading(false);
+      }
     };
+
     void loadMagentoImages();
     return () => { cancelled = true; };
   }, [allItems]);
@@ -1331,49 +1345,6 @@ export default function ComprasChinaPage() {
     if (!list.length) return null;
     return list.find((s) => s.name === selectedSupplier) || list[0];
   }, [data?.suppliers, selectedSupplier]);
-
-  // Consulta imagens do Magento apenas para os SKUs da aba de fornecedor aberta.
-  // O endpoint aceita até 50 SKUs por chamada e não grava nem sincroniza stock em pesquisas pontuais.
-  useEffect(() => {
-    const skuList = Array.from(new Set(
-      (activeSupplier?.quotes || []).flatMap(quote => quote.items.map(getItemSku))
-        .map(normalizeCrossMatchSku).filter(Boolean),
-    )).filter(sku => !magentoImageRequests.current.has(sku));
-    if (!skuList.length) return;
-
-    let cancelled = false;
-    const loadMagentoImages = async () => {
-      setMagentoImagesLoading(true);
-      setMagentoImagesError(null);
-      const found: Record<string, string> = {};
-      let failedBatches = 0;
-      for (let offset = 0; offset < skuList.length; offset += 50) {
-        const batch = skuList.slice(offset, offset + 50);
-        batch.forEach(sku => magentoImageRequests.current.add(sku));
-        try {
-          const { data: response, error: invokeError } = await supabase.functions.invoke("magento-products", {
-            body: { sku_list: batch, pageSize: 50 },
-          });
-          if (invokeError) throw invokeError;
-          if (response?.success === false || response?.error) throw new Error(response.error || "Falha na consulta ao Magento.");
-          Object.assign(found, buildMagentoImageMap(Array.isArray(response?.products) ? response.products : []));
-        } catch (error) {
-          failedBatches += 1;
-          // Permite nova tentativa quando o utilizador voltar a seleccionar o fornecedor.
-          batch.forEach(sku => magentoImageRequests.current.delete(sku));
-          console.warn("Não foi possível carregar imagens Magento para este lote:", error);
-        }
-        if (cancelled) return;
-      }
-      if (!cancelled) {
-        if (Object.keys(found).length) setMagentoImages(previous => ({ ...previous, ...found }));
-        if (failedBatches) setMagentoImagesError("Algumas imagens não puderam ser consultadas no Magento.");
-        setMagentoImagesLoading(false);
-      }
-    };
-    void loadMagentoImages();
-    return () => { cancelled = true; };
-  }, [activeSupplier]);
 
   const onRefresh = useCallback(() => { void refresh(); }, [refresh]);
   const maxMonthly = Math.max(1, ...ceo.monthly.map(([,v]) => v));
