@@ -988,19 +988,25 @@ export function summarizeSupplierPrices(items: Array<{ unit: number | null; qty:
     };
   }).sort((a, b) => a.currency.localeCompare(b.currency));
 }
-function getItemPhotoCandidates(it: AnyRow): string[] {
+export function getItemPhotoCandidates(it: AnyRow): string[] {
   const candidates: string[] = [];
   const imageHeaders = ["FOTO", "FOTO PRODUTO", "IMAGEM", "IMAGE", "IMAGE URL", "URL IMAGEM", "LINK IMAGEM", "PHOTO", "PICTURE", "PRODUCT IMAGE", "URL FOTO", "FOTO URL"];
   for (const [key, raw] of Object.entries(it || {})) {
     const value = toText(raw).trim();
-    if (!/^https?:\/\//i.test(value)) continue;
+    if (!value) continue;
     const keyLooksLikeImage = imageHeaders.some((header) => norm(key).includes(norm(header)));
-    const urlLooksLikeImage = /\.(png|jpe?g|webp|gif|avif)(\?|#|$)/i.test(value) || /googleusercontent\.com|drive\.google\.com\/.*(thumbnail|uc\?)/i.test(value);
-    if (keyLooksLikeImage || urlLooksLikeImage) candidates.push(value);
+    // O CSV pode trazer a fórmula =IMAGE("https://...") em vez do URL puro.
+    // Extrai o endereço sem executar nem interpretar a fórmula da folha.
+    const urls = value.match(/https?:\\/\\/[^\\s"'<>),]+/gi) || [];
+    for (const rawUrl of urls) {
+      const url = rawUrl.replace(/[.;]+$/, "");
+      const urlLooksLikeImage = /\\.(png|jpe?g|webp|gif|avif)(\\?|#|$)/i.test(url)
+        || /googleusercontent\\.com|drive\\.google\\.com\\/.*(thumbnail|uc\\?)/i.test(url);
+      if (keyLooksLikeImage || urlLooksLikeImage) candidates.push(url);
+    }
   }
   return Array.from(new Set(candidates));
 }
-
 function getItemPhoto(it: AnyRow): string {
   return getItemPhotoCandidates(it)[0] || "";
 }
