@@ -96,7 +96,7 @@ export default function CrmBolsaoPanel({
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível carregar o bolsão.");
     } finally { setLoading(false); }
-  }, []);
+  }, [isAdmin]);
 
   const loadBusinessConfig = useCallback(async () => {
     if (!isAdmin) return;
@@ -142,7 +142,7 @@ export default function CrmBolsaoPanel({
       const durationStart = event.event_type === "claimed" ? lastPool?.occurred_at : start?.occurred_at;
       const converted = wonOpportunities.some(opportunity => opportunity.contact_id === event.contact_id && new Date(opportunity.updated_at) >= new Date(event.occurred_at));
       return { ...event, contact: contactById.get(event.contact_id), duration: formatDuration(durationStart, event.occurred_at), converted };
-    }), [slaEvents, wonOpportunities, contactById, user?.id, isAdmin, sellerNames]);
+    }), [slaEvents, wonOpportunities, contactById, user?.id, isAdmin, sellerNames, formatDuration]);
 
   const updateHour = (weekday: number, patch: Partial<BusinessHour>) => {
     setHours(current => current.map(hour => hour.weekday === weekday ? { ...hour, ...patch } : hour));
