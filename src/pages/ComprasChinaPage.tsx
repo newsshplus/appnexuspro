@@ -1593,7 +1593,7 @@ export default function ComprasChinaPage() {
   const allItems = useMemo(() => {
     const out: Array<{
       fornecedor: string; quote: string; invoice: string; trade: string; embarque: string; previsao: string;
-      sku: string; skuNorm: string; codigoFabricante: string; ean: string; nome: string; qty: number | null; unit: number | null; currency: "USD" | "BRL" | "EUR" | "CNY"; total: number | null; currencyConflict: boolean;
+      sku: string; skuNorm: string; codigoFabricante: string; ean: string; nome: string; qty: number | null; unit: number | null; currency: "USD" | "BRL" | "EUR" | "CNY"; total: number | null; totalCurrency: "USD" | "BRL" | "EUR" | "CNY"; currencyConflict: boolean;
       photo: string; catalog?: CatalogProduct; sales?: SalesAgg; inventory?: InventoryInfo;
     }> = [];
     for (const s of data?.suppliers || []) {
@@ -1609,7 +1609,7 @@ export default function ComprasChinaPage() {
           out.push({
             fornecedor: s.name, quote: q.quote, invoice: q.invoice, trade: q.trade,
             embarque: q.embarqueChina, previsao: q.previsaoNavio,
-            sku, skuNorm, codigoFabricante, ean, nome, qty: getItemQty(it), unit: getItemUnit(it), currency: getItemCurrency(it), total: getItemTotal(it), currencyConflict: hasItemCurrencyConflict(it),
+            sku, skuNorm, codigoFabricante, ean, nome, qty: getItemQty(it), unit: getItemUnit(it), currency: getItemDisplayCurrencies(it).unitCurrency, total: getItemTotal(it), totalCurrency: getItemDisplayCurrencies(it).totalCurrency, currencyConflict: hasItemCurrencyConflict(it),
             photo: getItemPhoto(it) || cat?.image || "",
             catalog: cat, sales, inventory: sku ? data?.inventoryBySku?.[normalizeInventorySku(sku)] : undefined,
           });
@@ -1849,7 +1849,7 @@ export default function ComprasChinaPage() {
       return true;
     });
     list = [...list].sort((a,b) => {
-      if (productSort === "valor_compra") return (b.total || 0) - (a.total || 0);
+      if (productSort === "valor_compra") { const totalB = b.totalCurrency === "USD" ? b.total ?? Number.NEGATIVE_INFINITY : Number.NEGATIVE_INFINITY; const totalA = a.totalCurrency === "USD" ? a.total ?? Number.NEGATIVE_INFINITY : Number.NEGATIVE_INFINITY; return totalB - totalA; }
       if (productSort === "valor_venda") return (b.sales?.valor90 || 0) - (a.sales?.valor90 || 0);
       if (productSort === "ultima_venda") return (b.sales?.ultimaVenda || "").localeCompare(a.sales?.ultimaVenda || "");
       return (b.sales?.qty90 || 0) - (a.sales?.qty90 || 0);
@@ -2435,7 +2435,7 @@ export default function ComprasChinaPage() {
                   <table className="w-full text-[11px] min-w-[1300px]">
                     <thead className="bg-muted/40 sticky top-0 z-10">
                       <tr className="text-left">
-                        {["Produto","SKU / Código fabricante","Fornecedor / Quote","Qtd compra","Valor unit.","Total USD","Importações","Data embarque","Stock Magento","Preço venda (catálogo)","Vendas 90d","Vendas 365d","Última venda","Sinal"].map(h => <th key={h} className="px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
+                        {["Produto","SKU / Código fabricante","Fornecedor / Quote","Qtd compra","Valor unit. (moeda original)","Total (moeda original)","Importações","Data embarque","Stock Magento","Preço venda (catálogo)","Vendas 90d","Vendas 365d","Última venda","Sinal"].map(h => <th key={h} className="px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
                       </tr>
                     </thead>
                     <tbody>
@@ -2447,7 +2447,7 @@ export default function ComprasChinaPage() {
                         const cat = it.catalog || findCatalogProduct(it.sku, it.nome);
                         const s = it.sales;
                         const fiscal = data?.fiscalBySku?.[it.skuNorm];
-                        const margem = (cat?.price && it.unit) ? ((cat.price - it.unit) / it.unit) * 100 : null;
+                        const margem = (cat?.price && it.unit && it.currency === "BRL") ? ((cat.price - it.unit) / it.unit) * 100 : null;
                         const giroAlto = (s?.qty90 || 0) >= 10;
                         const semVenda = !s || (s.qty365 === 0);
                         const codigoDivergente = !!(cat && normalizeCrossMatchSku(it.sku) && normalizeCrossMatchSku(it.sku) !== normalizeCrossMatchSku(cat.sku));
@@ -2469,8 +2469,8 @@ export default function ComprasChinaPage() {
                             <td className="px-2 py-2 font-mono whitespace-nowrap">{it.sku || <span className="text-amber-600">sem SKU identificado</span>}{it.codigoFabricante ? <div className="text-[10px] text-muted-foreground">Fab.: {it.codigoFabricante}</div> : null}{it.ean ? <div className="text-[10px] text-muted-foreground">EAN: {it.ean}</div> : null}</td>
                             <td className="px-2 py-2 min-w-[180px]"><div className="font-medium">{it.fornecedor}</div><div className="text-muted-foreground">Q:{it.quote || "—"} · Inv:{it.invoice || "—"}</div></td>
                             <td className="px-2 py-2 font-mono">{num(it.qty)}</td>
-                            <td className="px-2 py-2 font-mono">{money(it.unit)}</td>
-                            <td className="px-2 py-2 font-mono">{money(it.total)}</td>
+                            <td className="px-2 py-2 font-mono">{money(it.unit, it.currency)}</td>
+                            <td className="px-2 py-2 font-mono">{money(it.total, it.totalCurrency)}</td>
                             <td className="px-2 py-2 text-[10px] min-w-[150px]"><div className="font-medium">{allItems.filter(other => other.skuNorm && other.skuNorm === it.skuNorm).length} registos</div><div className="text-muted-foreground">{num(allItems.filter(other => other.skuNorm && other.skuNorm === it.skuNorm).reduce((sum, other) => sum + (other.qty || 0), 0))} un. acumuladas</div></td>
                             <td className="px-2 py-2 whitespace-nowrap">{it.embarque || it.previsao || "—"}</td>
                             <td className="px-2 py-2 font-mono">{it.inventory?.qty ?? "—"}{it.inventory?.isInStock === false ? <div className="text-[10px] text-red-600">Indisponível</div> : it.inventory?.isInStock === true ? <div className="text-[10px] text-emerald-600">Disponível</div> : null}</td>
