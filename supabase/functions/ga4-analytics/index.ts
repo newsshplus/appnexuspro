@@ -25,7 +25,7 @@ type ReportRow = {
   metricValues?: Array<{ value?: string }>;
 };
 
-let cachedToken: { value: string; expiresAt: number } | null = null;
+let cachedToken: { value: string; expiresAt: number; accountEmail: string } | null = null;
 
 const encodeBase64Url = (value: string | Uint8Array) => {
   const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
@@ -41,7 +41,11 @@ const decodePem = (pem: string) => {
 };
 
 async function getAccessToken(account: ServiceAccount): Promise<string> {
-  if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
+  if (
+    cachedToken &&
+    cachedToken.accountEmail === account.client_email &&
+    cachedToken.expiresAt > Date.now() + 60_000
+  ) return cachedToken.value;
   if (!account.client_email || !account.private_key) {
     throw new Error("A conta de serviço Google está incompleta.");
   }
@@ -91,11 +95,16 @@ async function getAccessToken(account: ServiceAccount): Promise<string> {
   cachedToken = {
     value: tokenData.access_token,
     expiresAt: Date.now() + Math.max(60, Number(tokenData.expires_in || 3600)) * 1000,
+    accountEmail: account.client_email,
   };
   return cachedToken.value;
 }
 
-function readConfiguration() {
+type Ga4Configuration =
+  | { configured: false; missing: string[] }
+  | { configured: true; account: ServiceAccount; propertyId: string };
+
+function readConfiguration(): Ga4Configuration {
   const rawAccount = Deno.env.get("GA4_SERVICE_ACCOUNT_JSON") || "";
   const propertyId = Deno.env.get("GA4_PROPERTY_ID") || "";
   if (!rawAccount || !propertyId) {
