@@ -131,7 +131,12 @@ describe("leitura de moedas nos preços dos fornecedores", () => {
     [{ "Unit Price": "€ 15,50" }, "EUR", 15.5],
     [{ "Unit Price": "¥ 120.00" }, "CNY", 120],
     [{ "Unit Price": "120.00 RMB" }, "CNY", 120],
-  ])("identifica a moeda e converte o valor de %j", (row, currency, amount) => {
+    [{ "Unit Price (EUR)": "15.50" }, "EUR", 15.5],
+    [{ "Preço Unitário EUR": "15,50" }, "EUR", 15.5],
+    [{ "Unit Price (CNY)": "120.00" }, "CNY", 120],
+    [{ "Valor Unitário (BRL)": "38,00" }, "BRL", 38],
+    [{ "Unit Price": "15.50" }, "USD", 15.5],
+  ])("identifica a moeda pelo cabeçalho ou pelo valor em %j", (row, currency, amount) => {
     expect(getItemCurrency(row)).toBe(currency);
     expect(parseNumber(getItemUnit(row) === null ? getPriceValue(row) : getItemUnit(row))).toBe(amount);
   });
