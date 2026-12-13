@@ -6,9 +6,10 @@ export async function getInboxSecrets(sb: any, inbox: any): Promise<{
   metaAccessToken: string;
   metaPhoneNumberId: string;
   metaApiVersion: string;
+  metaAppSecret: string;
 }> {
   const { data } = await sb.from("whatsapp_inbox_secrets")
-    .select("evolution_api_key, webhook_secret, meta_access_token, meta_phone_number_id, meta_api_version")
+    .select("evolution_api_key, webhook_secret, meta_access_token, meta_phone_number_id, meta_api_version, meta_app_secret")
     .eq("inbox_id", inbox.id)
     .maybeSingle();
 
@@ -18,6 +19,7 @@ export async function getInboxSecrets(sb: any, inbox: any): Promise<{
     metaAccessToken: data?.meta_access_token || "",
     metaPhoneNumberId: data?.meta_phone_number_id || "",
     metaApiVersion: data?.meta_api_version || "",
+    metaAppSecret: data?.meta_app_secret || "",
   };
 }
 
