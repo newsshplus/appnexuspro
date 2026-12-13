@@ -730,3 +730,22 @@ DROP TRIGGER IF EXISTS crm_sync_sla_owner ON public.crm_contacts;
 CREATE TRIGGER crm_sync_sla_owner
   AFTER UPDATE OF assigned_to ON public.crm_contacts
   FOR EACH ROW EXECUTE FUNCTION public.crm_sync_sla_owner();
+
+
+CREATE OR REPLACE FUNCTION public.crm_validate_business_hours()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.crm_business_hours WHERE is_open = TRUE) THEN
+    RAISE EXCEPTION 'O calendário comercial precisa de pelo menos um dia aberto';
+  END IF;
+  RETURN COALESCE(NEW, OLD);
+END;
+$$;
+DROP TRIGGER IF EXISTS crm_validate_business_hours ON public.crm_business_hours;
+CREATE CONSTRAINT TRIGGER crm_validate_business_hours
+  AFTER INSERT OR UPDATE OR DELETE ON public.crm_business_hours
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION public.crm_validate_business_hours();
