@@ -47,7 +47,7 @@ const EVENT_LABELS: Record<string, string> = {
 
 const formatNumber = (value: number) => value.toLocaleString("pt-PT");
 const formatMoney = (value: number) => value.toLocaleString("pt-PT", {
-  style: "currency", currency: "EUR", maximumFractionDigits: 2,
+  style: "currency", currency: "BRL", maximumFractionDigits: 2,
 });
 
 export default function WhatsAppMetricsPage() {
@@ -142,18 +142,19 @@ export default function WhatsAppMetricsPage() {
     const count = (type: string) => events.filter(event => event.event_type === type).length;
     const inbound = count("inbound_received");
     const botReplies = count("bot_sent");
-    const handoffs = events.filter(event =>
-      event.event_type === "handoff_accepted" || event.event_type === "bot_handoff"
-    ).length;
+    const handoffs = count("handoff_requested") || count("bot_handoff");
     const humanMessages = count("human_sent");
     const failures = count("bot_failed") + count("message_failed");
 
     const assistedConversations = new Set(
-      events.filter(event => ["handoff_accepted", "human_sent"].includes(event.event_type))
+      events.filter(event => ["handoff_requested", "handoff_accepted", "bot_handoff", "human_sent"].includes(event.event_type))
         .map(event => event.conversation_id)
     );
+    const inboundConversations = new Set(
+      events.filter(event => event.event_type === "inbound_received").map(event => event.conversation_id)
+    );
     const conversationsWithOrders = new Set(
-      orders.map(order => order.whatsapp_conversation_id).filter(Boolean) as string[]
+      orders.map(order => order.whatsapp_conversation_id).filter((id): id is string => Boolean(id && inboundConversations.has(id)))
     );
     const paidOrders = orders.filter(order => order.status === "paid");
     const autonomousPaid = paidOrders.filter(order =>
@@ -173,7 +174,7 @@ export default function WhatsAppMetricsPage() {
       const row = dayMap.get(day) || { day, recebidas: 0, respostas: 0, transferencias: 0 };
       if (event.event_type === "inbound_received") row.recebidas++;
       if (event.event_type === "bot_sent") row.respostas++;
-      if (["handoff_accepted", "bot_handoff"].includes(event.event_type)) row.transferencias++;
+      if (event.event_type === "handoff_requested" || event.event_type === "bot_handoff") row.transferencias++;
       dayMap.set(day, row);
     });
 
