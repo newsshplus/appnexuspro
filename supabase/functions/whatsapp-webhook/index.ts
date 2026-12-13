@@ -6,6 +6,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets, inboxMatchesSecret } from "../_shared/inbox-secrets.ts";
 import { constantTimeEqual, normalizeMetaMessage, verifyMetaSignature } from "../_shared/whatsapp-meta-webhook.ts";
+import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
@@ -70,6 +71,12 @@ async function processMetaPayload(sb: any, inbox: any, secrets: any, payload: an
         const rank: Record<string, number> = { sent: 1, delivered: 2, read: 3, failed: 4 };
         if (current && (rank[status] ?? -1) > (rank[current.status] ?? -1)) {
           await sb.from("whatsapp_messages").update({ status }).eq("external_message_id", id);
+          const { data: metricMessage } = await sb.from("whatsapp_messages").select("id, inbox_id, conversation_id, organization_id").eq("external_message_id", id).maybeSingle();
+          if (metricMessage) await recordWhatsAppMetric(sb, {
+            organizationId: metricMessage.organization_id, inboxId: metricMessage.inbox_id, conversationId: metricMessage.conversation_id,
+            messageId: metricMessage.id, eventType: "message_" + status, eventKey: "message_" + status + ":" + id,
+            provider: "meta_cloud_api",
+          });
         }
         processed++;
       }
@@ -111,6 +118,11 @@ async function processMetaPayload(sb: any, inbox: any, secrets: any, payload: an
         if (messageError) console.error("[whatsapp-webhook] falha ao gravar mensagem Meta:", messageError);
         else if (savedMessage?.id) {
           processed++;
+          await recordWhatsAppMetric(sb, {
+            organizationId: inbox.organization_id, inboxId: inbox.id, conversationId: conversation.id,
+            messageId: savedMessage.id, eventType: "inbound_received", eventKey: "inbound_received:" + savedMessage.id,
+            provider: inbox.provider, occurredAt: createdAt,
+          });
           await scheduleChatbot(inbox.id, conversation.id, savedMessage.id);
         }
       }
@@ -211,6 +223,12 @@ serve(withAuth("public", async (req) => {
         const { data: cur } = await supabase.from("whatsapp_messages").select("status").eq("external_message_id", id).maybeSingle();
         if (cur && (rank[status] ?? 0) > (rank[cur.status] ?? 0)) {
           await supabase.from("whatsapp_messages").update({ status }).eq("external_message_id", id);
+          const { data: metricMessage } = await supabase.from("whatsapp_messages").select("id, inbox_id, conversation_id, organization_id").eq("external_message_id", id).maybeSingle();
+          if (metricMessage) await recordWhatsAppMetric(supabase, {
+            organizationId: metricMessage.organization_id, inboxId: metricMessage.inbox_id, conversationId: metricMessage.conversation_id,
+            messageId: metricMessage.id, eventType: "message_" + status, eventKey: "message_" + status + ":" + id,
+            provider: inbox.provider,
+          });
         }
       }
       return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -279,7 +297,14 @@ serve(withAuth("public", async (req) => {
             created_at: ts,
           }, { onConflict: "external_message_id", ignoreDuplicates: true }).select("id").maybeSingle();
         if (saveError) console.error("[whatsapp-webhook] falha ao gravar mensagem Evolution:", saveError);
-        else if (!fromMe && savedMessage?.id) await scheduleChatbot(inboxId, conversation.id, savedMessage.id);
+        else if (!fromMe && savedMessage?.id) {
+          await recordWhatsAppMetric(supabase, {
+            organizationId: inbox.organization_id, inboxId, conversationId: conversation.id,
+            messageId: savedMessage.id, eventType: "inbound_received", eventKey: "inbound_received:" + savedMessage.id,
+            provider: inbox.provider, occurredAt: ts,
+          });
+          await scheduleChatbot(inboxId, conversation.id, savedMessage.id);
+        }
       }
     }
 

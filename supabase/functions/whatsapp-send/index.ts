@@ -8,6 +8,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { normalizeBrPhone, digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
+import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
@@ -110,6 +111,13 @@ serve(withAuth("user", async (req) => {
       .select()
       .single();
     if (msgError) console.error("Erro ao salvar mensagem:", msgError);
+    else if (message?.id && sendResponse.ok) {
+      await recordWhatsAppMetric(supabase, {
+        organizationId: inbox.organization_id, inboxId: inbox.id, conversationId: conversation.id,
+        messageId: message.id, eventType: "human_sent", eventKey: "human_sent:" + message.id,
+        provider: inbox.provider, actorUserId: user.id,
+      });
+    }
 
     await supabase.from("whatsapp_conversations").update({ unread_count: 0 }).eq("id", conversation.id);
 
