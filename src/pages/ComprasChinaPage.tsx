@@ -707,6 +707,7 @@ async function loadCatalog(): Promise<CatalogProduct[]> {
       const { data, error } = await supabase
         .from("google_feed_products")
         .select("product_id,title,image_link,price,sale_price,availability,brand,link")
+        .order("product_id", { ascending: true })
         .range(from, from + 999);
       if (error) break;
       const rows = (data || []) as any[];
@@ -743,6 +744,7 @@ async function loadSalesAgg(): Promise<Record<string, SalesAgg>> {
         .from("sales_orders")
         .select("sku,quantidade,valor_sem_frete,valor_faturavel,is_faturavel,status_class,data_pedido,status,categoria")
         .gte("data_pedido", sinceStr)
+        .order("id", { ascending: true })
         .range(from, from + 999);
       if (error) break;
       const rows = (data || []) as any[];
@@ -762,6 +764,7 @@ async function loadFiscalMap(): Promise<Record<string, FiscalItem>> {
       const { data, error } = await supabase
         .from("fiscal_items")
         .select("sku,descricao,ncm,ipi_percent,valor_vista")
+        .order("sku", { ascending: true })
         .range(from, from + 999);
       if (error) break;
       const rows = (data || []) as any[];
@@ -805,6 +808,7 @@ async function loadInventoryMap(): Promise<Record<string, InventoryInfo>> {
       const { data, error } = await supabase
         .from("magento_inventory")
         .select("sku,qty,is_in_stock,updated_at")
+        .order("sku", { ascending: true })
         .range(from, from + 999);
       if (error) break;
       const rows = (data || []) as any[];
