@@ -345,7 +345,7 @@ export function getDeclaredQuoteTotalUsd(
   // Cabeçalhos genéricos ou outras moedas não podem alimentar agregados USD.
   const totalIndex = (quoteHeaders || []).findIndex(header => {
     const normalizedHeader = norm(header);
-    return /\\busd\\b/.test(normalizedHeader) && /(total|amount|valor)/.test(normalizedHeader);
+    return /\busd\b/.test(normalizedHeader) && /(total|amount|valor)/.test(normalizedHeader);
   });
   if (totalIndex >= 0) {
     const declaredUsdTotal = parseNumber(meta?.[totalIndex]) ?? parseNumber(meta2?.[totalIndex]);
