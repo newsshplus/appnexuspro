@@ -4,9 +4,15 @@ import { describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => {
   const data = {
     fetchedAt: "2026-12-11T08:00:00Z", source: "xlsx", cronograma: [], suppliers: [], aux: [], ignored: [], warnings: [],
-    catalog: [{ sku: "ZT-053", title: "Ferramenta", image: "", price: 100, brand: "HF", availability: "in stock", link: "" }],
+    catalog: [
+      { sku: "ZT-053", title: "Ferramenta", image: "", price: 100, brand: "HF", availability: "in stock", link: "" },
+      { sku: "STOCK-LOW-ONLY", title: "Produto com stock baixo", image: "", price: 50, brand: "HF", availability: "in stock", link: "" },
+    ],
     salesBySku: { "ZT-053": { sku: "ZT-053", qty90: 10, qty365: 20, valor90: 1000, valor365: 2000, pedidos: 2, ultimaVenda: "2026-12-10" } },
-    inventoryBySku: { "ZT-053": { sku: "ZT-053", qty: 3, isInStock: true, updatedAt: "2026-12-11" } },
+    inventoryBySku: {
+      "ZT-053": { sku: "ZT-053", qty: 3, isInStock: true, updatedAt: "2026-12-11" },
+      "STOCK-LOW-ONLY": { sku: "STOCK-LOW-ONLY", qty: 4, isInStock: true, updatedAt: "2026-12-11" },
+    },
     fiscalBySku: {},
     purchases: [{ sku: "ZT-053", productName: "Ferramenta", supplier: "Fábrica", purchaseDate: "2026-11-01", qty: 10, totalUsd: 100, unitBrl: 50 }],
   };
@@ -37,6 +43,11 @@ describe("abertura de Compras China", () => {
       fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0, ctrlKey: false });
     }
     expect(screen.getByRole("tab", { name: "DI / Fretes / Aux" })).toBeTruthy();
+  });
+
+  it("inclui na tabela de recompra SKUs com stock Magento baixo sem linha nas folhas de fornecedores", () => {
+    render(<ComprasChinaPage />);
+    expect(screen.getAllByText("STOCK-LOW-ONLY").length).toBeGreaterThanOrEqual(1);
   });
 });
 
