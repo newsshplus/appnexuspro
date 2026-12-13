@@ -226,7 +226,7 @@ const MobileHeader = () => {
   const [customizing, setCustomizing] = useState(false);
   const { isActive, isAllowed, isGroupActive, isAdmin, location, customLinks } = useNavHelpers();
   const { signOut, user } = useAuth();
-  const { layout, orderedGroups, orderedItems, reorderGroups, reorderItems, moveItemToGroup, toggleGroup: saveGroupToggle, restore, saving } = useUserMenuLayout(user?.id, navGroups);
+  const { layout, orderedGroups, orderedItems, reorderGroups, reorderItems, moveItemToGroup, moveItemInto, toggleGroup: saveGroupToggle, restore, saving } = useUserMenuLayout(user?.id, navGroups);
   const { theme, toggleTheme } = useTheme();
 
   const navigate = useNavigate();
@@ -316,6 +316,8 @@ const MobileHeader = () => {
                           {visibleItems.map(({ icon: Icon, label, path }) => (
                             <div key={path} draggable={customizing} onDragStart={event => { event.stopPropagation(); if (customizing) event.dataTransfer.setData("text/plain", `item:${group.key}:${path}`); }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); event.stopPropagation(); const source = event.dataTransfer.getData("text/plain"); const prefix = `item:${group.key}:`; if (source.startsWith(prefix)) reorderItems(group.key, source.slice(prefix.length), path); }} className="flex items-center gap-1">
                             {customizing && <><GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-muted-foreground" /><div className="flex flex-col"><Button size="icon" variant="ghost" className="h-5 w-5" onClick={() => moveItem(group.key, path, -1)} aria-label="Mover submenu para cima"><ChevronUp className="h-3 w-3" /></Button><Button size="icon" variant="ghost" className="h-5 w-5" onClick={() => moveItem(group.key, path, 1)} aria-label="Mover submenu para baixo"><ChevronDownIcon className="h-3 w-3" /></Button></div></>}
+                            <div className="min-w-0 flex-1" style={{ marginLeft: Math.min(4, Object.keys(layout.parentMap).includes(path) ? 1 : 0) * 12 }}>
+                            <div className="min-w-0 flex-1" style={{ marginLeft: layout.parentMap[path] ? 12 : 0 }}>
                             <button onClick={() => go(path)}
                               className={cn(
                                 "w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-all duration-150",
