@@ -49,6 +49,32 @@ describe("abertura de Compras China", () => {
     render(<ComprasChinaPage />);
     expect(screen.getAllByText("STOCK-LOW-ONLY").length).toBeGreaterThanOrEqual(1);
   });
+
+  it("mostra produtos e preços na aba do fornecedor mesmo com cabeçalhos em inglês", () => {
+    mocks.data.suppliers = [{
+      name: "Fornecedor Demo",
+      quotes: [{
+        quote: "Q-1", importador: "", totalUsd: 37.5, pagamentos: "", pesoKg: null, cbm: null,
+        qty: "", invoice: "", consolidado: "", trade: "", embarqueChina: "", previsaoNavio: "",
+        items: [{
+          "Product Name": "Serra circular 7 polegadas",
+          "SKU Compra": "SKU-ABC",
+          "Quantity": "3",
+          "Unit Price": "USD 12.50",
+          "Total Value": "USD 37.50",
+        }],
+      }],
+      itemCount: 1,
+      totalUsd: 37.5,
+    }];
+    render(<ComprasChinaPage />);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Por fornecedor (1)" }), { button: 0, ctrlKey: false });
+    expect(screen.getByText("Serra circular 7 polegadas")).toBeTruthy();
+    expect(screen.getByText("SKU-ABC")).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
+    expect(screen.getByText("$12.50")).toBeTruthy();
+    mocks.data.suppliers = [];
+  });
 });
 
 describe("identificação dos códigos dos produtos", () => {
