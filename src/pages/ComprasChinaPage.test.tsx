@@ -34,7 +34,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, getItemPhotoCandidates, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis, productSpecSignature, hasConflictingProductSpecs } from "./ComprasChinaPage";
+import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, summarizeSupplierPrices, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, getItemPhotoCandidates, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis, productSpecSignature, hasConflictingProductSpecs } from "./ComprasChinaPage";
 
 describe("limite do histórico de compras", () => {
   it("identifica quando o histórico foi truncado nos 2.000 registos mais recentes", () => {
@@ -653,5 +653,50 @@ describe("análise de evolução de preços e fornecedores", () => {
       { sku: "SKU-1", fornecedor: "A", unit: 0, currency: "USD" },
       { sku: "SKU-2", fornecedor: "A", unit: null, currency: "USD" },
     ])).toEqual([]);
+  });
+});
+
+
+describe("integridade dos preços e quantidades", () => {
+  it("não usa totais de encomenda, frete ou factura como total da linha do produto", () => {
+    expect(getItemTotal({
+      "Line Total": "24.00",
+      "Order Total": "900.00",
+      "Freight Total": "40.00",
+      "Invoice Total": "940.00",
+    })).toBe(24);
+    expect(getItemTotal({ "Order Total": "900.00", "Freight Total": "40.00" })).toBeNull();
+  });
+
+  it("não apresenta média ponderada parcial quando uma cotação não tem quantidade", () => {
+    const summary = summarizeSupplierPrices([
+      { unit: 10, qty: 10, currency: "USD" },
+      { unit: 20, qty: null, currency: "USD" },
+    ]);
+    expect(summary).toHaveLength(1);
+    expect(summary[0].weightedAverage).toBeNull();
+    expect(summary[0].missingQtyCount).toBe(1);
+    expect(summary[0].min).toBe(10);
+    expect(summary[0].max).toBe(20);
+  });
+
+  it("mantém a média ponderada quando todas as quantidades estão preenchidas", () => {
+    const summary = summarizeSupplierPrices([
+      { unit: 10, qty: 10, currency: "USD" },
+      { unit: 20, qty: 30, currency: "USD" },
+    ]);
+    expect(summary[0].weightedAverage).toBe(17.5);
+    expect(summary[0].missingQtyCount).toBe(0);
+  });
+
+  it("não transforma quantidade ausente em zero nem a exclui silenciosamente da média", () => {
+    const result = buildPurchasePriceAnalysis([
+      { sku: "SKU-QTY", nome: "Produto", fornecedor: "Fornecedor A", unit: 10, qty: 10, currency: "USD" },
+      { sku: "SKU-QTY", nome: "Produto", fornecedor: "Fornecedor B", unit: 20, qty: null, currency: "USD" },
+    ]);
+    expect(result).toHaveLength(1);
+    expect(result[0].points.map(point => point.qty)).toEqual([10, null]);
+    expect(result[0].weightedAverage).toBeNull();
+    expect(result[0].suppliers.find(item => item.name === "Fornecedor B")?.weightedAverage).toBeNull();
   });
 });
