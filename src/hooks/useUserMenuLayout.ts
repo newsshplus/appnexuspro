@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { toast } from "sonner";
 
 export interface MenuGroupDefinition {
   key: string;
@@ -100,6 +101,7 @@ export function useUserMenuLayout(userId: string | undefined, groups: MenuGroupD
     setSaving(false);
     if (error) {
       console.error("[menu] Não foi possível guardar a organização pessoal:", error);
+      toast.error("Não foi possível guardar a organização do menu.");
       return false;
     }
     return true;
@@ -139,8 +141,7 @@ export function useUserMenuLayout(userId: string | undefined, groups: MenuGroupD
   }, [layout, persist]);
 
   const restore = useCallback(async () => {
-    setLayout(defaults);
-    if (!userId) return true;
+    if (!userId) { setLayout(defaults); return true; }
     setSaving(true);
     const { error } = await (supabase as any)
       .from("user_menu_preferences")
@@ -151,6 +152,7 @@ export function useUserMenuLayout(userId: string | undefined, groups: MenuGroupD
       console.error("[menu] Não foi possível restaurar o menu:", error);
       return false;
     }
+    setLayout(defaults);
     return true;
   }, [defaults, userId]);
 
