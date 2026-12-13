@@ -47,6 +47,33 @@ serve(withAuth("admin", async (req) => {
     if (!inbox) return json({ error: "Caixa não encontrada" }, 404);
 
     const secrets = await getInboxSecrets(sb, inbox);
+
+    if (inbox.provider === "meta_cloud_api") {
+      if (action !== "status") {
+        return json({ ok: false, error: "A configuração de webhook da Meta será concluída na etapa 2." }, 409);
+      }
+      if (!secrets.metaAccessToken || !secrets.metaPhoneNumberId || !secrets.metaApiVersion) {
+        return json({ ok: false, error: "Credenciais da Meta Cloud API incompletas." }, 400);
+      }
+      if (!/^v[0-9]+\.[0-9]+$/.test(secrets.metaApiVersion)) {
+        return json({ ok: false, error: "Versão Graph API inválida." }, 400);
+      }
+      const check = await fetch(
+        `https://graph.facebook.com/${secrets.metaApiVersion}/${encodeURIComponent(secrets.metaPhoneNumberId)}?fields=id,display_phone_number,verified_name`,
+        { headers: { Authorization: `Bearer ${secrets.metaAccessToken}` }, signal: AbortSignal.timeout(15000) },
+      );
+      const data = await check.json().catch(() => ({}));
+      if (!check.ok) {
+        await sb.from("whatsapp_inboxes").update({ status: "disconnected" }).eq("id", inbox_id);
+        return json({ ok: false, connected: false, error: data?.error?.message || `Meta Graph API respondeu HTTP ${check.status}` }, 502);
+      }
+      await sb.from("whatsapp_inboxes").update({
+        status: "connected",
+        phone_number: data.display_phone_number || inbox.phone_number,
+      }).eq("id", inbox_id);
+      return json({ ok: true, connected: true, provider: "meta_cloud_api", phone_number: data.display_phone_number || null, verified_name: data.verified_name || null });
+    }
+
     if (!secrets.evolutionApiKey) return json({ error: "Caixa sem chave da Evolution API." }, 400);
     if (!secrets.webhookSecret) return json({ error: "Caixa sem segredo de webhook. Recrie a caixa." }, 400);
 
