@@ -125,6 +125,21 @@ export default function WhatsAppInboxesManager() {
     }
   };
 
+  const verifyMetaConnection = async (id: string) => {
+    setHooking(id);
+    try {
+      const { data, error } = await supabase.functions.invoke("whatsapp-configure-webhook", { body: { inbox_id: id, action: "status" } });
+      if (error) throw new Error(await edgeErrorMessage(error));
+      if (!data?.connected) throw new Error(data?.error || "A Meta Cloud API não confirmou a conexão.");
+      toast.success(data.phone_number ? "Meta Cloud API conectada: " + data.phone_number : "Meta Cloud API conectada.");
+      loadAll();
+    } catch (e: any) {
+      toast.error("Meta Cloud API: " + e.message);
+      loadAll();
+    } finally {
+      setHooking(null);
+    }
+  };
   const handleDelete = async (id: string) => {
     if (!confirm("Tem certeza que deseja remover esta caixa de entrada?")) return;
 
@@ -315,10 +330,20 @@ export default function WhatsAppInboxesManager() {
             </div>
 
             <div className="p-4 pt-0 flex gap-2">
-              <Button variant="outline" size="sm" className="flex-1 text-[10px]" onClick={() => window.open(`${inbox.evolution_api_url}/manager/${inbox.instance_name}`, "_blank")}>
-                <ExternalLink className="w-3 h-3 mr-1" /> Manager
-              </Button>
-              {inbox.provider === "evolution_api" && <Button variant="outline" size="sm" disabled={hooking === inbox.id} onClick={() => reconfigureWebhook(inbox.id)}><RefreshCw className={`w-4 h-4 mr-1 ${hooking === inbox.id ? "animate-spin" : ""}`} /> Reconfigurar webhook</Button>}
+              {inbox.provider === "evolution_api" && (
+                <Button variant="outline" size="sm" className="flex-1 text-[10px]" onClick={() => window.open(`${inbox.evolution_api_url}/manager/${inbox.instance_name}`, "_blank")}>
+                  <ExternalLink className="w-3 h-3 mr-1" /> Manager
+                </Button>
+              )}
+              {inbox.provider === "evolution_api" ? (
+                <Button variant="outline" size="sm" disabled={hooking === inbox.id} onClick={() => reconfigureWebhook(inbox.id)}>
+                  <RefreshCw className={`w-4 h-4 mr-1 ${hooking === inbox.id ? "animate-spin" : ""}`} /> Reconfigurar webhook
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" disabled={hooking === inbox.id} onClick={() => verifyMetaConnection(inbox.id)}>
+                  <RefreshCw className={`w-4 h-4 mr-1 ${hooking === inbox.id ? "animate-spin" : ""}`} /> Verificar Meta
+                </Button>
+              )}
               <Button variant="outline" size="sm" className="bg-red-50 text-red-600 hover:bg-red-100 hover:text-red-700 border-red-200" onClick={() => handleDelete(inbox.id)}>
                 <Trash2 className="w-3 h-3" />
               </Button>
