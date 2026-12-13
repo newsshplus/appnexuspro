@@ -154,6 +154,9 @@ async function requestReport(
         metrics: metrics.map((name) => ({ name })),
         limit: 100,
         keepEmptyRows: false,
+        ...(dimensions.length > 0 && dimensions[0] !== "date"
+          ? { orderBys: [{ metric: { metricName: metrics[0] }, desc: true }] }
+          : {}),
       }),
       signal: AbortSignal.timeout(20_000),
     },
@@ -192,6 +195,28 @@ function rowsToObjects(
   });
 }
 
+async function requestRealtime(propertyId: string, accessToken: string) {
+  const response = await fetch(
+    `https://analyticsdata.googleapis.com/v1beta/properties/${propertyId}:runRealtimeReport`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ metrics: [{ name: "activeUsers" }] }),
+      signal: AbortSignal.timeout(15_000),
+    },
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    console.error("[ga4] runRealtimeReport falhou:", response.status, data?.error?.message || "sem detalhe");
+    throw new Error("Não foi possível consultar os utilizadores em tempo real do GA4.");
+  }
+  const value = Number(data.rows?.[0]?.metricValues?.[0]?.value ?? 0);
+  return { activeUsers: Number.isFinite(value) ? value : 0, windowMinutes: 30 };
+}
+
 async function buildDashboard(propertyId: string, accessToken: string, startDate: string, endDate: string) {
   const specs = [
     { key: "overview", dimensions: [], metrics: ["activeUsers", "newUsers", "sessions", "screenPageViews", "eventCount", "conversions", "totalRevenue"] },
@@ -203,9 +228,12 @@ async function buildDashboard(propertyId: string, accessToken: string, startDate
     { key: "devices", dimensions: ["deviceCategory"], metrics: ["activeUsers", "sessions"] },
   ];
 
-  const reports = await Promise.all(specs.map((spec) =>
-    requestReport(propertyId, accessToken, startDate, endDate, spec.dimensions, spec.metrics)
-  ));
+  const [reports, realtime] = await Promise.all([
+    Promise.all(specs.map((spec) =>
+      requestReport(propertyId, accessToken, startDate, endDate, spec.dimensions, spec.metrics)
+    )),
+    requestRealtime(propertyId, accessToken),
+  ]);
 
   const overviewData = reports[0];
   const overview: Record<string, number> = {};
@@ -218,6 +246,7 @@ async function buildDashboard(propertyId: string, accessToken: string, startDate
     configured: true,
     period: { startDate, endDate },
     currencyCode: overviewData.metadata?.currencyCode || null,
+    realtime,
     overview,
     daily: rowsToObjects(reports[1].rows, specs[1].dimensions, specs[1].metrics),
     channels: rowsToObjects(reports[2].rows, specs[2].dimensions, specs[2].metrics),
