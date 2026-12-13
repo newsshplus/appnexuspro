@@ -452,6 +452,12 @@ function parseSupplierSheet(name: string, rows: string[][]): SupplierSheet {
   return { name, quotes, itemCount, totalUsd };
 }
 
+export function shouldIncludeSupplierSheet(sheet: SupplierSheet): boolean {
+  // Uma aba só é fornecedor quando o parser encontrou pelo menos um produto.
+  // Abas com notas, listas auxiliares ou cabeçalhos soltos não devem inflar a lista.
+  return sheet.itemCount > 0;
+}
+
 function parseAuxSheet(name: string, rows: string[][]): AuxSheet {
   let headerIdx = 0;
   while (headerIdx < rows.length && (rows[headerIdx] || []).every((c) => !toText(c))) headerIdx++;
@@ -886,7 +892,7 @@ function buildData(rowsBySheet: Record<string, string[][]>, source: "xlsx" | "cs
     const rows = rowsBySheet[name] || [];
     if (AUX_TABS.has(name)) { aux.push(parseAuxSheet(name, rows)); continue; }
     const parsed = parseSupplierSheet(name, rows);
-    if (parsed.quotes.length > 0 || parsed.itemCount > 0 || rows.some(r => r.some(c => toText(c)))) suppliers.push(parsed);
+    if (shouldIncludeSupplierSheet(parsed)) suppliers.push(parsed);
   }
   suppliers.sort((a, b) => b.totalUsd - a.totalUsd);
   return { fetchedAt: new Date().toISOString(), source, cronograma, suppliers, aux, ignored, warnings, catalog, salesBySku, fiscalBySku, purchases, inventoryBySku };
