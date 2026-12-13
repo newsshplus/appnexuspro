@@ -34,7 +34,24 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, getItemTotalCurrency, getItemDisplayCurrencies, hasItemCurrencyConflict, sumItemTotalsUsd, getDeclaredQuoteTotalUsd, summarizeSupplierPrices, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, getItemPhotoCandidates, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis, productSpecSignature, hasConflictingProductSpecs } from "./ComprasChinaPage";
+import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, getItemTotalCurrency, getItemDisplayCurrencies, hasItemCurrencyConflict, sumItemTotalsUsd, getDeclaredQuoteTotalUsd, summarizeSupplierPrices, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, getItemPhotoCandidates, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, shouldIncludeSupplierSheet, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis, productSpecSignature, hasConflictingProductSpecs } from "./ComprasChinaPage";
+
+describe("selecção das abas de fornecedores", () => {
+  it("inclui apenas abas com produtos realmente identificados", () => {
+    expect(shouldIncludeSupplierSheet({
+      name: "Fornecedor A", quotes: [], itemCount: 2, totalUsd: 100,
+    })).toBe(true);
+    expect(shouldIncludeSupplierSheet({
+      name: "Notas internas", quotes: [], itemCount: 0, totalUsd: 0,
+    })).toBe(false);
+    expect(shouldIncludeSupplierSheet({
+      name: "Aba com cabeçalho sem produtos",
+      quotes: [{ quote: "Q-1", importador: "", totalUsd: null, pagamentos: "", pesoKg: null, cbm: null, qty: "", invoice: "", consolidado: "", trade: "", embarqueChina: "", previsaoNavio: "", items: [] }],
+      itemCount: 0,
+      totalUsd: 0,
+    })).toBe(false);
+  });
+});
 
 describe("limite do histórico de compras", () => {
   it("identifica quando o histórico foi truncado nos 2.000 registos mais recentes", () => {
