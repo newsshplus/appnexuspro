@@ -73,7 +73,7 @@ Deno.serve(async req => {
       const { data: seller } = await sb.from("user_roles").select("user_id").eq("user_id",assigned).eq("role","seller").maybeSingle();
       const { data: assignment } = await sb.from("seller_assignments").select("user_id").eq("user_id",assigned).limit(1).maybeSingle();
       if (!seller || !assignment) throw new Error("O utilizador seleccionado não é um vendedor activo.");
-      const sip = body.sip || {};
+      const sip = body.sip || {};\n      const webhookUrl = Deno.env.get("SIP_BRIDGE_WEBHOOK_URL") || "";\n      if (!bridgeUrl() || !bridgeKey() || !webhookUrl.startsWith("https://")) throw new Error("Configure SIP_BRIDGE_URL, SIP_BRIDGE_API_KEY e SIP_BRIDGE_WEBHOOK_URL no servidor antes de cadastrar linhas.");
       for (const field of ["servidor","usuario","senha"]) if (!String(sip[field] || "").trim()) throw new Error("Preencha servidor, utilizador SIP e palavra-passe.");
       const row = { provider_key:"linha_virtual", assigned_user_id:assigned, account_label:String(body.account_label || "Linha Virtual").slice(0,80), extension:String(body.extension || sip.usuario).slice(0,40), status:"draft", is_enabled:false, can_receive_calls:!!body.can_receive_calls, can_transfer:!!body.can_transfer, created_by:actor.id };
       const { data: account, error } = await sb.from("nexuspro_telephony_sip_accounts").insert(row).select("id").single(); if (error) throw error;
