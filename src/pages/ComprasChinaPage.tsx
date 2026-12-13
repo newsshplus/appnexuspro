@@ -1073,9 +1073,35 @@ function productComparisonTokens(value: unknown): Set<string> {
   );
 }
 
+const PRODUCT_TYPE_SYNONYMS: Record<string, string> = {
+  berbequim: "furadeira",
+  rebarbadora: "esmerilhadeira",
+  lixadora: "lixadeira",
+  aparafusadora: "parafusadeira",
+};
+
+const COMPOUND_PRODUCT_TYPES = new Set([
+  "serra circular", "serra sabre", "serra tico", "serra esquadria",
+  "chave impacto", "furadeira impacto", "esmerilhadeira angular",
+  "lixadeira orbital", "parafusadeira impacto", "martelo demolidor",
+  "martelo perfurador", "pistola pintura", "compressor ar",
+]);
+
 function productIdentityAnchor(value: unknown): string {
-  return productNameKey(value).split(/[^a-z0-9]+/)
-    .find(token => token.length >= 2 && !/^\d+$/.test(token) && !GENERIC_PRODUCT_TOKENS.has(token)) || "";
+  const tokens = productNameKey(value).split(/[^a-z0-9]+/)
+    .filter(token => token.length >= 2 && !/^\d+$/.test(token) && !GENERIC_PRODUCT_TOKENS.has(token));
+  if (!tokens.length) return "";
+  const first = PRODUCT_TYPE_SYNONYMS[tokens[0]] || tokens[0];
+  const second = tokens[1] || "";
+  const compound = `${first} ${second}`;
+  // Algumas famílias precisam do subtipo para não cruzar variantes diferentes.
+  if (COMPOUND_PRODUCT_TYPES.has(compound)) return compound;
+  // Mantém a equivalência entre termos usados em Portugal e no Brasil.
+  if (tokens[0] === "berbequim" && second === "impacto") return "furadeira impacto";
+  if (tokens[0] === "rebarbadora" && second === "angular") return "esmerilhadeira angular";
+  if (tokens[0] === "lixadora" && second === "orbital") return "lixadeira orbital";
+  if (tokens[0] === "aparafusadora" && second === "impacto") return "parafusadeira impacto";
+  return first;
 }
 
 export function buildMagentoImageMap(products: Array<{ sku?: unknown; image_url?: unknown }>): Record<string, string> {
