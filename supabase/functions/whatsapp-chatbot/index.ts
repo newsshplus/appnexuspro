@@ -92,7 +92,7 @@ serve(withAuth("user", async (req) => {
         });
         return json({ ok: true, handoff: true, reason: "catalog_lookup_unavailable" });
       }
-      catalogContext = catalog.products.map((product) => `SKU: ${product.sku} | Produto: ${product.name} | Preço Magento: ${product.price === null ? "não informado" : product.price} | Stock confirmado: ${product.stockQty === null ? "não consultado" : product.stockQty} | Disponibilidade: ${product.inStock === null ? "não confirmada" : product.inStock ? "em stock" : "sem stock"}`).join("\n");
+      catalogContext = catalog.products.map((product) => `SKU: ${product.sku} | Produto: ${product.name} | Preço Magento: ${product.price === null ? "não informado" : `${product.price} (moeda não informada)`} | Stock confirmado: ${product.stockQty === null ? "não consultado" : product.stockQty} | Disponibilidade: ${product.inStock === null ? "não confirmada" : product.inStock ? "em stock" : "sem stock"}`).join("\n");
     }
 
     const route = await resolveAiRoute(sb, "copy", "openai/gpt-oss-120b");
