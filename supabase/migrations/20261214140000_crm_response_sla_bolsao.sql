@@ -741,7 +741,8 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.crm_business_hours WHERE is_open = TRUE) THEN
     RAISE EXCEPTION 'O calendário comercial precisa de pelo menos um dia aberto';
   END IF;
-  RETURN COALESCE(NEW, OLD);
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
 END;
 $$;
 DROP TRIGGER IF EXISTS crm_validate_business_hours ON public.crm_business_hours;
