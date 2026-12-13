@@ -16,7 +16,8 @@ import {
 } from "recharts";
 import { toast } from "sonner";
 
-type Period = "7d" | "30d" | "60d";
+type Period = "7d" | "30d" | "60d" | "month";
+type ComparisonMode = "previous" | "year";
 type Summary = {
   faturado?: number;
   pedidos?: number;
@@ -35,7 +36,9 @@ type DailyRow = {
 };
 type DashboardData = {
   current: Summary;
-  previous: Summary;
+  comparison: Summary;
+  comparisonFrom: string;
+  comparisonTo: string;
   daily: Array<{ dia: string; label: string; faturado: number }>;
   sellers: Array<{ name: string; faturado: number; pedidos: number }>;
   channels: Array<{ name: string; faturado: number; pedidos: number }>;
@@ -59,20 +62,26 @@ const asNumber = (value: unknown) => {
 };
 
 function getRanges(period: Period) {
-  const days = Number(period.replace("d", ""));
   const end = new Date();
   end.setHours(0, 0, 0, 0);
-  const start = new Date(end);
-  start.setDate(start.getDate() - days + 1);
+  const start = period === "month" ? new Date(end.getFullYear(), end.getMonth(), 1) : new Date(end);
+  if (period !== "month") {
+    const days = Number(period.replace("d", ""));
+    start.setDate(start.getDate() - days + 1);
+  }
   const previousEnd = new Date(start);
   previousEnd.setDate(previousEnd.getDate() - 1);
+  const durationDays = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
   const previousStart = new Date(previousEnd);
-  previousStart.setDate(previousStart.getDate() - days + 1);
+  previousStart.setDate(previousStart.getDate() - durationDays + 1);
+  const yearAgoStart = new Date(start);
+  yearAgoStart.setFullYear(start.getFullYear() - 1);
+  const yearAgoEnd = new Date(end);
+  yearAgoEnd.setFullYear(end.getFullYear() - 1);
   return {
-    from: dateKey(start),
-    to: dateKey(end),
-    previousFrom: dateKey(previousStart),
-    previousTo: dateKey(previousEnd),
+    from: dateKey(start), to: dateKey(end),
+    previousFrom: dateKey(previousStart), previousTo: dateKey(previousEnd),
+    yearAgoFrom: dateKey(yearAgoStart), yearAgoTo: dateKey(yearAgoEnd),
   };
 }
 
@@ -89,7 +98,8 @@ async function fetchSummary(from: string, to: string): Promise<Summary> {
 const AIInsightsPage = () => {
   const navigate = useNavigate();
   const { isEnabled, loading: flagsLoading } = useFeatureFlags();
-  const [period, setPeriod] = useState<Period>("30d");
+  const [period, setPeriod] = useState<Period>("month");
+  const [comparisonMode, setComparisonMode] = useState<ComparisonMode>("previous");
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -100,9 +110,11 @@ const AIInsightsPage = () => {
     setErrorMessage(null);
     const ranges = getRanges(period);
     try {
-      const [current, previous, dailyResult] = await Promise.all([
+      const comparisonFrom = comparisonMode === "year" ? ranges.yearAgoFrom : ranges.previousFrom;
+      const comparisonTo = comparisonMode === "year" ? ranges.yearAgoTo : ranges.previousTo;
+      const [current, comparison, dailyResult] = await Promise.all([
         fetchSummary(ranges.from, ranges.to),
-        fetchSummary(ranges.previousFrom, ranges.previousTo),
+        fetchSummary(comparisonFrom, comparisonTo),
         db.from("vw_faturamento_diario")
           .select("dia,vendedora,canal,faturado,pedidos")
           .gte("dia", ranges.from)
@@ -136,7 +148,9 @@ const AIInsightsPage = () => {
 
       setData({
         current,
-        previous,
+        comparison,
+        comparisonFrom,
+        comparisonTo,
         from: ranges.from,
         to: ranges.to,
         daily: Array.from(byDay.entries()).sort(([a], [b]) => a.localeCompare(b)).map(([dia, faturado]) => ({
@@ -155,7 +169,7 @@ const AIInsightsPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [isEnabled, period]);
+  }, [isEnabled, period, comparisonMode]);
 
   useEffect(() => {
     void loadData();
@@ -164,7 +178,7 @@ const AIInsightsPage = () => {
   const metrics = useMemo(() => {
     if (!data) return null;
     const currentNet = asNumber(data.current.liquido);
-    const previousNet = asNumber(data.previous.liquido);
+    const previousNet = asNumber(data.comparison.liquido);
     const change = previousNet > 0 ? ((currentNet - previousNet) / previousNet) * 100 : null;
     const refunds = asNumber(data.current.devolvido);
     const gross = asNumber(data.current.faturado);
@@ -173,21 +187,21 @@ const AIInsightsPage = () => {
     if (change !== null && change <= -5) {
       insights.push({
         title: "Faturamento líquido em queda",
-        description: `O resultado está ${Math.abs(change).toFixed(1)}% abaixo do período anterior. Compare os vendedores e canais para localizar a maior diferença.`,
+        description: `O resultado está ${Math.abs(change).toFixed(1)}% abaixo de ${comparisonMode === "year" ? "o mesmo período do ano passado" : "o período anterior"}. Compare os vendedores e canais para localizar a maior diferença.`,
         kind: "warning",
       });
     } else if (change !== null && change >= 5) {
       insights.push({
         title: "Faturamento líquido em crescimento",
-        description: `O resultado está ${change.toFixed(1)}% acima do período anterior. Identifique os canais e vendedores que mais contribuíram.`,
+        description: `O resultado está ${change.toFixed(1)}% acima de ${comparisonMode === "year" ? "o mesmo período do ano passado" : "o período anterior"}. Identifique os canais e vendedores que mais contribuíram.`,
         kind: "positive",
       });
     } else {
       insights.push({
         title: "Variação sem mudança expressiva",
         description: change === null
-          ? "Ainda não existe uma base anterior com faturamento para calcular a variação."
-          : "O faturamento líquido manteve-se próximo do período anterior.",
+          ? "Ainda não existe uma base de comparação com faturamento para calcular a variação."
+          : "O faturamento líquido manteve-se próximo da base de comparação seleccionada.",
         kind: "neutral",
       });
     }
@@ -208,7 +222,7 @@ const AIInsightsPage = () => {
       });
     }
     return { change, insights };
-  }, [data]);
+  }, [data, comparisonMode]);
 
   if (flagsLoading) {
     return <div className="flex min-h-[40vh] items-center justify-center"><Loader2 className="h-7 w-7 animate-spin" /></div>;
@@ -250,11 +264,15 @@ const AIInsightsPage = () => {
 
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2">
-            {(["7d", "30d", "60d"] as Period[]).map((value) => (
+            {(["7d", "30d", "60d", "month"] as Period[]).map((value) => (
               <Button key={value} size="sm" variant={period === value ? "default" : "outline"} onClick={() => setPeriod(value)}>
-                {value === "7d" ? "7 dias" : value === "30d" ? "30 dias" : "60 dias"}
+                {value === "7d" ? "7 dias" : value === "30d" ? "30 dias" : value === "60d" ? "60 dias" : "Mês actual"}
               </Button>
             ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant={comparisonMode === "previous" ? "default" : "outline"} onClick={() => setComparisonMode("previous")}>Período anterior</Button>
+            <Button size="sm" variant={comparisonMode === "year" ? "default" : "outline"} onClick={() => setComparisonMode("year")}>Mesmo período ano passado</Button>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={() => void loadData()} disabled={loading}>
@@ -280,7 +298,16 @@ const AIInsightsPage = () => {
           </div>
         )}
 
-        {errorMessage && !data ? (\n          <Card className="mb-5 border-destructive/30">\n            <CardContent className="flex flex-col items-center gap-2 p-8 text-center">\n              <AlertCircle className="h-8 w-8 text-destructive" />\n              <p className="font-medium">Os indicadores não estão disponíveis.</p>\n              <p className="max-w-xl text-sm text-muted-foreground">{errorMessage}</p>\n              <Button size="sm" variant="outline" onClick={() => void loadData()}>Tentar novamente</Button>\n            </CardContent>\n          </Card>\n        ) : loading && !data ? (
+        {errorMessage && !data ? (
+          <Card className="mb-5 border-destructive/30">
+            <CardContent className="flex flex-col items-center gap-2 p-8 text-center">
+              <AlertCircle className="h-8 w-8 text-destructive" />
+              <p className="font-medium">Os indicadores não estão disponíveis.</p>
+              <p className="max-w-xl text-sm text-muted-foreground">{errorMessage}</p>
+              <Button size="sm" variant="outline" onClick={() => void loadData()}>Tentar novamente</Button>
+            </CardContent>
+          </Card>
+        ) : loading && !data ? (
           <div className="flex min-h-[30vh] items-center justify-center gap-3 text-muted-foreground">
             <Loader2 className="h-6 w-6 animate-spin" /> A consultar o faturamento autorizado...
           </div>
@@ -308,7 +335,7 @@ const AIInsightsPage = () => {
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-base"><BarChart3 className="h-4 w-4" /> Evolução diária do faturamento</CardTitle>
-                  <p className="text-xs text-muted-foreground">{data?.from} a {data?.to}</p>
+                  <p className="text-xs text-muted-foreground">Actual: {data?.from} a {data?.to} · Comparação: {data?.comparisonFrom} a {data?.comparisonTo}</p>
                 </CardHeader>
                 <CardContent>
                   {data?.daily.length ? (
@@ -400,7 +427,7 @@ const AIInsightsPage = () => {
             </div>
 
             <p className="mt-5 text-xs text-muted-foreground">
-              Os indicadores usam a função oficial de faturamento do NexusPro e a vista diária com as permissões RLS activas. O resultado pode variar conforme o acesso do perfil. A comparação é feita com o período imediatamente anterior, com a mesma duração.
+              Os indicadores usam a função oficial de faturamento do NexusPro e a vista diária com as permissões RLS activas. O resultado pode variar conforme o acesso do perfil. A comparação segue a opção seleccionada: período imediatamente anterior ou mesmas datas do ano anterior. O modo “Mês actual” compara desde o primeiro dia do mês até hoje, incluindo o mesmo intervalo de datas no ano anterior.
             </p>
           </>
         )}
