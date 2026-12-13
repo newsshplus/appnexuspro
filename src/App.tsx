@@ -35,6 +35,7 @@ const CatalogAIPage = lazy(() => import("./pages/CatalogAIPage"));
 const AIInsightsPage = lazy(() => import("./pages/AIInsightsPage"));
 const WhatsAppPage = lazy(() => import("./pages/WhatsAppPage"));
 const WhatsAppInboxPage = lazy(() => import("./pages/WhatsAppInboxPage"));
+const WhatsAppMetricsPage = lazy(() => import("./pages/WhatsAppMetricsPage"));
 const AuditToolsPage = lazy(() => import("./pages/AuditToolsPage"));
 const NexusIntelligencePage = lazy(() => import("./pages/NexusIntelligencePage"));
 const OpportunityCenterPage = lazy(() => import("./pages/OpportunityCenterPage"));
@@ -144,6 +145,7 @@ const AppRoutes = () => (
           <Route path="/ai-insights" element={withRoutePermission(<AIInsightsPage />)} />
           <Route path="/whatsapp" element={withRoutePermission(<WhatsAppPage />)} />
           <Route path="/whatsapp-inbox" element={withRoutePermission(<WhatsAppInboxPage />)} />
+          <Route path="/whatsapp-metrics" element={withRoutePermission(<WhatsAppMetricsPage />)} />
           <Route path="/audit-tools" element={withRoutePermission(<AuditToolsPage />)} />
           <Route path="/nexus-intelligence" element={withRoutePermission(<NexusIntelligencePage />)} />
           <Route path="/opportunities" element={withRoutePermission(<OpportunityCenterPage />)} />

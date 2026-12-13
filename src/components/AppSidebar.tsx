@@ -162,6 +162,7 @@ export const navGroups: NavGroup[] = [
       { icon: Receipt, label: "Fiscal", path: "/fiscal" },
       { icon: Brain, label: "Ferramentas IA", path: "/ia" },
       { icon: MessageSquare, label: "WhatsApp", path: "/whatsapp-inbox" },
+      { icon: BarChart3, label: "Métricas do WhatsApp", path: "/whatsapp-metrics" },
       { icon: BarChart3, label: "AI Insights / Auditoria", path: "/ai-insights" },
       { icon: Settings2, label: "Configurações", path: "/admin?tab=configuracoes" },
       { icon: Shield, label: "Painel Admin", path: "/admin", adminOnly: true },
