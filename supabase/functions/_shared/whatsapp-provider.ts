@@ -16,7 +16,7 @@ export async function sendWhatsAppMessage(input:WhatsAppSendInput):Promise<Respo
  if(!supportedProviders.includes(provider))return error("Fornecedor WhatsApp não suportado.",422);
  if(provider==="meta_cloud_api"){
   const {metaAccessToken:token,metaPhoneNumberId:id,metaApiVersion:version}=secrets;
-  if(!token||!id||!version||!/^v[0-9]+\\.[0-9]+$/.test(version))return error("Credenciais da Meta Cloud API incompletas ou versão inválida.",409);
+  if(!token||!id||!version||!/^v[0-9]+\.[0-9]+$/.test(version))return error("Credenciais da Meta Cloud API incompletas ou versão inválida.",409);
   const endpoint=`https://graph.facebook.com/${version}/${encodeURIComponent(id)}/messages`; let payload:any={messaging_product:"whatsapp",recipient_type:"individual",to:phone};
   if(interactive?.kind==="buttons")payload={...payload,type:"interactive",interactive:{type:"button",body:{text:interactive.body},action:{buttons:(interactive.buttons||[]).filter(b=>!b.type||b.type==="quick_reply").slice(0,3).map(b=>({type:"reply",reply:{id:b.id,title:b.text}}))}}};
   else if(interactive?.kind==="list")payload={...payload,type:"interactive",interactive:{type:"list",body:{text:interactive.body},action:{button:interactive.buttonText||"Ver opções",sections:[{title:interactive.title||"Opções",rows:(interactive.rows||[]).slice(0,10).map(r=>({id:r.id,title:r.title,description:r.description}))}]} }};
