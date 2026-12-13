@@ -407,7 +407,7 @@ export default function WhatsAppInboxesManager() {
                           <p className="text-[9px] break-all">Inbox ID: <code>{chcallConfigs[inbox.id].inbox_id}</code></p>
                           <p className="text-[9px] break-all">Access Token: <code>{chcallConfigs[inbox.id].access_token}</code></p>
                           <p className="text-[9px] break-all">Inbox Identifier: <code>{chcallConfigs[inbox.id].inbox_identifier}</code></p>
-                          <p className="text-[9px] break-all">API URL: <code>{SUPABASE_URL}/functions/v1/chcall-chatwoot</code></p>
+                          <p className="text-[9px] break-all">API URL: <code>{SUPABASE_URL}/functions/v1/chcall-chatwoot/api/chatwoot</code></p>
                         </div>
                       )}
                       <Input placeholder="Cole aqui o webhook da sessão fornecido pelo CHCall" value={chcallWebhooks[inbox.id] || ""} onChange={(e) => setChcallWebhooks((current) => ({ ...current, [inbox.id]: e.target.value }))} />
