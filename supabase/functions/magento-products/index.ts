@@ -145,7 +145,7 @@ serve(withAuth("user", async (req) => {
         "searchCriteria[filterGroups][0][filters][0][field]": "type_id",
         "searchCriteria[filterGroups][0][filters][0][value]": "simple",
         "searchCriteria[filterGroups][0][filters][0][conditionType]": "eq",
-        "fields": "items[id,sku,name,price,status,type_id,visibility,created_at,updated_at,custom_attributes,extension_attributes],search_criteria,total_count",
+        "fields": "items[id,sku,name,price,status,type_id,visibility,created_at,updated_at,custom_attributes,extension_attributes,media_gallery_entries],search_criteria,total_count",
       });
       if (requestedSkus.length) {
         // Consulta em lote por SKU exacto para a área Compras China.
@@ -416,15 +416,21 @@ serve(withAuth("user", async (req) => {
       const isInStock = stockStatusMap[p.sku] ?? false;
       const isDisabled = p.status === 2 || p.status === "2";
       const urlKey = getAttr("url_key") || "";
-      // O Magento pode devolver "no_selection" no atributo image mesmo
-      // quando small_image ou thumbnail contém uma fotografia válida.
+      // Alguns catálogos não definem image/small_image/thumbnail,
+      // mas têm a fotografia guardada na galeria do produto.
       const imageAttr = [getAttr("image"), getAttr("small_image"), getAttr("thumbnail")]
         .map((value) => String(value ?? "").trim())
         .find((value) => value && !/^no_selection$/i.test(value) && !/^(null|undefined|false)$/i.test(value)) || "";
-      const imagePath = imageAttr.replace(/^\/+/, "");
+      const galleryEntry = Array.isArray(p.media_gallery_entries)
+        ? p.media_gallery_entries.find((entry: any) =>
+            entry && entry.disabled !== true && entry.disabled !== 1 &&
+            String(entry.media_type || "image").toLowerCase() === "image" &&
+            String(entry.file || "").trim() && !/^no_selection$/i.test(String(entry.file).trim()))
+        : undefined;
+      const imagePath = (imageAttr || String(galleryEntry?.file || "")).replace(/^\/+/, "");
       const magentoBase = magentoUrl.replace(/\/rest\/?$/i, "");
       const image_url = imagePath
-        ? `${magentoBase}/media/catalog/product/${imagePath}`
+        ? `${magentoBase}/media/catalog/product/${encodeURI(imagePath)}`
         : null;
 
       return {
