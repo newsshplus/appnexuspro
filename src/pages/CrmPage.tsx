@@ -3,7 +3,7 @@ import { Activity, CalendarClock, CircleDollarSign, ContactRound, ListTodo, Plus
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import CrmBolsaoPanel from "@/components/crm/CrmBolsaoPanel";
+import CrmBolsaoPanel from "@/components/CrmBolsaoPanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -322,7 +322,7 @@ export default function CrmPage() {
           </div>
         </TabsContent>
         <TabsContent value="queue">
-          <CrmBolsaoPanel />
+          <CrmBolsaoPanel contacts={contacts} onChanged={loadData} />
         </TabsContent>
       </Tabs>
 
