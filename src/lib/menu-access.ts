@@ -19,6 +19,7 @@ export const MENU_PERMISSION_ALIASES: Record<string, string[]> = {
   "/nexus-intelligence": [],
   "/opportunities": [],
   "/telefonia": [],
+  "/ga4": [],
   "/operacoes?tab=catalogo": ["/intranet-busca"],
   "/operacoes?tab=catalogo&sub=pdv": [],
   "/catalog-ai": [],
