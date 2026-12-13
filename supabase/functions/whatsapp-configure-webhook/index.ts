@@ -55,7 +55,7 @@ serve(withAuth("admin", async (req) => {
       if (!secrets.metaAccessToken || !secrets.metaPhoneNumberId || !secrets.metaApiVersion) {
         return json({ ok: false, error: "Credenciais da Meta Cloud API incompletas." }, 400);
       }
-      if (!/^v[0-9]+\\.[0-9]+$/.test(secrets.metaApiVersion)) {
+      if (!/^v[0-9]+\.[0-9]+$/.test(secrets.metaApiVersion)) {
         return json({ ok: false, error: "Versão Graph API inválida." }, 400);
       }
       const check = await fetch(
