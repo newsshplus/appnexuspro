@@ -962,7 +962,12 @@ export function getItemCurrency(it: AnyRow): "USD" | "BRL" | "EUR" | "CNY" {
   // seguem essa moeda, excepto quando a própria célula declara outra moeda.
   return "USD";
 }
-export function getItemTotal(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["TOTAL QTYxVALOR", "VALOR TOTAL", "TOTAL VALUE", "TOTAL"])); }
+export function getItemTotal(it: AnyRow): number | null {
+  return parseNumber(getCellByHeaderIncludes(it,
+    ["TOTAL QTYxVALOR", "VALOR TOTAL", "TOTAL VALUE", "ITEM TOTAL", "LINE TOTAL", "TOTAL"],
+    [/order|pedido|invoice|fatura|quote|cotacao|freight|frete|shipping|payment|pagamento|deposit|balance|saldo|tax|imposto|fee|tarifa|subtotal|grand|total geral|total da compra/],
+  ));
+}
 export function summarizeSupplierPrices(items: Array<{ unit: number | null; qty: number | null; currency: "USD" | "BRL" | "EUR" | "CNY" }>) {
   const byCurrency = new Map<string, Array<{ unit: number; qty: number | null }>>();
   for (const item of items) {
@@ -975,7 +980,8 @@ export function summarizeSupplierPrices(items: Array<{ unit: number | null; qty:
     const prices = entries.map(entry => entry.unit);
     const weightedEntries = entries.filter(entry => entry.qty !== null && Number.isFinite(entry.qty) && entry.qty > 0);
     const weightedQty = weightedEntries.reduce((sum, entry) => sum + (entry.qty || 0), 0);
-    const weightedAverage = weightedQty > 0
+    // Uma média ponderada só é representativa quando todas as cotações têm quantidade válida.
+    const weightedAverage = weightedEntries.length === entries.length && weightedQty > 0
       ? weightedEntries.reduce((sum, entry) => sum + entry.unit * (entry.qty || 0), 0) / weightedQty
       : null;
     return {
@@ -985,6 +991,7 @@ export function summarizeSupplierPrices(items: Array<{ unit: number | null; qty:
       weightedAverage,
       quoteCount: entries.length,
       weightedQty,
+      missingQtyCount: entries.length - weightedEntries.length,
     };
   }).sort((a, b) => a.currency.localeCompare(b.currency));
 }
@@ -1097,7 +1104,7 @@ export interface PurchasePricePoint {
   date: string;
   supplier: string;
   price: number;
-  qty: number;
+  qty: number | null;
   source: "planilha" | "historico";
 }
 
@@ -1108,10 +1115,10 @@ export interface PurchasePriceAnalysis {
   points: PurchasePricePoint[];
   min: number;
   max: number;
-  weightedAverage: number;
+  weightedAverage: number | null;
   variationPct: number;
   supplierCount: number;
-  suppliers: Array<{ name: string; weightedAverage: number; observations: number }>;
+  suppliers: Array<{ name: string; weightedAverage: number | null; observations: number }>;
 }
 
 /**
@@ -1139,7 +1146,10 @@ export function buildPurchasePriceAnalysis(
     if (!group.productName || group.productName === sku) group.productName = toText(name) || group.productName;
     group.points.push({
       date: toText(date), supplier: toText(supplier) || "Fornecedor não identificado",
-      price, qty: Math.max(0, Number(qtyValue) || 0), source,
+      price,
+      qty: qtyValue !== null && qtyValue !== undefined && Number.isFinite(Number(qtyValue)) && Number(qtyValue) > 0
+        ? Number(qtyValue) : null,
+      source,
     });
     groups.set(key, group);
   };
@@ -1156,25 +1166,28 @@ export function buildPurchasePriceAnalysis(
     const points = [...group.points].sort((a, b) => a.date.localeCompare(b.date));
     const min = Math.min(...points.map(point => point.price));
     const max = Math.max(...points.map(point => point.price));
-    const totalQty = points.reduce((sum, point) => sum + point.qty, 0);
-    const weightedAverage = totalQty > 0
-      ? points.reduce((sum, point) => sum + point.price * point.qty, 0) / totalQty
-      : points.reduce((sum, point) => sum + point.price, 0) / points.length;
+    const knownQtyPoints = points.filter(point => point.qty !== null && point.qty > 0);
+    const totalQty = knownQtyPoints.reduce((sum, point) => sum + (point.qty || 0), 0);
+    // Não apresentar uma média ponderada parcial como se incluísse todas as observações.
+    const weightedAverage = knownQtyPoints.length === points.length && totalQty > 0
+      ? points.reduce((sum, point) => sum + point.price * (point.qty || 0), 0) / totalQty
+      : null;
     const bySupplier = new Map<string, PurchasePricePoint[]>();
     for (const point of points) {
       if (!bySupplier.has(point.supplier)) bySupplier.set(point.supplier, []);
       bySupplier.get(point.supplier)!.push(point);
     }
     const suppliers = Array.from(bySupplier.entries()).map(([name, supplierPoints]) => {
-      const qty = supplierPoints.reduce((sum, point) => sum + point.qty, 0);
+      const knownQtyPoints = supplierPoints.filter(point => point.qty !== null && point.qty > 0);
+      const qty = knownQtyPoints.reduce((sum, point) => sum + (point.qty || 0), 0);
       return {
         name,
-        weightedAverage: qty > 0
-          ? supplierPoints.reduce((sum, point) => sum + point.price * point.qty, 0) / qty
-          : supplierPoints.reduce((sum, point) => sum + point.price, 0) / supplierPoints.length,
+        weightedAverage: knownQtyPoints.length === supplierPoints.length && qty > 0
+          ? supplierPoints.reduce((sum, point) => sum + point.price * (point.qty || 0), 0) / qty
+          : null,
         observations: supplierPoints.length,
       };
-    }).sort((a, b) => a.weightedAverage - b.weightedAverage);
+    }).sort((a, b) => (a.weightedAverage ?? Number.POSITIVE_INFINITY) - (b.weightedAverage ?? Number.POSITIVE_INFINITY));
     return {
       ...group, points, min, max, weightedAverage,
       variationPct: min > 0 ? ((max - min) / min) * 100 : 0,
@@ -2609,7 +2622,7 @@ export default function ComprasChinaPage() {
             <Card>
               <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingUp className="w-4 h-4" />Evolução de preços e comparação por fornecedor</CardTitle></CardHeader>
               <CardContent className="space-y-3">
-                <p className="text-[11px] text-muted-foreground">Cada análise mantém SKU e moeda separados. A média é ponderada pela quantidade quando esta existe. O histórico antigo em BRL não é comparado com preços USD, EUR ou CNY.</p>
+                <p className="text-[11px] text-muted-foreground">Cada análise mantém SKU e moeda separados. A média ponderada só aparece quando todas as observações têm quantidade válida. O histórico antigo em BRL não é comparado com preços USD, EUR ou CNY.</p>
                 {priceAnalysis.length ? (
                   <div className="overflow-auto rounded-md border">
                     <Table>
@@ -2620,10 +2633,10 @@ export default function ComprasChinaPage() {
                           <TableCell>{item.currency}</TableCell>
                           <TableCell className="font-mono">{money(item.min, item.currency)}</TableCell>
                           <TableCell className="font-mono">{money(item.max, item.currency)}</TableCell>
-                          <TableCell className="font-mono">{money(item.weightedAverage, item.currency)}</TableCell>
+                          <TableCell className="font-mono">{item.weightedAverage !== null ? money(item.weightedAverage, item.currency) : <span className="text-muted-foreground">Quantidade em falta</span>}</TableCell>
                           <TableCell className="font-semibold">{num(item.variationPct)}%</TableCell>
                           <TableCell className="min-w-[180px] text-xs">{item.points.slice(-4).map((point, index) => <div key={point.date + point.supplier + index} className="whitespace-nowrap"><span className="text-muted-foreground">{point.date || "Data não indicada"}</span>: {money(point.price, item.currency)}</div>)}</TableCell>
-                          <TableCell className="min-w-[220px] text-xs">{item.suppliers.map(supplier => <div key={supplier.name}>{supplier.name}: {money(supplier.weightedAverage, item.currency)} ({supplier.observations} reg.)</div>)}</TableCell>
+                          <TableCell className="min-w-[220px] text-xs">{item.suppliers.map(supplier => <div key={supplier.name}>{supplier.name}: {supplier.weightedAverage !== null ? money(supplier.weightedAverage, item.currency) : "Quantidade em falta"} ({supplier.observations} reg.)</div>)}</TableCell>
                         </TableRow>)}
                       </TableBody>
                     </Table>
