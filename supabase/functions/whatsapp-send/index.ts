@@ -1,12 +1,13 @@
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
-// Envio de mensagens WhatsApp via Evolution API.
+// Envio de mensagens WhatsApp pelo adapter selecionado na caixa de entrada.
 // Aceita (inbox_id + conversation_id) OU (inbox_id + contact_phone): neste caso a
 // conversa é criada/reutilizada — usado pelo PDV, carrinhos abandonados e modal de envio.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { normalizeBrPhone, digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
+import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
@@ -76,28 +77,20 @@ serve(withAuth("user", async (req) => {
       conversation = data;
     }
 
-    const base = String(inbox.evolution_api_url).replace(/\/+$/, "");
     const secrets = await getInboxSecrets(supabase, inbox);
-    const headers = { "Content-Type": "application/json", apikey: secrets.evolutionApiKey };
-    // Conversa existente: usa o número exatamente como o WhatsApp o entregou (qualquer país).
     const number = digitsOnly(conversation.contact_phone);
-
-    // Texto puro ou mídia (data URL base64 ou URL pública).
-    let endpoint = `${base}/message/sendText/${inbox.instance_name}`;
-    let payload: Record<string, unknown> = { number, text: content };
-    if (media_url) {
-      const kind = media_type === "audio" ? "audio" : "media";
-      endpoint = `${base}/message/${kind === "audio" ? "sendWhatsAppAudio" : "sendMedia"}/${inbox.instance_name}`;
-      const raw = String(media_url);
-      const b64 = raw.startsWith("data:") ? raw.split(",")[1] : raw;
-      payload = kind === "audio"
-        ? { number, audio: b64 }
-        : { number, mediatype: media_type || "document", media: b64, fileName: media_name || "arquivo", caption: content || "" };
-    }
-
-    const sendResponse = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload) });
-    const sendData = await sendResponse.json().catch(() => ({}));
-    const externalId = sendData?.key?.id || sendData?.messageId || null;
+    const sendResponse = await sendWhatsAppMessage({
+      provider: inbox.provider || "evolution_api",
+      inbox,
+      secrets,
+      phone: number,
+      content: content || "",
+      mediaUrl: media_url || null,
+      mediaType: media_type || null,
+      mediaName: media_name || null,
+    });
+    const sendData = await sendResponse.clone().json().catch(() => ({}));
+    const externalId = sendData?.key?.id || sendData?.messageId || sendData?.messages?.[0]?.id || null;
 
     const { data: message, error: msgError } = await supabase
       .from("whatsapp_messages")
