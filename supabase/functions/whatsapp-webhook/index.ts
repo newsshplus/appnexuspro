@@ -16,6 +16,34 @@ const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringif
   status, headers: { ...corsHeaders, "Content-Type": "application/json" },
 });
 
+async function triggerChatbot(inboxId: string, conversationId: string, inboundMessageId: string): Promise<void> {
+  const baseUrl = Deno.env.get("SUPABASE_URL") || "";
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (!baseUrl || !serviceKey) return;
+  try {
+    const response = await fetch(`${baseUrl}/functions/v1/whatsapp-chatbot`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${serviceKey}`,
+        apikey: serviceKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ inbox_id: inboxId, conversation_id: conversationId, inbound_message_id: inboundMessageId }),
+      signal: AbortSignal.timeout(28000),
+    });
+    if (!response.ok) console.error("[whatsapp-webhook] chatbot não concluiu:", response.status, await response.text());
+  } catch (error) {
+    console.error("[whatsapp-webhook] falha ao acionar chatbot:", error);
+  }
+}
+
+async function scheduleChatbot(inboxId: string, conversationId: string, inboundMessageId: string): Promise<void> {
+  const task = triggerChatbot(inboxId, conversationId, inboundMessageId);
+  const runtime = (globalThis as any).EdgeRuntime;
+  if (typeof runtime?.waitUntil === "function") runtime.waitUntil(task);
+  else await task;
+}
+
 async function processMetaPayload(sb: any, inbox: any, secrets: any, payload: any): Promise<{ processed: number }> {
   if (payload?.object !== "whatsapp_business_account" || !Array.isArray(payload?.entry)) {
     throw new Error("Payload Meta WhatsApp inválido.");
@@ -67,7 +95,7 @@ async function processMetaPayload(sb: any, inbox: any, secrets: any, payload: an
           console.error("[whatsapp-webhook] falha ao criar/obter conversa Meta:", conversationError);
           continue;
         }
-        const { error: messageError } = await sb.from("whatsapp_messages").upsert({
+        const { data: savedMessage, error: messageError } = await sb.from("whatsapp_messages").upsert({
           conversation_id: conversation.id,
           inbox_id: inbox.id,
           organization_id: inbox.organization_id,
@@ -79,9 +107,12 @@ async function processMetaPayload(sb: any, inbox: any, secrets: any, payload: an
           external_message_id: externalId,
           status: "received",
           created_at: createdAt,
-        }, { onConflict: "external_message_id", ignoreDuplicates: true });
+        }, { onConflict: "external_message_id", ignoreDuplicates: true }).select("id").maybeSingle();
         if (messageError) console.error("[whatsapp-webhook] falha ao gravar mensagem Meta:", messageError);
-        else processed++;
+        else if (savedMessage?.id) {
+          processed++;
+          await scheduleChatbot(inbox.id, conversation.id, savedMessage.id);
+        }
       }
     }
   }
@@ -232,7 +263,7 @@ serve(withAuth("public", async (req) => {
 
         // O gatilho do banco atualiza prévia/horário e soma não lidas só para direction='in'.
         // Duplicata (ex.: eco de mensagem enviada pelo sistema) é ignorada pelo UNIQUE.
-        await supabase
+        const { data: savedMessage, error: saveError } = await supabase
           .from("whatsapp_messages")
           .upsert({
             conversation_id: conversation.id,
@@ -246,7 +277,9 @@ serve(withAuth("public", async (req) => {
             external_message_id: externalId,
             status: fromMe ? "sent" : "received",
             created_at: ts,
-          }, { onConflict: "external_message_id", ignoreDuplicates: true });
+          }, { onConflict: "external_message_id", ignoreDuplicates: true }).select("id").maybeSingle();
+        if (saveError) console.error("[whatsapp-webhook] falha ao gravar mensagem Evolution:", saveError);
+        else if (!fromMe && savedMessage?.id) await scheduleChatbot(inboxId, conversation.id, savedMessage.id);
       }
     }
 
