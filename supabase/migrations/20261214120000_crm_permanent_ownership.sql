@@ -181,8 +181,8 @@ BEGIN
   INSERT INTO public.crm_contact_ownership_history(
     contact_id, previous_owner_id, new_owner_id, action, reason, actor_user_id
   )
-  SELECT id, _seller_id, NULL, 'released', COALESCE(NULLIF(BTRIM(_reason), ''), 'Vendedor desactivado'), auth.uid()
-  FROM unnest(v_contact_ids) AS id;
+  SELECT contact_id, _seller_id, NULL, 'released', COALESCE(NULLIF(BTRIM(_reason), ''), 'Vendedor desactivado'), auth.uid()
+  FROM unnest(v_contact_ids) AS u(contact_id);
 
   UPDATE public.whatsapp_conversations wc
      SET assigned_to = NULL
@@ -191,10 +191,10 @@ BEGIN
      AND cc.contact_id = ANY(v_contact_ids);
 
   INSERT INTO public.crm_timeline_events(contact_id, event_type, summary, details, channel, actor_user_id)
-  SELECT id, 'contact.owner_released', 'Cliente devolvido à fila por desactivação do vendedor',
+  SELECT contact_id, 'contact.owner_released', 'Cliente devolvido à fila por desactivação do vendedor',
          jsonb_build_object('previous_owner', _seller_id, 'reason', _reason),
          'system', auth.uid()
-  FROM unnest(v_contact_ids) AS id;
+  FROM unnest(v_contact_ids) AS u(contact_id);
 
   RETURN v_count;
 END;
@@ -233,7 +233,8 @@ BEGIN
     AND NEW.role::text <> 'seller' THEN
     PERFORM public.crm_release_seller_contacts_internal(OLD.user_id, 'Papel de vendedor desactivado');
   END IF;
-  RETURN COALESCE(NEW, OLD);
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
 END;
 $$;
 
@@ -253,8 +254,7 @@ LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM public.seller_assignments WHERE user_id = OLD.user_id)
-     AND NOT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = OLD.user_id AND role::text = 'seller') THEN
+  IF NOT EXISTS (SELECT 1 FROM public.seller_assignments WHERE user_id = OLD.user_id) THEN
     PERFORM public.crm_release_seller_contacts_internal(OLD.user_id, 'Última atribuição comercial removida');
   END IF;
   RETURN OLD;
@@ -314,6 +314,14 @@ BEGIN
     ) VALUES (v_contact_id, NULL, NEW.assigned_to, 'assigned',
               'Primeira atribuição recebida da caixa WhatsApp', auth.uid());
     v_owner := NEW.assigned_to;
+  ELSIF v_owner IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.crm_contact_ownership_history h
+    WHERE h.contact_id = v_contact_id AND h.new_owner_id = v_owner
+  ) THEN
+    INSERT INTO public.crm_contact_ownership_history(
+      contact_id, previous_owner_id, new_owner_id, action, reason, actor_user_id
+    ) VALUES (v_contact_id, NULL, v_owner, 'assigned',
+              'Responsável inicial recebido da caixa WhatsApp', auth.uid());
   END IF;
 
   IF v_owner IS NOT NULL AND NEW.assigned_to IS DISTINCT FROM v_owner THEN
