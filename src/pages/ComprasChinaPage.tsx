@@ -987,6 +987,11 @@ export function getItemCurrency(it: AnyRow): ItemCurrency {
   // A moeda do preço unitário continua a orientar a comparação de preços.
   return getItemUnitCurrency(it) || getItemTotalCurrency(it) || "USD";
 }
+export function hasItemCurrencyConflict(it: AnyRow): boolean {
+  const unitCurrency = getItemUnitCurrency(it);
+  const totalCurrency = getItemTotalCurrency(it);
+  return unitCurrency !== null && totalCurrency !== null && unitCurrency !== totalCurrency;
+}
 export function getItemTotal(it: AnyRow): number | null {
   return parseNumber(getCellByHeaderIncludes(it,
     ["TOTAL QTYxVALOR", "VALOR TOTAL", "TOTAL VALUE", "ITEM TOTAL", "LINE TOTAL", "TOTAL"],
@@ -999,7 +1004,7 @@ export function sumItemTotalsUsd(items: AnyRow[]): number {
     const totalCurrency = getItemTotalCurrency(item);
     // Uma linha com moedas explicitamente diferentes é inconsistente e não entra
     // em nenhum agregado, mesmo que uma das duas moedas seja USD.
-    if (unitCurrency && totalCurrency && unitCurrency !== totalCurrency) return sum;
+    if (hasItemCurrencyConflict(item)) return sum;
     const currency = totalCurrency || unitCurrency || "USD";
     if (currency !== "USD") return sum;
     return sum + (getItemTotal(item) || 0);
@@ -1553,7 +1558,7 @@ export default function ComprasChinaPage() {
   const allItems = useMemo(() => {
     const out: Array<{
       fornecedor: string; quote: string; invoice: string; trade: string; embarque: string; previsao: string;
-      sku: string; skuNorm: string; codigoFabricante: string; ean: string; nome: string; qty: number | null; unit: number | null; currency: "USD" | "BRL" | "EUR" | "CNY"; total: number | null;
+      sku: string; skuNorm: string; codigoFabricante: string; ean: string; nome: string; qty: number | null; unit: number | null; currency: "USD" | "BRL" | "EUR" | "CNY"; total: number | null; currencyConflict: boolean;
       photo: string; catalog?: CatalogProduct; sales?: SalesAgg; inventory?: InventoryInfo;
     }> = [];
     for (const s of data?.suppliers || []) {
@@ -1569,7 +1574,7 @@ export default function ComprasChinaPage() {
           out.push({
             fornecedor: s.name, quote: q.quote, invoice: q.invoice, trade: q.trade,
             embarque: q.embarqueChina, previsao: q.previsaoNavio,
-            sku, skuNorm, codigoFabricante, ean, nome, qty: getItemQty(it), unit: getItemUnit(it), currency: getItemCurrency(it), total: getItemTotal(it),
+            sku, skuNorm, codigoFabricante, ean, nome, qty: getItemQty(it), unit: getItemUnit(it), currency: getItemCurrency(it), total: getItemTotal(it), currencyConflict: hasItemCurrencyConflict(it),
             photo: getItemPhoto(it) || cat?.image || "",
             catalog: cat, sales, inventory: sku ? data?.inventoryBySku?.[normalizeInventorySku(sku)] : undefined,
           });
@@ -1579,10 +1584,14 @@ export default function ComprasChinaPage() {
     return out;
   }, [data?.suppliers, findCatalogProduct, data?.salesBySku, data?.inventoryBySku]);
 
+  const currencyConflictCount = allItems.filter(item => item.currencyConflict).length;
+
   // Comparação entre fornecedores: códigos exactos OU nomes suficientemente semelhantes.
   // SKU/código diferente não elimina um possível produto equivalente.
   const similarGroups = useMemo(() => {
-    const items = allItems;
+    // Linhas em que preço unitário e total declaram moedas diferentes não podem
+    // participar do cruzamento, mesmo que o preço unitário isolado pareça válido.
+    const items = allItems.filter(item => !item.currencyConflict);
     const parent = items.map((_, index) => index);
     // Um grupo de comparação nunca pode conter dois registos do mesmo fornecedor.
     // Isto impede que uma correspondência indirecta (A≈B e B≈C) una produtos
@@ -1941,7 +1950,7 @@ export default function ComprasChinaPage() {
     return list.find((s) => s.name === selectedSupplier) || list[0];
   }, [data?.suppliers, selectedSupplier]);
   const priceAnalysis = useMemo(
-    () => buildPurchasePriceAnalysis(allItems, data?.purchases || []),
+    () => buildPurchasePriceAnalysis(allItems.filter(item => !item.currencyConflict), data?.purchases || []),
     [allItems, data?.purchases],
   );
   const priceComparisons = useMemo(
@@ -2279,6 +2288,7 @@ export default function ComprasChinaPage() {
 
 
           <TabsContent value="produtos" className="space-y-4">
+            {currencyConflictCount > 0 && <div className="rounded-md border border-amber-300/70 bg-amber-50/60 p-3 text-xs text-amber-900">{currencyConflictCount} linha(s) com moeda diferente entre preço unitário e total foram excluídas das comparações. Corrija a moeda na planilha para voltar a incluir esses registos.</div>}
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
               <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">SKUs no catálogo</p><p className="text-2xl font-semibold">{crossMatchSummary.catalogCount}</p></CardContent></Card>
               <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">SKUs em compras</p><p className="text-2xl font-semibold">{crossMatchSummary.supplierCount}</p></CardContent></Card>
@@ -2701,7 +2711,7 @@ export default function ComprasChinaPage() {
             <Card>
               <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingUp className="w-4 h-4" />Evolução de preços e comparação por fornecedor</CardTitle></CardHeader>
               <CardContent className="space-y-3">
-                <p className="text-[11px] text-muted-foreground">Cada análise mantém SKU e moeda separados. A média ponderada só aparece quando todas as observações têm quantidade válida. O histórico antigo em BRL não é comparado com preços USD, EUR ou CNY.</p>
+                <p className="text-[11px] text-muted-foreground">Cada análise mantém SKU e moeda separados. A média ponderada só aparece quando todas as observações têm quantidade válida. O histórico antigo em BRL não é comparado com preços USD, EUR ou CNY. Linhas com moeda diferente entre preço unitário e total ficam fora das análises até serem corrigidas.</p>
                 {priceAnalysis.length ? (
                   <div className="overflow-auto rounded-md border">
                     <Table>
