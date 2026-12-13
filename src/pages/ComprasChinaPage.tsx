@@ -1680,6 +1680,38 @@ export default function ComprasChinaPage() {
       if (dt && dt > e.ultimaCompra) e.ultimaCompra = dt;
       map.set(k, e);
     }
+
+    // Completa a tabela com SKUs que existem no catálogo/stock/vendas,
+    // mesmo quando ainda não aparecem nas folhas de fornecedores.
+    const catalogBySku = new Map<string, CatalogProduct>();
+    for (const product of data?.catalog || []) {
+      const key = normalizeInventorySku(product.sku);
+      if (key && !catalogBySku.has(key)) catalogBySku.set(key, product);
+    }
+    const candidateKeys = new Set([
+      ...Object.keys(data?.salesBySku || {}),
+      ...Object.keys(data?.inventoryBySku || {}),
+    ].map(normalizeInventorySku).filter(Boolean));
+    for (const key of candidateKeys) {
+      if (map.has(key)) continue;
+      const sales = data?.salesBySku?.[key];
+      const stock = data?.inventoryBySku?.[key]?.qty;
+      const lowKnownStock = stock !== null && stock !== undefined && Number.isFinite(stock) && stock < 20;
+      const qty90 = sales?.qty90 || 0;
+      if (qty90 < 3 && !lowKnownStock) continue;
+      const product = catalogBySku.get(key);
+      map.set(key, {
+        sku: product?.sku || data?.inventoryBySku?.[key]?.sku || sales?.sku || key,
+        nome: product?.title || key,
+        image: product?.image || "",
+        qty90,
+        qty365: sales?.qty365 || 0,
+        ultimaVenda: sales?.ultimaVenda || "",
+        compradoUsd: 0,
+        ultimaCompra: "",
+        fornecedores: new Set<string>(),
+      });
+    }
     return Array.from(map.values())
       .filter(x => {
         const stock = data?.inventoryBySku?.[normalizeInventorySku(x.sku)]?.qty;
@@ -1687,7 +1719,7 @@ export default function ComprasChinaPage() {
       })
       .sort((a,b)=> b.qty90 - a.qty90)
       .slice(0, 20);
-  }, [allItems, data?.inventoryBySku]);
+  }, [allItems, data?.inventoryBySku, data?.salesBySku, data?.catalog]);
 
   const activeSupplier = useMemo(() => {
     const list = data?.suppliers || [];
