@@ -55,6 +55,46 @@ import ChangePasswordDialog from "@/components/ChangePasswordDialog";
 import { useUserMenuLayout } from "@/hooks/useUserMenuLayout";
 import { toast } from "sonner";
 
+type MenuTreeProps = {
+  items: NavItem[];
+  parentMap: Record<string, string | null>;
+  customizing: boolean;
+  onMoveInto: (path: string, parentPath: string | null) => void;
+  isActive: (path: string) => boolean;
+  onNavigate: (path: string) => void;
+  compact?: boolean;
+};
+
+const MenuTree = ({ items, parentMap, customizing, onMoveInto, isActive, onNavigate, compact = false }: MenuTreeProps) => {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const renderLevel = (parentPath: string | null, depth: number): JSX.Element[] =>
+    items.filter(item => (parentMap[item.path] ?? null) === parentPath).map(item => {
+      const Icon = item.icon;
+      const children = items.some(candidate => parentMap[candidate.path] === item.path);
+      const isOpen = expanded[item.path] ?? false;
+      return (
+        <div key={item.path} className="min-w-0">
+          <div className="flex items-center gap-1" style={{ paddingLeft: Math.min(depth, 5) * 12 }}>
+            <button onClick={() => children ? setExpanded(prev => ({ ...prev, [item.path]: !isOpen })) : onNavigate(item.path)}
+              className={cn("min-w-0 flex-1 flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium transition-colors",
+                isActive(item.path) ? "bg-primary/10 text-primary font-semibold" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground")}>
+              <Icon className={compact ? "h-3.5 w-3.5 shrink-0" : "h-4 w-4 shrink-0"} />
+              <span className="truncate">{item.label}</span>
+              {children && <ChevronDown className={cn("ml-auto h-3.5 w-3.5 transition-transform", isOpen && "rotate-180")} />}
+            </button>
+            {customizing && <select aria-label={`Menu pai de ${item.label}`} className="h-7 max-w-[112px] rounded border border-border bg-background text-[10px]"
+              value={parentMap[item.path] ?? ""} onChange={event => onMoveInto(item.path, event.target.value || null)}>
+              <option value="">Nível principal</option>
+              {items.filter(candidate => candidate.path !== item.path).map(candidate => <option key={candidate.path} value={candidate.path}>{candidate.label}</option>)}
+            </select>}
+          </div>
+          {children && isOpen && <div className="space-y-0.5">{renderLevel(item.path, depth + 1)}</div>}
+        </div>
+      );
+    });
+  return <div className="space-y-0.5">{renderLevel(null, 0)}</div>;
+};
+
 const AI_TOKENS_CACHE_MS = 5 * 60 * 1000;
 const getAiTokenCacheKey = (userId: string) => `ai_tokens_sidebar_${userId}`;
 
@@ -226,7 +266,7 @@ const MobileHeader = () => {
   const [customizing, setCustomizing] = useState(false);
   const { isActive, isAllowed, isGroupActive, isAdmin, location, customLinks } = useNavHelpers();
   const { signOut, user } = useAuth();
-  const { layout, orderedGroups, orderedItems, reorderGroups, reorderItems, moveItemToGroup, toggleGroup: saveGroupToggle, restore, saving } = useUserMenuLayout(user?.id, navGroups);
+  const { layout, orderedGroups, orderedItems, reorderGroups, reorderItems, moveItemToGroup, moveItemInto, toggleGroup: saveGroupToggle, restore, saving } = useUserMenuLayout(user?.id, navGroups);
   const { theme, toggleTheme } = useTheme();
 
   const navigate = useNavigate();
@@ -396,7 +436,7 @@ const AppSidebar = () => {
   const [customizing, setCustomizing] = useState(false);
   const { isActive, isAllowed, isGroupActive, isAdmin, location, customLinks } = useNavHelpers();
   const { signOut, user } = useAuth();
-  const { layout, orderedGroups, reorderGroups, reorderItems, toggleGroup: saveGroupToggle, setCollapsed: saveCollapsed, restore, saving } = useUserMenuLayout(user?.id, navGroups);
+  const { layout, orderedGroups, reorderGroups, reorderItems, moveItemInto, toggleGroup: saveGroupToggle, setCollapsed: saveCollapsed, restore, saving } = useUserMenuLayout(user?.id, navGroups);
   const { theme, toggleTheme } = useTheme();
 
   const [tokensRemaining, setTokensRemaining] = useState<number | null>(null);
