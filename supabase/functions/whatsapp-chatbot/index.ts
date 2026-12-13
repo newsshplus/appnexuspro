@@ -4,34 +4,11 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
+import { canAutoReply, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "Content-Type": "application/json" },
 });
-
-const HANDOFF_TERMS = [
-  "atendente", "humano", "pessoa", "falar com alguém", "falar com alguem",
-  "reclamação", "reclamacao", "reclamar", "cancelar", "cancelamento",
-  "estorno", "reembolso", "chargeback", "procon", "advogado", "processo",
-];
-
-function parseDecision(raw: string): { reply: string; handoff: boolean; reason: string; confidence: number } | null {
-  const clean = raw.replace(/```json|```/g, "").trim();
-  const start = clean.indexOf("{");
-  const end = clean.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  try {
-    const value = JSON.parse(clean.slice(start, end + 1));
-    return {
-      reply: String(value.reply || value.resposta || "").trim().slice(0, 1200),
-      handoff: value.handoff === true || value.transferir === true,
-      reason: String(value.reason || value.motivo || "").trim().slice(0, 240),
-      confidence: Number(value.confidence ?? value.confianca ?? 0),
-    };
-  } catch {
-    return null;
-  }
-}
 
 async function markRun(sb: any, id: string, status: string, extra: Record<string, unknown> = {}) {
   await sb.from("whatsapp_bot_runs").update({
@@ -55,7 +32,7 @@ serve(withAuth("user", async (req) => {
 
     const sb = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey);
     const [{ data: inbox }, { data: conversation }, { data: inbound }] = await Promise.all([
-      sb.from("whatsapp_inboxes").select("id, provider, evolution_api_url, instance_name, bot_enabled, bot_system_prompt").eq("id", inbox_id).maybeSingle(),
+      sb.from("whatsapp_inboxes").select("id, organization_id, provider, evolution_api_url, instance_name, bot_enabled, bot_system_prompt").eq("id", inbox_id).maybeSingle(),
       sb.from("whatsapp_conversations").select("id, inbox_id, contact_phone, contact_name, assigned_to, status, bot_paused_until").eq("id", conversation_id).eq("inbox_id", inbox_id).maybeSingle(),
       sb.from("whatsapp_messages").select("id, direction, content, media_type, created_at").eq("id", inbound_message_id).eq("conversation_id", conversation_id).maybeSingle(),
     ]);
@@ -84,7 +61,7 @@ serve(withAuth("user", async (req) => {
     }
 
     const incomingText = String(inbound.content || "").toLowerCase();
-    const requestedHandoff = HANDOFF_TERMS.find((term) => incomingText.includes(term));
+    const requestedHandoff = findHumanHandoffRequest(incomingText);
     if (requestedHandoff) {
       await sb.from("whatsapp_conversations").update({
         bot_paused_until: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
@@ -128,8 +105,8 @@ serve(withAuth("user", async (req) => {
     });
     if (!response.ok) throw new Error(`Serviço de IA indisponível (${response.status}).`);
     const aiData = await response.json();
-    const decision = parseDecision(String(aiData?.choices?.[0]?.message?.content || ""));
-    if (!decision || decision.handoff || decision.confidence < 0.72 || !decision.reply) {
+    const decision = parseChatbotDecision(String(aiData?.choices?.[0]?.message?.content || ""));
+    if (!canAutoReply(decision)) {
       await sb.from("whatsapp_conversations").update({
         bot_paused_until: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
       }).eq("id", conversation_id);
