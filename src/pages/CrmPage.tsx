@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, Building2, CalendarClock, CircleDollarSign, ContactRound, ListTodo, MessageCircle, Plus, RefreshCw, Search, UserRound } from "lucide-react";
+import { Activity, CalendarClock, CircleDollarSign, ContactRound, ListTodo, Plus, RefreshCw, Search, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -33,7 +32,8 @@ const stageLabel = (value: string) => STAGES.find(s => s.value === value)?.label
 const money = (value: number | null, currency: string) => value == null ? "Valor por definir" : new Intl.NumberFormat("pt-PT", { style: "currency", currency }).format(value);
 
 export default function CrmPage() {
-  const { user, isAdmin } = useAuth();
+  const { user } = useAuth();
+  const crmDb = supabase as any;
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [selected, setSelected] = useState<Contact | null>(null);
@@ -54,8 +54,8 @@ export default function CrmPage() {
     setLoading(true);
     try {
       const [contactResult, opportunityResult] = await Promise.all([
-        supabase.from("crm_contacts").select("id, full_name, phone, email, company, source, lifecycle_stage, assigned_to, tags, updated_at").order("updated_at", { ascending: false }).limit(300),
-        supabase.from("crm_opportunities").select("id, contact_id, title, stage, amount, currency, probability").order("updated_at", { ascending: false }).limit(300),
+        crmDb.from("crm_contacts").select("id, full_name, phone, email, company, source, lifecycle_stage, assigned_to, tags, updated_at").order("updated_at", { ascending: false }).limit(300),
+        crmDb.from("crm_opportunities").select("id, contact_id, title, stage, amount, currency, probability").order("updated_at", { ascending: false }).limit(300),
       ]);
       if (contactResult.error) throw contactResult.error;
       if (opportunityResult.error) throw opportunityResult.error;
@@ -71,8 +71,8 @@ export default function CrmPage() {
   const loadContactDetail = useCallback(async (contact: Contact) => {
     setSelected(contact);
     const [events, contactTasks] = await Promise.all([
-      supabase.from("crm_timeline_events").select("id, event_type, summary, details, channel, occurred_at").eq("contact_id", contact.id).order("occurred_at", { ascending: false }).limit(100),
-      supabase.from("crm_tasks").select("id, title, status, priority, due_at").eq("contact_id", contact.id).order("due_at", { ascending: true }).limit(50),
+      crmDb.from("crm_timeline_events").select("id, event_type, summary, details, channel, occurred_at").eq("contact_id", contact.id).order("occurred_at", { ascending: false }).limit(100),
+      crmDb.from("crm_tasks").select("id, title, status, priority, due_at").eq("contact_id", contact.id).order("due_at", { ascending: true }).limit(50),
     ]);
     if (events.error) toast.error("Não foi possível carregar a actividade do cliente.");
     else setTimeline((events.data ?? []) as TimelineEvent[]);
@@ -92,7 +92,7 @@ export default function CrmPage() {
     if (!user || !contactForm.full_name.trim()) return;
     setSaving(true);
     try {
-      const { data, error } = await supabase.from("crm_contacts").insert({
+      const { data, error } = await crmDb.from("crm_contacts").insert({
         full_name: contactForm.full_name.trim(),
         phone: contactForm.phone.trim() || null,
         email: contactForm.email.trim() || null,
@@ -116,7 +116,7 @@ export default function CrmPage() {
     if (!selected || !user || !note.trim()) return;
     setSaving(true);
     try {
-      const { error } = await supabase.from("crm_timeline_events").insert({
+      const { error } = await crmDb.from("crm_timeline_events").insert({
         contact_id: selected.id, event_type: "note.created", summary: note.trim(),
         details: {}, channel: "crm", actor_user_id: user.id,
       });
@@ -133,7 +133,7 @@ export default function CrmPage() {
     if (!selected || !user || !taskTitle.trim()) return;
     setSaving(true);
     try {
-      const { error } = await supabase.from("crm_tasks").insert({
+      const { error } = await crmDb.from("crm_tasks").insert({
         contact_id: selected.id, title: taskTitle.trim(), owner_user_id: user.id, created_by: user.id,
       });
       if (error) throw error;
@@ -146,7 +146,7 @@ export default function CrmPage() {
   };
 
   const setTaskStatus = async (task: Task, status: string) => {
-    const { error } = await supabase.from("crm_tasks").update({ status, completed_at: status === "done" ? new Date().toISOString() : null }).eq("id", task.id);
+    const { error } = await crmDb.from("crm_tasks").update({ status, completed_at: status === "done" ? new Date().toISOString() : null }).eq("id", task.id);
     if (error) toast.error("Não foi possível actualizar a tarefa.");
     else if (selected) await loadContactDetail(selected);
   };
@@ -155,7 +155,7 @@ export default function CrmPage() {
     if (!user || !opportunityForm.contact_id || !opportunityForm.title.trim()) return;
     setSaving(true);
     try {
-      const { error } = await supabase.from("crm_opportunities").insert({
+      const { error } = await crmDb.from("crm_opportunities").insert({
         contact_id: opportunityForm.contact_id, title: opportunityForm.title.trim(),
         amount: opportunityForm.amount ? Number(opportunityForm.amount) : null,
         owner_user_id: user.id, created_by: user.id,
@@ -171,7 +171,7 @@ export default function CrmPage() {
   };
 
   const moveOpportunity = async (opportunity: Opportunity, stage: string) => {
-    const { error } = await supabase.from("crm_opportunities").update({ stage }).eq("id", opportunity.id);
+    const { error } = await crmDb.from("crm_opportunities").update({ stage }).eq("id", opportunity.id);
     if (error) toast.error("Não foi possível mover a oportunidade.");
     else await loadData();
   };
