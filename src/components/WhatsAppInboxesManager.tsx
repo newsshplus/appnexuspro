@@ -259,7 +259,7 @@ export default function WhatsAppInboxesManager() {
                   <label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Access Token permanente</label>
                   <Input type="password" placeholder="Token da Meta Cloud API" value={newMetaAccessToken} onChange={(e) => setNewMetaAccessToken(e.target.value)} />
                 </div>
-                <p className="md:col-span-2 text-xs text-muted-foreground">Nesta primeira etapa, a Meta Cloud API permite envio de mensagens de texto. Recepção, mídia, templates e configuração do webhook serão concluídas na etapa de webhooks universais.</p>
+                <p className="md:col-span-2 text-xs text-muted-foreground">A Meta Cloud API envia texto e recebe mensagens pelo webhook verificado. Configure também o App Secret no cartão da caixa para validar as assinaturas.</p>
               </>
             )}
           </div>
@@ -322,7 +322,7 @@ export default function WhatsAppInboxesManager() {
                       <p className="font-semibold text-foreground">Webhook Meta</p>
                       <p className="text-[9px] text-muted-foreground">Use este endereço como Callback URL no painel Meta. O token de verificação é o mesmo segredo exibido no endereço.</p>
                       <code className="text-[9px] block bg-background p-1 rounded border select-all break-all">
-                        {\x60${SUPABASE_URL}/functions/v1/whatsapp-webhook?inbox=${inbox.id}&secret=${inbox.webhook_secret}\x60}
+                        {`${SUPABASE_URL}/functions/v1/whatsapp-webhook?inbox=${inbox.id}&secret=${inbox.webhook_secret}`}
                       </code>
                       <p className="text-[9px] text-muted-foreground">No produto Webhooks da Meta, seleccione WhatsApp Business Account e subscreva o campo messages.</p>
                       <Input
