@@ -183,36 +183,40 @@ DECLARE
   v_actor UUID := auth.uid();
   v_has_source BOOLEAN;
   v_target_allowed BOOLEAN;
+  v_source_provider TEXT;
+  v_target_provider TEXT;
 BEGIN
   IF v_actor IS NULL OR NULLIF(BTRIM(_target_extension), '') IS NULL THEN
     RETURN FALSE;
   END IF;
 
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.nexuspro_telephony_sip_accounts a
-    JOIN public.user_roles r ON r.user_id = a.assigned_user_id AND r.role::text = 'seller'
-    JOIN public.seller_assignments sa ON sa.user_id = a.assigned_user_id
-    JOIN public.nexuspro_telephony_providers p ON p.provider_key = a.provider_key
-    WHERE a.assigned_user_id = v_actor
-      AND a.is_enabled = TRUE
-      AND a.status = 'ready'
-      AND p.is_enabled = TRUE
-  ) INTO v_has_source;
+  SELECT a.provider_key INTO v_source_provider
+  FROM public.nexuspro_telephony_sip_accounts a
+  JOIN public.user_roles r ON r.user_id = a.assigned_user_id AND r.role::text = 'seller'
+  JOIN public.seller_assignments sa ON sa.user_id = a.assigned_user_id
+  JOIN public.nexuspro_telephony_providers p ON p.provider_key = a.provider_key
+  WHERE a.assigned_user_id = v_actor
+    AND a.is_enabled = TRUE
+    AND a.status = 'ready'
+    AND p.is_enabled = TRUE
+  ORDER BY a.created_at
+  LIMIT 1;
+  v_has_source := v_source_provider IS NOT NULL;
 
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.nexuspro_telephony_sip_accounts a
-    JOIN public.nexuspro_telephony_providers p ON p.provider_key = a.provider_key
-    WHERE a.extension = BTRIM(_target_extension)
-      AND a.is_enabled = TRUE
-      AND a.status = 'ready'
-      AND a.can_receive_calls = TRUE
-      AND a.can_transfer = TRUE
-      AND p.is_enabled = TRUE
-  ) INTO v_target_allowed;
+  SELECT a.provider_key INTO v_target_provider
+  FROM public.nexuspro_telephony_sip_accounts a
+  JOIN public.nexuspro_telephony_providers p ON p.provider_key = a.provider_key
+  WHERE a.extension = BTRIM(_target_extension)
+    AND a.is_enabled = TRUE
+    AND a.status = 'ready'
+    AND a.can_receive_calls = TRUE
+    AND a.can_transfer = TRUE
+    AND p.is_enabled = TRUE
+  LIMIT 1;
+  v_target_allowed := v_target_provider IS NOT NULL;
 
-  RETURN v_has_source AND v_target_allowed;
+  -- Transferência directa só é garantida dentro do mesmo PBX/fornecedor.
+  RETURN v_has_source AND v_target_allowed AND v_source_provider = v_target_provider;
 END;
 $$;
 
@@ -262,6 +266,8 @@ CREATE POLICY nexuspro_telephony_audit_admin
   ON public.nexuspro_telephony_audit_events
   FOR SELECT TO authenticated
   USING (public.app_is_admin(auth.uid()));
+
+GRANT ALL ON public.nexuspro_telephony_providers, public.nexuspro_telephony_sip_accounts, public.nexuspro_telephony_sip_credentials, public.nexuspro_telephony_call_sessions, public.nexuspro_telephony_audit_events TO service_role;
 
 GRANT SELECT ON public.nexuspro_telephony_providers TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.nexuspro_telephony_sip_accounts TO authenticated;
