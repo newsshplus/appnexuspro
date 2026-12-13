@@ -21,6 +21,7 @@ interface Inbox {
   webhook_secret: string;
   status: string;
   phone_number: string | null;
+  provider: string;
 }
 
 export default function WhatsAppInboxesManager() {
@@ -33,9 +34,13 @@ export default function WhatsAppInboxesManager() {
 
   // New inbox form
   const [newName, setNewName] = useState("");
+  const [newProvider, setNewProvider] = useState("evolution_api");
   const [newUrl, setNewUrl] = useState("");
   const [newKey, setNewKey] = useState("");
   const [newInstance, setNewInstance] = useState("");
+  const [newMetaPhoneNumberId, setNewMetaPhoneNumberId] = useState("");
+  const [newMetaAccessToken, setNewMetaAccessToken] = useState("");
+  const [newMetaApiVersion, setNewMetaApiVersion] = useState("");
 
   useEffect(() => {
     loadAll();
@@ -45,7 +50,7 @@ export default function WhatsAppInboxesManager() {
     setLoading(true);
     try {
       const [inboxRes, userRes, permRes, hookRes] = await Promise.all([
-        (supabase as any).from("whatsapp_inboxes").select("id, name, instance_name, evolution_api_url, status, phone_number, created_at").order("created_at"),
+        (supabase as any).from("whatsapp_inboxes").select("id, name, instance_name, evolution_api_url, status, phone_number, provider, created_at").order("created_at"),
         (supabase as any).from("users").select("id, email, full_name"),
         (supabase as any).from("whatsapp_inbox_permissions").select("*"),
         // Segredos do webhook: RPC restrita a administradores (a tabela de segredos não é legível pelo navegador).
@@ -64,25 +69,36 @@ export default function WhatsAppInboxesManager() {
   };
 
   const handleCreate = async () => {
-    if (!newName || !newUrl || !newKey || !newInstance) {
-      toast.error("Preencha todos os campos");
+    const isMeta = newProvider === "meta_cloud_api";
+    if (!newName || (isMeta
+      ? (!newMetaPhoneNumberId || !newMetaAccessToken || !newMetaApiVersion)
+      : (!newUrl || !newKey || !newInstance))) {
+      toast.error("Preencha todos os campos obrigatórios do provider escolhido.");
       return;
     }
 
     setCreating(true);
     try {
-      // Cria a caixa e gera o segredo do webhook no servidor (aleatório criptográfico).
-      const { error } = await (supabase as any).rpc("create_whatsapp_inbox", {
+      const { error } = await (supabase as any).rpc("create_whatsapp_inbox_with_provider", {
         _name: newName,
-        _url: newUrl,
-        _key: newKey,
-        _instance: newInstance,
+        _provider: newProvider,
+        _api_url: isMeta ? null : newUrl,
+        _api_key: isMeta ? null : newKey,
+        _instance: isMeta ? null : newInstance,
+        _meta_phone_number_id: isMeta ? newMetaPhoneNumberId : null,
+        _meta_access_token: isMeta ? newMetaAccessToken : null,
+        _meta_api_version: isMeta ? newMetaApiVersion : null,
       });
-
       if (error) throw error;
 
       toast.success("Caixa de entrada criada!");
-      setNewName(""); setNewUrl(""); setNewKey(""); setNewInstance("");
+      setNewName("");
+      setNewUrl("");
+      setNewKey("");
+      setNewInstance("");
+      setNewMetaPhoneNumberId("");
+      setNewMetaAccessToken("");
+      setNewMetaApiVersion("");
       loadAll();
     } catch (e: any) {
       toast.error("Erro ao criar: " + e.message);
@@ -164,20 +180,50 @@ export default function WhatsAppInboxesManager() {
               <Input placeholder="Ex: Suporte Geral" value={newName} onChange={(e) => setNewName(e.target.value)} />
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Instância (Evolution)</label>
-              <Input placeholder="Ex: nexus_suporte" value={newInstance} onChange={(e) => setNewInstance(e.target.value)} />
+              <label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Provider WhatsApp</label>
+              <Select value={newProvider} onValueChange={setNewProvider}>
+                <SelectTrigger><SelectValue placeholder="Escolher provider" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="evolution_api">Evolution API (não oficial)</SelectItem>
+                  <SelectItem value="meta_cloud_api">Meta Cloud API (oficial)</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">URL da API</label>
-              <Input placeholder="https://api.seuservidor.com" value={newUrl} onChange={(e) => setNewUrl(e.target.value)} />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">API Key</label>
-              <div className="relative">
-                <Key className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input type="password" placeholder="Sua API Key" className="pl-10" value={newKey} onChange={(e) => setNewKey(e.target.value)} />
-              </div>
-            </div>
+            {newProvider === "evolution_api" ? (
+              <>
+                <div className="space-y-2">
+                  <label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Instância</label>
+                  <Input placeholder="Ex: nexus_suporte" value={newInstance} onChange={(e) => setNewInstance(e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">URL da API</label>
+                  <Input placeholder="https://api.seuservidor.com" value={newUrl} onChange={(e) => setNewUrl(e.target.value)} />
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">API Key</label>
+                  <div className="relative">
+                    <Key className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <Input type="password" placeholder="Sua API Key" className="pl-10" value={newKey} onChange={(e) => setNewKey(e.target.value)} />
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Phone Number ID</label>
+                  <Input placeholder="ID do número no WhatsApp Manager" value={newMetaPhoneNumberId} onChange={(e) => setNewMetaPhoneNumberId(e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Versão Graph API</label>
+                  <Input placeholder="Ex: vXX.X" value={newMetaApiVersion} onChange={(e) => setNewMetaApiVersion(e.target.value)} />
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Access Token permanente</label>
+                  <Input type="password" placeholder="Token da Meta Cloud API" value={newMetaAccessToken} onChange={(e) => setNewMetaAccessToken(e.target.value)} />
+                </div>
+                <p className="md:col-span-2 text-xs text-muted-foreground">Nesta primeira etapa, a Meta Cloud API permite envio de mensagens de texto. Recepção, mídia, templates e configuração do webhook serão concluídas na etapa de webhooks universais.</p>
+              </>
+            )}
           </div>
           <Button className="mt-6 w-full md:w-auto" onClick={handleCreate} disabled={creating}>
             {creating ? <RefreshCw className="animate-spin mr-2" /> : <Plus className="mr-2" />}
@@ -212,12 +258,10 @@ export default function WhatsAppInboxesManager() {
                 <div className="text-[10px] space-y-1">
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <Layout className="w-3 h-3" />
-                    <span>Instância: <strong className="text-foreground">{inbox.instance_name}</strong></span>
+                    <span>Provider: <strong className="text-foreground">{inbox.provider === "meta_cloud_api" ? "Meta Cloud API" : "Evolution API"}</strong></span>
                   </div>
-                  <div className="flex items-center gap-2 text-muted-foreground">
-                    <Globe className="w-3 h-3" />
-                    <span className="truncate">URL: {inbox.evolution_api_url}</span>
-                  </div>
+                  {inbox.provider !== "meta_cloud_api" && <div className="flex items-center gap-2 text-muted-foreground"><Globe className="w-3 h-3" /><span className="truncate">URL: {inbox.evolution_api_url}</span></div>}
+                  {inbox.provider === "evolution_api" ? (
                   <div className="bg-secondary/50 p-2 rounded mt-2">
                     <p className="font-semibold text-foreground mb-1">Webhook URL:</p>
                     <code className="text-[9px] block bg-background p-1 rounded border select-all break-all">
@@ -235,6 +279,9 @@ export default function WhatsAppInboxesManager() {
                     </Button>
                     <p className="text-[9px] text-muted-foreground mt-1">Na Evolution API ative os eventos: MESSAGES_UPSERT, MESSAGES_UPDATE, CONNECTION_UPDATE e QRCODE_UPDATED.</p>
                   </div>
+                  ) : (
+                    <p className="text-[10px] text-muted-foreground mt-2">Webhook da Meta será configurado na etapa 2. Esta caixa ainda não recebe mensagens pela Meta nesta versão.</p>
+                  )}
                 </div>
 
                 {/* Gestão de Permissões de Usuários */}
@@ -271,9 +318,7 @@ export default function WhatsAppInboxesManager() {
               <Button variant="outline" size="sm" className="flex-1 text-[10px]" onClick={() => window.open(`${inbox.evolution_api_url}/manager/${inbox.instance_name}`, "_blank")}>
                 <ExternalLink className="w-3 h-3 mr-1" /> Manager
               </Button>
-              <Button variant="outline" size="sm" disabled={hooking === inbox.id} onClick={() => reconfigureWebhook(inbox.id)}>
-                <RefreshCw className={`w-4 h-4 mr-1 ${hooking === inbox.id ? "animate-spin" : ""}`} /> Reconfigurar webhook
-              </Button>
+              {inbox.provider === "evolution_api" && <Button variant="outline" size="sm" disabled={hooking === inbox.id} onClick={() => reconfigureWebhook(inbox.id)}><RefreshCw className={`w-4 h-4 mr-1 ${hooking === inbox.id ? "animate-spin" : ""}`} /> Reconfigurar webhook</Button>}
               <Button variant="outline" size="sm" className="bg-red-50 text-red-600 hover:bg-red-100 hover:text-red-700 border-red-200" onClick={() => handleDelete(inbox.id)}>
                 <Trash2 className="w-3 h-3" />
               </Button>
