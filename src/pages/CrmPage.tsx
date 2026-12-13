@@ -3,7 +3,7 @@ import { Activity, CalendarClock, CircleDollarSign, ContactRound, ListTodo, Plus
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import CrmBolsaoPanel from "@/components/CrmBolsaoPanel";
+import CrmBolsaoPanel from "@/components/crm/CrmBolsaoPanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -270,7 +270,7 @@ export default function CrmPage() {
       </div>
 
       <Tabs defaultValue="contacts" className="space-y-4">
-        <TabsList><TabsTrigger value="contacts">Clientes</TabsTrigger><TabsTrigger value="pipeline">Funil comercial</TabsTrigger><TabsTrigger value="queue">Bolsão</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="contacts">Clientes</TabsTrigger><TabsTrigger value="pipeline">Funil comercial</TabsTrigger><TabsTrigger value="queue">Bolsão de atendimento</TabsTrigger></TabsList>
         <TabsContent value="contacts" className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.9fr)]">
           <Card className="min-w-0">
             <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Search className="h-4 w-4" />Pesquisar clientes</CardTitle><Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Nome, telefone, email ou empresa..." /></CardHeader>
@@ -322,7 +322,7 @@ export default function CrmPage() {
           </div>
         </TabsContent>
         <TabsContent value="queue">
-          <CrmBolsaoPanel contacts={contacts} onChanged={loadData} />
+          <CrmBolsaoPanel />
         </TabsContent>
       </Tabs>
 
