@@ -156,9 +156,23 @@ Deno.serve(withAuth("user", async (req) => {
     // Validar os identificadores e fazer UPSERT por product_id: se um lote falhar,
     // os produtos anteriores continuam disponíveis e a execução pode ser repetida.
     const uniqueItems = new Map<string, any>();
+    const missingIds = items.filter((item) => !String(item.product_id || '').trim()).length;
+    if (items.length === 0 || missingIds > 0) {
+      return new Response(JSON.stringify({
+        success: false,
+        skipped: true,
+        count: 0,
+        message: items.length === 0
+          ? 'O feed não contém produtos. O catálogo anterior foi preservado.'
+          : `O feed contém ${missingIds} produtos sem identificador. O catálogo anterior foi preservado.`,
+      }), {
+        status: 422,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
     for (const item of items) {
       const productId = String(item.product_id || '').trim();
-      if (productId) uniqueItems.set(productId, { ...item, product_id: productId });
+      uniqueItems.set(productId, { ...item, product_id: productId });
     }
     const validItems = [...uniqueItems.values()];
     if (validItems.length === 0) {
