@@ -361,6 +361,7 @@ DECLARE
   v_previous UUID;
   v_sla_minutes INTEGER;
   v_new_due TIMESTAMPTZ;
+  v_conversation_status TEXT;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Sessão inválida'; END IF;
   IF NOT EXISTS (
@@ -381,6 +382,9 @@ BEGIN
     RAISE EXCEPTION 'Sem permissão para atender esta caixa WhatsApp';
   END IF;
 
+  SELECT status INTO v_conversation_status FROM public.whatsapp_conversations WHERE id = v_sla.conversation_id;
+  IF v_conversation_status <> 'open' THEN RAISE EXCEPTION 'A conversa já está fechada'; END IF;
+
   SELECT assigned_to INTO v_previous
     FROM public.crm_contacts WHERE id = v_sla.contact_id FOR UPDATE;
 
@@ -391,13 +395,15 @@ BEGIN
   UPDATE public.crm_contacts SET assigned_to = auth.uid() WHERE id = v_sla.contact_id;
   PERFORM set_config('app.crm_owner_change', 'false', true);
 
-  INSERT INTO public.crm_contact_ownership_history(
-    contact_id, previous_owner_id, new_owner_id, action, reason, actor_user_id
-  ) VALUES (
-    v_sla.contact_id, v_previous, auth.uid(),
-    CASE WHEN v_previous IS NULL THEN 'assigned' ELSE 'transferred' END,
-    'Lead recuperado do bolsão de atendimento', auth.uid()
-  );
+  IF v_previous IS DISTINCT FROM auth.uid() THEN
+    INSERT INTO public.crm_contact_ownership_history(
+      contact_id, previous_owner_id, new_owner_id, action, reason, actor_user_id
+    ) VALUES (
+      v_sla.contact_id, v_previous, auth.uid(),
+      CASE WHEN v_previous IS NULL THEN 'assigned' ELSE 'transferred' END,
+      'Lead recuperado do bolsão de atendimento', auth.uid()
+    );
+  END IF;
 
   UPDATE public.whatsapp_conversations SET assigned_to = auth.uid()
    WHERE id = v_sla.conversation_id;
@@ -553,3 +559,21 @@ EXCEPTION WHEN OTHERS THEN
   RAISE NOTICE 'Não foi possível configurar pg_cron: %', SQLERRM;
 END;
 $$;
+
+
+CREATE OR REPLACE FUNCTION public.crm_validate_business_timezone()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = NEW.timezone) THEN
+    RAISE EXCEPTION 'Fuso horário inválido: %', NEW.timezone;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS crm_validate_business_timezone ON public.crm_business_settings;
+CREATE TRIGGER crm_validate_business_timezone
+  BEFORE INSERT OR UPDATE OF timezone ON public.crm_business_settings
+  FOR EACH ROW EXECUTE FUNCTION public.crm_validate_business_timezone();
