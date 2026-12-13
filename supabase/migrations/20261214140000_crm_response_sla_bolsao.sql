@@ -441,15 +441,14 @@ AS $$
 DECLARE
   v_row RECORD;
   v_count INTEGER := 0;
-  v_status TEXT;
 BEGIN
   FOR v_row IN
     SELECT s.id, s.contact_id, s.conversation_id, s.inbox_id, s.owner_user_id, s.started_at, s.due_at
       FROM public.crm_response_sla s
      WHERE s.status IN ('waiting', 'claimed') AND s.due_at <= NOW()
      ORDER BY s.due_at
-     FOR UPDATE SKIP LOCKED
      LIMIT 250
+     FOR UPDATE SKIP LOCKED
   LOOP
     IF EXISTS (
       SELECT 1 FROM public.whatsapp_messages m
