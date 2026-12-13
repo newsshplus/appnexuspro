@@ -58,6 +58,9 @@ export default function CrmBolsaoPanel({
   const [savingSettings, setSavingSettings] = useState(false);
   const [timezone, setTimezone] = useState("Europe/Lisbon");
   const [slaMinutes, setSlaMinutes] = useState("30");
+  const [schedulerEnabled, setSchedulerEnabled] = useState(false);
+  const [schedulerLastRun, setSchedulerLastRun] = useState<string | null>(null);
+  const [schedulerLastCount, setSchedulerLastCount] = useState(0);
   const [hours, setHours] = useState<BusinessHour[]>([]);
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [holidayDate, setHolidayDate] = useState("");
@@ -99,9 +102,8 @@ export default function CrmBolsaoPanel({
   }, [isAdmin]);
 
   const loadBusinessConfig = useCallback(async () => {
-    if (!isAdmin) return;
     const [settings, hoursResult, holidaysResult] = await Promise.all([
-      crmDb.from("crm_business_settings").select("timezone, response_sla_minutes").eq("id", 1).maybeSingle(),
+      crmDb.from("crm_business_settings").select("timezone, response_sla_minutes, scheduler_enabled, scheduler_last_run_at, scheduler_last_processed_count").eq("id", 1).maybeSingle(),
       crmDb.from("crm_business_hours").select("weekday, is_open, opens_at, closes_at").order("weekday"),
       crmDb.from("crm_business_holidays").select("holiday_date, label").order("holiday_date"),
     ]);
@@ -112,9 +114,14 @@ export default function CrmBolsaoPanel({
     if (settings.data) {
       setTimezone(settings.data.timezone || "Europe/Lisbon");
       setSlaMinutes(String(settings.data.response_sla_minutes ?? 30));
+      setSchedulerEnabled(Boolean(settings.data.scheduler_enabled));
+      setSchedulerLastRun(settings.data.scheduler_last_run_at ?? null);
+      setSchedulerLastCount(Number(settings.data.scheduler_last_processed_count ?? 0));
     }
-    setHours((hoursResult.data ?? []) as BusinessHour[]);
-    setHolidays((holidaysResult.data ?? []) as Holiday[]);
+    if (isAdmin) {
+      setHours((hoursResult.data ?? []) as BusinessHour[]);
+      setHolidays((holidaysResult.data ?? []) as Holiday[]);
+    }
   }, [isAdmin]);
 
   useEffect(() => { void loadQueue(); }, [loadQueue]);
@@ -216,6 +223,11 @@ export default function CrmBolsaoPanel({
         <div>
           <div className="flex items-center gap-2"><AlertCircle className="h-5 w-5 text-primary" /><h2 className="font-semibold text-foreground">Bolsão de atendimento</h2><Badge variant="secondary">{queue.length} disponíveis</Badge></div>
           <p className="mt-1 text-sm text-muted-foreground">Leads sem resposta humana dentro do SLA. O histórico e a atribuição anterior são preservados até alguém assumir o atendimento.</p>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Agendador: <span className={schedulerEnabled ? "font-semibold text-emerald-600" : "font-semibold text-amber-600"}>{schedulerEnabled ? "configurado" : "não confirmado"}</span>
+            {schedulerLastRun ? ` · Última execução: ${new Date(schedulerLastRun).toLocaleString("pt-PT")} · ${schedulerLastCount} leads enviados ao bolsão` : " · Ainda não há execução registada."}
+          </p>
+          {!schedulerEnabled && <p className="mt-1 text-xs text-amber-600">O servidor precisa de activar pg_cron ou configurar um agendamento externo para mover automaticamente os leads vencidos.</p>}
         </div>
         <Button variant="outline" onClick={() => void loadQueue()} disabled={loading}><RefreshCw className="mr-2 h-4 w-4" />Actualizar fila</Button>
       </section>
