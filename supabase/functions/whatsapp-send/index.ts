@@ -78,6 +78,20 @@ serve(withAuth("user", async (req) => {
       conversation = data;
     }
 
+    // Reserva/valida o proprietário antes de chamar o provider externo.
+    // Evita enviar uma mensagem que depois seria recusada pelo trigger do banco.
+    const { data: ownershipCheck, error: ownershipError } = await supabase.rpc("crm_authorize_whatsapp_send", {
+      _conversation_id: conversation.id,
+      _actor_user_id: user.id,
+    });
+    if (ownershipError) {
+      console.error("[whatsapp-send] falha ao validar a carteira CRM:", ownershipError);
+      return json({ error: "Não foi possível validar o responsável deste contacto. Tente novamente." }, 503);
+    }
+    if (!ownershipCheck?.ok) {
+      return json({ error: ownershipCheck?.error || "Este contacto não está disponível para a sua carteira." }, 403);
+    }
+
     const secrets = await getInboxSecrets(supabase, inbox);
     const number = digitsOnly(conversation.contact_phone);
     const sendResponse = await sendWhatsAppMessage({
