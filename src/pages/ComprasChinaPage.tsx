@@ -1677,10 +1677,13 @@ export default function ComprasChinaPage() {
       map.set(k, e);
     }
     return Array.from(map.values())
-      .filter(x => x.qty90 >= 3)
+      .filter(x => {
+        const stock = data?.inventoryBySku?.[normalizeInventorySku(x.sku)]?.qty;
+        return x.qty90 >= 3 || (stock !== null && stock !== undefined && Number.isFinite(stock) && stock < 20);
+      })
       .sort((a,b)=> b.qty90 - a.qty90)
       .slice(0, 20);
-  }, [allItems]);
+  }, [allItems, data?.inventoryBySku]);
 
   const activeSupplier = useMemo(() => {
     const list = data?.suppliers || [];
