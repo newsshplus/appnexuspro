@@ -115,7 +115,7 @@ serve(withAuth("user", async (req) => {
       "Devolve exclusivamente um JSON com as chaves reply, handoff, reason, confidence, cart_action, sku e quantity.",
       "cart_action só pode ser none, add_item ou checkout. Usa add_item apenas quando o cliente pedir claramente para adicionar/comprar um produto e o SKU existir exactamente no catálogo fornecido. Nunca inventes SKUs.",
       "Usa checkout apenas quando o cliente pedir para fechar/finalizar a compra e existir carrinho com itens. Se houver ambiguidade, usa none e pergunta o que falta.",
-      "quantity deve ser um inteiro entre 1 e 100. Não afirmes que adicionaste itens ou criaste pedido antes da confirmação do sistema."
+      "quantity deve ser um inteiro entre 1 e 100. Não afirmes que adicionaste itens ou criaste pedido antes da confirmação do sistema.",
       systemPrompt,
     ].filter(Boolean).join("\n");
     const prompt = `Cliente: ${conversation.contact_name || "não identificado"}\nMensagem recebida: ${inbound.content || "[" + (inbound.media_type || "mídia") + "]"}\n\nHistórico recente:\n${transcript}\n\nCATÁLOGO MAGENTO CONSULTADO EM TEMPO REAL:\n${catalogContext || "Não foi necessária consulta ao catálogo."}\n\nCARRINHO ACTUAL (dados persistidos):\n${JSON.stringify(cartItems)}\nEstado do carrinho: ${shoppingCart?.status || "vazio"}\n\nQuando houver dados de catálogo, usa exclusivamente os dados fornecidos. Nunca inventes preço, SKU, stock ou características. Se o produto não estiver confirmado, não adiciones. Devolve cart_action=add_item e o SKU exacto apenas quando houver correspondência inequívoca. Para finalizar, devolve cart_action=checkout. Se puderes responder com segurança, escreve uma resposta breve. Se precisares de intervenção humana, usa handoff=true.`
@@ -135,16 +135,14 @@ serve(withAuth("user", async (req) => {
     const decision = parseChatbotDecision(String(aiData?.choices?.[0]?.message?.content || ""));
     if (decision && !decision.handoff && decision.cartAction === "add_item") {
       const selected = catalogProducts.find((product) => product.sku === decision.sku);
-      const addMatch = String(inbound.content || "").match(/^(?:adiciona|coloca|inclui)\s+(?:mais\s+)?(\d{1,3})\b/i);
-      const existingSingle = cartItems.length === 1 && addMatch ? cartItems[0] : null;
-      const product = selected || (existingSingle ? { sku: existingSingle.sku, name: existingSingle.name, price: existingSingle.unit_price, stockQty: null, inStock: null } : null);
+      const product = selected;
       const quantity = decision.quantity;
-      if (!product || !product.sku || (!selected && !existingSingle)) {
+      if (!product || !product.sku) {
         decision.handoff = true;
         decision.reason = "Produto não identificado de forma inequívoca no catálogo Magento.";
-      } else if (selected && (selected.inStock !== true || selected.stockQty === null || selected.stockQty < quantity)) {
+      } else if (product.inStock !== true || product.stockQty === null || product.stockQty < quantity) {
         decision.handoff = true;
-        decision.reason = selected.inStock === false ? "Produto sem stock confirmado no Magento." : "Stock insuficiente ou não confirmado pelo Magento.";
+        decision.reason = product.inStock === false ? "Produto sem stock confirmado no Magento." : "Stock insuficiente ou não confirmado pelo Magento.";
       } else {
         const existing = cartItems.find((item) => item.sku === product.sku);
         cartItems = existing
