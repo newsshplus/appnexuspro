@@ -55,6 +55,7 @@ describe("abertura de Compras China", () => {
 
   it("inclui na tabela de recompra SKUs com stock Magento baixo sem linha nas folhas de fornecedores", () => {
     render(<ComprasChinaPage />);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Visão CEO" }), { button: 0, ctrlKey: false });
     expect(screen.getAllByText("STOCK-LOW-ONLY").length).toBeGreaterThanOrEqual(1);
   });
 
