@@ -28,7 +28,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap } from "./ComprasChinaPage";
+import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap } from "./ComprasChinaPage";
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
@@ -346,5 +346,51 @@ describe("parser CSV da planilha Compras China", () => {
     expect(COMPRAS_CHINA_SHEETS).toHaveLength(45);
     expect(COMPRAS_CHINA_SHEETS[0]).toEqual({ name: "IMPORTAÇÕES", gid: 348555235 });
     expect(COMPRAS_CHINA_SHEETS[44]).toEqual({ name: "Planner - Datas Comemorativas", gid: 1404313888 });
+  });
+});
+
+
+describe("cruzamento de vendas faturáveis em Compras China", () => {
+  const cutoff90 = Date.parse("2026-09-15T00:00:00Z");
+
+  it("exclui vendas canceladas, devolvidas e da categoria interna", () => {
+    const result = aggregateSalesRows([
+      { sku: "SKU-1", quantidade: 3, valor_sem_frete: 300, valor_total: 360, status: "Faturada", categoria: "Normal", data_pedido: "2026-12-10" },
+      { sku: "SKU-1", quantidade: 8, valor_sem_frete: 800, valor_total: 900, status: "Cancelada", categoria: "Normal", data_pedido: "2026-12-11" },
+      { sku: "SKU-1", quantidade: 5, valor_sem_frete: 500, valor_total: 550, status: "Devolvida", categoria: "Normal", data_pedido: "2026-12-12" },
+      { sku: "SKU-1", quantidade: 7, valor_sem_frete: 700, valor_total: 750, status: "Faturada", categoria: "Interna", data_pedido: "2026-12-13" },
+    ], cutoff90);
+
+    expect(result["SKU-1"]).toMatchObject({ qty90: 3, qty365: 3, valor90: 300, valor365: 300, pedidos: 1 });
+  });
+
+  it("usa valor faturável/sem frete e não o valor bruto com frete", () => {
+    const result = aggregateSalesRows([
+      { sku: "SKU-2", quantidade: 2, valor_sem_frete: 180, valor_total: 240, status: "Faturada", categoria: "Normal", data_pedido: "2026-12-10" },
+    ], cutoff90);
+
+    expect(result["SKU-2"].valor90).toBe(180);
+    expect(result["SKU-2"].valor365).toBe(180);
+  });
+
+  it("respeita is_faturavel calculado no banco mesmo quando o status textual é ambíguo", () => {
+    const result = aggregateSalesRows([
+      { sku: "SKU-3", quantidade: 4, valor_faturavel: 320, valor_sem_frete: 320, valor_total: 400, is_faturavel: false, status: "Faturada", categoria: "Normal", data_pedido: "2026-12-10" },
+      { sku: "SKU-3", quantidade: 2, valor_faturavel: 160, valor_sem_frete: 160, valor_total: 200, is_faturavel: true, status: "Outro", categoria: "Normal", data_pedido: "2026-12-11" },
+    ], cutoff90);
+
+    expect(result["SKU-3"]).toMatchObject({ qty90: 2, qty365: 2, valor90: 160, valor365: 160, pedidos: 1 });
+  });
+
+  it("acumula páginas sem perder os totais anteriores", () => {
+    const first = aggregateSalesRows([
+      { sku: "SKU-4", quantidade: 1, valor_sem_frete: 50, status: "Faturada", categoria: "Normal", data_pedido: "2026-12-10" },
+    ], cutoff90);
+    const second = aggregateSalesRows([
+      { sku: "SKU-4", quantidade: 2, valor_sem_frete: 100, status: "Faturada", categoria: "Normal", data_pedido: "2026-12-11" },
+    ], cutoff90, first);
+
+    expect(second["SKU-4"]).toMatchObject({ qty90: 3, qty365: 3, valor90: 150, valor365: 150, pedidos: 2 });
+    expect(first["SKU-4"].qty365).toBe(1);
   });
 });

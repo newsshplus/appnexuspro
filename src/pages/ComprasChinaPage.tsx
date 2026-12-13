@@ -16,6 +16,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead as TableHeaderCell, 
 import { useCachedData } from "@/hooks/useCachedData";
 import { sheetUrlToCsv } from "@/lib/google-sheets";
 import { supabase } from "@/integrations/supabase/client";
+import { isCountableSale, saleValue } from "@/lib/salesRules";
 
 const SHEET_URL = "https://docs.google.com/spreadsheets/d/1_3-HqgglVEQw37jICmjvFT_XX6z9bccyjOgoML2SSg4";
 const IGNORED_TABS = new Set(["Planner - Datas Comemorativas", "Clif"]);
@@ -160,6 +161,43 @@ export interface SalesAgg {
   valor365: number;
   pedidos: number;
   ultimaVenda: string;
+}
+
+/**
+ * Agrega apenas vendas faturáveis usando a regra oficial do sistema.
+ * Reutiliza as colunas calculadas no banco e nunca usa valor_total como fallback.
+ */
+export function aggregateSalesRows(
+  rows: any[],
+  cutoff90: number,
+  initial: Record<string, SalesAgg> = {},
+): Record<string, SalesAgg> {
+  const map = Object.fromEntries(
+    Object.entries(initial).map(([key, value]) => [key, { ...value }]),
+  ) as Record<string, SalesAgg>;
+  for (const row of rows || []) {
+    if (!isCountableSale(row)) continue;
+    const sku = normSku(row.sku);
+    if (!sku) continue;
+    const qty = Math.max(0, Number(row.quantidade) || 0);
+    const value = saleValue(row);
+    if (qty <= 0 && value <= 0) continue;
+    const date = toText(row.data_pedido);
+    const timestamp = date ? new Date(date).getTime() : 0;
+    if (!map[sku]) {
+      map[sku] = { sku, qty90: 0, qty365: 0, valor90: 0, valor365: 0, pedidos: 0, ultimaVenda: "" };
+    }
+    const current = map[sku];
+    current.qty365 += qty;
+    current.valor365 += value;
+    current.pedidos += 1;
+    if (timestamp >= cutoff90) {
+      current.qty90 += qty;
+      current.valor90 += value;
+    }
+    if (date && date > current.ultimaVenda) current.ultimaVenda = date;
+  }
+  return map;
 }
 
 export interface FiscalItem {
@@ -693,7 +731,7 @@ async function loadCatalog(): Promise<CatalogProduct[]> {
 }
 
 async function loadSalesAgg(): Promise<Record<string, SalesAgg>> {
-  const map: Record<string, SalesAgg> = {};
+  let map: Record<string, SalesAgg> = {};
   try {
     const since = new Date();
     since.setDate(since.getDate() - 365);
@@ -703,24 +741,12 @@ async function loadSalesAgg(): Promise<Record<string, SalesAgg>> {
     while (from < 20000) {
       const { data, error } = await supabase
         .from("sales_orders")
-        .select("sku,quantidade,valor_total,data_pedido,status")
+        .select("sku,quantidade,valor_sem_frete,valor_faturavel,is_faturavel,status_class,data_pedido,status,categoria")
         .gte("data_pedido", sinceStr)
         .range(from, from + 999);
       if (error) break;
       const rows = (data || []) as any[];
-      for (const r of rows) {
-        const sku = normSku(r.sku);
-        if (!sku) continue;
-        const qty = Number(r.quantidade) || 0;
-        const val = Number(r.valor_total) || 0;
-        const dt = toText(r.data_pedido);
-        const ts = dt ? new Date(dt).getTime() : 0;
-        if (!map[sku]) map[sku] = { sku, qty90: 0, qty365: 0, valor90: 0, valor365: 0, pedidos: 0, ultimaVenda: "" };
-        const e = map[sku];
-        e.qty365 += qty; e.valor365 += val; e.pedidos += 1;
-        if (ts >= cutoff90) { e.qty90 += qty; e.valor90 += val; }
-        if (dt && dt > e.ultimaVenda) e.ultimaVenda = dt;
-      }
+      map = aggregateSalesRows(rows, cutoff90, map);
       if (rows.length < 1000) break;
       from += 1000;
     }
