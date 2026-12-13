@@ -21,8 +21,8 @@ CREATE TABLE IF NOT EXISTS public.crm_business_hours (
   CHECK (closes_at > opens_at)
 );
 INSERT INTO public.crm_business_hours(weekday, is_open, opens_at, closes_at)
-SELECT d, d BETWEEN 1 AND 5, '09:00'::time, '18:00'::time
-FROM generate_series(1, 7) AS d
+SELECT day_number, day_number BETWEEN 1 AND 5, '09:00'::time, '18:00'::time
+FROM generate_series(1, 7) AS days(day_number)
 ON CONFLICT (weekday) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS public.crm_business_holidays (
@@ -299,6 +299,7 @@ DECLARE
   v_owner UUID;
   v_sender_is_seller BOOLEAN;
   v_sender_is_admin BOOLEAN;
+  v_rows INTEGER := 0;
 BEGIN
   IF NEW.direction <> 'out' OR NEW.sent_by IS NULL THEN RETURN NEW; END IF;
 
@@ -320,8 +321,9 @@ BEGIN
   IF v_owner IS NULL AND v_sender_is_seller THEN
     PERFORM set_config('app.crm_owner_change', 'true', true);
     UPDATE public.crm_contacts SET assigned_to = NEW.sent_by WHERE id = v_contact_id AND assigned_to IS NULL;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
     PERFORM set_config('app.crm_owner_change', 'false', true);
-    IF FOUND THEN
+    IF v_rows > 0 THEN
       INSERT INTO public.crm_contact_ownership_history(
         contact_id, previous_owner_id, new_owner_id, action, reason, actor_user_id
       ) VALUES (v_contact_id, NULL, NEW.sent_by, 'assigned', 'Primeira resposta humana no WhatsApp', NEW.sent_by);
@@ -442,7 +444,7 @@ DECLARE
   v_status TEXT;
 BEGIN
   FOR v_row IN
-    SELECT s.id, s.contact_id, s.conversation_id, s.inbox_id, s.owner_user_id, s.started_at
+    SELECT s.id, s.contact_id, s.conversation_id, s.inbox_id, s.owner_user_id, s.started_at, s.due_at
       FROM public.crm_response_sla s
      WHERE s.status IN ('waiting', 'claimed') AND s.due_at <= NOW()
      ORDER BY s.due_at
@@ -480,7 +482,7 @@ BEGIN
       ) VALUES (
         v_row.id, v_row.contact_id, v_row.conversation_id, v_row.inbox_id, 'pooled', NULL,
         v_row.owner_user_id, v_row.owner_user_id,
-        jsonb_build_object('reason', 'Sem resposta humana dentro do SLA comercial', 'due_at', v_row.started_at)
+        jsonb_build_object('reason', 'Sem resposta humana dentro do SLA comercial', 'due_at', v_row.due_at)
       );
       v_count := v_count + 1;
     END IF;
@@ -507,7 +509,7 @@ BEGIN
        AND status IN ('waiting', 'claimed', 'pool')
     RETURNING id, contact_id, inbox_id INTO v_row;
 
-    IF v_row.id IS NOT NULL THEN
+    IF FOUND THEN
       INSERT INTO public.crm_response_sla_events(
         sla_id, contact_id, conversation_id, inbox_id, event_type, actor_user_id, details
       ) VALUES (
