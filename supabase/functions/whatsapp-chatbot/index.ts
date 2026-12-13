@@ -135,7 +135,7 @@ serve(withAuth("user", async (req) => {
     const decision = parseChatbotDecision(String(aiData?.choices?.[0]?.message?.content || ""));
     if (decision && !decision.handoff && decision.cartAction === "add_item") {
       const selected = catalogProducts.find((product) => product.sku === decision.sku);
-      const addMatch = String(inbound.content || "").match(/^(?:adiciona|coloca|inclui)\\s+(?:mais\\s+)?(\\d{1,3})\\b/i);
+      const addMatch = String(inbound.content || "").match(/^(?:adiciona|coloca|inclui)\s+(?:mais\s+)?(\d{1,3})\b/i);
       const existingSingle = cartItems.length === 1 && addMatch ? cartItems[0] : null;
       const product = selected || (existingSingle ? { sku: existingSingle.sku, name: existingSingle.name, price: existingSingle.unit_price, stockQty: null, inStock: null } : null);
       const quantity = decision.quantity;
