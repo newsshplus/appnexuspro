@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { actorFromRequest, adminClient, audit, json, safeEqual } from "../_shared/telephony-private.ts";
 import { withAuth } from "../_shared/guard.ts";
+import { pickOrigin } from "../_shared/cors.ts";
 
 const sb = adminClient();
 const encoder = new TextEncoder();
@@ -46,7 +47,7 @@ async function accountFor(id: string, userId: string, admin: boolean) {
   return data;
 }
 Deno.serve(withAuth("public", async req => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: { "Access-Control-Allow-Origin": "https://appnexuspro.com", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" } });
+  if (req.method === "OPTIONS") return new Response("ok", { headers: { "Access-Control-Allow-Origin": pickOrigin(req), "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" } });
   try {
     const body = await req.json().catch(() => ({}));
     if (body.action === "bridge_webhook" || req.headers.has("X-Sip-Chave")) {
