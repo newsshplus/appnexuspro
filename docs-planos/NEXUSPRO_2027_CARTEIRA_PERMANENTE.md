@@ -10,7 +10,8 @@
 - Alterações directas ao campo `assigned_to` são bloqueadas por trigger. A transferência passa pela RPC validada `crm_transfer_contact`.
 - A transferência é administrativa, explícita, exige vendedor de destino activo e grava responsável anterior, novo responsável, actor, data e motivo.
 - Todas as conversas WhatsApp ligadas ao contacto são sincronizadas com o novo responsável na mesma transacção.
-- A remoção/alteração do papel `seller`, ou a remoção da última atribuição comercial, liberta a carteira e mantém o histórico.
+- A remoção/alteração do papel `seller`, a remoção da última atribuição comercial ou a eliminação da conta em Supabase Auth liberta a carteira e mantém o histórico.
+- Os identificadores de antigos responsáveis são guardados sem FK para que não desapareçam quando uma conta é eliminada. A ficha com histórico de propriedade não pode ser apagada em cascata.
 - Existe a RPC administrativa `crm_release_seller_contacts` para fluxos de desactivação que não removam o papel nem a última atribuição.
 - O responsável anterior mantém acesso de leitura ao registo e ao histórico de propriedade. A escrita continua limitada ao responsável actual ou administrador.
 - A libertação coloca o contacto sem responsável. A sua distribuição/claim no bolsão será concluída na etapa 4.
