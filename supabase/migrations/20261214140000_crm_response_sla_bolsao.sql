@@ -10,10 +10,7 @@ CREATE TABLE IF NOT EXISTS public.crm_business_settings (
   scheduler_last_run_at TIMESTAMPTZ,
   scheduler_last_processed_count INTEGER NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_by UUID,
-  scheduler_enabled BOOLEAN NOT NULL DEFAULT FALSE,
-  scheduler_last_run_at TIMESTAMPTZ,
-  scheduler_last_processed_count INTEGER NOT NULL DEFAULT 0
+  updated_by UUID
 );
 INSERT INTO public.crm_business_settings(id, timezone, response_sla_minutes)
 VALUES (1, 'Europe/Lisbon', 30)
@@ -556,7 +553,9 @@ BEGIN
   END LOOP;
 
   UPDATE public.crm_business_settings
-     SET scheduler_last_run_at = NOW(), scheduler_last_processed_count = v_count
+     SET scheduler_last_run_at = NOW(),
+         scheduler_last_processed_count = v_count,
+         updated_at = NOW()
    WHERE id = 1;
   RETURN v_count;
 END;
@@ -618,14 +617,11 @@ BEGIN
       'SELECT public.crm_process_response_sla();'
     );
     UPDATE public.crm_business_settings SET scheduler_enabled = TRUE, updated_at = NOW() WHERE id = 1;
-    UPDATE public.crm_business_settings SET scheduler_enabled = TRUE WHERE id = 1;
   ELSE
-    UPDATE public.crm_business_settings SET scheduler_enabled = FALSE WHERE id = 1;
     UPDATE public.crm_business_settings SET scheduler_enabled = FALSE, updated_at = NOW() WHERE id = 1;
     RAISE NOTICE 'Cron não foi configurado; crm_process_response_sla() precisa de agendamento externo.';
   END IF;
 EXCEPTION WHEN OTHERS THEN
-  UPDATE public.crm_business_settings SET scheduler_enabled = FALSE WHERE id = 1;
   UPDATE public.crm_business_settings SET scheduler_enabled = FALSE, updated_at = NOW() WHERE id = 1;
   RAISE NOTICE 'Não foi possível configurar pg_cron: %', SQLERRM;
 END;
