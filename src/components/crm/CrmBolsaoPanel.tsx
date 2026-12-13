@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, CalendarDays, Clock3, RefreshCw, ShieldCheck, UserRound, Users } from "lucide-react";
+import { AlertCircle, CalendarDays, RefreshCw, ShieldCheck, Users } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -32,6 +32,8 @@ export default function CrmBolsaoPanel() {
   const [holidayDate, setHolidayDate] = useState("");
   const [holidayLabel, setHolidayLabel] = useState("");
   const [events, setEvents] = useState<any[]>([]);
+  const [sellerNames, setSellerNames] = useState<Record<string, string>>({});
+  const [recoveredWonCount, setRecoveredWonCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -41,7 +43,7 @@ export default function CrmBolsaoPanel() {
     try {
       const [poolResult, eventResult, settingsResult, hoursResult, holidaysResult] = await Promise.all([
         db.from("crm_response_sla").select("*").eq("status", "pool").order("pooled_at", { ascending: true }).limit(200),
-        db.from("crm_response_sla_events").select("event_type, actor_user_id, previous_owner_id, new_owner_id, occurred_at, details").order("occurred_at", { ascending: false }).limit(1000),
+        db.from("crm_response_sla_events").select("sla_id, contact_id, conversation_id, event_type, actor_user_id, previous_owner_id, new_owner_id, occurred_at, details").order("occurred_at", { ascending: false }).limit(1000),
         db.from("crm_business_settings").select("timezone, response_sla_minutes").eq("id", 1).maybeSingle(),
         db.from("crm_business_hours").select("weekday, is_open, opens_at, closes_at").order("weekday"),
         db.from("crm_business_holidays").select("holiday_date, label").order("holiday_date"),
@@ -59,12 +61,22 @@ export default function CrmBolsaoPanel() {
       setHours((hoursResult.data ?? []) as BusinessHour[]);
       if (holidaysResult.error) throw holidaysResult.error;
       setHolidays((holidaysResult.data ?? []) as Holiday[]);
-      const ids = [...new Set((poolResult.data ?? []).map((r: SlaRow) => r.contact_id))];
+      const ids = [...new Set([
+        ...(poolResult.data ?? []).map((r: SlaRow) => r.contact_id),
+        ...(eventResult.data ?? []).map((e: any) => e.contact_id),
+      ])];
       if (ids.length) {
         const { data, error } = await db.from("crm_contacts").select("id, full_name, phone, assigned_to").in("id", ids);
         if (error) throw error;
         setContacts(Object.fromEntries((data ?? []).map((c: ContactRow) => [c.id, c])));
       } else setContacts({});
+      const { data: sellerData } = await db.from("seller_assignments").select("user_id, seller_name");
+      setSellerNames(Object.fromEntries((sellerData ?? []).map((s: any) => [s.user_id, s.seller_name])));
+      const recoveredIds = [...new Set((eventResult.data ?? []).filter((e: any) => e.event_type === "claimed").map((e: any) => e.contact_id))];
+      if (recoveredIds.length) {
+        const { data: wonData, error: wonError } = await db.from("crm_opportunities").select("id").in("contact_id", recoveredIds).eq("stage", "won");
+        if (!wonError) setRecoveredWonCount(wonData?.length ?? 0);
+      } else setRecoveredWonCount(0);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível carregar o bolsão.");
     } finally { setLoading(false); }
@@ -131,18 +143,20 @@ export default function CrmBolsaoPanel() {
   const pooled = events.filter(e => e.event_type === "pooled");
   const claimed = events.filter(e => e.event_type === "claimed");
   const responded = events.filter(e => e.event_type === "human_response");
-  const ownerName = (id: string | null) => id ? (id === user?.id ? "A si" : id.slice(0, 8) + "…") : "Sem responsável";
+  const ownerName = (id: string | null) => id ? (id === user?.id ? "A si" : sellerNames[id] || id.slice(0, 8) + "…") : "Sem responsável";
+  const eventLabel: Record<string, string> = { pooled: "Lead perdido por falta de resposta", claimed: "Lead recuperado", human_response: "Resposta humana registada", timer_started: "Contagem de resposta iniciada", cancelled: "Contagem cancelada" };
 
   return <div className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-xl font-semibold">Bolsão de atendimento</h2><p className="text-sm text-muted-foreground">Leads sem resposta humana dentro do prazo comercial, prontos para recuperação.</p></div>
       <Button variant="outline" onClick={() => void load()} disabled={loading}><RefreshCw className="mr-2 h-4 w-4" />Actualizar</Button>
     </div>
-    <div className="grid gap-3 sm:grid-cols-4">
+    <div className="grid gap-3 sm:grid-cols-5">
       <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Disponíveis agora</p><p className="text-2xl font-semibold">{rows.length}</p></CardContent></Card>
       <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Encaminhados ao bolsão</p><p className="text-2xl font-semibold">{pooled.length}</p></CardContent></Card>
       <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Recuperados</p><p className="text-2xl font-semibold">{claimed.length}</p></CardContent></Card>
       <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Resposta humana registada</p><p className="text-2xl font-semibold">{responded.length}</p></CardContent></Card>
+      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Vendas após recuperação</p><p className="text-2xl font-semibold">{recoveredWonCount}</p></CardContent></Card>
     </div>
 
     <Card>
@@ -162,6 +176,21 @@ export default function CrmBolsaoPanel() {
               <Button onClick={() => void claim(row)} disabled={busyId !== null} className="shrink-0">{busyId === row.id ? "A assumir..." : "Assumir lead"}</Button>
             </div>;
           })}
+      </CardContent>
+    </Card>
+
+    <Card>
+      <CardHeader><CardTitle className="text-base">Relatório de perdas e recuperações</CardTitle></CardHeader>
+      <CardContent className="space-y-2">
+        {events.filter(e => ["pooled", "claimed", "human_response"].includes(e.event_type)).slice(0, 20).map((event: any, index: number) => {
+          const contact = contacts[event.contact_id];
+          return <div key={event.sla_id + event.event_type + event.occurred_at + index} className="flex flex-col gap-1 border-b border-border py-2 last:border-0 sm:flex-row sm:items-center sm:justify-between">
+            <div><p className="text-sm font-medium">{contact?.full_name || "Cliente WhatsApp"} · {eventLabel[event.event_type] || event.event_type}</p>
+              <p className="text-xs text-muted-foreground">Responsável anterior: {ownerName(event.previous_owner_id)} · Novo responsável: {ownerName(event.new_owner_id)}</p></div>
+            <span className="text-xs text-muted-foreground">{fmt(event.occurred_at)}</span>
+          </div>;
+        })}
+        {events.filter(e => ["pooled", "claimed", "human_response"].includes(e.event_type)).length === 0 && <p className="text-sm text-muted-foreground">Ainda não existem perdas ou recuperações registadas.</p>}
       </CardContent>
     </Card>
 
