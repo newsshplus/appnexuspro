@@ -962,10 +962,13 @@ export function getItemCurrency(it: AnyRow): "USD" | "BRL" | "EUR" | "CNY" {
     return !!toText(value) && !excluded.some(pattern => pattern.test(header))
       && aliases.some(alias => header === alias || header.includes(alias));
   });
-  // Prioriza a moeda do preço unitário. Se só existir total da linha,
-  // usa a moeda declarada nesse total para não o tratar como USD por omissão.
-  const priceEntry = findPriceEntry(unitAliases) || findPriceEntry(totalAliases);
-  const raw = priceEntry ? `${priceEntry[0]} ${toText(priceEntry[1])}`.toUpperCase() : "";
+  const unitEntry = findPriceEntry(unitAliases);
+  const totalEntry = findPriceEntry(totalAliases);
+  const unitRaw = unitEntry ? `${unitEntry[0]} ${toText(unitEntry[1])}`.toUpperCase() : "";
+  const totalRaw = totalEntry ? `${totalEntry[0]} ${toText(totalEntry[1])}`.toUpperCase() : "";
+  // Se o preço unitário não declarar moeda, aproveita a moeda explícita do total da linha.
+  const unitDeclaresCurrency = /R\$|\bBRL\b|€|\bEUR\b|¥|\bCNY\b|\bRMB\b|US\$|\bUSD\b/.test(unitRaw);
+  const raw = unitDeclaresCurrency || !totalRaw ? unitRaw : totalRaw;
   if (/R\$|\bBRL\b/.test(raw)) return "BRL";
   if (/€|\bEUR\b/.test(raw)) return "EUR";
   if (/¥|\bCNY\b|\bRMB\b/.test(raw)) return "CNY";
