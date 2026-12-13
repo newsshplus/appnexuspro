@@ -34,7 +34,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis } from "./ComprasChinaPage";
+import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, getItemPhotoCandidates, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis } from "./ComprasChinaPage";
 
 describe("limite do histórico de compras", () => {
   it("identifica quando o histórico foi truncado nos 2.000 registos mais recentes", () => {
@@ -314,6 +314,19 @@ describe("imagens de produtos Magento", () => {
       { sku: "", image_url: "https://loja.example/media/sem-sku.jpg" },
       { sku: "AB-125", image_url: null },
     ])).toEqual({ "AB-123": "https://loja.example/media/a.jpg" });
+  });
+  
+  it("extrai URL de imagem quando a planilha exporta a fórmula IMAGE", () => {
+    expect(getItemPhotoCandidates({
+      "Imagem do produto": '=IMAGE("https://cdn.example.com/produtos/serra.jpg")',
+    })).toEqual(["https://cdn.example.com/produtos/serra.jpg"]);
+  });
+
+  it("mantém URLs diretos de imagem e ignora URLs sem relação com imagem", () => {
+    expect(getItemPhotoCandidates({
+      "Link do produto": "https://loja.example/produto/serra",
+      "Foto": "https://cdn.example.com/serra.webp",
+    })).toEqual(["https://cdn.example.com/serra.webp"]);
   });
 });
 
