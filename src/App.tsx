@@ -39,6 +39,7 @@ const WhatsAppMetricsPage = lazy(() => import("./pages/WhatsAppMetricsPage"));
 const AuditToolsPage = lazy(() => import("./pages/AuditToolsPage"));
 const NexusIntelligencePage = lazy(() => import("./pages/NexusIntelligencePage"));
 const OpportunityCenterPage = lazy(() => import("./pages/OpportunityCenterPage"));
+const CrmPage = lazy(() => import("./pages/CrmPage"));
 
 // Dev-only preview (revisão visual isolada)
 const ModuleCardPreview = lazy(() => import("./pages/dev/ModuleCardPreview"));
@@ -149,6 +150,7 @@ const AppRoutes = () => (
           <Route path="/audit-tools" element={withRoutePermission(<AuditToolsPage />)} />
           <Route path="/nexus-intelligence" element={withRoutePermission(<NexusIntelligencePage />)} />
           <Route path="/opportunities" element={withRoutePermission(<OpportunityCenterPage />)} />
+          <Route path="/crm" element={withRoutePermission(<CrmPage />)} />
 
           {/* Dev-only: preview isolado de componentes */}
           <Route path="/dev/module-card-preview" element={<ModuleCardPreview />} />
