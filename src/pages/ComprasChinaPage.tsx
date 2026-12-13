@@ -954,12 +954,19 @@ export function getItemUnit(it: AnyRow): number | null {
   return parseNumber(getCellByHeaderIncludes(it, ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA"], [/total|qty|qtd|quantity|frete|freight|shipping|amount|price.*(total|list|retail)|valor.*(total|compra.*total)/]));
 }
 export function getItemCurrency(it: AnyRow): "USD" | "BRL" | "EUR" | "CNY" {
-  const raw = getCellByHeaderIncludes(it, ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA"], [/total|qty|qtd|quantity|frete|freight|shipping|amount|price.*(total|list|retail)|valor.*(total|compra.*total)/]).toUpperCase();
+  const aliases = ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA"].map(norm);
+  const excluded = [/total|qty|qtd|quantity|frete|freight|shipping|amount|price.*(total|list|retail)|valor.*(total|compra.*total)/];
+  const priceEntry = Object.entries(it || {}).find(([key, value]) => {
+    const header = norm(key);
+    return !!toText(value) && !excluded.some(pattern => pattern.test(header))
+      && aliases.some(alias => header === alias || header.includes(alias));
+  });
+  // A moeda pode estar declarada no cabeçalho, mesmo quando a célula contém apenas um número.
+  const raw = priceEntry ? `${priceEntry[0]} ${toText(priceEntry[1])}`.toUpperCase() : "";
   if (/R\$|\bBRL\b/.test(raw)) return "BRL";
   if (/€|\bEUR\b/.test(raw)) return "EUR";
   if (/¥|\bCNY\b|\bRMB\b/.test(raw)) return "CNY";
-  // As cotações desta planilha estão identificadas como USD; valores sem símbolo
-  // seguem essa moeda, excepto quando a própria célula declara outra moeda.
+  // Cotações sem indicação explícita mantêm o padrão USD da planilha.
   return "USD";
 }
 export function getItemTotal(it: AnyRow): number | null {
