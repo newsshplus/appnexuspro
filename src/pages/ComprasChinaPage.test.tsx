@@ -167,6 +167,17 @@ describe("compatibilidade de unidades nas especificações", () => {
       productSpecSignature("Ferramenta 20V 700W"),
     )).toBe(true);
   });
+
+  it("não confunde milímetros com metros nem quilogramas com gramas", () => {
+    expect(hasConflictingProductSpecs(
+      productSpecSignature("Peça com 120mm"),
+      productSpecSignature("Peça com 120cm"),
+    )).toBe(true);
+    expect(hasConflictingProductSpecs(
+      productSpecSignature("Carga de 5kg"),
+      productSpecSignature("Carga de 5g"),
+    )).toBe(true);
+  });
 });
 
 describe("compatibilidade entre grupos de produtos", () => {
