@@ -88,7 +88,7 @@ serve(withAuth("user", async (req) => {
       "Não solicites dados bancários, senhas, códigos de autenticação ou documentos sensíveis.",
       "Se a pergunta exigir consulta a sistemas, negociação, reclamação, pagamento, cancelamento ou decisão humana, marca handoff=true.",
       "Se não tiveres certeza suficiente, marca handoff=true. Não afirmes que uma ação foi realizada se não foi.",
-      "Devolve exclusivamente um JSON: {\\"reply\\":string,\\"handoff\\":boolean,\\"reason\\":string,\\"confidence\\":number}.",
+      "Devolve exclusivamente um JSON com as chaves reply, handoff, reason e confidence.",
       systemPrompt,
     ].filter(Boolean).join("\n");
     const prompt = `Cliente: ${conversation.contact_name || "não identificado"}\nMensagem recebida: ${inbound.content || "[" + (inbound.media_type || "mídia") + "]"}\n\nHistórico recente:\n${transcript}\n\nSe puderes responder com segurança, escreve uma resposta breve. Se precisares de intervenção humana, não escrevas resposta ao cliente e usa handoff=true.`;
