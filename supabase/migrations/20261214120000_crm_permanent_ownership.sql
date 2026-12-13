@@ -281,9 +281,19 @@ DECLARE
   v_phone TEXT;
   v_contact_id UUID;
   v_owner UUID;
+  v_initial_owner UUID;
 BEGIN
   v_phone := NULLIF(regexp_replace(COALESCE(NEW.contact_phone, ''), '[^0-9]', '', 'g'), '');
   IF v_phone IS NULL THEN RETURN NEW; END IF;
+
+  v_initial_owner := NULL;
+  IF NEW.assigned_to IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.user_roles r
+    JOIN public.seller_assignments sa ON sa.user_id = r.user_id
+    WHERE r.user_id = NEW.assigned_to AND r.role::text = 'seller'
+  ) THEN
+    v_initial_owner := NEW.assigned_to;
+  END IF;
 
   INSERT INTO public.crm_contacts(organization_id, full_name, phone, source, assigned_to)
   VALUES (
@@ -291,7 +301,7 @@ BEGIN
     COALESCE(NULLIF(BTRIM(NEW.contact_name), ''), NEW.contact_phone),
     NEW.contact_phone,
     'whatsapp',
-    NEW.assigned_to
+    v_initial_owner
   )
   ON CONFLICT (organization_id, phone_normalized)
     WHERE phone_normalized IS NOT NULL
