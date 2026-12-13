@@ -7,7 +7,10 @@ CREATE TABLE IF NOT EXISTS public.crm_business_settings (
   timezone TEXT NOT NULL DEFAULT 'Europe/Lisbon',
   response_sla_minutes INTEGER NOT NULL DEFAULT 30 CHECK (response_sla_minutes BETWEEN 1 AND 240),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_by UUID
+  updated_by UUID,
+  scheduler_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  scheduler_last_run_at TIMESTAMPTZ,
+  scheduler_last_processed_count INTEGER NOT NULL DEFAULT 0
 );
 INSERT INTO public.crm_business_settings(id, timezone, response_sla_minutes)
 VALUES (1, 'Europe/Lisbon', 30)
@@ -515,9 +518,12 @@ BEGIN
     END IF;
   END LOOP;
 
+  UPDATE public.crm_business_settings
+     SET scheduler_last_run_at = NOW(), scheduler_last_processed_count = v_count
+   WHERE id = 1;
   RETURN v_count;
 END;
-$$;
+$;
 REVOKE ALL ON FUNCTION public.crm_process_response_sla() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.crm_process_response_sla() TO service_role;
 
@@ -574,10 +580,13 @@ BEGIN
       '* * * * *',
       'SELECT public.crm_process_response_sla();'
     );
+    UPDATE public.crm_business_settings SET scheduler_enabled = TRUE WHERE id = 1;
   ELSE
+    UPDATE public.crm_business_settings SET scheduler_enabled = FALSE WHERE id = 1;
     RAISE NOTICE 'Cron não foi configurado; crm_process_response_sla() precisa de agendamento externo.';
   END IF;
 EXCEPTION WHEN OTHERS THEN
+  UPDATE public.crm_business_settings SET scheduler_enabled = FALSE WHERE id = 1;
   RAISE NOTICE 'Não foi possível configurar pg_cron: %', SQLERRM;
 END;
 $$;
