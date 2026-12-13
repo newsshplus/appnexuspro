@@ -3,6 +3,9 @@ export type ChatbotDecision = {
   handoff: boolean;
   reason: string;
   confidence: number;
+  cartAction: "none" | "add_item" | "checkout";
+  sku: string;
+  quantity: number;
 };
 
 const HUMAN_HANDOFF_TERMS = [
@@ -30,6 +33,9 @@ export function parseChatbotDecision(raw: string): ChatbotDecision | null {
       handoff: value.handoff === true || value.transferir === true,
       reason: String(value.reason || value.motivo || "").trim().slice(0, 240),
       confidence: Math.max(0, Math.min(1, confidence)),
+      cartAction: ["add_item", "checkout"].includes(String(value.cart_action || "").toLowerCase()) ? String(value.cart_action).toLowerCase() as "add_item" | "checkout" : "none",
+      sku: String(value.sku || "").trim().slice(0, 100),
+      quantity: Number.isInteger(Number(value.quantity ?? 1)) && Number(value.quantity ?? 1) >= 1 && Number(value.quantity ?? 1) <= 100 ? Number(value.quantity ?? 1) : 0,
     };
   } catch {
     return null;

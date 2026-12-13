@@ -18,6 +18,9 @@ describe("WhatsApp autonomous chatbot safety", () => {
       handoff: false,
       reason: "",
       confidence: 1,
+      cartAction: "none",
+      sku: "",
+      quantity: 1,
     });
   });
 
@@ -27,9 +30,9 @@ describe("WhatsApp autonomous chatbot safety", () => {
   });
 
   it("only allows automatic replies with sufficient confidence", () => {
-    expect(canAutoReply({ reply: "Posso ajudar.", handoff: false, reason: "", confidence: 0.9 })).toBe(true);
-    expect(canAutoReply({ reply: "Resposta incerta.", handoff: false, reason: "", confidence: 0.4 })).toBe(false);
-    expect(canAutoReply({ reply: "Não devo responder.", handoff: true, reason: "sensível", confidence: 1 })).toBe(false);
+    expect(canAutoReply({ reply: "Posso ajudar.", handoff: false, reason: "", confidence: 0.9, cartAction: "none", sku: "", quantity: 1 })).toBe(true);
+    expect(canAutoReply({ reply: "Resposta incerta.", handoff: false, reason: "", confidence: 0.4, cartAction: "none", sku: "", quantity: 1 })).toBe(false);
+    expect(canAutoReply({ reply: "Não devo responder.", handoff: true, reason: "sensível", confidence: 1, cartAction: "none", sku: "", quantity: 1 })).toBe(false);
     expect(canAutoReply(null)).toBe(false);
   });
 });
