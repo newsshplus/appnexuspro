@@ -6,14 +6,18 @@ import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
 import { canAutoReply, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 import { isCatalogQuestion, searchMagentoCatalog } from "../_shared/whatsapp-magento-catalog.ts";
+import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "Content-Type": "application/json" },
 });
 
 async function markRun(sb: any, id: string, status: string, extra: Record<string, unknown> = {}) {
+  const completedAt = new Date();
+  const { data: current } = await sb.from("whatsapp_bot_runs").select("created_at").eq("id", id).maybeSingle();
+  const durationMs = current?.created_at ? Math.max(0, completedAt.getTime() - new Date(current.created_at).getTime()) : null;
   await sb.from("whatsapp_bot_runs").update({
-    status, ...extra, completed_at: new Date().toISOString(),
+    status, duration_ms: durationMs, ...extra, completed_at: completedAt.toISOString(),
   }).eq("id", id);
 }
 
@@ -37,6 +41,11 @@ async function recordHandoff(sb: any, inboxId: string, conversation: any, runId:
     reason: reason.slice(0, 500),
   });
   if (eventError) throw new Error("Não foi possível guardar o histórico da transferência: " + eventError.message);
+  await recordWhatsAppMetric(sb, {
+    organizationId: conversation.organization_id, inboxId, conversationId: conversation.id,
+    botRunId: runId, eventType: "bot_handoff", eventKey: "bot_handoff:" + runId,
+    metadata: { reason: reason.slice(0, 500) },
+  });
 }
 
 serve(withAuth("user", async (req) => {
@@ -68,11 +77,16 @@ serve(withAuth("user", async (req) => {
     }
 
     const { data: run, error: runError } = await sb.from("whatsapp_bot_runs").insert({
-      inbox_id, conversation_id, inbound_message_id, status: "processing",
+      inbox_id, conversation_id, inbound_message_id, status: "processing", provider: inbox.provider,
     }).select("id").single();
     if (runError?.code === "23505") return json({ ok: true, duplicate: true });
     if (runError || !run) throw runError || new Error("Não foi possível iniciar a execução do chatbot.");
     runId = run.id;
+    await recordWhatsAppMetric(sb, {
+      organizationId: inbox.organization_id, inboxId, conversationId: conversation_id,
+      botRunId: runId, eventType: "bot_started", eventKey: "bot_started:" + runId,
+      provider: inbox.provider,
+    });
 
     const { data: latest } = await sb.from("whatsapp_messages")
       .select("id, direction, content, media_type, created_at")
@@ -122,6 +136,7 @@ serve(withAuth("user", async (req) => {
 
     const route = await resolveAiRoute(sb, "copy", "openai/gpt-oss-120b");
     if (!route.apiKey) throw new Error("Nenhuma chave de IA está configurada na rota de texto.");
+    await sb.from("whatsapp_bot_runs").update({ model: route.model }).eq("id", runId);
     const systemPrompt = String(inbox.bot_system_prompt || "").trim();
     const system = [
       "És o assistente virtual de atendimento de uma distribuidora brasileira de ferramentas e peças.",
@@ -164,6 +179,11 @@ Quando houver dados de catálogo, usa exclusivamente os dados fornecidos. Nunca 
     if (!response.ok) throw new Error(`Serviço de IA indisponível (${response.status}).`);
     const aiData = await response.json();
     const decision = parseChatbotDecision(String(aiData?.choices?.[0]?.message?.content || ""));
+    await sb.from("whatsapp_bot_runs").update({
+      confidence: decision?.confidence ?? null,
+      input_tokens: Number.isFinite(Number(aiData?.usage?.prompt_tokens)) ? Number(aiData.usage.prompt_tokens) : null,
+      output_tokens: Number.isFinite(Number(aiData?.usage?.completion_tokens)) ? Number(aiData.usage.completion_tokens) : null,
+    }).eq("id", runId);
     if (decision && !decision.handoff && decision.cartAction === "add_item") {
       const selected = catalogProducts.find((product) => product.sku === decision.sku);
       const product = selected;
@@ -294,12 +314,28 @@ O pedido só será considerado pago após confirmação do Magento.`;
       if (orderUpdateError) console.error("[whatsapp-chatbot] proposta criada mas estado de envio não actualizado:", orderUpdateError.message);
     }
     await markRun(sb, runId, "sent", { response_message_id: sentMessage.id });
+    await recordWhatsAppMetric(sb, {
+      organizationId: inbox.organization_id, inboxId, conversationId: conversation_id,
+      botRunId: runId, messageId: sentMessage.id, eventType: "bot_sent",
+      eventKey: "bot_sent:" + sentMessage.id, provider: inbox.provider,
+      metadata: { confidence: decision.confidence, model: route.model },
+    });
     return json({ ok: true, sent: true, message_id: sentMessage.id });
   } catch (error) {
     console.error("[whatsapp-chatbot]", error);
     if (runId) {
       const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-      await markRun(sb, runId, "failed", { error_message: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500) });
+      const errorMessage = error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500);
+      await markRun(sb, runId, "failed", { error_message: errorMessage });
+      const { data: failedRun } = await sb.from("whatsapp_bot_runs").select("inbox_id, conversation_id").eq("id", runId).maybeSingle();
+      if (failedRun) {
+        const { data: failedInbox } = await sb.from("whatsapp_inboxes").select("organization_id, provider").eq("id", failedRun.inbox_id).maybeSingle();
+        if (failedInbox) await recordWhatsAppMetric(sb, {
+          organizationId: failedInbox.organization_id, inboxId: failedRun.inbox_id, conversationId: failedRun.conversation_id,
+          botRunId: runId, eventType: "bot_failed", eventKey: "bot_failed:" + runId,
+          provider: failedInbox.provider, metadata: { error: errorMessage },
+        });
+      }
     }
     return json({ error: error instanceof Error ? error.message : "Erro interno no chatbot." }, 500);
   }
