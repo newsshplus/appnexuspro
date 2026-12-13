@@ -34,7 +34,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
-import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited } from "./ComprasChinaPage";
+import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis } from "./ComprasChinaPage";
 
 describe("limite do histórico de compras", () => {
   it("identifica quando o histórico foi truncado nos 2.000 registos mais recentes", () => {
@@ -55,6 +55,7 @@ describe("abertura de Compras China", () => {
 
   it("inclui na tabela de recompra SKUs com stock Magento baixo sem linha nas folhas de fornecedores", () => {
     render(<ComprasChinaPage />);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Visão CEO" }), { button: 0, ctrlKey: false });
     expect(screen.getAllByText("STOCK-LOW-ONLY").length).toBeGreaterThanOrEqual(1);
   });
 
@@ -561,5 +562,45 @@ describe("indicação de stock baixo sem vendas recentes", () => {
     expect(isLowStockWithoutRecentSales(0, 20)).toBe(false);
     expect(isLowStockWithoutRecentSales(0, null)).toBe(false);
     expect(isLowStockWithoutRecentSales(5, 3)).toBe(false);
+  });
+});
+
+
+describe("análise de evolução de preços e fornecedores", () => {
+  it("compara apenas o mesmo SKU e a mesma moeda", () => {
+    const result = buildPurchasePriceAnalysis([
+      { sku: "SKU-1", nome: "Produto", fornecedor: "Fornecedor A", unit: 10, qty: 10, currency: "USD", embarque: "2026-10-01" },
+      { sku: "SKU-1", nome: "Produto", fornecedor: "Fornecedor B", unit: 12, qty: 20, currency: "USD", embarque: "2026-11-01" },
+      { sku: "SKU-1", nome: "Produto", fornecedor: "Fornecedor C", unit: 15, qty: 10, currency: "EUR", embarque: "2026-11-01" },
+      { sku: "SKU-2", nome: "Outro", fornecedor: "Fornecedor A", unit: 8, qty: 5, currency: "USD" },
+    ]);
+    expect(result).toHaveLength(3);
+    const usd = result.find(item => item.sku === "SKU-1" && item.currency === "USD");
+    expect(usd?.min).toBe(10);
+    expect(usd?.max).toBe(12);
+    expect(usd?.weightedAverage).toBeCloseTo(11.3333, 3);
+    expect(usd?.supplierCount).toBe(2);
+    expect(usd?.variationPct).toBe(20);
+    expect(result.some(item => item.sku === "SKU-1" && item.currency === "EUR")).toBe(true);
+  });
+
+  it("inclui custo unitário histórico em BRL sem misturar total USD", () => {
+    const result = buildPurchasePriceAnalysis([], [
+      { sku: "SKU-1", productName: "Produto", supplier: "Histórico A", purchaseDate: "2026-01-01", qty: 2, totalUsd: 100, unitBrl: 50 },
+      { sku: "SKU-1", productName: "Produto", supplier: "Histórico B", purchaseDate: "2026-06-01", qty: 2, totalUsd: 120, unitBrl: 60 },
+    ]);
+    expect(result).toHaveLength(1);
+    expect(result[0].currency).toBe("BRL");
+    expect(result[0].min).toBe(50);
+    expect(result[0].max).toBe(60);
+    expect(result[0].points.map(point => point.date)).toEqual(["2026-01-01", "2026-06-01"]);
+  });
+
+  it("ignora preços ausentes, zero e SKU vazio", () => {
+    expect(buildPurchasePriceAnalysis([
+      { sku: "", fornecedor: "A", unit: 10, currency: "USD" },
+      { sku: "SKU-1", fornecedor: "A", unit: 0, currency: "USD" },
+      { sku: "SKU-2", fornecedor: "A", unit: null, currency: "USD" },
+    ])).toEqual([]);
   });
 });

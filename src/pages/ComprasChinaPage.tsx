@@ -1086,6 +1086,97 @@ export function buildReorderCandidateSkus(
 export function isPurchaseHistoryLimited(warnings: string[] = []): boolean {
   return warnings.some((warning) => warning.includes("Histórico de compras: foram carregados 2.000 registos"));
 }
+ 
+export interface PurchasePricePoint {
+  date: string;
+  supplier: string;
+  price: number;
+  qty: number;
+  source: "planilha" | "historico";
+}
+
+export interface PurchasePriceAnalysis {
+  sku: string;
+  productName: string;
+  currency: "USD" | "BRL" | "EUR" | "CNY";
+  points: PurchasePricePoint[];
+  min: number;
+  max: number;
+  weightedAverage: number;
+  variationPct: number;
+  supplierCount: number;
+  suppliers: Array<{ name: string; weightedAverage: number; observations: number }>;
+}
+
+/**
+ * Compara preços apenas dentro do mesmo SKU e moeda.
+ * O histórico antigo guarda custo unitário em BRL; não converte nem mistura
+ * esse valor com total USD ou com preços noutras moedas.
+ */
+export function buildPurchasePriceAnalysis(
+  currentItems: Array<{ sku?: unknown; nome?: unknown; fornecedor?: unknown; unit?: number | null; qty?: number | null; currency?: string; embarque?: string; previsao?: string }>,
+  historicalPurchases: PurchaseRecord[] = [],
+): PurchasePriceAnalysis[] {
+  const groups = new Map<string, {
+    sku: string; productName: string; currency: PurchasePriceAnalysis["currency"];
+    points: PurchasePricePoint[];
+  }>();
+  const add = (skuValue: unknown, name: unknown, supplier: unknown, currencyValue: string,
+    priceValue: number | null | undefined, qtyValue: number | null | undefined, date: string, source: PurchasePricePoint["source"]) => {
+    const sku = normalizeInventorySku(skuValue);
+    const price = Number(priceValue);
+    if (!sku || !Number.isFinite(price) || price <= 0) return;
+    if (!["USD", "BRL", "EUR", "CNY"].includes(currencyValue)) return;
+    const currency = currencyValue as PurchasePriceAnalysis["currency"];
+    const key = `${sku}::${currency}`;
+    const group = groups.get(key) || { sku, productName: toText(name) || sku, currency, points: [] };
+    if (!group.productName || group.productName === sku) group.productName = toText(name) || group.productName;
+    group.points.push({
+      date: toText(date), supplier: toText(supplier) || "Fornecedor não identificado",
+      price, qty: Math.max(0, Number(qtyValue) || 0), source,
+    });
+    groups.set(key, group);
+  };
+  for (const item of currentItems || []) {
+    add(item.sku, item.nome, item.fornecedor, item.currency || "USD", item.unit, item.qty,
+      item.embarque || item.previsao || "", "planilha");
+  }
+  for (const purchase of historicalPurchases || []) {
+    // unitBrl é explicitamente BRL. totalUsd não é usado como custo unitário.
+    add(purchase.sku, purchase.productName, purchase.supplier, "BRL", purchase.unitBrl,
+      purchase.qty, purchase.purchaseDate, "historico");
+  }
+  return Array.from(groups.values()).map(group => {
+    const points = [...group.points].sort((a, b) => a.date.localeCompare(b.date));
+    const min = Math.min(...points.map(point => point.price));
+    const max = Math.max(...points.map(point => point.price));
+    const totalQty = points.reduce((sum, point) => sum + point.qty, 0);
+    const weightedAverage = totalQty > 0
+      ? points.reduce((sum, point) => sum + point.price * point.qty, 0) / totalQty
+      : points.reduce((sum, point) => sum + point.price, 0) / points.length;
+    const bySupplier = new Map<string, PurchasePricePoint[]>();
+    for (const point of points) {
+      if (!bySupplier.has(point.supplier)) bySupplier.set(point.supplier, []);
+      bySupplier.get(point.supplier)!.push(point);
+    }
+    const suppliers = Array.from(bySupplier.entries()).map(([name, supplierPoints]) => {
+      const qty = supplierPoints.reduce((sum, point) => sum + point.qty, 0);
+      return {
+        name,
+        weightedAverage: qty > 0
+          ? supplierPoints.reduce((sum, point) => sum + point.price * point.qty, 0) / qty
+          : supplierPoints.reduce((sum, point) => sum + point.price, 0) / supplierPoints.length,
+        observations: supplierPoints.length,
+      };
+    }).sort((a, b) => a.weightedAverage - b.weightedAverage);
+    return {
+      ...group, points, min, max, weightedAverage,
+      variationPct: min > 0 ? ((max - min) / min) * 100 : 0,
+      supplierCount: suppliers.length, suppliers,
+    };
+  }).sort((a, b) => (b.variationPct - a.variationPct) || (b.points.length - a.points.length));
+}
+
 
 export function buildLatestPurchaseBySku(purchases: PurchaseRecord[]): Map<string, PurchaseRecord> {
   const latest = new Map<string, PurchaseRecord>();
@@ -1250,6 +1341,7 @@ export function areProductClustersCompatible(left: Set<string>[], right: Set<str
 
 
 export default function ComprasChinaPage() {
+  const [activeTab, setActiveTab] = useState("painel");
   const [search, setSearch] = useState("");
   const [supplierFilter, setSupplierFilter] = useState("all");
   const [empresaFilter, setEmpresaFilter] = useState("all");
@@ -1730,6 +1822,21 @@ export default function ComprasChinaPage() {
     if (!list.length) return null;
     return list.find((s) => s.name === selectedSupplier) || list[0];
   }, [data?.suppliers, selectedSupplier]);
+  const priceAnalysis = useMemo(
+    () => buildPurchasePriceAnalysis(allItems, data?.purchases || []),
+    [allItems, data?.purchases],
+  );
+  const priceComparisons = useMemo(
+    () => priceAnalysis.filter(item => item.supplierCount > 1),
+    [priceAnalysis],
+  );
+  const topSupplierSpend = useMemo(
+    () => (data?.suppliers || []).map(supplier => ({
+      name: supplier.name, totalUsd: supplier.totalUsd, itemCount: supplier.itemCount,
+    })).sort((a, b) => b.totalUsd - a.totalUsd).slice(0, 8),
+    [data?.suppliers],
+  );
+
 
   const onRefresh = useCallback(() => { void refresh(); }, [refresh]);
   const maxMonthly = Math.max(1, ...ceo.monthly.map(([,v]) => v));
@@ -1781,8 +1888,9 @@ export default function ComprasChinaPage() {
         </div>
 
 
-        <Tabs defaultValue="ceo" className="space-y-4">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
           <TabsList className="flex flex-wrap h-auto gap-1">
+            <TabsTrigger value="painel" className="gap-2"><BarChart3 className="w-4 h-4" />Painel central</TabsTrigger>
             <TabsTrigger value="ceo" className="gap-2"><BarChart3 className="w-4 h-4" />Visão CEO</TabsTrigger>
             <TabsTrigger value="produtos" className="gap-2"><Boxes className="w-4 h-4" />Produtos & cruzamento</TabsTrigger>
             <TabsTrigger value="cronograma" className="gap-2"><Ship className="w-4 h-4" />Cronograma</TabsTrigger>
@@ -1791,6 +1899,60 @@ export default function ComprasChinaPage() {
             <TabsTrigger value="aux" className="gap-2"><Wallet className="w-4 h-4" />DI / Fretes / Aux</TabsTrigger>
             <TabsTrigger value="custos" className="gap-2"><TrendingUp className="w-4 h-4" />Custos & Histórico</TabsTrigger>
           </TabsList>
+
+
+          <TabsContent value="painel" className="space-y-4">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+              <Card><CardContent className="p-4"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Compras na planilha</p><p className="mt-1 text-2xl font-bold">{data?.suppliers?.reduce((sum, supplier) => sum + supplier.itemCount, 0) || 0}</p><p className="text-[10px] text-muted-foreground">Itens reconhecidos por fornecedor</p></CardContent></Card>
+              <Card><CardContent className="p-4"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Fornecedores</p><p className="mt-1 text-2xl font-bold">{data?.suppliers?.length || 0}</p><p className="text-[10px] text-muted-foreground">Abas com dados carregados</p></CardContent></Card>
+              <Card><CardContent className="p-4"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Comparações de preço</p><p className="mt-1 text-2xl font-bold">{priceComparisons.length}</p><p className="text-[10px] text-muted-foreground">Mesmo SKU e mesma moeda</p></CardContent></Card>
+              <Card><CardContent className="p-4"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Alertas prioritários</p><p className="mt-1 text-2xl font-bold">{issues.filter(issue => issue.severidade === "alta").length}</p><p className="text-[10px] text-muted-foreground">Verificar pagamentos e logística</p></CardContent></Card>
+            </div>
+
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><AlertTriangle className="w-4 h-4" />O que precisa de atenção</CardTitle></CardHeader>
+                <CardContent className="space-y-2">
+                  {ceo.pend70 > 0 && <div className="flex items-center justify-between rounded border p-2 text-sm"><span>Pagamentos 70% pendentes</span><strong>{money(ceo.pend70)}</strong></div>}
+                  {ceo.alertasAltos > 0 && <div className="flex items-center justify-between rounded border p-2 text-sm"><span>Alertas de prioridade alta</span><strong>{ceo.alertasAltos}</strong></div>}
+                  {isPurchaseHistoryLimited(data?.warnings || []) && <div className="rounded border border-amber-300/60 bg-amber-50/60 p-2 text-xs text-amber-900">O histórico de compras está limitado aos 2.000 registos mais recentes. As análises históricas podem estar incompletas.</div>}
+                  {issues.length === 0 && ceo.pend70 <= 0 && !isPurchaseHistoryLimited(data?.warnings || []) && <p className="text-sm text-muted-foreground">Não existem alertas prioritários identificados nos dados carregados.</p>}
+                  <Button size="sm" variant="outline" onClick={() => setActiveTab("erros")}>Abrir alertas e erros</Button>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Factory className="w-4 h-4" />Fornecedores com maior volume</CardTitle></CardHeader>
+                <CardContent className="space-y-2">
+                  {topSupplierSpend.length ? topSupplierSpend.map((supplier, index) => (
+                    <div key={supplier.name} className="flex items-center justify-between gap-3 border-b pb-2 last:border-0">
+                      <div className="min-w-0"><p className="truncate text-sm font-medium">{index + 1}. {supplier.name}</p><p className="text-[10px] text-muted-foreground">{supplier.itemCount} itens</p></div>
+                      <strong className="shrink-0 text-sm">{money(supplier.totalUsd)}</strong>
+                    </div>
+                  )) : <p className="text-sm text-muted-foreground">Sem dados de fornecedores carregados.</p>}
+                  <Button size="sm" variant="outline" onClick={() => setActiveTab("fornecedores")}>Ver todos os fornecedores</Button>
+                </CardContent>
+              </Card>
+            </div>
+
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingUp className="w-4 h-4" />Oportunidades de negociação</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                {priceComparisons.length ? (
+                  <div className="overflow-auto rounded-md border">
+                    <Table>
+                      <TableHeader><TableRow><TableHeaderCell>Produto / SKU</TableHeaderCell><TableHeaderCell>Moeda</TableHeaderCell><TableHeaderCell className="text-right">Menor preço</TableHeaderCell><TableHeaderCell className="text-right">Maior preço</TableHeaderCell><TableHeaderCell className="text-right">Variação</TableHeaderCell><TableHeaderCell>Fornecedores</TableHeaderCell></TableRow></TableHeader>
+                      <TableBody>{priceComparisons.slice(0, 8).map(item => <TableRow key={item.sku + item.currency}><TableCell><div className="font-medium">{item.productName}</div><div className="text-[10px] text-muted-foreground">{item.sku}</div></TableCell><TableCell>{item.currency}</TableCell><TableCell className="text-right font-mono">{money(item.min, item.currency)}</TableCell><TableCell className="text-right font-mono">{money(item.max, item.currency)}</TableCell><TableCell className="text-right font-semibold">{num(item.variationPct)}%</TableCell><TableCell className="text-xs">{item.suppliers.map(supplier => supplier.name).join(", ")}</TableCell></TableRow>)}</TableBody>
+                    </Table>
+                  </div>
+                ) : <p className="text-sm text-muted-foreground">Ainda não há dois fornecedores com preços válidos para o mesmo SKU e moeda. Não são feitas conversões cambiais automáticas.</p>}
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" onClick={() => setActiveTab("custos")}>Abrir histórico e evolução de preços</Button>
+                  <Button size="sm" variant="outline" onClick={() => setActiveTab("produtos")}>Abrir produtos e cruzamentos</Button>
+                  <Button size="sm" variant="outline" onClick={() => setActiveTab("cronograma")}>Abrir cronograma</Button>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
 
           <TabsContent value="ceo" className="space-y-4">
             <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
@@ -2418,6 +2580,33 @@ export default function ComprasChinaPage() {
           </TabsContent>
 
           <TabsContent value="custos" className="space-y-4">
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingUp className="w-4 h-4" />Evolução de preços e comparação por fornecedor</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-[11px] text-muted-foreground">Cada análise mantém SKU e moeda separados. A média é ponderada pela quantidade quando esta existe. O histórico antigo em BRL não é comparado com preços USD, EUR ou CNY.</p>
+                {priceAnalysis.length ? (
+                  <div className="overflow-auto rounded-md border">
+                    <Table>
+                      <TableHeader><TableRow><TableHeaderCell>Produto / SKU</TableHeaderCell><TableHeaderCell>Moeda</TableHeaderCell><TableHeaderCell>Menor</TableHeaderCell><TableHeaderCell>Maior</TableHeaderCell><TableHeaderCell>Média ponderada</TableHeaderCell><TableHeaderCell>Variação</TableHeaderCell><TableHeaderCell>Evolução por data</TableHeaderCell><TableHeaderCell>Fornecedores e registos</TableHeaderCell></TableRow></TableHeader>
+                      <TableBody>
+                        {priceAnalysis.slice(0, 50).map(item => <TableRow key={item.sku + item.currency}>
+                          <TableCell><div className="font-medium">{item.productName}</div><div className="text-[10px] text-muted-foreground">{item.sku}</div></TableCell>
+                          <TableCell>{item.currency}</TableCell>
+                          <TableCell className="font-mono">{money(item.min, item.currency)}</TableCell>
+                          <TableCell className="font-mono">{money(item.max, item.currency)}</TableCell>
+                          <TableCell className="font-mono">{money(item.weightedAverage, item.currency)}</TableCell>
+                          <TableCell className="font-semibold">{num(item.variationPct)}%</TableCell>
+                          <TableCell className="min-w-[180px] text-xs">{item.points.slice(-4).map((point, index) => <div key={point.date + point.supplier + index} className="whitespace-nowrap"><span className="text-muted-foreground">{point.date || "Data não indicada"}</span>: {money(point.price, item.currency)}</div>)}</TableCell>
+                          <TableCell className="min-w-[220px] text-xs">{item.suppliers.map(supplier => <div key={supplier.name}>{supplier.name}: {money(supplier.weightedAverage, item.currency)} ({supplier.observations} reg.)</div>)}</TableCell>
+                        </TableRow>)}
+                      </TableBody>
+                    </Table>
+                  </div>
+                ) : <p className="text-sm text-muted-foreground">Sem preços unitários válidos para analisar. Verifica se as folhas têm SKU, fornecedor, moeda e preço unitário.</p>}
+                {priceAnalysis.some(item => item.points.length > 1) && <p className="text-[10px] text-muted-foreground">A variação mostra a diferença entre o menor e o maior preço observado no conjunto carregado. Datas disponíveis são preservadas na sequência de observações.</p>}
+              </CardContent>
+            </Card>
+
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               <Card>
                 <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><FileText className="w-4 h-4" />Análise de Custos</CardTitle></CardHeader>
