@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS public.crm_contacts (
 CREATE UNIQUE INDEX IF NOT EXISTS crm_contacts_org_phone_unique
   ON public.crm_contacts(organization_id, phone_normalized)
   WHERE phone_normalized IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS crm_contacts_org_email_unique
+CREATE INDEX IF NOT EXISTS crm_contacts_org_email_idx
   ON public.crm_contacts(organization_id, email_normalized)
   WHERE email_normalized IS NOT NULL;
 CREATE INDEX IF NOT EXISTS crm_contacts_assigned_updated_idx
