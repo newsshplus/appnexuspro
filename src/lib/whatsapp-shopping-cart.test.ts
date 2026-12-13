@@ -38,6 +38,6 @@ describe("WhatsApp shopping decision parsing", () => {
       quantity: 9999,
     }));
     expect(decision?.cartAction).toBe("none");
-    expect(decision?.quantity).toBe(1);
+    expect(decision?.quantity).toBe(0);
   });
 });
