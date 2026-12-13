@@ -79,3 +79,7 @@ verify_jwt = false
 
 [functions.telephony-link-call]
 verify_jwt = false
+
+# A função valida JWT, permissões e webhook SIP internamente.
+[functions.telephony-control]
+verify_jwt = false
