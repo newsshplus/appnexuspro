@@ -18,6 +18,7 @@ export const MENU_PERMISSION_ALIASES: Record<string, string[]> = {
   "/vendas?tab=aprovacoes": [],
   "/nexus-intelligence": [],
   "/opportunities": [],
+  "/telefonia": [],
   "/operacoes?tab=catalogo": ["/intranet-busca"],
   "/operacoes?tab=catalogo&sub=pdv": [],
   "/catalog-ai": [],
