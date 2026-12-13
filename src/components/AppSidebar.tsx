@@ -166,6 +166,7 @@ export const navGroups: NavGroup[] = [
       { icon: BarChart3, label: "Métricas do WhatsApp", path: "/whatsapp-metrics" },
       { icon: BarChart3, label: "AI Insights / Auditoria", path: "/ai-insights" },
       { icon: Settings2, label: "Configurações", path: "/admin?tab=configuracoes" },
+      { icon: Phone, label: "Telefonia SIP", path: "/telefonia", adminOnly: true },
       { icon: Shield, label: "Painel Admin", path: "/admin", adminOnly: true },
     ],
   },
