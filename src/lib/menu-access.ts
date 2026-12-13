@@ -34,6 +34,7 @@ export const MENU_PERMISSION_ALIASES: Record<string, string[]> = {
   "/ia?tab=conteudo": ["/criativos"],
   "/ia?tab=score": ["/score"],
   "/whatsapp-inbox": ["/whatsapp"],
+  "/whatsapp-metrics": ["/whatsapp-inbox", "/whatsapp"],
   "/ai-insights": ["/ai-insights"],
   "/admin?tab=configuracoes": ["/configuracoes"],
   "/admin": ["/configuracoes"],
