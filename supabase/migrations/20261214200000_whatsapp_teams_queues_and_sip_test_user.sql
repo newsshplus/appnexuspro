@@ -110,3 +110,35 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.nexuspro_add_self_as_sip_test_seller() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.nexuspro_add_self_as_sip_test_seller() TO authenticated;
+
+-- A tomada da conversa é validada no servidor: só membros da fila podem assumir.
+CREATE OR REPLACE FUNCTION public.claim_whatsapp_conversation(_conversation_id UUID)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE v_conversation public.whatsapp_conversations%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Sessão inválida'; END IF;
+  SELECT * INTO v_conversation FROM public.whatsapp_conversations
+   WHERE id = _conversation_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Conversa não encontrada'; END IF;
+  IF v_conversation.assigned_to IS NOT NULL THEN RAISE EXCEPTION 'Esta conversa já foi assumida por outra pessoa'; END IF;
+  IF v_conversation.assigned_team_id IS NOT NULL
+     AND NOT public.app_is_admin(auth.uid())
+     AND NOT EXISTS (
+       SELECT 1 FROM public.whatsapp_team_members m
+        WHERE m.team_id = v_conversation.assigned_team_id
+          AND m.user_id = auth.uid() AND m.is_active
+     ) THEN
+    RAISE EXCEPTION 'Só os membros do sector atribuído podem assumir esta conversa';
+  END IF;
+  UPDATE public.whatsapp_conversations
+     SET assigned_to = auth.uid(), bot_paused_until = NULL, handoff_status = 'accepted', updated_at = NOW()
+   WHERE id = _conversation_id;
+  RETURN _conversation_id;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.claim_whatsapp_conversation(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.claim_whatsapp_conversation(UUID) TO authenticated;
