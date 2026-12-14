@@ -4,7 +4,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
-import { canAutoReply, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
+import { buildBotSystem, buildBotUserPrompt, canAutoReply, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 import { isCatalogQuestion, searchMagentoCatalog } from "../_shared/whatsapp-magento-catalog.ts";
 import { formatFeedContext, formatMagentoContext, searchFeedProducts } from "../_shared/whatsapp-catalog-context.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
@@ -144,33 +144,15 @@ serve(withAuth("user", async (req) => {
     if (!route.apiKey) throw new Error("Nenhuma chave de IA está configurada na rota de texto.");
     await sb.from("whatsapp_bot_runs").update({ model: route.model }).eq("id", runId);
     const systemPrompt = String(inbox.bot_system_prompt || "").trim();
-    const system = [
-      "És o assistente virtual de atendimento de uma distribuidora brasileira de ferramentas e peças.",
-      "Responde em português do Brasil, com linguagem natural, clara e curta.",
-      "Nunca inventes preço, stock, prazo, garantia, desconto, política ou estado de pedido. O preço guardado no carrinho é apenas informativo e pode estar desactualizado; o valor final é o do checkout Magento.",
-      "Não solicites dados bancários, senhas, códigos de autenticação ou documentos sensíveis.",
-      "Se exigir negociação, reclamação, confirmação de pagamento, cancelamento ou decisão humana, marca handoff=true. Pedido para gerar link de checkout deve usar cart_action=checkout, sem afirmar que o pagamento foi feito.",
-      "Se não tiveres certeza suficiente, marca handoff=true. Não afirmes que uma ação foi realizada se não foi.",
-      "Devolve exclusivamente um JSON com as chaves reply, handoff, reason, confidence, cart_action, sku e quantity.",
-      "cart_action só pode ser none, add_item ou checkout. Usa add_item apenas quando o cliente pedir claramente para adicionar/comprar um produto e o SKU existir exactamente no catálogo fornecido. Nunca inventes SKUs.",
-      "Usa checkout apenas quando o cliente pedir para fechar/finalizar a compra e existir carrinho com itens. Se houver ambiguidade, usa none e pergunta o que falta.",
-      "quantity deve ser um inteiro entre 1 e 100. Não afirmes que adicionaste itens ou criaste pedido antes da confirmação do sistema.",
-      systemPrompt,
-    ].filter(Boolean).join("\n");
-    const prompt = `Cliente: ${conversation.contact_name || "não identificado"}
-Mensagem recebida: ${inbound.content || "[" + (inbound.media_type || "mídia") + "]"}
-
-Histórico recente:
-${transcript}
-
-CATÁLOGO MAGENTO CONSULTADO EM TEMPO REAL:
-${catalogContext || "Não foi necessária consulta ao catálogo."}
-
-CARRINHO ACTUAL (dados persistidos):
-${JSON.stringify(cartItems)}
-Estado do carrinho: ${shoppingCart?.status || "vazio"}
-
-Quando houver dados de catálogo, usa exclusivamente os dados fornecidos. Nunca inventes preço, SKU, stock ou características. Se o produto não estiver confirmado, não adiciones. Devolve cart_action=add_item e o SKU exacto apenas quando houver correspondência inequívoca. Para finalizar, devolve cart_action=checkout. Se puderes responder com segurança, escreve uma resposta breve. Se precisares de intervenção humana, usa handoff=true.`;
+    const system = buildBotSystem(systemPrompt);
+    const prompt = buildBotUserPrompt({
+      contactName: conversation.contact_name || "não identificado",
+      message: inbound.content || "[" + (inbound.media_type || "mídia") + "]",
+      transcript,
+      catalogContext,
+      cartItems,
+      cartStatus: shoppingCart?.status || "vazio",
+    });
 
     const response = await fetch(route.apiUrl, {
       method: "POST",

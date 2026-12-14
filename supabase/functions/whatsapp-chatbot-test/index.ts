@@ -4,7 +4,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { buildCatalogContext } from "../_shared/whatsapp-catalog-context.ts";
-import { findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
+import { buildBotSystem, buildBotUserPrompt, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -40,27 +40,28 @@ const guardedHandler = withAuth("admin", async (req) => {
     const route = await resolveAiRoute(sb, "copy", "openai/gpt-oss-120b");
     if (!route.apiKey) return json({ error: "Não existe uma chave de IA disponível na rota de texto." }, 503);
 
-    const system = [
-      "És o assistente virtual de atendimento da empresa. Responde em português do Brasil, de forma natural, clara e curta.",
-      "Estás num SIMULADOR ISOLADO (somente leitura): não envias mensagens, não gravas conversas, não crias carrinhos nem pedidos. Quando a mensagem for sobre produtos, o sistema fornece o bloco de CATÁLOGO (Magento + feed XML), igual ao do atendimento real; usa só esses dados.",
-      "Nunca afirmes que enviaste mensagens, consultaste produtos, alteraste dados, criaste pedidos ou realizaste pagamentos.",
-      "Se o cliente pedir uma ação real, explica que este ambiente é apenas de teste.",
-      "Se houver reclamação, pedido de cancelamento, reembolso, negociação ou pedido para falar com uma pessoa, marca handoff=true.",
-      "Se não tiveres informação suficiente, faz uma pergunta objetiva. Nunca inventes preços, stock, prazos, políticas ou dados.",
-      "Devolve exclusivamente JSON com as chaves reply, handoff, reason, confidence, cart_action, sku e quantity.",
-      "cart_action deve ser sempre none e sku deve ser sempre vazio. Este simulador nunca executa compras.",
-      systemPrompt,
-    ].filter(Boolean).join("\n");
+    // Mesmas instruções e mesmo formato de mensagem do atendimento real (somente não executa envio, gravação, carrinho ou pedido).
+    const system = buildBotSystem(systemPrompt);
 
     // Mesmo contexto de catálogo do chatbot real (Magento em tempo real + feed XML), apenas leitura.
     const catalog = await buildCatalogContext(sb, message);
-    const catalogNote = catalog.asked
-      ? `\n\nCATÁLOGO CONSULTADO EM TEMPO REAL:\n${catalog.context || "Nenhum produto correspondente foi confirmado no catálogo (Magento/feed). Não invente produto, preço nem stock; marque handoff=true."}`
-      : "";
+    if (catalog.asked && (!catalog.magento.configured || !catalog.magento.available || catalog.magento.products.length === 0)) {
+      // O atendimento real encaminha para uma pessoa sem chamar a IA nesses casos.
+      const reason = !catalog.magento.configured ? "Consulta de produto sem integração Magento configurada." : !catalog.magento.available ? "Não foi possível consultar o catálogo Magento em tempo real." : "Nenhum produto correspondente foi confirmado no catálogo Magento.";
+      return json({
+        ok: true, simulated: true, persisted: false, sent_to_whatsapp: false,
+        model: "-", provider: "-", reply: "(O atendimento real não responderia automaticamente: encaminharia esta conversa para uma pessoa.)",
+        handoff: true, reason, confidence: 1, cart_action: "none",
+        catalog: { asked: true, magento_products: 0, feed_products: catalog.feed.length },
+      });
+    }
+    const transcript = history.map((item: TestMessage) => `${item.role === "assistant" ? "ATENDIMENTO" : "CLIENTE"}: ${item.content}`).join("\n") || "Sem histórico.";
+    const userPrompt = buildBotUserPrompt({
+      contactName: "cliente de teste", message, transcript, catalogContext: catalog.context, cartItems: [], cartStatus: "vazio",
+    });
     const messages = [
       { role: "system", content: system },
-      ...history,
-      { role: "user", content: `${message}${catalogNote}` },
+      { role: "user", content: userPrompt },
     ];
 
     const extractText = (p: any): string => {
