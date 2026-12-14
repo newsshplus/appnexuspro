@@ -61,7 +61,7 @@ const guardedHandler = withAuth("admin", async (req) => {
       headers: { Authorization: `Bearer ${route.apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: route.model,
-        max_tokens: Math.min(route.maxTokens || 700, 900),
+        max_tokens: Math.max(1500, Math.min(route.maxTokens || 700, 2500)),
         temperature: 0.2,
         response_format: { type: "json_object" },
         messages,
@@ -75,8 +75,15 @@ const guardedHandler = withAuth("admin", async (req) => {
     }
 
     const raw = String(payload?.choices?.[0]?.message?.content || "");
-    const decision = parseChatbotDecision(raw);
-    if (!decision) return json({ error: "A IA não devolveu uma resposta no formato esperado.", raw: raw.slice(0, 1200) }, 502);
+    let decision = parseChatbotDecision(raw);
+    if (!decision && raw.trim()) {
+      // O modelo respondeu em texto livre (sem JSON): usa o texto como resposta do teste.
+      decision = { reply: raw.trim().slice(0, 1200), handoff: false, reason: "Resposta em texto livre (fora do formato JSON).", confidence: 0.5, cartAction: "none", sku: "", quantity: 0 };
+    }
+    if (!decision) {
+      const finish = String(payload?.choices?.[0]?.finish_reason || "desconhecido");
+      return json({ error: `A IA devolveu uma resposta vazia (modelo ${route.model}, motivo: ${finish}). Verifique a chave e o modelo da rota de texto em Administração.` }, 502);
+    }
 
     const handoffTerm = findHumanHandoffRequest(message);
     const handoff = decision.handoff || Boolean(handoffTerm);
