@@ -44,6 +44,7 @@ export default function WhatsAppInboxesManager() {
   const [newMetaAccessToken, setNewMetaAccessToken] = useState("");
   const [newMetaApiVersion, setNewMetaApiVersion] = useState("");
   const [metaAppSecrets, setMetaAppSecrets] = useState<Record<string, string>>({});
+  const [metaWabaIds, setMetaWabaIds] = useState<Record<string, string>>({});
   const [chcallConfigs, setChcallConfigs] = useState<Record<string, { account_id: string; inbox_id: string; access_token: string; inbox_identifier: string; enabled: boolean; webhook_url: string | null }>>({});
   const [chcallWebhooks, setChcallWebhooks] = useState<Record<string, string>>({});
   const [providerConfigs, setProviderConfigs] = useState<Record<string, { server_url: string; instance_name: string; api_key: string }>>({});
@@ -150,6 +151,43 @@ export default function WhatsAppInboxesManager() {
       toast.success("App Secret guardado com segurança. O webhook Meta já pode validar assinaturas.");
     } catch (e: any) {
       toast.error("Não foi possível guardar o App Secret: " + e.message);
+    } finally {
+      setHooking(null);
+    }
+  };
+
+  const saveMetaWabaId = async (id: string) => {
+    const wabaId = metaWabaIds[id]?.trim();
+    if (!wabaId || !/^\\d+$/.test(wabaId)) {
+      toast.error("Informe um WABA ID numérico válido.");
+      return;
+    }
+    setHooking(id);
+    try {
+      const { error } = await (supabase as any).rpc("set_whatsapp_meta_waba_id", {
+        _inbox_id: id,
+        _waba_id: wabaId,
+      });
+      if (error) throw error;
+      toast.success("WABA ID guardado no cofre seguro.");
+    } catch (e: any) {
+      toast.error("Não foi possível guardar o WABA ID: " + e.message);
+    } finally {
+      setHooking(null);
+    }
+  };
+
+  const subscribeMetaWaba = async (id: string) => {
+    setHooking(id);
+    try {
+      const { data, error } = await supabase.functions.invoke("whatsapp-configure-webhook", {
+        body: { inbox_id: id, action: "subscribe" },
+      });
+      if (error) throw new Error(await edgeErrorMessage(error));
+      if (!data?.ok || !data?.subscribed) throw new Error(data?.error || "A Meta não confirmou a subscrição da WABA.");
+      toast.success("Conta WhatsApp Business subscrita. Confirme também o callback e o campo messages no Meta Developers.");
+    } catch (e: any) {
+      toast.error("Subscrição Meta: " + e.message);
     } finally {
       setHooking(null);
     }
@@ -457,7 +495,20 @@ export default function WhatsAppInboxesManager() {
                         {hooking === inbox.id ? <RefreshCw className="w-3 h-3 mr-1 animate-spin" /> : <Key className="w-3 h-3 mr-1" />}
                         Guardar App Secret
                       </Button>
-                      <p className="text-[9px] text-muted-foreground">As mensagens só são aceites com assinatura X-Hub-Signature-256 válida. O App Secret fica no servidor e nunca é devolvido ao navegador.</p>
+                      <Input
+                        inputMode="numeric"
+                        placeholder="WABA ID da conta WhatsApp Business"
+                        value={metaWabaIds[inbox.id] || ""}
+                        onChange={(e) => setMetaWabaIds((current) => ({ ...current, [inbox.id]: e.target.value.replace(/\\D/g, "") }))}
+                      />
+                      <Button type="button" variant="outline" size="sm" className="h-7 text-[10px] w-full" disabled={hooking === inbox.id} onClick={() => saveMetaWabaId(inbox.id)}>
+                        Guardar WABA ID
+                      </Button>
+                      <Button type="button" variant="default" size="sm" className="h-7 text-[10px] w-full" disabled={hooking === inbox.id} onClick={() => subscribeMetaWaba(inbox.id)}>
+                        {hooking === inbox.id ? <RefreshCw className="w-3 h-3 mr-1 animate-spin" /> : <ExternalLink className="w-3 h-3 mr-1" />}
+                        Subscrever conta WhatsApp Business
+                      </Button>
+                      <p className="text-[9px] text-muted-foreground">As mensagens só são aceites com assinatura X-Hub-Signature-256 válida. O App Secret fica no servidor. Depois de guardar o WABA ID, subscreva a conta e confirme no Meta Developers que o callback está verificado e o campo messages activo.</p>
                     </div>
                   ) : inbox.provider === "chcall_api" ? (                    <div className="bg-secondary/50 p-2 rounded mt-2 space-y-2">
                       <p className="font-semibold text-foreground">Integração CHCall / Chatwoot</p>
