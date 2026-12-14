@@ -1,0 +1,72 @@
+name: Deploy Edge Functions (VPS Supabase)
+
+# Envia supabase/functions para o Supabase auto-hospedado na VPS e reinicia o serviço de funções.
+# O front continua sendo publicado pelo Lovable. A pasta "main" (roteador) da VPS nunca é alterada.
+#
+# Secrets necessários (GitHub → Settings → Secrets and variables → Actions):
+#   VPS_HOST      endereço/IP da VPS
+#   VPS_USER      usuário SSH (ex.: root)
+#   VPS_SSH_KEY   chave PRIVADA SSH dedicada ao deploy (conteúdo completo)
+#   VPS_PORT      (opcional) porta SSH, padrão 22
+on:
+  push:
+    branches: [main]
+    paths:
+      - "supabase/functions/**"
+      - ".github/workflows/deploy-functions.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-functions-vps
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FUNCTIONS_DIR: /root/supabase_spnexuspro/docker/volumes/functions
+  SERVICE: supabase_spnexuspro_supabase_spnexuspro_functions
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verifica secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          for v in VPS_HOST VPS_USER VPS_SSH_KEY; do
+            if [ -z "${!v}" ]; then echo "::error::Secret $v não configurado."; exit 1; fi
+          done
+
+      - name: Configura SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "${VPS_PORT:-22}" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Backup, envio e reinício do serviço de funções
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy_key -p ${VPS_PORT:-22} -o BatchMode=yes"
+          TARGET="$VPS_USER@$VPS_HOST"
+          $SSH "$TARGET" "cp -a $FUNCTIONS_DIR ${FUNCTIONS_DIR}_backup_\$(date +%Y%m%d_%H%M) && ls -dt ${FUNCTIONS_DIR}_backup_* | tail -n +6 | xargs -r rm -rf"
+          rsync -az -e "$SSH" --exclude 'main' supabase/functions/ "$TARGET:$FUNCTIONS_DIR/"
+          $SSH "$TARGET" "docker service update --force $SERVICE"
+
+      - name: Remove a chave SSH do runner
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
