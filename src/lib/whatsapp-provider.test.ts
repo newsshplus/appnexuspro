@@ -125,7 +125,7 @@ describe("NexusPro WhatsApp provider adapter", () => {
       },
     });
     expect(response.ok).toBe(true);
-    expect(fetchMock.mock.calls[0][0]).toBe("https://chcall.example/api/api/sessions/session-01/messages/carousel");
+    expect(fetchMock.mock.calls[0][0]).toBe("https://chcall.example/api/sessions/session-01/messages/carousel");
     const payload = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body));
     expect(payload.cards[0].buttons[0]).toMatchObject({ type: "cta_url", url: "https://shop.example/item" });
   });
