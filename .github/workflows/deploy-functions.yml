@@ -83,11 +83,17 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
         run: |
-          SSH="ssh -i $HOME/.ssh/deploy_key -p ${VPS_PORT:-22} -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
+          # Uma única conexão SSH reaproveitada (ControlMaster): evita bloqueio por muitas conexões seguidas (fail2ban/limite da VPS).
+          SSH="ssh -i $HOME/.ssh/deploy_key -p ${VPS_PORT:-22} -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ControlMaster=auto -o ControlPath=$HOME/.ssh/cm-%C -o ControlPersist=300"
           TARGET="$VPS_USER@$VPS_HOST"
+
+          retry() { for i in 1 2 3 4; do "$@" && return 0; echo "tentativa $i falhou; aguardando..."; sleep $((i * 8)); done; return 1; }
+
+          retry $SSH "$TARGET" "echo conexao-ok"
           $SSH "$TARGET" "cp -a $FUNCTIONS_DIR ${FUNCTIONS_DIR}_backup_\$(date +%Y%m%d_%H%M) && ls -dt ${FUNCTIONS_DIR}_backup_* | tail -n +6 | xargs -r rm -rf"
           rsync -az -e "$SSH" --exclude 'main' supabase/functions/ "$TARGET:$FUNCTIONS_DIR/"
           $SSH "$TARGET" "docker service update --force $SERVICE"
+          $SSH -O exit "$TARGET" 2>/dev/null || true
 
       - name: Remove a chave SSH do runner
         if: always()
