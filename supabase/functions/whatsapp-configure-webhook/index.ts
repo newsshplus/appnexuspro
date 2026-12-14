@@ -217,7 +217,7 @@ serve(withAuth("admin", async (req) => {
       if (!secrets.metaAccessToken || !secrets.metaPhoneNumberId || !secrets.metaApiVersion || !secrets.metaAppSecret) {
         return json({ ok: false, error: "Credenciais da Meta Cloud API incompletas. Configure Access Token, Phone Number ID, versão Graph API e App Secret." }, 400);
       }
-      if (!/^v[0-9]+\\.[0-9]+$/.test(secrets.metaApiVersion)) {
+      if (!/^v[0-9]+\.[0-9]+$/.test(secrets.metaApiVersion)) {
         return json({ ok: false, error: "Versão Graph API inválida." }, 400);
       }
 
