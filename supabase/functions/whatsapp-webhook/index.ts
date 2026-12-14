@@ -7,6 +7,7 @@ import { digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets, inboxMatchesSecret } from "../_shared/inbox-secrets.ts";
 import { constantTimeEqual, normalizeMetaMessage, verifyMetaSignature } from "../_shared/whatsapp-meta-webhook.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
+import { normalizeAstraWebhook } from "../_shared/whatsapp-astracall-webhook.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
@@ -184,7 +185,49 @@ serve(withAuth("public", async (req) => {
       return jsonResponse({ ok: true, provider: "meta_cloud_api", ...result });
     }
 
-    const body = await req.json();
+    let body = await req.json();
+    // AstraCall envia eventos nativos { session, event, data }; converte-os para o
+    // contrato interno do webhook sem alterar o caminho Evolution já existente.
+    if (inbox.provider === "astracall_api") {
+      const astra = normalizeAstraWebhook(body);
+      if (astra.kind === "connection") {
+        const status = astra.state === "open" ? "connected" : astra.state === "close" ? "disconnected" : "connecting";
+        await supabase.from("whatsapp_inboxes").update({ status, ...(status === "connected" ? { qr_code: null } : {}) }).eq("id", inboxId);
+        return jsonResponse({ ok: true, provider: "astracall_api", event: "connection" });
+      }
+      if (astra.kind === "qr") {
+        await supabase.from("whatsapp_inboxes").update({ status: "connecting", qr_code: astra.value }).eq("id", inboxId);
+        return jsonResponse({ ok: true, provider: "astracall_api", event: "qr" });
+      }
+      if (astra.kind === "reaction" || astra.kind === "ignore") {
+        return jsonResponse({ ok: true, provider: "astracall_api", ignored: true });
+      }
+      if (astra.kind === "status") {
+        body = { event: "messages.update", data: astra.updates.map(update => ({
+          key: { id: update.id },
+          status: update.status === "read" ? "READ" : update.status === "delivered" ? "DELIVERED" : "SERVER",
+        })) };
+      } else if (astra.kind === "message") {
+        const message = astra.message;
+        const mediaNode = message.mediaType ? {
+          mimetype: message.mediaMime,
+          fileName: message.mediaName,
+          url: message.mediaUrl,
+          base64: message.mediaBase64,
+        } : null;
+        const messagePayload: Record<string, unknown> = message.mediaType === "image" ? { imageMessage: { ...mediaNode, caption: message.text } }
+          : message.mediaType === "video" ? { videoMessage: { ...mediaNode, caption: message.text } }
+          : message.mediaType === "audio" ? { audioMessage: mediaNode }
+          : message.mediaType === "document" ? { documentMessage: { ...mediaNode, caption: message.text } }
+          : { conversation: message.text };
+        body = { event: "messages.upsert", data: { messages: [{
+          key: { id: message.id, remoteJid: message.chat, fromMe: message.fromMe },
+          pushName: message.pushName,
+          messageTimestamp: message.timestamp > 1e12 ? Math.floor(message.timestamp / 1000) : message.timestamp,
+          message: messagePayload,
+        }] } };
+      }
+    }
     // Normaliza o nome do evento (MESSAGES_UPSERT / messages.upsert) e aceita o segredo também por cabeçalho.
     const event = String(body.event || body.type || "").toLowerCase().replace(/_/g, ".");
 
