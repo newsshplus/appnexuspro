@@ -51,8 +51,10 @@ jobs:
           VPS_PORT: ${{ secrets.VPS_PORT }}
         run: |
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          # Remove retornos de carro (Windows) e garante a quebra de linha final: sem isso o ssh falha com "error in libcrypto".
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
+          ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null || { echo "::error::VPS_SSH_KEY inválida: cole a chave PRIVADA inteira (BEGIN ... END OPENSSH PRIVATE KEY)."; exit 1; }
           ssh-keyscan -p "${VPS_PORT:-22}" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
       - name: Backup, envio e reinício do serviço de funções
