@@ -302,7 +302,7 @@ serve(withAuth("public", async (req) => {
                          m.videoMessage ? "video" :
                          m.audioMessage ? "audio" :
                          m.documentMessage ? "document" : null;
-        const mediaNode = m.imageMessage || m.videoMessage || m.audioMessage || m.documentMessage;
+        const mediaNode = m.imageMessage || m.videoMessage || m.audioMessage || m.documentMessage || m.stickerMessage;
 
         const externalId = msg.key?.id;
         if (!externalId) continue;
@@ -333,8 +333,9 @@ serve(withAuth("public", async (req) => {
             direction: fromMe ? "out" : "in",
             content: messageContent,
             media_type: mediaType,
-            media_mime: mediaNode?.mimetype || null,
-            media_name: m.documentMessage?.fileName || null,
+            media_url: mediaNode?.url || mediaNode?.mediaUrl || null,
+            media_mime: mediaNode?.mimetype || mediaNode?.mimeType || null,
+            media_name: m.documentMessage?.fileName || m.stickerMessage?.fileName || null,
             external_message_id: externalId,
             status: fromMe ? "sent" : "received",
             created_at: ts,
