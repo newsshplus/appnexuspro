@@ -111,7 +111,7 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
-AS $$
+AS $nexus_fn$
 DECLARE
   v_count INTEGER;
   v_is_seller BOOLEAN;
@@ -161,7 +161,7 @@ BEGIN
 
   RETURN NEW;
 END;
-$$;
+$nexus_fn$;
 
 REVOKE ALL ON FUNCTION public.nexuspro_telephony_enforce_seller_account_limit() FROM PUBLIC, anon, authenticated;
 
@@ -179,7 +179,7 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = public
-AS $$
+AS $nexus_fn$
 DECLARE
   v_actor UUID := auth.uid();
   v_has_source BOOLEAN;
@@ -219,7 +219,7 @@ BEGIN
   -- Transferência directa só é garantida dentro do mesmo PBX/fornecedor.
   RETURN v_has_source AND v_target_allowed AND v_source_provider = v_target_provider;
 END;
-$$;
+$nexus_fn$;
 
 REVOKE ALL ON FUNCTION public.nexuspro_telephony_authorize_transfer(TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.nexuspro_telephony_authorize_transfer(TEXT) TO authenticated;
