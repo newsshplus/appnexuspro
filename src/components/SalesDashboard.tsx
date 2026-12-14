@@ -34,6 +34,7 @@ const COLORS = [
 
 interface SalesDashboardProps {
   data: any[];
+  comparisonData?: any[];
   hideFilters?: boolean;
   goals?: any[];
   dateFrom?: string;
@@ -197,6 +198,7 @@ function useProductCrossAnalysis(sku: string) {
 
 const SalesDashboard = ({
   data,
+  comparisonData,
   hideFilters = false,
   goals,
   dateFrom,
@@ -500,20 +502,22 @@ const SalesDashboard = ({
     }
 
     const scoped = channel === "all" ? effectiveData : effectiveData.filter((row: any) => (row.canal || row.categoria || row.channel || "") === channel);
+    const historicalSource = comparisonData ?? effectiveData;
+    const comparisonScoped = channel === "all" ? historicalSource : historicalSource.filter((row: any) => (row.canal || row.categoria || row.channel || "") === channel);
     const currentFrom = day(currentStart), currentTo = day(currentEnd);
     const previousFrom = day(previousStart), previousTo = day(previousEnd);
     // Mesma janela de calendário no ano anterior, sem comparar acumulados de durações diferentes.
     const yearStart = subYears(currentStart, 1);
     const yearEnd = subYears(currentEnd, 1);
     const yearFrom = day(yearStart), yearTo = day(yearEnd);
-    const rowsInRange = (from: string, to: string) => deduplicateOrders(scoped.filter((row: any) => {
+    const rowsInRange = (sourceRows: any[], from: string, to: string) => deduplicateOrders(sourceRows.filter((row: any) => {
       const rawDate = row.data || row.data_pedido || row.created_at || "";
       const d = String(rawDate).slice(0, 10);
       return d.length === 10 && d >= from && d <= to && isCountableSale(row);
     }));
-    const currentRows = rowsInRange(currentFrom, currentTo);
-    const previousRows = rowsInRange(previousFrom, previousTo);
-    const yearRows = rowsInRange(yearFrom, yearTo);
+    const currentRows = rowsInRange(scoped, currentFrom, currentTo);
+    const previousRows = rowsInRange(comparisonScoped, previousFrom, previousTo);
+    const yearRows = rowsInRange(comparisonScoped, yearFrom, yearTo);
     const sumRevenue = (rows: any[]) => rows.reduce((sum, row) => sum + saleValue(row), 0);
     const currentRevenue = sumRevenue(currentRows);
     const previousRevenue = sumRevenue(previousRows);
@@ -535,7 +539,7 @@ const SalesDashboard = ({
       hasYearRevenueBase: yearRevenue > 0, hasYearOrderBase: yearCount > 0,
       currentFrom, currentTo, previousFrom, previousTo,
     };
-  }, [effectiveData, period, channel, dateRange]);
+  }, [effectiveData, comparisonData, period, channel, dateRange]);
 
   // Consistency check
   const consistency = useMemo(() => {
