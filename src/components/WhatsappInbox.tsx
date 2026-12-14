@@ -18,7 +18,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Sparkles, MessageSquare, Send, Paperclip, Mic, MicOff, Search, CheckCheck, Clock, Loader2, ImageIcon, Inbox as InboxIcon, UserRound, Bot, History,
-  Phone, FileText, FileAudio, LockKeyhole, Link2
+  Phone, FileText, FileAudio, LockKeyhole, Link2, Plus, Trash2, ListChecks, LayoutGrid
 } from "lucide-react";
 import { toast } from "sonner";
 import { edgeErrorMessage } from "@/lib/edgeError";
@@ -28,6 +28,7 @@ interface Inbox {
   name: string;
   instance_name: string;
   status: string;
+  provider?: string;
 }
 
 interface Conversation {
@@ -145,6 +146,14 @@ export default function WhatsappInbox() {
   const [loadingConversations, setLoadingConversations] = useState(false);
   const [sending, setSending] = useState(false);
   const [newMessage, setNewMessage] = useState("");
+  const [interactiveDialogOpen, setInteractiveDialogOpen] = useState(false);
+  const [interactiveKind, setInteractiveKind] = useState<"buttons" | "list" | "carousel">("buttons");
+  const [interactiveBody, setInteractiveBody] = useState("");
+  const [interactiveTitle, setInteractiveTitle] = useState("");
+  const [interactiveButtonText, setInteractiveButtonText] = useState("Ver opções");
+  const [interactiveButtons, setInteractiveButtons] = useState([{ id: "opcao_1", text: "" }]);
+  const [interactiveRows, setInteractiveRows] = useState([{ id: "opcao_1", title: "", description: "" }]);
+  const [interactiveCards, setInteractiveCards] = useState([{ imageUrl: "", title: "", body: "", buttonText: "Ver produto", url: "" }]);
   const [searchTerm, setSearchTerm] = useState("");
   const [suggestions, setSuggestions] = useState<{ tone: string; text: string }[]>([]);
   const [suggesting, setSuggesting] = useState(false);
@@ -165,7 +174,7 @@ export default function WhatsappInbox() {
         let accessibleInboxes: Inbox[] = [];
 
         if (isAdmin) {
-          const { data } = await (supabase as any).from("whatsapp_inboxes").select("id, name, instance_name, status").order("name");
+          const { data } = await (supabase as any).from("whatsapp_inboxes").select("id, name, instance_name, status, provider").order("name");
           accessibleInboxes = data || [];
         } else {
           const { data: perms } = await (supabase as any)
@@ -177,7 +186,7 @@ export default function WhatsappInbox() {
           if (inboxIds.length > 0) {
             const { data } = await (supabase as any)
               .from("whatsapp_inboxes")
-              .select("id, name, instance_name, status")
+              .select("id, name, instance_name, status, provider")
               .in("id", inboxIds)
               .order("name");
             accessibleInboxes = data || [];
@@ -584,6 +593,63 @@ export default function WhatsappInbox() {
       setNewMessage("");
     } catch (e: any) {
       toast.error("Erro ao enviar: " + e.message);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleSendInteractive = async () => {
+    if (!selectedConversation || !interactiveBody.trim()) {
+      toast.error("Escreva o texto principal da mensagem.");
+      return;
+    }
+    const provider = inboxes.find((inbox) => inbox.id === selectedInboxId)?.provider || "evolution_api";
+    if (provider === "go_evolution_api" || provider === "evolution_api") {
+      toast.error("O fornecedor desta caixa ainda não tem suporte validado a mensagens interactivas.");
+      return;
+    }
+    if (interactiveKind === "buttons" && (interactiveButtons.length < 1 || interactiveButtons.length > 3 || interactiveButtons.some((button) => !button.text.trim()))) {
+      toast.error("Adicione entre 1 e 3 botões e preencha todos os textos.");
+      return;
+    }
+    if (interactiveKind === "list" && (!interactiveTitle.trim() || interactiveRows.length < 1 || interactiveRows.length > 10 || interactiveRows.some((row) => !row.title.trim()))) {
+      toast.error("A lista precisa de título e entre 1 e 10 opções com título.");
+      return;
+    }
+    if (interactiveKind === "carousel") {
+      if (provider === "meta_cloud_api") {
+        toast.error("A API oficial Meta não suporta carrossel neste envio.");
+        return;
+      }
+      if (interactiveCards.length < 1 || interactiveCards.length > 10 || interactiveCards.some((card) => {
+        try { return !card.title.trim() || !card.imageUrl.trim() || new URL(card.imageUrl).protocol !== "https:" || !card.url.trim() || new URL(card.url).protocol !== "https:"; }
+        catch { return true; }
+      })) {
+        toast.error("Cada cartão precisa de título e URLs HTTPS válidos para imagem e botão.");
+        return;
+      }
+    }
+    const interactive = interactiveKind === "buttons"
+      ? { kind: "buttons", body: interactiveBody.trim(), buttons: interactiveButtons.map((button, index) => ({ id: button.id || `opcao_${index + 1}`, text: button.text.trim(), type: "quick_reply" })) }
+      : interactiveKind === "list"
+        ? { kind: "list", title: interactiveTitle.trim(), body: interactiveBody.trim(), buttonText: interactiveButtonText.trim() || "Ver opções", rows: interactiveRows.map((row, index) => ({ id: row.id || `opcao_${index + 1}`, title: row.title.trim(), description: row.description.trim() })) }
+        : { kind: "carousel", body: interactiveBody.trim(), cards: interactiveCards.map((card) => ({ imageUrl: card.imageUrl.trim(), title: card.title.trim(), body: card.body.trim(), buttons: [{ id: "abrir", text: card.buttonText.trim() || "Ver", type: "cta_url", value: card.url.trim() }] })) };
+    setSending(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("whatsapp-send", {
+        body: { inbox_id: selectedInboxId, conversation_id: selectedConversation.id, content: interactiveBody.trim(), interactive },
+      });
+      if (error || data?.error) throw new Error(data?.error || error?.message || "Falha ao enviar mensagem interactiva.");
+      setInteractiveDialogOpen(false);
+      setInteractiveBody("");
+      setInteractiveTitle("");
+      setInteractiveButtons([{ id: "opcao_1", text: "" }]);
+      setInteractiveRows([{ id: "opcao_1", title: "", description: "" }]);
+      setInteractiveCards([{ imageUrl: "", title: "", body: "", buttonText: "Ver produto", url: "" }]);
+      await loadMessages(selectedConversation.id);
+      toast.success("Mensagem interactiva enviada.");
+    } catch (e) {
+      toast.error("Erro ao enviar mensagem interactiva: " + (e instanceof Error ? e.message : "erro desconhecido"));
     } finally {
       setSending(false);
     }
@@ -1037,6 +1103,14 @@ export default function WhatsappInbox() {
                   <Button onClick={handleSendMessage} disabled={sending || !newMessage.trim()} size="sm" className="h-9 px-3">
                     <Send className="w-4 h-4" />
                   </Button>
+                  {(() => {
+                    const provider = inboxes.find((inbox) => inbox.id === selectedInboxId)?.provider;
+                    return provider && !["evolution_api", "go_evolution_api"].includes(provider) ? (
+                      <Button type="button" variant="outline" size="sm" className="h-9 px-2" onClick={() => setInteractiveDialogOpen(true)} disabled={sending} title="Criar botões, lista ou carrossel">
+                        <ListChecks className="h-4 w-4 mr-1" /> Interactiva
+                      </Button>
+                    ) : null;
+                  })()}
                 </div>
               </div>
             </>
@@ -1051,6 +1125,56 @@ export default function WhatsappInbox() {
           )}
         </div>
       </div>
+      <Dialog open={interactiveDialogOpen} onOpenChange={setInteractiveDialogOpen}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Compor mensagem interactiva</DialogTitle>
+            <DialogDescription>Crie respostas rápidas, uma lista de opções ou um carrossel. A disponibilidade depende do fornecedor ligado a esta caixa.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Formato</label>
+              <Select value={interactiveKind} onValueChange={(value: "buttons" | "list" | "carousel") => setInteractiveKind(value)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="buttons">Botões de resposta</SelectItem>
+                  <SelectItem value="list">Lista de opções</SelectItem>
+                  <SelectItem value="carousel" disabled={inboxes.find((inbox) => inbox.id === selectedInboxId)?.provider === "meta_cloud_api"}>Carrossel de cartões</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Texto principal</label>
+              <Textarea value={interactiveBody} onChange={(event) => setInteractiveBody(event.target.value)} maxLength={1024} placeholder="Escreva a mensagem que acompanha as opções..." />
+              <p className="text-xs text-muted-foreground text-right">{interactiveBody.length}/1024</p>
+            </div>
+            {interactiveKind === "buttons" && <div className="space-y-2">
+              <div className="flex items-center justify-between"><label className="text-sm font-medium">Botões (máximo 3)</label><Button type="button" size="sm" variant="outline" disabled={interactiveButtons.length >= 3} onClick={() => setInteractiveButtons((items) => [...items, { id: `opcao_${items.length + 1}`, text: "" }])}><Plus className="h-3 w-3 mr-1" />Adicionar</Button></div>
+              {interactiveButtons.map((button, index) => <div key={button.id} className="flex gap-2"><Input value={button.text} maxLength={20} placeholder={`Texto do botão ${index + 1}`} onChange={(event) => setInteractiveButtons((items) => items.map((item, i) => i === index ? { ...item, text: event.target.value } : item))} /><Button type="button" size="icon" variant="ghost" disabled={interactiveButtons.length === 1} onClick={() => setInteractiveButtons((items) => items.filter((_, i) => i !== index))} aria-label="Remover botão"><Trash2 className="h-4 w-4" /></Button></div>)}
+            </div>}
+            {interactiveKind === "list" && <div className="space-y-3">
+              <div className="space-y-1"><label className="text-sm font-medium">Título da lista</label><Input value={interactiveTitle} maxLength={60} onChange={(event) => setInteractiveTitle(event.target.value)} placeholder="Escolha uma opção" /></div>
+              <div className="space-y-1"><label className="text-sm font-medium">Texto do botão de abertura</label><Input value={interactiveButtonText} maxLength={20} onChange={(event) => setInteractiveButtonText(event.target.value)} /></div>
+              <div className="flex items-center justify-between"><label className="text-sm font-medium">Opções (máximo 10)</label><Button type="button" size="sm" variant="outline" disabled={interactiveRows.length >= 10} onClick={() => setInteractiveRows((items) => [...items, { id: `opcao_${items.length + 1}`, title: "", description: "" }])}><Plus className="h-3 w-3 mr-1" />Adicionar</Button></div>
+              {interactiveRows.map((row, index) => <div key={row.id} className="grid grid-cols-[1fr_1fr_auto] gap-2"><Input value={row.title} maxLength={24} placeholder={`Opção ${index + 1}`} onChange={(event) => setInteractiveRows((items) => items.map((item, i) => i === index ? { ...item, title: event.target.value } : item))} /><Input value={row.description} maxLength={72} placeholder="Descrição opcional" onChange={(event) => setInteractiveRows((items) => items.map((item, i) => i === index ? { ...item, description: event.target.value } : item))} /><Button type="button" size="icon" variant="ghost" disabled={interactiveRows.length === 1} onClick={() => setInteractiveRows((items) => items.filter((_, i) => i !== index))} aria-label="Remover opção"><Trash2 className="h-4 w-4" /></Button></div>)}
+            </div>}
+            {interactiveKind === "carousel" && <div className="space-y-3">
+              <div className="flex items-center justify-between"><label className="text-sm font-medium">Cartões (máximo 10)</label><Button type="button" size="sm" variant="outline" disabled={interactiveCards.length >= 10} onClick={() => setInteractiveCards((items) => [...items, { imageUrl: "", title: "", body: "", buttonText: "Ver produto", url: "" }])}><Plus className="h-3 w-3 mr-1" />Adicionar cartão</Button></div>
+              {interactiveCards.map((card, index) => <div key={index} className="space-y-2 rounded-lg border p-3">
+                <div className="flex items-center justify-between"><span className="text-sm font-medium">Cartão {index + 1}</span><Button type="button" size="icon" variant="ghost" disabled={interactiveCards.length === 1} onClick={() => setInteractiveCards((items) => items.filter((_, i) => i !== index))} aria-label="Remover cartão"><Trash2 className="h-4 w-4" /></Button></div>
+                <Input value={card.imageUrl} onChange={(event) => setInteractiveCards((items) => items.map((item, i) => i === index ? { ...item, imageUrl: event.target.value } : item))} placeholder="URL HTTPS da imagem" />
+                <Input value={card.title} maxLength={60} onChange={(event) => setInteractiveCards((items) => items.map((item, i) => i === index ? { ...item, title: event.target.value } : item))} placeholder="Título do cartão" />
+                <Input value={card.body} maxLength={160} onChange={(event) => setInteractiveCards((items) => items.map((item, i) => i === index ? { ...item, body: event.target.value } : item))} placeholder="Descrição opcional" />
+                <div className="grid grid-cols-2 gap-2"><Input value={card.buttonText} maxLength={20} onChange={(event) => setInteractiveCards((items) => items.map((item, i) => i === index ? { ...item, buttonText: event.target.value } : item))} placeholder="Texto do botão" /><Input value={card.url} onChange={(event) => setInteractiveCards((items) => items.map((item, i) => i === index ? { ...item, url: event.target.value } : item))} placeholder="URL HTTPS de destino" /></div>
+              </div>)}
+            </div>}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setInteractiveDialogOpen(false)} disabled={sending}>Cancelar</Button>
+            <Button type="button" onClick={() => void handleSendInteractive()} disabled={sending || !interactiveBody.trim()}>{sending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Send className="h-4 w-4 mr-2" />}Enviar mensagem</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={linkDialogOpen} onOpenChange={setLinkDialogOpen}>
         <DialogContent>
           <DialogHeader>
