@@ -45,7 +45,7 @@ export default function WhatsAppChatbotTestPage() {
       const { data, error } = await supabase.functions.invoke("whatsapp-chatbot-test", {
         body: { message, history, system_prompt: systemPrompt },
       });
-      if (error) throw new Error(data?.error || error.message || "Não foi possível testar o chatbot.");
+      if (error) throw new Error(await getFunctionErrorMessage(error));
       if (!data?.ok) throw new Error(data?.error || "Resposta inválida do simulador.");
       setMessages((current) => [...current, {
         role: "assistant",
