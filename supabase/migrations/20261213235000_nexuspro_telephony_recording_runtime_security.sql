@@ -155,7 +155,7 @@ COMMENT ON TABLE public.nexuspro_telephony_recording_access_grants IS
 
 CREATE OR REPLACE FUNCTION public.nexuspro_telephony_purge_summary_on_consent_change()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
-AS $
+AS $nexus_fn$
 BEGIN
   IF NEW.withdrawn_at IS NOT NULL OR NEW.caller_status <> 'granted' OR NEW.callee_status <> 'granted' THEN
     DELETE FROM public.nexuspro_telephony_call_summaries
@@ -163,7 +163,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$nexus_fn$;
 REVOKE ALL ON FUNCTION public.nexuspro_telephony_purge_summary_on_consent_change() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS nexuspro_telephony_purge_summary_on_consent_change ON public.nexuspro_telephony_recording_consents;
 CREATE TRIGGER nexuspro_telephony_purge_summary_on_consent_change
@@ -173,7 +173,7 @@ CREATE TRIGGER nexuspro_telephony_purge_summary_on_consent_change
 
 CREATE OR REPLACE FUNCTION public.nexuspro_telephony_summary_consent_guard()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
-AS $
+AS $nexus_fn$
 DECLARE
   v_call_status TEXT;
   v_call_ended_at TIMESTAMPTZ;
@@ -219,7 +219,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$nexus_fn$;
 REVOKE ALL ON FUNCTION public.nexuspro_telephony_summary_consent_guard() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS nexuspro_telephony_summary_consent_guard ON public.nexuspro_telephony_call_summaries;
 CREATE TRIGGER nexuspro_telephony_summary_consent_guard
