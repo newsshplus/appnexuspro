@@ -297,9 +297,13 @@ const SalesDashboard = ({
   useEffect(() => {
     let cancelled = false;
     const loadMagentoProducts = async () => {
-      const orderRefs = Array.from(new Set(filteredData
-        .map((row: any) => String(row.requisicao_parceiro || "").trim())
-        .filter(Boolean)));
+      // Só considera pedidos válidos e tenta as três referências disponíveis no registo comercial.
+      const countableSales = filteredData.filter((row: any) => isCountableSale(row));
+      const orderRefs = Array.from(new Set(countableSales.flatMap((row: any) => [
+        row.requisicao_parceiro,
+        row.numero_pedido,
+        row.magento_order_id,
+      ]).map((value: any) => String(value || "").trim()).filter(Boolean)));
       if (!orderRefs.length) {
         setMagentoProductRows([]);
         setMagentoProductsLoading(false);
@@ -307,15 +311,23 @@ const SalesDashboard = ({
       }
       setMagentoProductsLoading(true);
       try {
-        const orders: any[] = [];
+        const ordersById = new Map<string, any>();
         for (let i = 0; i < orderRefs.length; i += 100) {
-          const { data: batch, error } = await supabase
-            .from("magento_orders")
-            .select("id,increment_id,order_date,source_platform")
-            .in("increment_id", orderRefs.slice(i, i + 100));
-          if (error) throw error;
-          orders.push(...(batch || []));
+          const refs = orderRefs.slice(i, i + 100);
+          const [byIncrement, byMagentoId] = await Promise.all([
+            supabase.from("magento_orders")
+              .select("id,increment_id,magento_order_id,order_date,source_platform,status")
+              .in("increment_id", refs),
+            supabase.from("magento_orders")
+              .select("id,increment_id,magento_order_id,order_date,source_platform,status")
+              .in("magento_order_id", refs),
+          ]);
+          if (byIncrement.error) throw byIncrement.error;
+          if (byMagentoId.error) throw byMagentoId.error;
+          [...(byIncrement.data || []), ...(byMagentoId.data || [])]
+            .forEach((order: any) => ordersById.set(String(order.id), order));
         }
+        const orders = Array.from(ordersById.values());
         const orderIds = orders.map((order: any) => order.id).filter(Boolean);
         const orderById = new Map(orders.map((order: any) => [String(order.id), order]));
         const items: any[] = [];
@@ -327,7 +339,7 @@ const SalesDashboard = ({
           if (error) throw error;
           items.push(...(batch || []));
         }
-        const rows = items.filter((item: any) => String(item.sku || "").trim())
+        const rows = items.filter((item: any) => String(item.sku || "").trim() && Number(item.qty_ordered) > 0)
           .map((item: any) => ({
             ...item,
             sku: String(item.sku).trim(),
@@ -432,6 +444,12 @@ const SalesDashboard = ({
     [magentoProductRows],
   );
   const soldSkuCount = useMemo(() => new Set(magentoProductRows.map((row: any) => String(row.sku || "").trim()).filter(Boolean)).size, [magentoProductRows]);
+  const averageItemValue = useMemo(() => {
+    const quantity = magentoProductRows.reduce((total, row: any) => total + (Number(row.quantity) || 0), 0);
+    const revenue = magentoProductRows.reduce((total, row: any) => total + (Number(row.revenue) || 0), 0);
+    return quantity > 0 ? revenue / quantity : 0;
+  }, [magentoProductRows]);
+  const leadingProduct = useMemo(() => [...productSales].sort((a, b) => b.quantity - a.quantity)[0] || null, [productSales]);
 
   // Vendas por categoria/setor
   const salesByCategory = useMemo(() => {
@@ -800,6 +818,36 @@ const SalesDashboard = ({
         </div>
       </div>
       
+      {/* Resumo de produtos com indicadores que vêm exclusivamente dos itens Magento */}
+      <section className="space-y-3">
+        <div>
+          <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground">Resumo de produtos vendidos</h3>
+          <p className="text-xs text-muted-foreground mt-1">SKUs, unidades e preço médio calculados a partir dos itens reais dos pedidos no Magento.</p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          <AnimatedCard className="rounded-lg border border-border bg-card p-4">
+            <p className="text-xs text-muted-foreground">SKUs vendidos</p>
+            <p className="text-2xl font-mono font-bold">{magentoProductsLoading ? "…" : formatNumber(soldSkuCount)}</p>
+            <p className="text-xs text-muted-foreground mt-1">Referências de produto distintas</p>
+          </AnimatedCard>
+          <AnimatedCard className="rounded-lg border border-border bg-card p-4">
+            <p className="text-xs text-muted-foreground">Unidades vendidas</p>
+            <p className="text-2xl font-mono font-bold">{magentoProductsLoading ? "…" : formatNumber(totalQuantitySold)}</p>
+            <p className="text-xs text-muted-foreground mt-1">Soma das quantidades dos itens</p>
+          </AnimatedCard>
+          <AnimatedCard className="rounded-lg border border-border bg-card p-4">
+            <p className="text-xs text-muted-foreground">Preço médio por unidade</p>
+            <p className="text-2xl font-mono font-bold">{magentoProductsLoading ? "…" : formatBrl(averageItemValue)}</p>
+            <p className="text-xs text-muted-foreground mt-1">Valor dos itens ÷ unidades</p>
+          </AnimatedCard>
+          <AnimatedCard className="rounded-lg border border-border bg-card p-4">
+            <p className="text-xs text-muted-foreground">Produto mais vendido</p>
+            <p className="text-sm font-semibold mt-2 line-clamp-2">{magentoProductsLoading ? "A carregar…" : leadingProduct?.name || "Sem dados Magento"}</p>
+            <p className="text-xs text-muted-foreground mt-1">{leadingProduct ? `${formatNumber(leadingProduct.quantity)} unidades · SKU ${leadingProduct.sku}` : "Aguardando sincronização dos itens"}</p>
+          </AnimatedCard>
+        </div>
+      </section>
+
       {/* Top produtos por faturamento e por quantidade */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {/* Top 20 por faturamento */}
