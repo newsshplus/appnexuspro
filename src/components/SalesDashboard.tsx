@@ -466,7 +466,15 @@ const SalesDashboard = ({
     let previousStart = new Date(now);
     let previousEnd = new Date(now);
 
-    if (period === "hoje") {
+    if (hideFilters && dateFrom && dateTo) {
+      // Relatórios incorporados recebem o intervalo escolhido no filtro da página pai.
+      // A comparação deve respeitar esse intervalo, não o período local padrão de 30 dias.
+      currentStart = startOfDay(parseISO(dateFrom));
+      currentEnd = endOfDay(parseISO(dateTo));
+      const span = Math.max(1, Math.round((currentEnd.getTime() - currentStart.getTime()) / 86400000) + 1);
+      previousEnd = endOfDay(subDays(currentStart, 1));
+      previousStart = startOfDay(subDays(previousEnd, span - 1));
+    } else if (period === "hoje") {
       currentStart = startOfDay(now); currentEnd = endOfDay(now);
       previousStart = startOfDay(subDays(now, 1)); previousEnd = endOfDay(subDays(now, 1));
     } else if (period === "ontem") {
@@ -539,7 +547,7 @@ const SalesDashboard = ({
       hasYearRevenueBase: yearRevenue > 0, hasYearOrderBase: yearCount > 0,
       currentFrom, currentTo, previousFrom, previousTo,
     };
-  }, [effectiveData, comparisonData, period, channel, dateRange]);
+  }, [effectiveData, comparisonData, period, channel, dateRange, hideFilters, dateFrom, dateTo]);
 
   // Consistency check
   const consistency = useMemo(() => {
