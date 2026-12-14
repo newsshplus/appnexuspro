@@ -14,6 +14,7 @@ const STEP_TIMEOUT_MS = 90 * 1000;
 const MAX_SYNC_ALL_MS = 8 * 60 * 1000; // background budget (runs after response)
 const STEP_ORDER = [
   "magento_orders",
+  "ai_sales_reconcile",
   "magento_abandoned_carts",
   "google_feed",
   "magento_catalog",
@@ -27,6 +28,7 @@ type StepName = typeof STEP_ORDER[number];
 
 const STEP_LABELS: Record<StepName, string> = {
   magento_orders: "Pedidos Magento",
+  ai_sales_reconcile: "Vendas da IA (conciliar pagamentos)",
   magento_abandoned_carts: "Carrinhos abandonados",
   google_feed: "Google Feed (Repositório Fiscal)",
   magento_catalog: "Catálogo Magento (E-commerce)",
@@ -125,6 +127,11 @@ const runCurrentStep = async (supabase: any, step: StepName) => {
     const hasMore = Boolean(data?.hasMore && nextPage > 0);
     await setSetting(supabase, "system_auto_sync_magento_orders_next_page", hasMore ? String(nextPage) : "1");
     return { data, hasMore };
+  }
+
+  if (step === "ai_sales_reconcile") {
+    const data = await invokeFunction("magento-pdv", { action: "reconcile_whatsapp_orders" });
+    return { data, hasMore: false };
   }
 
   if (step === "magento_abandoned_carts") {
