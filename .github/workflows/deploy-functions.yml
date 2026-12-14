@@ -64,6 +64,10 @@ jobs:
             printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
           fi
           chmod 600 ~/.ssh/deploy_key
+          # Diagnóstico sem expor segredo: só tamanho e as linhas-marcador (BEGIN/END).
+          echo "chave decodificada: $(wc -c < ~/.ssh/deploy_key) bytes, $(wc -l < ~/.ssh/deploy_key) linhas"
+          echo "primeira linha: $(head -n1 ~/.ssh/deploy_key | cut -c1-40)"
+          echo "última linha: $(grep -v '^$' ~/.ssh/deploy_key | tail -n1 | cut -c1-40)"
           ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null || { echo "::error::VPS_SSH_KEY inválida: cole a chave PRIVADA inteira (BEGIN ... END OPENSSH PRIVATE KEY)."; exit 1; }
           ssh-keyscan -p "${VPS_PORT:-22}" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
