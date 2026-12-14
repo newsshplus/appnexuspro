@@ -63,6 +63,7 @@ serve(withAuth("admin", async (req) => {
         model: route.model,
         max_tokens: Math.min(route.maxTokens || 700, 900),
         temperature: 0.2,
+        response_format: { type: "json_object" },
         messages,
       }),
       signal: AbortSignal.timeout(25000),
