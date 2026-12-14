@@ -21,6 +21,7 @@ interface Inbox {
   webhook_secret: string;
   status: string;
   phone_number: string | null;
+  qr_code?: string | null;
   provider: string;
   bot_enabled: boolean;
 }
@@ -56,7 +57,7 @@ export default function WhatsAppInboxesManager() {
     setLoading(true);
     try {
       const [inboxRes, userRes, permRes, hookRes] = await Promise.all([
-        (supabase as any).from("whatsapp_inboxes").select("id, name, instance_name, evolution_api_url, status, phone_number, provider, bot_enabled, created_at").order("created_at"),
+        (supabase as any).from("whatsapp_inboxes").select("id, name, instance_name, evolution_api_url, status, phone_number, qr_code, provider, bot_enabled, created_at").order("created_at"),
         (supabase as any).from("users").select("id, email, full_name"),
         (supabase as any).from("whatsapp_inbox_permissions").select("*"),
         // Segredos do webhook: RPC restrita a administradores (a tabela de segredos não é legível pelo navegador).
@@ -175,6 +176,23 @@ export default function WhatsAppInboxesManager() {
       toast.success(enabled ? "Integração CHCall activada." : "Integração CHCall desactivada.");
     } catch (e: any) { toast.error("Não foi possível guardar o webhook CHCall: " + e.message); }
     finally { setHooking(null); }
+  };
+
+  const runAstraAction = async (id: string, action: "status" | "configure" | "pair") => {
+    setHooking(id);
+    try {
+      const { data, error } = await supabase.functions.invoke("whatsapp-configure-webhook", { body: { inbox_id: id, action } });
+      if (error) throw new Error(await edgeErrorMessage(error));
+      if (!data?.ok) throw new Error(data?.error || "O AstraCall não confirmou a operação.");
+      if (action === "status") toast.success(data.connected ? "AstraCall conectado: sessão " + data.session_name : "Sessão encontrada, mas ainda não está pareada.");
+      if (action === "configure") toast.success("Webhook AstraCall registado na sessão existente.");
+      if (action === "pair") toast.success("Pedido de QR enviado. Aguarde a actualização do QR pelo webhook.");
+      await loadAll();
+    } catch (e: any) {
+      toast.error("AstraCall: " + e.message);
+    } finally {
+      setHooking(null);
+    }
   };
 
   const saveProviderCredentials = async (id: string) => {
@@ -441,7 +459,7 @@ export default function WhatsAppInboxesManager() {
                       <Button type="button" size="sm" className="w-full" disabled={hooking === inbox.id || !chcallConfigs[inbox.id] || !(chcallWebhooks[inbox.id] || "").trim()} onClick={() => saveChcallWebhook(inbox.id, true)}>Activar integração CHCall</Button>
                       <p className="text-[9px] text-muted-foreground">A URL pública usa /public/api/v1/inboxes/{"{Inbox Identifier}"}. A API de aplicação usa /api/v1/accounts/{"{Account ID}"} e o Access Token. Teste com um número de homologação antes de activar utilizadores.</p>
                     </div>
-                  ) : inbox.provider === "astracall_api" || inbox.provider === "go_evolution_api" ? (
+                  ) : inbox.provider === "astracall_api" ? (\n                    <div className="bg-secondary/50 p-2 rounded mt-2 space-y-2">\n                      <p className="font-semibold text-foreground">Credenciais e ligação AstraCall</p>\n                      <p className="text-[9px] text-muted-foreground">Utiliza a instalação e a sessão que já existem no servidor. Não cria nem reinstala sessões.</p>\n                      <Input placeholder="URL do servidor existente" value={providerConfigs[inbox.id]?.server_url ?? inbox.evolution_api_url ?? ""} onChange={(e) => setProviderConfigs((current) => ({ ...current, [inbox.id]: { server_url: e.target.value, instance_name: current[inbox.id]?.instance_name ?? inbox.instance_name ?? "", api_key: current[inbox.id]?.api_key ?? "" } }))} />\n                      <Input placeholder="Nome / ID da sessão existente" value={providerConfigs[inbox.id]?.instance_name ?? inbox.instance_name ?? ""} onChange={(e) => setProviderConfigs((current) => ({ ...current, [inbox.id]: { server_url: current[inbox.id]?.server_url ?? inbox.evolution_api_url ?? "", instance_name: e.target.value, api_key: current[inbox.id]?.api_key ?? "" } }))} />\n                      <Input type="password" placeholder="API Key (vazio mantém a actual)" value={providerConfigs[inbox.id]?.api_key ?? ""} onChange={(e) => setProviderConfigs((current) => ({ ...current, [inbox.id]: { server_url: current[inbox.id]?.server_url ?? inbox.evolution_api_url ?? "", instance_name: current[inbox.id]?.instance_name ?? inbox.instance_name ?? "", api_key: e.target.value } }))} />\n                      <Button type="button" size="sm" className="w-full" disabled={hooking === inbox.id} onClick={() => saveProviderCredentials(inbox.id)}>Guardar credenciais do servidor</Button>\n                      <div className="grid grid-cols-2 gap-2">\n                        <Button type="button" variant="outline" size="sm" disabled={hooking === inbox.id} onClick={() => runAstraAction(inbox.id, "status")}>Testar ligação</Button>\n                        <Button type="button" variant="outline" size="sm" disabled={hooking === inbox.id} onClick={() => runAstraAction(inbox.id, "configure")}>Registar webhook</Button>\n                      </div>\n                      <Button type="button" size="sm" className="w-full" disabled={hooking === inbox.id} onClick={() => runAstraAction(inbox.id, "pair")}>Solicitar QR de pareamento</Button>\n                      {inbox.qr_code && <div className="rounded border bg-background p-2 text-center"><p className="text-[10px] font-semibold mb-2">QR recebido do AstraCall</p><img src={inbox.qr_code.startsWith("data:image/") ? inbox.qr_code : `data:image/png;base64,${inbox.qr_code}`} alt="QR de pareamento WhatsApp" className="mx-auto max-h-48 w-auto" /><p className="text-[9px] text-muted-foreground mt-1">Leia com o WhatsApp para concluir o pareamento.</p></div>}\n                      <p className="text-[9px] text-muted-foreground">O teste consulta a sessão existente. O QR só aparece depois de o AstraCall enviar o evento de código QR para o webhook.</p>\n                    </div>\n                  ) : inbox.provider === "go_evolution_api" ? (
                     <div className="bg-secondary/50 p-2 rounded mt-2 space-y-2">
                       <p className="font-semibold text-foreground">{inbox.provider === "astracall_api" ? "Credenciais AstraCall" : "Credenciais GoEvolution"}</p>
                       <p className="text-[9px] text-muted-foreground">O servidor já está instalado. Informe os dados da instalação existente. O NexusPro não cria nem reinstala sessões.</p>
