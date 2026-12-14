@@ -1,6 +1,6 @@
 
 -- Table: fiscal_items (CDItem Industrial - from IPI_Itens.xlsx)
-CREATE TABLE public.fiscal_items (
+CREATE TABLE IF NOT EXISTS public.fiscal_items (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   sku text NOT NULL,
   descricao text NOT NULL DEFAULT '',
@@ -14,7 +14,7 @@ CREATE TABLE public.fiscal_items (
 );
 
 -- Table: google_feed_products (Google Shopping XML)
-CREATE TABLE public.google_feed_products (
+CREATE TABLE IF NOT EXISTS public.google_feed_products (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   product_id text NOT NULL,
   title text NOT NULL DEFAULT '',
@@ -31,7 +31,7 @@ CREATE TABLE public.google_feed_products (
 );
 
 -- Table: tipi_ncm (TIPI Oficial)
-CREATE TABLE public.tipi_ncm (
+CREATE TABLE IF NOT EXISTS public.tipi_ncm (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   ncm text NOT NULL,
   ex text,
@@ -41,7 +41,7 @@ CREATE TABLE public.tipi_ncm (
 );
 
 -- Table: ncm_directory (Diretório NESH / NCM todos)
-CREATE TABLE public.ncm_directory (
+CREATE TABLE IF NOT EXISTS public.ncm_directory (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   codigo text NOT NULL,
   descricao text NOT NULL DEFAULT '',
@@ -53,24 +53,10 @@ CREATE TABLE public.ncm_directory (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
--- RLS: public read access (no auth required for now)
-ALTER TABLE public.fiscal_items ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.google_feed_products ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.tipi_ncm ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.ncm_directory ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY "Allow public read fiscal_items" ON public.fiscal_items FOR SELECT USING (true);
-CREATE POLICY "Allow public insert fiscal_items" ON public.fiscal_items FOR INSERT WITH CHECK (true);
-CREATE POLICY "Allow public delete fiscal_items" ON public.fiscal_items FOR DELETE USING (true);
-
-CREATE POLICY "Allow public read google_feed" ON public.google_feed_products FOR SELECT USING (true);
-CREATE POLICY "Allow public insert google_feed" ON public.google_feed_products FOR INSERT WITH CHECK (true);
-CREATE POLICY "Allow public delete google_feed" ON public.google_feed_products FOR DELETE USING (true);
-
-CREATE POLICY "Allow public read tipi_ncm" ON public.tipi_ncm FOR SELECT USING (true);
-CREATE POLICY "Allow public insert tipi_ncm" ON public.tipi_ncm FOR INSERT WITH CHECK (true);
-CREATE POLICY "Allow public delete tipi_ncm" ON public.tipi_ncm FOR DELETE USING (true);
-
-CREATE POLICY "Allow public read ncm_directory" ON public.ncm_directory FOR SELECT USING (true);
-CREATE POLICY "Allow public insert ncm_directory" ON public.ncm_directory FOR INSERT WITH CHECK (true);
-CREATE POLICY "Allow public delete ncm_directory" ON public.ncm_directory FOR DELETE USING (true);
+-- Segurança e permissões:
+-- Não alterar RLS nem criar policies nesta migration histórica.
+-- Estas tabelas já são utilizadas pela aplicação e podem existir em produção
+-- com políticas próprias. A migration 20261101c_security_c_rls.sql aplica
+-- a matriz de permissões consolidada depois de verificar a existência das tabelas.
+-- CREATE TABLE IF NOT EXISTS acima apenas cria uma tabela ausente; nunca
+-- substitui, renomeia, limpa ou modifica a estrutura de uma tabela existente.

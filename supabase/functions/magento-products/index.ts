@@ -33,6 +33,11 @@ serve(withAuth("user", async (req) => {
     const parsedPageSize = Number(url.searchParams.get("pageSize") ?? requestBody.pageSize ?? 1000);
     const fetchAll = url.searchParams.get("fetchAll") === "true" || requestBody.fetchAll === true;
     const searchTerm = (url.searchParams.get("search_term") ?? (requestBody.search_term as string) ?? "").trim();
+    const requestedSkus = Array.from(new Set(
+      (Array.isArray(requestBody.sku_list) ? requestBody.sku_list : [])
+        .map((value: unknown) => String(value ?? "").trim())
+        .filter((value: string) => value.length > 0)
+    )).slice(0, 50);
     
     const currentPage = Number.isFinite(parsedPage) && parsedPage > 0 ? Math.floor(parsedPage) : 1;
     // O piso era 100, mas a busca do PDV pede 20 e acabava recebendo 100
@@ -140,9 +145,16 @@ serve(withAuth("user", async (req) => {
         "searchCriteria[filterGroups][0][filters][0][field]": "type_id",
         "searchCriteria[filterGroups][0][filters][0][value]": "simple",
         "searchCriteria[filterGroups][0][filters][0][conditionType]": "eq",
-        "fields": "items[id,sku,name,price,status,type_id,visibility,created_at,updated_at,custom_attributes,extension_attributes],search_criteria,total_count",
+        "fields": "items[id,sku,name,price,status,type_id,visibility,created_at,updated_at,custom_attributes,extension_attributes,media_gallery_entries],search_criteria,total_count",
       });
-      if (searchTerm) {
+      if (requestedSkus.length) {
+        // Consulta em lote por SKU exacto para a área Compras China.
+        requestedSkus.forEach((sku, index) => {
+          p.set(`searchCriteria[filterGroups][1][filters][${index}][field]`, "sku");
+          p.set(`searchCriteria[filterGroups][1][filters][${index}][value]`, sku);
+          p.set(`searchCriteria[filterGroups][1][filters][${index}][conditionType]`, "eq");
+        });
+      } else if (searchTerm) {
         // Filtro 0: SKU exato OU nome OU SKU parcial (mesmo grupo = OR).
         // O SKU exato vem primeiro para o autocompletar do PDV achar o item
         // certo quando o vendedor digita o código completo.
@@ -258,7 +270,9 @@ serve(withAuth("user", async (req) => {
     //   2) /V1/stockItems/{sku} em LOTES com concorrência fixa e orçamento de tempo (sem teto de 100 candidatos);
     //      o que não couber no orçamento fica "não resolvido" e é priorizado (mais antigo primeiro) na próxima execução.
     // Regra de ouro: leitura que FALHOU nunca vira 0 em magento_inventory — o último valor conhecido é preservado.
-    const isInteractiveSearch = Boolean(searchTerm) && !fetchAll;
+    // Consultas pontuais por SKU (ex.: carregar imagens em Compras China)
+    // não devem disparar a sincronização completa de stock nem gravar leituras.
+    const isInteractiveSearch = (Boolean(searchTerm) || requestedSkus.length > 0) && !fetchAll;
     const resolved = new Map<string, { qty: number; isInStock: boolean; source: "produto" | "massa" | "sku" }>();
 
     for (const p of allProducts) {
@@ -402,10 +416,22 @@ serve(withAuth("user", async (req) => {
       const isInStock = stockStatusMap[p.sku] ?? false;
       const isDisabled = p.status === 2 || p.status === "2";
       const urlKey = getAttr("url_key") || "";
-      const imageAttr = getAttr("image") || getAttr("small_image") || getAttr("thumbnail") || "";
-      const imagePath = String(imageAttr || "").replace(/^\/+/, "");
-      const magentoBase = magentoUrl.replace("/rest", "");
-      const image_url = imagePath ? `${magentoBase}/media/catalog/product${imagePath.startsWith("/") ? "" : "/"}${imagePath}` : null;
+      // Alguns catálogos não definem image/small_image/thumbnail,
+      // mas têm a fotografia guardada na galeria do produto.
+      const imageAttr = [getAttr("image"), getAttr("small_image"), getAttr("thumbnail")]
+        .map((value) => String(value ?? "").trim())
+        .find((value) => value && !/^no_selection$/i.test(value) && !/^(null|undefined|false)$/i.test(value)) || "";
+      const galleryEntry = Array.isArray(p.media_gallery_entries)
+        ? p.media_gallery_entries.find((entry: any) =>
+            entry && entry.disabled !== true && entry.disabled !== 1 &&
+            String(entry.media_type || "image").toLowerCase() === "image" &&
+            String(entry.file || "").trim() && !/^no_selection$/i.test(String(entry.file).trim()))
+        : undefined;
+      const imagePath = (imageAttr || String(galleryEntry?.file || "")).replace(/^\/+/, "");
+      const magentoBase = magentoUrl.replace(/\/rest\/?$/i, "");
+      const image_url = imagePath
+        ? `${magentoBase}/media/catalog/product/${encodeURI(imagePath)}`
+        : null;
 
       return {
         sku: p.sku || "SEM SKU",

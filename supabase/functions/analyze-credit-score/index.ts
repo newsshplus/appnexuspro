@@ -470,7 +470,7 @@ async function executeLLMTask(
   const nineRouterKey = systemSettings?.ninerouter_key;
   const nineRouterUrl = systemSettings?.ninerouter_url;
   const clientParsed = extractProviderModel(clientModel);
-  const availableGroqModels = await getAvailableGroqModels(groqKey);
+  const availableGroqModels = groqKey ? await getAvailableGroqModels(groqKey) : null;
 
   const { data: registryModels } = await sb
     .from('ai_model_registry')
@@ -485,7 +485,7 @@ async function executeLLMTask(
       const resolvedId = m.provider === 'groq' ? (GROQ_MODEL_ALIASES[originalId] || originalId) : originalId;
       return { model_id: resolvedId, provider: m.provider, _originalId: originalId };
     })
-    .filter((m) => {
+    .filter((m: { model_id: string; provider: string }) => {
       if (m.provider !== "groq") return true;
       return isModelUsable(m.model_id, availableGroqModels);
     });
@@ -813,7 +813,7 @@ const receivedImageCount = Array.isArray(images) ? images.length : 0;
 
     const category = hasVisualAttachments ? 'vision_ocr' : 'deep_reasoning';
 
-    let response: Response;
+    let response: Response | undefined;
 
     if (validImages.length === 0) {
       const messages = [
@@ -1003,6 +1003,7 @@ const receivedImageCount = Array.isArray(images) ? images.length : 0;
 
 
 
+    if (!response) throw new Error("A IA não retornou uma resposta para a análise.");
     if (!response.ok) {
       const errText = await response.text();
       // Handle billing/credit errors gracefully

@@ -13,7 +13,10 @@ npm test
 
 Stack: Vite, React, TypeScript, Tailwind, shadcn/ui, Supabase (banco + edge functions).
 
-## Deploy
+## Publicação
 
-Frontend: `npm run build` e publicar `dist/`. Backend: `supabase db push` e `supabase functions deploy <nome>`.
+O repositório é sincronizado com o projecto Lovable ligado ao GitHub. A publicação da aplicação deve ser acompanhada e executada no próprio Lovable.
+
+Este repositório não utiliza publicação por SSH, VPS ou Supabase self-hosted. As alterações de Edge Functions e migrações devem seguir o fluxo de backend associado ao projecto Lovable; a conclusão do CI do GitHub, por si só, não significa que essas alterações já estejam publicadas no backend.
+
 Planos e notas técnicas ficam em `docs-planos/`.

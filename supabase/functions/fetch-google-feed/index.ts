@@ -152,33 +152,60 @@ Deno.serve(withAuth("user", async (req) => {
 
     console.log(`Parsed ${items.length} items from feed`);
 
-    // Insert directly into DB in batches
-    if (items.length > 0) {
-      // Clear existing
-      const { error: deleteError } = await supabase.from('google_feed_products').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-      if (deleteError) {
-        console.error("Error clearing google_feed_products table:", deleteError.message);
-        throw new Error("Falha ao limpar catálogo antigo.");
-      }
-      
-      const BATCH = 500;
-      let inserted = 0;
-      for (let i = 0; i < items.length; i += BATCH) {
-        const batch = items.slice(i, i + BATCH);
-        const { error } = await supabase.from('google_feed_products').insert(batch);
-        if (error) {
-          console.error(`Batch ${i/BATCH} error:`, error.message);
-          throw new Error(`Erro lote ${Math.floor(i/BATCH)+1}: ${error.message}`);
-        }
-        inserted += batch.length;
-      }
-      console.log(`Inserted ${inserted} products`);
+    // Não substituir o catálogo por uma limpeza seguida de INSERT.
+    // Validar os identificadores e fazer UPSERT por product_id: se um lote falhar,
+    // os produtos anteriores continuam disponíveis e a execução pode ser repetida.
+    const uniqueItems = new Map<string, any>();
+    const missingIds = items.filter((item) => !String(item.product_id || '').trim()).length;
+    if (items.length === 0 || missingIds > 0) {
+      return new Response(JSON.stringify({
+        success: false,
+        skipped: true,
+        count: 0,
+        message: items.length === 0
+          ? 'O feed não contém produtos. O catálogo anterior foi preservado.'
+          : `O feed contém ${missingIds} produtos sem identificador. O catálogo anterior foi preservado.`,
+      }), {
+        status: 422,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
+    for (const item of items) {
+      const productId = String(item.product_id || '').trim();
+      uniqueItems.set(productId, { ...item, product_id: productId });
+    }
+    const validItems = [...uniqueItems.values()];
+    if (validItems.length === 0) {
+      return new Response(JSON.stringify({
+        success: false,
+        skipped: true,
+        count: 0,
+        message: 'O feed não contém produtos com identificador válido. O catálogo anterior foi preservado.',
+      }), {
+        status: 422,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const BATCH = 500;
+    let upserted = 0;
+    for (let i = 0; i < validItems.length; i += BATCH) {
+      const batch = validItems.slice(i, i + BATCH);
+      const { error } = await supabase
+        .from('google_feed_products')
+        .upsert(batch, { onConflict: 'product_id' });
+      if (error) {
+        console.error(`Batch ${i / BATCH + 1} error:`, error.message);
+        throw new Error(`Erro ao actualizar lote ${Math.floor(i / BATCH) + 1}: ${error.message}. O catálogo anterior não foi apagado.`);
+      }
+      upserted += batch.length;
+    }
+    console.log(`Upserted ${upserted} Google Feed products; previous records were not deleted.`);
 
     return new Response(JSON.stringify({ 
       success: true, 
-      count: items.length,
-      message: `${items.length} produtos importados do Google Feed.`
+      count: upserted,
+      message: `${upserted} produtos actualizados/importados do Google Feed. Os registos anteriores não foram apagados.`
     }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });

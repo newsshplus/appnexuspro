@@ -60,3 +60,39 @@ verify_jwt = false
 
 [functions.magento-proxy]
 verify_jwt = false
+
+# Runtime privado de gravações e resumos, integrado na conversa WhatsApp existente.
+[functions.telephony-recording-consent]
+verify_jwt = false
+
+[functions.telephony-recording-ingest]
+verify_jwt = false
+
+[functions.telephony-recording-access]
+verify_jwt = false
+
+[functions.telephony-call-summary]
+verify_jwt = false
+
+[functions.telephony-recording-cleanup]
+verify_jwt = false
+
+[functions.telephony-link-call]
+verify_jwt = false
+
+# A função valida JWT, permissões e webhook SIP internamente.
+[functions.telephony-control]
+verify_jwt = false
+
+# API compatível com Chatwoot utilizada pelo CHCall. A função valida Access Token
+# ou Inbox Identifier por caixa e mantém a integração desligada por padrão.
+[functions.chcall-chatwoot]
+verify_jwt = false
+
+# OAuth callback público; a ação de início exige sessão e perfil de administrador.
+[functions.mercadolivre-oauth]
+verify_jwt = false
+
+# Callback de notificações Mercado Livre; valida application_id e persiste em fila privada.
+[functions.mercadolivre-webhook]
+verify_jwt = false

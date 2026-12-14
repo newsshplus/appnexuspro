@@ -104,115 +104,94 @@
 .text-gradient { background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent))); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
 
 @layer base {
-  /* ─── LIGHT: Off-white / warm taupe / deep navy ─── */
-  :root, .light {
-    --background: 30 12% 97%;          /* warm off-white */
-    --foreground: 220 25% 14%;         /* deep charcoal-navy */
-
-    --card: 0 0% 100%;
-    --card-foreground: 220 25% 14%;
-
-    --popover: 0 0% 100%;
-    --popover-foreground: 220 25% 14%;
-
-    /* Deep sapphire navy — quiet, analytical */
-    --primary: 218 45% 24%;
-    --primary-foreground: 30 20% 98%;
-
-    --secondary: 30 8% 93%;            /* soft taupe */
-    --secondary-foreground: 220 25% 18%;
-
-    --muted: 30 8% 94%;
-    --muted-foreground: 220 10% 42%;
-
-    /* Muted teal — restrained analytical accent */
-    --accent: 190 32% 38%;
-    --accent-foreground: 30 20% 98%;
-
-    --destructive: 5 55% 46%;
-    --destructive-foreground: 30 20% 98%;
-
-    --border: 30 8% 88%;
-    --input: 30 8% 88%;
-    --ring: 218 45% 24%;
-
-    --radius: 10px;
+  /* NexusPro Dark Premium: dark mode is the default across the application. */
+  :root, .dark {
+    color-scheme: dark;
+    --background: 220 21% 5%;
+    --foreground: 220 13% 96%;
+    --card: 216 23% 12%;
+    --card-foreground: 220 13% 96%;
+    --popover: 217 22% 10%;
+    --popover-foreground: 220 13% 96%;
+    --primary: 40 44% 60%;
+    --primary-foreground: 220 21% 5%;
+    --secondary: 217 23% 16%;
+    --secondary-foreground: 220 13% 96%;
+    --muted: 217 23% 16%;
+    --muted-foreground: 216 11% 67%;
+    --accent: 217 23% 16%;
+    --accent-foreground: 220 13% 96%;
+    --destructive: 0 72% 58%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 218 17% 23%;
+    --input: 218 17% 23%;
+    --ring: 40 44% 60%;
+    --radius: 12px;
     --btn-radius: 10px;
+    --chart-up: 150 48% 52%;
+    --chart-down: 0 72% 60%;
+    --chart-neutral: 216 11% 67%;
+    --sidebar-background: 220 19% 8%;
+    --sidebar-foreground: 216 11% 82%;
+    --sidebar-primary: 40 44% 60%;
+    --sidebar-primary-foreground: 220 21% 5%;
+    --sidebar-accent: 217 23% 16%;
+    --sidebar-accent-foreground: 220 13% 96%;
+    --sidebar-border: 218 17% 18%;
+    --sidebar-ring: 40 44% 60%;
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, .28);
+    --shadow-md: 0 10px 28px rgba(0, 0, 0, .34);
+    --shadow-lg: 0 20px 52px rgba(0, 0, 0, .42);
 
-    --chart-up: 160 35% 38%;
-    --chart-down: 5 55% 50%;
-    --chart-neutral: 220 10% 45%;
-
-    --sidebar-background: 30 10% 96%;
-    --sidebar-foreground: 220 15% 30%;
-    --sidebar-primary: 218 45% 24%;
-    --sidebar-primary-foreground: 30 20% 98%;
-    --sidebar-accent: 30 8% 92%;
-    --sidebar-accent-foreground: 220 25% 14%;
-    --sidebar-border: 30 8% 88%;
-    --sidebar-ring: 218 45% 24%;
-
-    /* Diffuse, blurry premium shadows */
-    --shadow-sm: 0 1px 2px rgba(20, 25, 40, 0.04), 0 1px 3px rgba(20, 25, 40, 0.03);
-    --shadow-md: 0 4px 16px rgba(20, 25, 40, 0.06), 0 2px 6px rgba(20, 25, 40, 0.04);
-    --shadow-lg: 0 12px 32px rgba(20, 25, 40, 0.08), 0 4px 12px rgba(20, 25, 40, 0.05);
+    /* Named surfaces for new shared components. */
+    --surface-sidebar: #101319;
+    --surface-base: #0B0D11;
+    --surface-card: #171C24;
+    --surface-raised: #202733;
+    --surface-border: #303744;
+    --text-secondary: #A0A8B5;
+    --accent-gold: #C6A66B;
   }
 
-  /* ─── DARK: Slate / charcoal / soft sapphire ─── */
-  .dark {
-    /* Deeper true-dark base with clearer surface elevation */
-    --background: 222 24% 7%;            /* near-black slate, less blue tint */
-    --foreground: 210 20% 97%;           /* crisp near-white for max readability */
-
-    --card: 222 20% 11%;                 /* elevated surface */
-    --card-foreground: 210 20% 97%;
-
-    --popover: 222 22% 9%;
-    --popover-foreground: 210 20% 97%;
-
-    /* Brighter sapphire — high contrast on dark, still refined */
-    --primary: 212 90% 72%;
-    --primary-foreground: 222 40% 8%;
-
-    --secondary: 222 16% 16%;
-    --secondary-foreground: 210 20% 97%;
-
-    --muted: 222 16% 15%;
-    --muted-foreground: 215 15% 76%;     /* was 62% — now clearly readable */
-
-    /* Vivid teal accent with real presence in dark */
-    --accent: 186 70% 62%;
-    --accent-foreground: 222 40% 8%;
-
-    --destructive: 0 72% 62%;
-    --destructive-foreground: 210 20% 98%;
-
-    --border: 220 14% 24%;               /* +4% lightness — visible separators */
-    --input: 220 14% 24%;
-    --ring: 212 90% 72%;
-
-    --radius: 10px;
+  .light {
+    color-scheme: light;
+    --background: 220 25% 97%;
+    --foreground: 222 38% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 38% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 38% 12%;
+    --primary: 218 82% 48%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 216 24% 93%;
+    --secondary-foreground: 222 32% 18%;
+    --muted: 216 24% 94%;
+    --muted-foreground: 218 14% 40%;
+    --accent: 174 72% 34%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 72% 52%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 216 20% 86%;
+    --input: 216 20% 86%;
+    --ring: 218 82% 48%;
+    --radius: 12px;
     --btn-radius: 10px;
-
-    --chart-up: 158 65% 62%;
-    --chart-down: 0 72% 65%;
-    --chart-neutral: 215 15% 72%;
-
-    --sidebar-background: 222 26% 6%;
-    --sidebar-foreground: 215 15% 82%;
-    --sidebar-primary: 212 90% 72%;
-    --sidebar-primary-foreground: 222 40% 8%;
-    --sidebar-accent: 222 18% 13%;
-    --sidebar-accent-foreground: 210 20% 97%;
-    --sidebar-border: 220 14% 20%;
-    --sidebar-ring: 212 90% 72%;
-
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.35);
-    --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
-    --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.7), 0 6px 16px rgba(0, 0, 0, 0.5);
+    --chart-up: 158 64% 38%;
+    --chart-down: 0 72% 52%;
+    --chart-neutral: 218 14% 45%;
+    --sidebar-background: 222 38% 13%;
+    --sidebar-foreground: 216 22% 88%;
+    --sidebar-primary: 174 72% 48%;
+    --sidebar-primary-foreground: 222 38% 10%;
+    --sidebar-accent: 222 30% 20%;
+    --sidebar-accent-foreground: 0 0% 100%;
+    --sidebar-border: 222 24% 25%;
+    --sidebar-ring: 174 72% 48%;
+    --shadow-sm: 0 1px 3px rgba(15, 23, 42, .06);
+    --shadow-md: 0 8px 24px rgba(15, 23, 42, .08);
+    --shadow-lg: 0 18px 48px rgba(15, 23, 42, .12);
   }
 }
-
 
 @layer base {
   * {
@@ -384,4 +363,60 @@
 
   /* Signature area compact */
   .grid-cols-3 .border-t { margin-top: 8px !important; }
+}
+
+/* NexusPro 2027: refined application shell and shared BI surfaces */
+:root {
+  --app-content-max: 1680px;
+  --app-page-gutter: clamp(1rem, 2vw, 2rem);
+}
+
+#root { min-height: 100vh; }
+
+/* Consistent readable text and safe horizontal layouts */
+main > * { min-width: 0; }
+main :where(.container) { max-width: var(--app-content-max); }
+main :where(table) { border-collapse: separate; border-spacing: 0; }
+main :where(th) { white-space: nowrap; }
+main :where(td) { overflow-wrap: anywhere; }
+main :where(input, select, textarea) { color: hsl(var(--foreground)); }
+main :where(.bg-card) { color: hsl(var(--card-foreground)); }
+
+/* Shared premium BI card treatment; avoids changing business component logic. */
+main :where(.rounded-lg.border, .rounded-xl.border) {
+  border-color: hsl(var(--border) / .82);
+  box-shadow: var(--shadow-sm);
+}
+main :where(.rounded-lg.border:hover, .rounded-xl.border:hover) {
+  box-shadow: var(--shadow-md);
+  transition: box-shadow .18s ease, border-color .18s ease;
+}
+
+/* Accessible focus rings and motion preferences. */
+:where(button, a, input, select, textarea, [role="tab"], [role="menuitem"]):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+/* NexusPro 2027: legibilidade e hierarquia visual consistentes */
+@layer components {
+  .nexus-page { min-height: 100%; color: hsl(var(--foreground)); }
+  .nexus-panel {
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--border));
+    border-radius: 16px;
+    box-shadow: var(--shadow-sm);
+  }
+  .nexus-panel:hover { border-color: hsl(var(--primary) / .32); box-shadow: var(--shadow-md); }
+  .nexus-eyebrow { color: hsl(var(--muted-foreground)); font-size: .68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+  .nexus-chart-grid { stroke: hsl(var(--border)); stroke-dasharray: 4 5; }
+  .nexus-chart-axis { fill: hsl(var(--muted-foreground)); font-size: 11px; }
 }

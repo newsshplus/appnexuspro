@@ -174,7 +174,7 @@ const RepositorioFiscal = () => {
         valor_promo_vista: colPromoVista ? parseNumeric(r[colPromoVista]) || null : (numericCols[4] ? parseNumeric(r[numericCols[4]]) || null : null),
         valor_lancar: colLancar ? parseNumeric(r[colLancar]) || null : (numericCols[5] ? parseNumeric(r[numericCols[5]]) || null : null),
       };
-    }).filter(r => r.sku);
+    });
   };
 
   const parseGoogleFeed = (xmlText: string) => {
@@ -261,13 +261,22 @@ const RepositorioFiscal = () => {
     return result;
   };
 
-  const batchInsert = async (table: string, rows: any[]) => {
+  const batchUpsert = async (table: string, rows: any[], conflictColumn: string) => {
     const BATCH = 500;
     for (let i = 0; i < rows.length; i += BATCH) {
       const batch = rows.slice(i, i + BATCH);
-      const { error } = await supabase.from(table as any).insert(batch as any);
-      if (error) throw new Error(`Erro ao inserir lote ${i / BATCH + 1}: ${error.message}`);
+      const { error } = await supabase.from(table as any).upsert(batch as any, { onConflict: conflictColumn });
+      if (error) throw new Error(`Erro ao actualizar lote ${i / BATCH + 1}: ${error.message}`);
     }
+  };
+
+  const dedupeBy = (rows: any[], key: string) => {
+    const unique = new Map<string, any>();
+    for (const row of rows) {
+      const value = String(row?.[key] ?? "").trim();
+      if (value) unique.set(value, row);
+    }
+    return [...unique.values()];
   };
 
   const handleFile = async (categoryKey: string, file: File) => {
@@ -297,8 +306,8 @@ const RepositorioFiscal = () => {
         return;
       }
 
-      // Clear existing data
-      await supabase.from(cat.table as any).delete().neq("id", "00000000-0000-0000-0000-000000000000");
+      // Nunca apagar a tabela antes de validar/importar o novo ficheiro.
+      // A actualização usa chaves naturais únicas e mantém os registos anteriores em caso de falha.
 
       let parsed: any[] = [];
 
@@ -333,13 +342,35 @@ const RepositorioFiscal = () => {
       }
 
       if (parsed.length === 0) {
-        toast.error("Nenhum registro encontrado no arquivo.");
+        toast.error("Nenhum registo válido encontrado. Os dados existentes foram mantidos.");
         return;
       }
 
-      await batchInsert(cat.table, parsed);
-      toast.success(`${parsed.length.toLocaleString()} registros importados para ${cat.label}`);
-      fetchCounts();
+      let conflictColumn: string;
+      if (categoryKey === "fiscal_items") {
+        if (parsed.some((row) => !String(row.sku || "").trim())) {
+          throw new Error("O ficheiro contém linhas sem SKU. Corrija o ficheiro; os dados existentes foram mantidos.");
+        }
+        parsed = dedupeBy(parsed, "sku");
+        conflictColumn = "sku";
+      } else if (categoryKey === "google_feed") {
+        if (parsed.some((row) => !String(row.product_id || "").trim())) {
+          throw new Error("O feed contém produtos sem identificador. Corrija a origem; os dados existentes foram mantidos.");
+        }
+        parsed = dedupeBy(parsed, "product_id");
+        conflictColumn = "product_id";
+      } else {
+        throw new Error("Esta categoria deve ser importada pelo serviço fiscal do servidor.");
+      }
+
+      if (parsed.length === 0) {
+        toast.error("O ficheiro não contém códigos identificadores válidos. Os dados existentes foram mantidos.");
+        return;
+      }
+
+      await batchUpsert(cat.table, parsed, conflictColumn);
+      toast.success(`${parsed.length.toLocaleString()} registos actualizados/importados para ${cat.label}. Os registos anteriores foram preservados se a importação não terminou.`);
+      await fetchCounts();
     } catch (e: any) {
       console.error(e);
       toast.error(e.message || "Erro ao processar arquivo.");
@@ -349,10 +380,21 @@ const RepositorioFiscal = () => {
   };
 
   const handleClear = async (categoryKey: string) => {
-    const cat = CATEGORIES.find((c) => c.key === categoryKey)!;
-    await supabase.from(cat.table as any).delete().neq("id", "00000000-0000-0000-0000-000000000000");
+    if (!isAdmin) {
+      toast.error("Apenas um administrador pode limpar esta tabela.");
+      return;
+    }
+    const cat = CATEGORIES.find((c) => c.key === categoryKey);
+    if (!cat || cat.server) return;
+    const confirmed = window.confirm(`Confirma a eliminação de TODOS os registos de ${cat.label}? Esta acção não pode ser desfeita.`);
+    if (!confirmed) return;
+    const { error } = await supabase.from(cat.table as any).delete().neq("id", "00000000-0000-0000-0000-000000000000");
+    if (error) {
+      toast.error(`Não foi possível limpar ${cat.label}: ${error.message}`);
+      return;
+    }
     toast.success(`${cat.label} limpo.`);
-    fetchCounts();
+    await fetchCounts();
   };
 
   const handleDrop = (e: React.DragEvent, key: string) => {
@@ -425,7 +467,7 @@ const RepositorioFiscal = () => {
             >
               <div className="flex items-center justify-between mb-3">
                 <span className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">{cat.label}</span>
-                {cat.count > 0 && canUpload && !cat.server && (
+                {cat.count > 0 && isAdmin && !cat.server && (
                   <button
                     onClick={() => handleClear(cat.key)}
                     className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"

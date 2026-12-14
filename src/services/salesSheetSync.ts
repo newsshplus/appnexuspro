@@ -20,7 +20,7 @@ export async function syncSalesSheet(onProgress?: (pct: number) => void): Promis
       if (s.key === "sheets_gid" && s.value) { gid = s.value; localStorage.setItem(SHEETS_GID_KEY, s.value); }
     });
   }
-  if (!url) return { ok: true, count: 0, message: "planilha de vendas não configurada (pulado)" };
+  if (!url) return { ok: false, count: 0, message: "Planilha de vendas não configurada. Informe o link nas configurações." };
   const csvUrl = sheetUrlToCsv(url, gid);
   if (!csvUrl) return { ok: false, count: 0, message: "URL da planilha inválida" };
 
@@ -59,6 +59,8 @@ export async function syncSalesSheet(onProgress?: (pct: number) => void): Promis
     }
   }
   const mapped = unique.map((r) => { const a = freight.get(r.numero_pedido); return a ? { ...r, valor_frete: a.valor_frete, tipo_frete: a.tipo_frete } : r; });
+
+  if (mapped.length === 0) return { ok: false, count: 0, message: "Nenhuma venda válida foi encontrada. Confira as colunas de data, pedido e SKU da planilha." };
 
   const batch = 200;
   for (let i = 0; i < mapped.length; i += batch) {

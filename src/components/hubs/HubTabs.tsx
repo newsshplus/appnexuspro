@@ -1,14 +1,14 @@
 import { ReactNode, Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Tabs } from "@/components/ui/tabs";
-import { Loader2, LayoutGrid, type LucideIcon } from "lucide-react";
+import { Loader2, ChevronDown, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ModuleCard } from "@/components/ui/module-card";
 import { BreadcrumbNav } from "@/components/BreadcrumbNav";
+import { PageHeader } from "@/components/design-system";
 
 export interface HubTab {
   value: string;
   label: string;
+  description?: string;
   icon?: LucideIcon;
   render: () => ReactNode;
   hidden?: boolean;
@@ -50,51 +50,45 @@ export function HubTabs({ title, description, tabs, defaultTab, className }: Hub
   return (
     <div className={cn("w-full min-h-full bg-background flex flex-col", className)}>
       <div className="max-w-[1600px] w-full mx-auto px-3 sm:px-4 md:px-8 pt-16 md:pt-6 pb-4">
-        <div className="mb-3 sm:mb-4">
-          <BreadcrumbNav items={[{ label: title }, ...(active ? [{ label: active.label }] : [])]} className="mb-2" />
-          <h1 className="text-xl sm:text-2xl md:text-3xl font-semibold tracking-tight text-foreground">{title}</h1>
-          {description && (
-            <p className="text-xs sm:text-sm text-muted-foreground mt-1 line-clamp-2">{description}</p>
-          )}
-        </div>
+        <BreadcrumbNav items={[{ label: title }, ...(active ? [{ label: active.label }] : [])]} className="mb-3" />
+        <PageHeader
+          eyebrow="Área de trabalho"
+          title={title}
+          description={description}
+          className="mb-4 border-b-0 pb-0"
+        />
 
-        <Tabs value={current} onValueChange={setTab} className="w-full">
-          <div className="sticky top-0 md:top-0 z-20 -mx-3 sm:-mx-4 md:-mx-8 px-3 sm:px-4 md:px-8 py-2 bg-background/90 backdrop-blur-md border-b border-border/60">
-            <div
-              role="tablist"
-              className={cn(
-                "grid gap-2 sm:gap-2.5",
-                "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6",
-              )}
+        <div className="mb-2 flex items-center justify-end">
+          <label className="sr-only" htmlFor="hub-module-select">Seleccionar módulo de {title}</label>
+          <div className="relative w-full max-w-xs">
+            <select
+              id="hub-module-select"
+              value={current}
+              onChange={(event) => setTab(event.target.value)}
+              aria-label={`Seleccionar módulo de ${title}`}
+              className="h-9 w-full appearance-none rounded-lg border border-border bg-card px-3 pr-9 text-sm font-medium text-foreground shadow-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary/40"
             >
-              {visibleTabs.map((t) => {
-                const Icon = t.icon ?? LayoutGrid;
-                const isActive = t.value === current;
-                return (
-                  <ModuleCard
-                    key={t.value}
-                    role="tab"
-                    aria-selected={isActive}
-                    icon={Icon}
-                    title={t.label}
-                    active={isActive}
-                    onSelect={() => setTab(t.value)}
-                  />
-                );
-              })}
-            </div>
+              {visibleTabs.map((tab) => (
+                <option key={tab.value} value={tab.value}>{tab.label}</option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           </div>
-        </Tabs>
+        </div>
       </div>
 
       {visibleTabs.filter((tab) => visitedTabs.has(tab.value)).map((tab) => (
         <div
           key={tab.value}
+          id={`hub-panel-${tab.value}`}
+          role="tabpanel"
+          aria-label={tab.label}
           className={cn("animate-in fade-in-50 duration-200 flex-1", tab.value !== active?.value && "hidden")}
         >
           <Suspense fallback={
-            <div className="flex items-center justify-center py-24">
+            <div className="flex items-center justify-center py-24" role="status" aria-live="polite">
               <Loader2 className="w-6 h-6 animate-spin text-primary" />
+              <span className="sr-only">A carregar módulo</span>
             </div>
           }>
             {tab.render()}

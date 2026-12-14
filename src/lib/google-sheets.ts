@@ -64,31 +64,36 @@ function mergeText<T extends Record<string, any>>(base: T, next: T, key: keyof T
   return value !== undefined && value !== null && String(value).trim() !== "" ? value : base[key];
 }
 
-export function dedupeSalesOrderUpserts<T extends { numero_pedido: string; valor_frete?: number | null; valor_total?: number | null; valor_sem_frete?: number | null }>(rows: T[]): T[] {
-  const byOrder = new Map<string, T>();
+export function dedupeSalesOrderUpserts<T extends { numero_pedido: string; sku?: string | null; valor_frete?: number | null; valor_total?: number | null; valor_sem_frete?: number | null }>(rows: T[]): T[] {
+  // Um pedido pode conter vários SKUs. A chave precisa identificar a linha do
+  // pedido, não apenas o número da encomenda, para nunca fundir produtos distintos.
+  const byOrderLine = new Map<string, T>();
 
   for (const row of rows) {
     const numeroPedido = normalizeSheetIdentifier(row.numero_pedido);
-    if (!numeroPedido) continue;
+    const sku = normalizeSheetIdentifier(row.sku);
+    if (!numeroPedido || !sku) continue;
 
-    const normalizedRow = { ...row, numero_pedido: numeroPedido };
-    const existing = byOrder.get(numeroPedido);
+    const normalizedRow = { ...row, numero_pedido: numeroPedido, sku };
+    const key = `${numeroPedido}| ${sku}`.toLowerCase();
+    const existing = byOrderLine.get(key);
     if (!existing) {
-      byOrder.set(numeroPedido, normalizedRow);
+      byOrderLine.set(key, normalizedRow);
       continue;
     }
 
     const merged = { ...existing } as T;
-    Object.keys(normalizedRow).forEach((key) => {
-      (merged as any)[key] = mergeText(existing as any, normalizedRow as any, key);
+    Object.keys(normalizedRow).forEach((field) => {
+      (merged as any)[field] = mergeText(existing as any, normalizedRow as any, field);
     });
+    // Valores da mesma linha são consolidados sem misturar SKUs diferentes.
     merged.valor_frete = Math.max(Number(existing.valor_frete || 0), Number(normalizedRow.valor_frete || 0)) as any;
-    merged.valor_total = (Number(normalizedRow.valor_total || 0) || Number(existing.valor_total || 0)) as any;
-    merged.valor_sem_frete = (Number(normalizedRow.valor_sem_frete || 0) || Number(existing.valor_sem_frete || 0)) as any;
-    byOrder.set(numeroPedido, merged);
+    merged.valor_total = (Number(existing.valor_total || 0) + Number(normalizedRow.valor_total || 0)) as any;
+    merged.valor_sem_frete = (Number(existing.valor_sem_frete || 0) + Number(normalizedRow.valor_sem_frete || 0)) as any;
+    byOrderLine.set(key, merged);
   }
 
-  return [...byOrder.values()];
+  return [...byOrderLine.values()];
 }
 
 /**

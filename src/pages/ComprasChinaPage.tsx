@@ -1,9 +1,9 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent, type PointerEvent } from "react";
 import { read, utils as XLSXUtils } from "xlsx";
 import {
   AlertCircle, ExternalLink, Package, RefreshCw, Search, Ship, Wallet,
   TrendingUp, TrendingDown, AlertTriangle, BarChart3, Boxes, Clock, ImageOff,
-  BadgeDollarSign, CalendarDays, ArrowUpDown, CheckCircle2, XCircle, Factory, ShoppingCart
+  BadgeDollarSign, CalendarDays, ArrowUpDown, CheckCircle2, XCircle, Factory, ShoppingCart, FileText
 } from "lucide-react";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { AnimatedCard, AnimatedPage } from "@/components/AnimatedComponents";
@@ -12,15 +12,75 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableHeader, TableBody, TableRow, TableHead as TableHeaderCell, TableCell } from "@/components/ui/table";
 import { useCachedData } from "@/hooks/useCachedData";
 import { sheetUrlToCsv } from "@/lib/google-sheets";
 import { supabase } from "@/integrations/supabase/client";
+import { isCountableSale, saleValue } from "@/lib/salesRules";
 
 const SHEET_URL = "https://docs.google.com/spreadsheets/d/1_3-HqgglVEQw37jICmjvFT_XX6z9bccyjOgoML2SSg4";
 const IGNORED_TABS = new Set(["Planner - Datas Comemorativas", "Clif"]);
 const AUX_TABS = new Set(["DI", "FRETES", "Fabrica ou Representante", "HC POR ANO", "ListaSKU"]);
 
+function SyncedCronogramaScroller({ children }: { children: ReactNode }) {
+  const topRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLDivElement>(null);
+  const [scrollWidth, setScrollWidth] = useState(1900);
+
+  useEffect(() => {
+    const element = tableRef.current;
+    if (!element) return;
+    const update = () => setScrollWidth(Math.max(element.scrollWidth, element.clientWidth));
+    update();
+    // ResizeObserver is not available in every test/browser environment.
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    return () => observer.disconnect();
+  }, [children]);
+
+  const syncTop = (event: UIEvent<HTMLDivElement>) => {
+    if (tableRef.current) tableRef.current.scrollLeft = event.currentTarget.scrollLeft;
+  };
+  const syncTable = (event: UIEvent<HTMLDivElement>) => {
+    if (topRef.current) topRef.current.scrollLeft = event.currentTarget.scrollLeft;
+  };
+
+  return (
+    <div className="space-y-1">
+      <div className="sticky top-0 z-30 -mx-1 bg-background/95 px-1 pb-2 pt-1 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+        <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <span className="font-medium">Navegação horizontal da tabela</span>
+          <span>Arraste aqui para ver as colunas seguintes</span>
+        </div>
+        <div ref={topRef} onScroll={syncTop} className="h-5 overflow-x-auto overflow-y-hidden rounded-md border bg-muted/40">
+          <div style={{ width: scrollWidth, height: 1 }} />
+        </div>
+      </div>
+      <div ref={tableRef} onScroll={syncTable} className="max-h-[68vh] overflow-auto rounded-lg border">
+        {children}
+      </div>
+    </div>
+  );
+}
+
 type AnyRow = Record<string, any>;
+
+function ProductPhoto({ sources, size = "w-9 h-9" }: { sources: string[]; size?: string }) {
+  const candidates = Array.from(new Set(sources.map((value) => toText(value)).filter((value) => /^https?:\/\//i.test(value))));
+  const [failed, setFailed] = useState<string[]>([]);
+  const current = candidates.find((url) => !failed.includes(url));
+  return current ? (
+    <img src={current} alt="" loading="lazy" referrerPolicy="no-referrer"
+      className={`${size} rounded object-contain border bg-white p-0.5`}
+      onError={() => setFailed((previous) => previous.includes(current) ? previous : [...previous, current])} />
+  ) : (
+    <div className={`${size} rounded border bg-muted/40 flex items-center justify-center`} title="Imagem indisponível">
+      <ImageOff className="w-4 h-4 text-muted-foreground" />
+    </div>
+  );
+}
 
 export interface CronogramaItem {
   numero: string;
@@ -103,6 +163,43 @@ export interface SalesAgg {
   ultimaVenda: string;
 }
 
+/**
+ * Agrega apenas vendas faturáveis usando a regra oficial do sistema.
+ * Reutiliza as colunas calculadas no banco e nunca usa valor_total como fallback.
+ */
+export function aggregateSalesRows(
+  rows: any[],
+  cutoff90: number,
+  initial: Record<string, SalesAgg> = {},
+): Record<string, SalesAgg> {
+  const map = Object.fromEntries(
+    Object.entries(initial).map(([key, value]) => [key, { ...value }]),
+  ) as Record<string, SalesAgg>;
+  for (const row of rows || []) {
+    if (!isCountableSale(row)) continue;
+    const sku = normalizeInventorySku(row.sku);
+    if (!sku) continue;
+    const qty = Math.max(0, Number(row.quantidade) || 0);
+    const value = saleValue(row);
+    if (qty <= 0 && value <= 0) continue;
+    const date = toText(row.data_pedido);
+    const timestamp = date ? new Date(date).getTime() : 0;
+    if (!map[sku]) {
+      map[sku] = { sku, qty90: 0, qty365: 0, valor90: 0, valor365: 0, pedidos: 0, ultimaVenda: "" };
+    }
+    const current = map[sku];
+    current.qty365 += qty;
+    current.valor365 += value;
+    current.pedidos += 1;
+    if (timestamp >= cutoff90) {
+      current.qty90 += qty;
+      current.valor90 += value;
+    }
+    if (date && date > current.ultimaVenda) current.ultimaVenda = date;
+  }
+  return map;
+}
+
 export interface FiscalItem {
   sku: string;
   descricao: string;
@@ -152,7 +249,7 @@ export function parseNumber(v: unknown): number | null {
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
   let s = String(v).trim();
   if (!s) return null;
-  s = s.replace(/[%\s]/g, "").replace(/USD|US\$|R\$/gi, "").replace(/\.(?=\d{3}(\D|$))/g, "");
+  s = s.replace(/[%\s]/g, "").replace(/USD|US\$|BRL|EUR|CNY|RMB|R\$|€|¥/gi, "").replace(/\.(?=\d{3}(\D|$))/g, "");
   if (/,\d{1,2}$/.test(s) && !/\.\d{1,2}$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
   else s = s.replace(/,/g, "");
   const n = Number(s);
@@ -189,7 +286,7 @@ function monthKeyFromDate(s: string): string {
   return "";
 }
 
-function money(v: number | null | undefined, currency: "USD" | "BRL" = "USD") {
+function money(v: number | null | undefined, currency: "USD" | "BRL" | "EUR" | "CNY" = "USD") {
   if (v === null || v === undefined || !Number.isFinite(v)) return "—";
   return v.toLocaleString("pt-BR", { style: "currency", currency, maximumFractionDigits: 2 });
 }
@@ -238,48 +335,106 @@ function parseImportacoes(rows: string[][]): CronogramaItem[] {
   return items;
 }
 
+export function getDeclaredQuoteTotalUsd(
+  quoteHeaders: string[],
+  meta: string[],
+  meta2: string[],
+  items: AnyRow[],
+): number {
+  // Só aceita o total da cotação quando o próprio cabeçalho declara USD.
+  // Cabeçalhos genéricos ou outras moedas não podem alimentar agregados USD.
+  const totalIndex = (quoteHeaders || []).findIndex(header => {
+    const normalizedHeader = norm(header);
+    return /\busd\b/.test(normalizedHeader) && /(total|amount|valor)/.test(normalizedHeader);
+  });
+  if (totalIndex >= 0) {
+    const declaredUsdTotal = parseNumber(meta?.[totalIndex]) ?? parseNumber(meta2?.[totalIndex]);
+    if (declaredUsdTotal !== null) return declaredUsdTotal;
+  }
+  return sumItemTotalsUsd(items || []);
+}
+
 function parseSupplierSheet(name: string, rows: string[][]): SupplierSheet {
   const quotes: SupplierQuote[] = [];
-  let i = 0;
-  while (i < rows.length) {
-    const r = (rows[i] || []).map(toText);
-    const c0 = norm(r[0]);
-    const c1 = norm(r[1]);
-    const isQuoteHeader = c0 === "quote" && (c1.includes("importador") || norm(r[2]).includes("pagamento"));
-    if (!isQuoteHeader) { i++; continue; }
-    const meta = (rows[i + 1] || []).map(toText);
-    const meta2 = (rows[i + 2] || []).map(toText);
-    let itemHeaderIdx = -1;
-    for (let j = i + 1; j < Math.min(i + 8, rows.length); j++) {
-      const cells = (rows[j] || []).map((c) => norm(c));
-      const score = ["produto", "qty", "valor", "sku", "codigo", "barcode", "ncm"].filter((k) => cells.some((c) => c.includes(k))).length;
-      if (score >= 2) { itemHeaderIdx = j; break; }
+  const isQuoteHeader = (row: string[]) => {
+    const first = norm(row?.[0]);
+    const second = norm(row?.[1]);
+    return first === "quote" && (second.includes("importador") || norm(row?.[2]).includes("pagamento"));
+  };
+  const findHeader = (from: number, to: number) => {
+    for (let index = from; index < Math.min(to, rows.length); index++) {
+      const cells = (rows[index] || []).map(norm);
+      const hasProduct = cells.some(value => /produto|product|descricao|description|item name|nome/.test(value));
+      const hasIdentifier = cells.some(value => /sku|codigo|code|referencia|reference|barcode|ean|gtin/.test(value));
+      const hasMeasure = cells.some(value => /qty|qtd|quantidade|quantity|valor|price|preco|total/.test(value));
+      if ((hasProduct || hasIdentifier) && hasMeasure) return index;
     }
-    const header = itemHeaderIdx >= 0 ? (rows[itemHeaderIdx] || []).map(toText) : [];
+    return -1;
+  };
+  const findColumn = (header: string[], patterns: RegExp[]) => header.findIndex(value => patterns.some(pattern => pattern.test(norm(value))));
+  // Algumas abas de fornecedores são tabelas simples, sem blocos "Quote".
+  // Não as descartar: ler o cabeçalho real e transformar cada linha num registo de compra.
+  if (!rows.some(row => isQuoteHeader(row || []))) {
+    const headerIdx = findHeader(0, rows.length);
+    if (headerIdx >= 0) {
+      const header = (rows[headerIdx] || []).map(toText);
+      const items: AnyRow[] = [];
+      for (let rowIdx = headerIdx + 1; rowIdx < rows.length; rowIdx++) {
+        const row = (rows[rowIdx] || []).map(toText);
+        if (!row.some(Boolean)) continue;
+        const obj: AnyRow = {};
+        header.forEach((column, index) => { if (column) obj[column] = row[index] || ""; });
+        const hasIdentifier = !!getItemSku(obj) || !!getItemManufacturerCode(obj);
+        const hasName = !!getItemName(obj);
+        const hasQuantityOrValue = getItemQty(obj) !== null || getItemUnit(obj) !== null || getItemTotal(obj) !== null;
+        if ((hasIdentifier || hasName) && hasQuantityOrValue) items.push(obj);
+      }
+      const quote: SupplierQuote = {
+        quote: name, importador: name, totalUsd: sumItemTotalsUsd(items),
+        pagamentos: "", pesoKg: null, cbm: null, qty: "", invoice: "", consolidado: "", trade: "",
+        embarqueChina: "", previsaoNavio: "", items,
+      };
+      return { name, quotes: [quote], itemCount: items.length, totalUsd: quote.totalUsd || 0 };
+    }
+  }
+  let cursor = 0;
+  while (cursor < rows.length) {
+    while (cursor < rows.length && !isQuoteHeader(rows[cursor] || [])) cursor++;
+    if (cursor >= rows.length) break;
+    const quoteRow = (rows[cursor] || []).map(toText);
+    const nextQuote = (() => {
+      for (let index = cursor + 1; index < rows.length; index++) if (isQuoteHeader(rows[index] || [])) return index;
+      return rows.length;
+    })();
+    const meta = (rows[cursor + 1] || []).map(toText);
+    const meta2 = (rows[cursor + 2] || []).map(toText);
+    const itemHeaderIdx = findHeader(cursor + 1, nextQuote);
     const items: AnyRow[] = [];
     if (itemHeaderIdx >= 0) {
-      for (let k = itemHeaderIdx + 1; k < rows.length; k++) {
-        const row = rows[k] || [];
-        const rowNorm0 = norm(row[0]);
-        const joined = row.map(toText).join(" ").trim();
-        if (!joined) continue;
-        if (rowNorm0 === "quote") break;
-        const isSummary = !toText(row[1]) && (parseNumber(row[3]) !== null || parseNumber(row[5]) !== null);
-        if (isSummary && !toText(row[2]) && !toText(row[6])) continue;
+      const header = (rows[itemHeaderIdx] || []).map(toText);
+      const productIdx = findColumn(header, [/produto/, /product/, /descricao/, /description/, /product name/, /^item$/]);
+      const identifierIdx = findColumn(header, [/sku/, /codigo/, /code/, /referencia/, /reference/, /barcode/, /ean/, /gtin/]);
+      const qtyIdx = findColumn(header, [/^qty$/, /qtd/, /quantidade/, /quantity/]);
+      const valueIdx = findColumn(header, [/^(unit price|price per unit|unit purchase price|valor de compra)$/, /unit.*price/, /valor.*unit/, /preco.*unit/]);
+      const totalIdx = findColumn(header, [/total/]);
+      const imageIdx = findColumn(header, [/foto/, /imagem/, /image/, /photo/, /picture/]);
+      for (let rowIdx = itemHeaderIdx + 1; rowIdx < nextQuote; rowIdx++) {
+        const row = (rows[rowIdx] || []).map(toText);
+        if (!row.some(Boolean)) continue;
         const obj: AnyRow = {};
-        header.forEach((h, idx) => { if (h) obj[h] = toText(row[idx]); });
-        const hasProduct = toText(row[1]).length > 1;
-        const hasQty = parseNumber(row[3]) !== null;
-        const hasValue = parseNumber(row[4]) !== null || parseNumber(row[5]) !== null;
-        if (hasProduct && (hasQty || hasValue || toText(row[6]) || toText(row[7]))) items.push(obj);
+        header.forEach((column, index) => { if (column) obj[column] = row[index] || ""; });
+        const product = productIdx >= 0 ? row[productIdx] : "";
+        const identifier = identifierIdx >= 0 ? row[identifierIdx] : "";
+        const hasCommercialData = [qtyIdx, valueIdx, totalIdx].some(index => index >= 0 && parseNumber(row[index]) !== null);
+        const hasImage = imageIdx >= 0 && /^https?:\/\//i.test(row[imageIdx] || "");
+        if ((product || identifier) && (hasCommercialData || hasImage || Object.values(obj).some(value => /^https?:\/\//i.test(toText(value))))) items.push(obj);
       }
     }
-    const quoteNo = toText(meta[0]) || toText(r[0]);
-    const importador = toText(meta[1]);
-    const totalUsd = parseNumber(meta[2]) ?? parseNumber(meta2[2]) ?? items.reduce((s, it) => s + (parseNumber(it["TOTAL QTYxVALOR"] ?? it["TOTAL"] ?? it["VALOR TOTAL"]) || 0), 0);
+    const quoteNo = toText(meta[0]) || toText(quoteRow[0]);
+    const totalUsd = getDeclaredQuoteTotalUsd(quoteRow, meta, meta2, items);
     const pagamentos = [toText(meta[4]), toText(meta[5]), toText(meta[7]), toText(meta[8])].filter(Boolean).join(" | ");
     quotes.push({
-      quote: quoteNo, importador, totalUsd: totalUsd ?? null, pagamentos,
+      quote: quoteNo, importador: toText(meta[1]), totalUsd: totalUsd ?? null, pagamentos,
       pesoKg: parseNumber(meta[9]) ?? parseNumber(meta2[9]),
       cbm: parseNumber(meta[10]) ?? parseNumber(meta2[10]),
       qty: toText(meta[11]) || toText(meta2[11]),
@@ -290,11 +445,17 @@ function parseSupplierSheet(name: string, rows: string[][]): SupplierSheet {
       previsaoNavio: parseDateText(meta[19]) || parseDateText(meta2[19]),
       items,
     });
-    i = itemHeaderIdx >= 0 ? itemHeaderIdx + Math.max(items.length, 1) + 1 : i + 2;
+    cursor = nextQuote;
   }
-  const totalUsd = quotes.reduce((s, q) => s + (q.totalUsd || 0), 0);
-  const itemCount = quotes.reduce((s, q) => s + q.items.length, 0);
+  const totalUsd = quotes.reduce((sum, quote) => sum + (quote.totalUsd || 0), 0);
+  const itemCount = quotes.reduce((sum, quote) => sum + quote.items.length, 0);
   return { name, quotes, itemCount, totalUsd };
+}
+
+export function shouldIncludeSupplierSheet(sheet: SupplierSheet): boolean {
+  // Uma aba só é fornecedor quando o parser encontrou pelo menos um produto.
+  // Abas com notas, listas auxiliares ou cabeçalhos soltos não devem inflar a lista.
+  return sheet.itemCount > 0;
 }
 
 function parseAuxSheet(name: string, rows: string[][]): AuxSheet {
@@ -306,6 +467,216 @@ function parseAuxSheet(name: string, rows: string[][]): AuxSheet {
   return { name, headers: headers.filter((h) => !/^Coluna \d+$/.test(h) || mapped.some((r) => toText(r[h]))), rows: mapped };
 }
 
+
+export const COMPRAS_CHINA_SHEETS = [
+  {
+    "name": "IMPORTAÇÕES",
+    "gid": 348555235
+  },
+  {
+    "name": "ABC TOOLS Serena",
+    "gid": 1397566175
+  },
+  {
+    "name": "BELLA_Moveis_Metaniture",
+    "gid": 1525213624
+  },
+  {
+    "name": "Longarina Winner",
+    "gid": 348333388
+  },
+  {
+    "name": "DONG",
+    "gid": 1234865056
+  },
+  {
+    "name": "LONGWIN",
+    "gid": 977087256
+  },
+  {
+    "name": "WOXIN",
+    "gid": 322321356
+  },
+  {
+    "name": "XIEHENG Xenia sales6@",
+    "gid": 1985599962
+  },
+  {
+    "name": "WELFOR",
+    "gid": 1925900974
+  },
+  {
+    "name": "SLN Empilhadeiras Pobre Nana",
+    "gid": 308045462
+  },
+  {
+    "name": "XIAN XIAN Joy",
+    "gid": 1591290116
+  },
+  {
+    "name": "ETK",
+    "gid": 1759240113
+  },
+  {
+    "name": "GLORIES Steven",
+    "gid": 1899681100
+  },
+  {
+    "name": "JBS TECH - Doris",
+    "gid": 1546264390
+  },
+  {
+    "name": "HF",
+    "gid": 1933004639
+  },
+  {
+    "name": "GUICHANG Nora",
+    "gid": 1206666720
+  },
+  {
+    "name": "CROWNMAN",
+    "gid": 1399871124
+  },
+  {
+    "name": "HUAFENG _moveis",
+    "gid": 738060358
+  },
+  {
+    "name": "BAWA",
+    "gid": 1313938790
+  },
+  {
+    "name": "LEE-DING",
+    "gid": 114093612
+  },
+  {
+    "name": "FIXMAN",
+    "gid": 1628045981
+  },
+  {
+    "name": "MAOBANG-Torres",
+    "gid": 381832110
+  },
+  {
+    "name": "Gift Promos - Flora - Baldes e Guarda Sol",
+    "gid": 1100207297
+  },
+  {
+    "name": "FINGTEX Maquinas de Costura",
+    "gid": 1926681837
+  },
+  {
+    "name": "XIESHENG - Churrasqueiras Gas",
+    "gid": 711533153
+  },
+  {
+    "name": "MONSTER",
+    "gid": 1891988602
+  },
+  {
+    "name": "PERFECT",
+    "gid": 668478771
+  },
+  {
+    "name": "NINGBO MIND",
+    "gid": 1061032408
+  },
+  {
+    "name": "EAGLE - LUCY",
+    "gid": 653180308
+  },
+  {
+    "name": "DATONG",
+    "gid": 965808280
+  },
+  {
+    "name": "SUMORE",
+    "gid": 1478502516
+  },
+  {
+    "name": "MODEL Taixing Empilhadeira YVONNE",
+    "gid": 1234984642
+  },
+  {
+    "name": "NYLONKONG_Churrasq",
+    "gid": 884916601
+  },
+  {
+    "name": "USA",
+    "gid": 1504292420
+  },
+  {
+    "name": "Ex: Modelo para pesquisa JY - Churrasqueira",
+    "gid": 809497572
+  },
+  {
+    "name": "QDELIT",
+    "gid": 706999264
+  },
+  {
+    "name": "SINSKI_Scooter",
+    "gid": 971993589
+  },
+  {
+    "name": "DI",
+    "gid": 1950679296
+  },
+  {
+    "name": "ListaSKU",
+    "gid": 1812914286
+  },
+  {
+    "name": "Fabrica ou Representante",
+    "gid": 1782128321
+  },
+  {
+    "name": "JY - Churrasqueira Carvao",
+    "gid": 450795495
+  },
+  {
+    "name": "HC POR ANO",
+    "gid": 1508346262
+  },
+  {
+    "name": "FRETES",
+    "gid": 409517387
+  },
+  {
+    "name": "Clif",
+    "gid": 627228495
+  },
+  {
+    "name": "Planner - Datas Comemorativas",
+    "gid": 1404313888
+  }
+] as const;
+
+export function parseCsvRows(csv: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  const input = csv.replace(/^\uFEFF/, "");
+  for (let index = 0; index < input.length; index++) {
+    const char = input[index];
+    if (char === '"') {
+      if (quoted && input[index + 1] === '"') { cell += '"'; index++; }
+      else quoted = !quoted;
+    } else if (char === "," && !quoted) {
+      row.push(cell); cell = "";
+    } else if ((char === "\n" || char === "\r") && !quoted) {
+      if (char === "\r" && input[index + 1] === "\n") index++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else {
+      cell += char;
+    }
+  }
+  if (cell.length > 0 || row.length > 0 || input.endsWith(",")) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
 
 async function fetchWorkbook(): Promise<{ rowsBySheet: Record<string, string[][]>; source: "xlsx" | "csv"; warnings: string[] }> {
   const warnings: string[] = [];
@@ -323,37 +694,50 @@ async function fetchWorkbook(): Promise<{ rowsBySheet: Record<string, string[][]
     }
     return { rowsBySheet, source: "xlsx", warnings };
   } catch (err: any) {
-    warnings.push(`Leitura XLSX completa indisponível (${err?.message || "erro"}). Usando fallback CSV da aba IMPORTAÇÕES.`);
+    warnings.push(`Leitura XLSX completa indisponível (${err?.message || "erro"}). A iniciar fallback CSV individual das 45 abas.`);
     const rowsBySheet: Record<string, string[][]> = {};
-    const byNameUrl = `https://docs.google.com/spreadsheets/d/1_3-HqgglVEQw37jICmjvFT_XX6z9bccyjOgoML2SSg4/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent("IMPORTAÇÕES")}`;
-    const res = await fetch(byNameUrl);
-    if (!res.ok) throw new Error(`Falha ao ler planilha (${res.status})`);
-    const text = await res.text();
-    const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
-    rowsBySheet["IMPORTAÇÕES"] = lines.map((line) => {
-      const out: string[] = []; let cur = ""; let q = false;
-      for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        if (ch === '"') { if (q && line[i + 1] === '"') { cur += '"'; i++; } else q = !q; }
-        else if (ch === "," && !q) { out.push(cur); cur = ""; }
-        else cur += ch;
+    const failures: string[] = [];
+    let nextIndex = 0;
+    const worker = async () => {
+      while (true) {
+        const current = nextIndex++;
+        if (current >= COMPRAS_CHINA_SHEETS.length) return;
+        const sheet = COMPRAS_CHINA_SHEETS[current];
+        try {
+          const url = `https://docs.google.com/spreadsheets/d/1_3-HqgglVEQw37jICmjvFT_XX6z9bccyjOgoML2SSg4/export?format=csv&gid=${sheet.gid}`;
+          const response = await fetch(url);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          rowsBySheet[sheet.name] = parseCsvRows(await response.text());
+        } catch (error: any) {
+          failures.push(`${sheet.name}: ${error?.message || "falha de leitura"}`);
+        }
       }
-      out.push(cur); return out;
-    });
+    };
+    await Promise.all(Array.from({ length: Math.min(4, COMPRAS_CHINA_SHEETS.length) }, () => worker()));
+    if (Object.keys(rowsBySheet).length === 0) {
+      throw new Error("Não foi possível ler nenhuma aba da planilha pelo fallback CSV.");
+    }
+    if (failures.length > 0) {
+      warnings.push(`Falha ao ler ${failures.length} de ${COMPRAS_CHINA_SHEETS.length} abas: ${failures.join("; ")}`);
+    }
     return { rowsBySheet, source: "csv", warnings };
   }
 }
 
-async function loadCatalog(): Promise<CatalogProduct[]> {
+async function loadCatalog(warnings: string[] = []): Promise<CatalogProduct[]> {
+  const all: CatalogProduct[] = [];
+  let from = 0;
   try {
-    const all: CatalogProduct[] = [];
-    let from = 0;
     while (from < 5000) {
       const { data, error } = await supabase
         .from("google_feed_products")
         .select("product_id,title,image_link,price,sale_price,availability,brand,link")
+        .order("product_id", { ascending: true })
         .range(from, from + 999);
-      if (error) break;
+      if (error) {
+        warnings.push(`Catálogo: falha ao carregar a partir do registo ${from + 1}. Os dados apresentados podem estar incompletos (${error.message}).`);
+        break;
+      }
       const rows = (data || []) as any[];
       for (const r of rows) {
         all.push({
@@ -369,80 +753,88 @@ async function loadCatalog(): Promise<CatalogProduct[]> {
       if (rows.length < 1000) break;
       from += 1000;
     }
-    return all;
-  } catch {
-    return [];
+    if (from >= 5000) warnings.push("Catálogo: foi atingido o limite de 5.000 registos. Podem existir produtos que não foram carregados.");
+  } catch (error: any) {
+    warnings.push(`Catálogo: erro inesperado durante a leitura. Os dados apresentados podem estar incompletos (${error?.message || "erro desconhecido"}).`);
   }
+  return all;
 }
 
-async function loadSalesAgg(): Promise<Record<string, SalesAgg>> {
-  const map: Record<string, SalesAgg> = {};
+async function loadSalesAgg(warnings: string[] = []): Promise<Record<string, SalesAgg>> {
+  let map: Record<string, SalesAgg> = {};
+  let from = 0;
   try {
     const since = new Date();
     since.setDate(since.getDate() - 365);
     const sinceStr = since.toISOString().slice(0, 10);
     const cutoff90 = Date.now() - 90 * 24 * 60 * 60 * 1000;
-    let from = 0;
     while (from < 20000) {
       const { data, error } = await supabase
         .from("sales_orders")
-        .select("sku,quantidade,valor_total,data_pedido,status")
+        .select("sku,quantidade,valor_sem_frete,valor_faturavel,is_faturavel,status_class,data_pedido,status,categoria")
         .gte("data_pedido", sinceStr)
+        .order("id", { ascending: true })
         .range(from, from + 999);
-      if (error) break;
-      const rows = (data || []) as any[];
-      for (const r of rows) {
-        const sku = normSku(r.sku);
-        if (!sku) continue;
-        const qty = Number(r.quantidade) || 0;
-        const val = Number(r.valor_total) || 0;
-        const dt = toText(r.data_pedido);
-        const ts = dt ? new Date(dt).getTime() : 0;
-        if (!map[sku]) map[sku] = { sku, qty90: 0, qty365: 0, valor90: 0, valor365: 0, pedidos: 0, ultimaVenda: "" };
-        const e = map[sku];
-        e.qty365 += qty; e.valor365 += val; e.pedidos += 1;
-        if (ts >= cutoff90) { e.qty90 += qty; e.valor90 += val; }
-        if (dt && dt > e.ultimaVenda) e.ultimaVenda = dt;
+      if (error) {
+        warnings.push(`Vendas: falha ao carregar a partir do registo ${from + 1}. As métricas de vendas podem estar incompletas (${error.message}).`);
+        break;
       }
+      const rows = (data || []) as any[];
+      map = aggregateSalesRows(rows, cutoff90, map);
       if (rows.length < 1000) break;
       from += 1000;
     }
-  } catch { /* sem vendas = segue sem cruzamento */ }
+    if (from >= 20000) warnings.push("Vendas: foi atingido o limite de 20.000 registos dos últimos 365 dias. As métricas podem estar incompletas.");
+  } catch (error: any) {
+    warnings.push(`Vendas: erro inesperado durante a leitura. As métricas podem estar incompletas (${error?.message || "erro desconhecido"}).`);
+  }
   return map;
 }
 
-async function loadFiscalMap(): Promise<Record<string, FiscalItem>> {
+async function loadFiscalMap(warnings: string[] = []): Promise<Record<string, FiscalItem>> {
   const map: Record<string, FiscalItem> = {};
+  let from = 0;
   try {
-    let from = 0;
     while (from < 5000) {
       const { data, error } = await supabase
         .from("fiscal_items")
         .select("sku,descricao,ncm,ipi_percent,valor_vista")
+        .order("sku", { ascending: true })
         .range(from, from + 999);
-      if (error) break;
+      if (error) {
+        warnings.push(`Dados fiscais: falha ao carregar a partir do registo ${from + 1}. O cruzamento fiscal pode estar incompleto (${error.message}).`);
+        break;
+      }
       const rows = (data || []) as any[];
       for (const r of rows) {
-        const sku = normSku(r.sku);
+        const sku = normalizeInventorySku(r.sku);
         if (!sku) continue;
         map[sku] = { sku: toText(r.sku), descricao: toText(r.descricao), ncm: toText(r.ncm), ipi: parseNumber(r.ipi_percent), valorVista: parseNumber(r.valor_vista) };
       }
       if (rows.length < 1000) break;
       from += 1000;
     }
-  } catch { /* opcional */ }
+    if (from >= 5000) warnings.push("Dados fiscais: foi atingido o limite de 5.000 registos. O cruzamento fiscal pode estar incompleto.");
+  } catch (error: any) {
+    warnings.push(`Dados fiscais: erro inesperado durante a leitura. O cruzamento pode estar incompleto (${error?.message || "erro desconhecido"}).`);
+  }
   return map;
 }
 
-async function loadPurchases(): Promise<PurchaseRecord[]> {
+async function loadPurchases(warnings: string[] = []): Promise<PurchaseRecord[]> {
   try {
     const { data, error } = await supabase
       .from("purchases")
       .select("sku,product_name,supplier,purchase_date,quantity_bought,total_value_usd,unit_cost_total_brl")
       .order("purchase_date", { ascending: false })
       .limit(2000);
-    if (error) return [];
-    return ((data || []) as any[]).map((r) => ({
+    if (error) {
+      warnings.push(`Histórico de compras: não foi possível carregar os registos (${error.message}).`);
+      return [];
+    }
+    const rows = (data || []) as any[];
+    if (rows.length === 2000) warnings.push("Histórico de compras: foram carregados 2.000 registos, o limite actual. O histórico pode não estar completo.");
+    return rows.map((r) => ({
       sku: toText(r.sku),
       productName: toText(r.product_name),
       supplier: toText(r.supplier),
@@ -451,29 +843,40 @@ async function loadPurchases(): Promise<PurchaseRecord[]> {
       totalUsd: parseNumber(r.total_value_usd),
       unitBrl: parseNumber(r.unit_cost_total_brl),
     }));
-  } catch { return []; }
+  } catch (error: any) {
+    warnings.push(`Histórico de compras: erro inesperado durante a leitura (${error?.message || "erro desconhecido"}).`);
+    return [];
+  }
 }
 
-async function loadInventoryMap(): Promise<Record<string, InventoryInfo>> {
+async function loadInventoryMap(warnings: string[] = []): Promise<Record<string, InventoryInfo>> {
   const map: Record<string, InventoryInfo> = {};
+  let from = 0;
   try {
-    let from = 0;
     while (from < 10000) {
       const { data, error } = await supabase
         .from("magento_inventory")
         .select("sku,qty,is_in_stock,updated_at")
+        .order("sku", { ascending: true })
         .range(from, from + 999);
-      if (error) break;
+      if (error) {
+        warnings.push(`Stock Magento: falha ao carregar a partir do registo ${from + 1}. O cruzamento de stock pode estar incompleto (${error.message}).`);
+        break;
+      }
       const rows = (data || []) as any[];
       for (const r of rows) {
-        const sku = normSku(r.sku);
+        const sku = normalizeInventorySku(r.sku);
         if (!sku) continue;
-        map[sku] = { sku: toText(r.sku), qty: r.qty === null || r.qty === undefined ? null : Number(r.qty), isInStock: r.is_in_stock ?? null, updatedAt: toText(r.updated_at) };
+        const parsedQty = r.qty === null || r.qty === undefined || r.qty === "" ? null : Number(r.qty);
+        map[sku] = { sku: toText(r.sku), qty: parsedQty !== null && Number.isFinite(parsedQty) ? parsedQty : null, isInStock: r.is_in_stock ?? null, updatedAt: toText(r.updated_at) };
       }
       if (rows.length < 1000) break;
       from += 1000;
     }
-  } catch { /* estoque opcional */ }
+    if (from >= 10000) warnings.push("Stock Magento: foi atingido o limite de 10.000 registos. O cruzamento de stock pode estar incompleto.");
+  } catch (error: any) {
+    warnings.push(`Stock Magento: erro inesperado durante a leitura. O cruzamento pode estar incompleto (${error?.message || "erro desconhecido"}).`);
+  }
   return map;
 }
 
@@ -489,15 +892,23 @@ function buildData(rowsBySheet: Record<string, string[][]>, source: "xlsx" | "cs
     const rows = rowsBySheet[name] || [];
     if (AUX_TABS.has(name)) { aux.push(parseAuxSheet(name, rows)); continue; }
     const parsed = parseSupplierSheet(name, rows);
-    if (parsed.quotes.length > 0 || parsed.itemCount > 0 || rows.some(r => r.some(c => toText(c)))) suppliers.push(parsed);
+    if (shouldIncludeSupplierSheet(parsed)) suppliers.push(parsed);
   }
   suppliers.sort((a, b) => b.totalUsd - a.totalUsd);
   return { fetchedAt: new Date().toISOString(), source, cronograma, suppliers, aux, ignored, warnings, catalog, salesBySku, fiscalBySku, purchases, inventoryBySku };
 }
 
-async function loadComprasChina(): Promise<ComprasChinaData> {
-  const [wb, catalog, salesBySku, fiscalBySku, purchases, inventoryBySku] = await Promise.all([fetchWorkbook(), loadCatalog(), loadSalesAgg(), loadFiscalMap(), loadPurchases(), loadInventoryMap()]);
-  return buildData(wb.rowsBySheet, wb.source, wb.warnings, catalog, salesBySku, fiscalBySku, purchases, inventoryBySku);
+export async function loadComprasChina(): Promise<ComprasChinaData> {
+  const sourceWarnings: string[] = [];
+  const [wb, catalog, salesBySku, fiscalBySku, purchases, inventoryBySku] = await Promise.all([
+    fetchWorkbook(),
+    loadCatalog(sourceWarnings),
+    loadSalesAgg(sourceWarnings),
+    loadFiscalMap(sourceWarnings),
+    loadPurchases(sourceWarnings),
+    loadInventoryMap(sourceWarnings),
+  ]);
+  return buildData(wb.rowsBySheet, wb.source, [...wb.warnings, ...sourceWarnings], catalog, salesBySku, fiscalBySku, purchases, inventoryBySku);
 }
 
 const statusColor = (s: string) => {
@@ -511,48 +922,659 @@ const statusColor = (s: string) => {
   return "bg-slate-100 text-slate-800 border-slate-200";
 };
 
-function getItemSku(it: AnyRow): string {
-  return toText(it["SKU"] || it["CODIGO FABRICANTE"] || it["CÓDIGO FABRICANTE"] || it["REF"] || it["Barcode"] || it["BARCODE"] || "");
-}
-function getItemName(it: AnyRow): string {
-  return toText(it["PRODUTO"] || it["Produto"] || it["ITEM"] || it["Descrição"] || it["DESCRIÇÃO"] || it["Descricao"] || "");
-}
-function getItemQty(it: AnyRow): number | null { return parseNumber(it["QTY"] || it["Qtd"] || it["QUANTIDADE"]); }
-function getItemUnit(it: AnyRow): number | null { return parseNumber(it["VALOR DE COMPRA"] || it["VALOR UNITARIO"] || it["Valor Unitário"] || it["PREÇO UNITÁRIO"]); }
-function getItemTotal(it: AnyRow): number | null { return parseNumber(it["TOTAL QTYxVALOR"] || it["TOTAL"] || it["VALOR TOTAL"]); }
-function getItemPhoto(it: AnyRow): string {
-  // some sheets may have photo/link columns
-  const v = toText(it["FOTO"] || it["Foto"] || it["IMAGEM"] || it["Imagem"] || it["LINK"] || it["Link"]);
-  if (/^https?:\/\//i.test(v)) return v;
+function getCellByHeader(it: AnyRow, aliases: string[]): string {
+  const wanted = aliases.map(norm).filter(Boolean);
+  const entries = Object.entries(it || {}).filter(([, value]) => !!toText(value));
+  // Exact header first; then contains, preferring the most specific alias.
+  for (const alias of wanted) {
+    const exact = entries.find(([key]) => norm(key) === alias);
+    if (exact) return toText(exact[1]);
+  }
+  for (const alias of [...wanted].sort((a, b) => b.length - a.length)) {
+    const found = entries.find(([key]) => norm(key).includes(alias));
+    if (found) return toText(found[1]);
+  }
   return "";
+}
+function getCellByHeaderIncludes(it: AnyRow, aliases: string[], excluded: RegExp[] = []): string {
+  const wanted = aliases.map(norm).filter(Boolean).sort((a, b) => b.length - a.length);
+  const entries = Object.entries(it || {}).filter(([key, value]) => !!toText(value) && !excluded.some(pattern => pattern.test(norm(key))));
+  for (const alias of wanted) {
+    const exact = entries.find(([key]) => norm(key) === alias);
+    if (exact) return toText(exact[1]);
+  }
+  for (const alias of wanted) {
+    const found = entries.find(([key]) => norm(key).includes(alias));
+    if (found) return toText(found[1]);
+  }
+  return "";
+}
+export function getItemSku(it: AnyRow): string {
+  // SKU é um identificador próprio. Nunca inferir SKU a partir de EAN/GTIN,
+  // código de barras ou de um campo genérico "Código".
+  return getCellByHeaderIncludes(
+    it,
+    ["SKU COMPRA", "SKU DO PRODUTO", "PRODUCT SKU", "ITEM SKU", "SELLER SKU", "MERCHANT SKU", "SKU"],
+    [/ean|gtin|barcode|codigo fabricante|manufacturer|factory|mfr/],
+  );
+}
+export function getItemManufacturerCode(it: AnyRow): string {
+  return getCellByHeaderIncludes(it, [
+    "CODIGO FABRICANTE", "CODIGO DO FABRICANTE", "COD FABRICANTE",
+    "CODIGO DE FABRICA", "CODIGO FABRICA", "MANUFACTURER CODE",
+    "FACTORY CODE", "MFR CODE", "FACTORY SKU",
+  ], [/ean|gtin|barcode|sku/]);
+}
+export function getItemEan(it: AnyRow): string {
+  return getCellByHeaderIncludes(it, [
+    "GTIN EAN", "EAN GTIN", "EAN", "GTIN", "BARCODE",
+    "CODIGO DE BARRAS", "UPC", "ISBN",
+  ], [/sku|fabricante|manufacturer|factory|mfr/]);
+}
+export function getItemName(it: AnyRow): string {
+  return getCellByHeader(it, ["NOME DO PRODUTO", "PRODUCT NAME", "DESCRICAO DO PRODUTO", "DESCRICAO", "DESCRIPTION", "PRODUTO", "PRODUCT", "NOME", "ITEM"]);
+}
+export function getItemQty(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["QTY", "QTD", "QUANTIDADE", "QUANTITY", "ORDER QTY"])); }
+export function getItemUnit(it: AnyRow): number | null {
+  return parseNumber(getCellByHeaderIncludes(it, ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA"], [/total|qty|qtd|quantity|frete|freight|shipping|amount|price.*(total|list|retail)|valor.*(total|compra.*total)/]));
+}
+type ItemCurrency = "USD" | "BRL" | "EUR" | "CNY";
+
+function getDeclaredCurrency(raw: string): ItemCurrency | null {
+  if (/R\$|\bBRL\b/.test(raw)) return "BRL";
+  if (/€|\bEUR\b/.test(raw)) return "EUR";
+  if (/¥|\bCNY\b|\bRMB\b/.test(raw)) return "CNY";
+  if (/US\$|\bUSD\b/.test(raw)) return "USD";
+  return null;
+}
+
+function getItemCurrencyEntry(it: AnyRow, aliases: string[]): string {
+  const excluded = [/order|pedido|invoice|fatura|quote|cotacao|freight|frete|shipping|payment|pagamento|deposit|balance|saldo|tax|imposto|fee|tarifa|subtotal|grand|total geral|total da compra/];
+  const entry = Object.entries(it || {}).find(([key, value]) => {
+    const header = norm(key);
+    return !!toText(value) && !excluded.some(pattern => pattern.test(header))
+      && aliases.some(alias => header === alias || header.includes(alias));
+  });
+  return entry ? `${entry[0]} ${toText(entry[1])}`.toUpperCase() : "";
+}
+
+export function getItemTotalCurrency(it: AnyRow): ItemCurrency | null {
+  const aliases = ["TOTAL QTYxVALOR", "VALOR TOTAL", "TOTAL VALUE", "ITEM TOTAL", "LINE TOTAL", "TOTAL"].map(norm);
+  return getDeclaredCurrency(getItemCurrencyEntry(it, aliases));
+}
+
+function getItemUnitCurrency(it: AnyRow): ItemCurrency | null {
+  const aliases = ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA"].map(norm);
+  return getDeclaredCurrency(getItemCurrencyEntry(it, aliases));
+}
+
+export function getItemCurrency(it: AnyRow): ItemCurrency {
+  // A moeda do preço unitário continua a orientar a comparação de preços.
+  return getItemUnitCurrency(it) || getItemTotalCurrency(it) || "USD";
+}
+
+export function getItemDisplayCurrencies(it: AnyRow): {
+  unitCurrency: ItemCurrency;
+  totalCurrency: ItemCurrency;
+  conflict: boolean;
+} {
+  const unitCurrency = getItemUnitCurrency(it) || getItemTotalCurrency(it) || "USD";
+  const declaredTotalCurrency = getItemTotalCurrency(it);
+  const hasExplicitTotal = getItemTotal(it) !== null;
+  return {
+    unitCurrency,
+    totalCurrency: hasExplicitTotal ? declaredTotalCurrency || unitCurrency : unitCurrency,
+    conflict: hasItemCurrencyConflict(it),
+  };
+}
+export function hasItemCurrencyConflict(it: AnyRow): boolean {
+  const unitCurrency = getItemUnitCurrency(it);
+  const totalCurrency = getItemTotalCurrency(it);
+  return unitCurrency !== null && totalCurrency !== null && unitCurrency !== totalCurrency;
+}
+export function getItemTotal(it: AnyRow): number | null {
+  return parseNumber(getCellByHeaderIncludes(it,
+    ["TOTAL QTYxVALOR", "VALOR TOTAL", "TOTAL VALUE", "ITEM TOTAL", "LINE TOTAL", "TOTAL"],
+    [/order|pedido|invoice|fatura|quote|cotacao|freight|frete|shipping|payment|pagamento|deposit|balance|saldo|tax|imposto|fee|tarifa|subtotal|grand|total geral|total da compra/],
+  ));
+}
+export function sumItemTotalsUsd(items: AnyRow[]): number {
+  return (items || []).reduce((sum, item) => {
+    const unitCurrency = getItemUnitCurrency(item);
+    const totalCurrency = getItemTotalCurrency(item);
+    // Uma linha com moedas explicitamente diferentes é inconsistente e não entra
+    // em nenhum agregado, mesmo que uma das duas moedas seja USD.
+    if (hasItemCurrencyConflict(item)) return sum;
+    // Sem moeda declarada, não assumir USD: isso pode somar EUR/CNY/BRL como dólares.
+    const currency = totalCurrency || unitCurrency;
+    if (currency !== "USD") return sum;
+    return sum + (getItemTotal(item) || 0);
+  }, 0);
+}
+
+export function summarizeSupplierPrices(items: Array<{ unit: number | null; qty: number | null; currency: "USD" | "BRL" | "EUR" | "CNY" }>) {
+  const byCurrency = new Map<string, Array<{ unit: number; qty: number | null }>>();
+  for (const item of items) {
+    if (item.unit === null || !Number.isFinite(item.unit) || item.unit <= 0) continue;
+    const currency = item.currency || "USD";
+    if (!byCurrency.has(currency)) byCurrency.set(currency, []);
+    byCurrency.get(currency)!.push({ unit: item.unit, qty: item.qty });
+  }
+  return Array.from(byCurrency.entries()).map(([currency, entries]) => {
+    const prices = entries.map(entry => entry.unit);
+    const weightedEntries = entries.filter(entry => entry.qty !== null && Number.isFinite(entry.qty) && entry.qty > 0);
+    const weightedQty = weightedEntries.reduce((sum, entry) => sum + (entry.qty || 0), 0);
+    // Uma média ponderada só é representativa quando todas as cotações têm quantidade válida.
+    const weightedAverage = weightedEntries.length === entries.length && weightedQty > 0
+      ? weightedEntries.reduce((sum, entry) => sum + entry.unit * (entry.qty || 0), 0) / weightedQty
+      : null;
+    return {
+      currency: currency as "USD" | "BRL" | "EUR" | "CNY",
+      min: Math.min(...prices),
+      max: Math.max(...prices),
+      weightedAverage,
+      quoteCount: entries.length,
+      weightedQty,
+      missingQtyCount: entries.length - weightedEntries.length,
+    };
+  }).sort((a, b) => a.currency.localeCompare(b.currency));
+}
+export function getItemPhotoCandidates(it: AnyRow): string[] {
+  const candidates: string[] = [];
+  const imageHeaders = ["FOTO", "FOTO PRODUTO", "IMAGEM", "IMAGE", "IMAGE URL", "URL IMAGEM", "LINK IMAGEM", "PHOTO", "PICTURE", "PRODUCT IMAGE", "URL FOTO", "FOTO URL"];
+  for (const [key, raw] of Object.entries(it || {})) {
+    const value = toText(raw).trim();
+    if (!value) continue;
+    const keyLooksLikeImage = imageHeaders.some((header) => norm(key).includes(norm(header)));
+    // O CSV pode trazer a fórmula =IMAGE("https://...") em vez do URL puro.
+    // Extrai o endereço sem executar nem interpretar a fórmula da folha.
+    const urls = value.match(/https?:\/\/[^\s"'<>),]+/gi) || [];
+    for (const rawUrl of urls) {
+      const url = rawUrl.replace(/[.;]+$/, "");
+      const urlLooksLikeImage = /\.(png|jpe?g|webp|gif|avif)(\?|#|$)/i.test(url)
+        || /googleusercontent\.com|drive\.google\.com\/.*(thumbnail|uc\?)/i.test(url);
+      if (keyLooksLikeImage || urlLooksLikeImage) candidates.push(url);
+    }
+  }
+  return Array.from(new Set(candidates));
+}
+function getItemPhoto(it: AnyRow): string {
+  return getItemPhotoCandidates(it)[0] || "";
+}
+function productNameKey(value: unknown): string {
+  return norm(value).replace(/\b(kit|conjunto|produto|item|original|unidade)\b/g, " ").replace(/\s+/g, " ").trim();
+}
+
+const GENERIC_PRODUCT_TOKENS = new Set([
+  "com", "para", "de", "da", "do", "das", "dos", "e", "em", "a", "o", "as", "os", "the", "and", "new", "model", "kit", "conjunto", "produto", "item",
+  "original", "unidade", "profissional", "industrial", "ergonomico", "ergonomica",
+  "universal", "manual", "eletrico", "eletrica", "portatil", "premium", "resistente",
+  "reforcado", "reforcada", "compacto", "compacta", "novo", "nova",
+]);
+
+function productComparisonTokens(value: unknown): Set<string> {
+  return new Set(
+    productNameKey(value).split(/[^a-z0-9]+/)
+      .filter(token => token.length >= 2 && !/^\d+$/.test(token) && !GENERIC_PRODUCT_TOKENS.has(token)),
+  );
+}
+
+const PRODUCT_TYPE_SYNONYMS: Record<string, string> = {
+  berbequim: "furadeira",
+  rebarbadora: "esmerilhadeira",
+  lixadora: "lixadeira",
+  aparafusadora: "parafusadeira",
+};
+
+const COMPOUND_PRODUCT_TYPES = new Set([
+  "serra circular", "serra sabre", "serra tico", "serra esquadria",
+  "chave impacto", "furadeira impacto", "esmerilhadeira angular",
+  "lixadeira orbital", "parafusadeira impacto", "martelo demolidor",
+  "martelo perfurador", "pistola pintura", "compressor ar",
+]);
+
+function productIdentityAnchor(value: unknown): string {
+  const tokens = productNameKey(value).split(/[^a-z0-9]+/)
+    .filter(token => token.length >= 2 && !/^\d+$/.test(token) && !GENERIC_PRODUCT_TOKENS.has(token));
+  if (!tokens.length) return "";
+  const first = PRODUCT_TYPE_SYNONYMS[tokens[0]] || tokens[0];
+  const second = tokens[1] || "";
+  const compound = `${first} ${second}`;
+  // Algumas famílias precisam do subtipo para não cruzar variantes diferentes.
+  if (COMPOUND_PRODUCT_TYPES.has(compound)) return compound;
+  // Mantém a equivalência entre termos usados em Portugal e no Brasil.
+  if (tokens[0] === "berbequim" && second === "impacto") return "furadeira impacto";
+  if (tokens[0] === "rebarbadora" && second === "angular") return "esmerilhadeira angular";
+  if (tokens[0] === "lixadora" && second === "orbital") return "lixadeira orbital";
+  if (tokens[0] === "aparafusadora" && second === "impacto") return "parafusadeira impacto";
+  return first;
+}
+
+export function buildMagentoImageMap(products: Array<{ sku?: unknown; image_url?: unknown }>): Record<string, string> {
+  const images: Record<string, string> = {};
+  for (const product of products) {
+    const sku = normalizeCrossMatchSku(product.sku);
+    const image = toText(product.image_url).trim();
+    if (sku && /^https?:\/\//i.test(image)) images[sku] = image;
+  }
+  return images;
+}
+
+export function buildUniqueCatalogNameIndex(products: CatalogProduct[]): Map<string, CatalogProduct | null> {
+  const index = new Map<string, CatalogProduct | null>();
+  for (const product of products) {
+    const key = productNameKey(product.title);
+    if (key.length < 6) continue;
+    if (index.has(key)) index.set(key, null);
+    else index.set(key, product);
+  }
+  return index;
+}
+
+export function findCatalogProductByUniqueName(
+  index: ReadonlyMap<string, CatalogProduct | null>,
+  name: unknown,
+): CatalogProduct | undefined {
+  const key = productNameKey(name);
+  if (key.length < 6) return undefined;
+  return index.get(key) || undefined;
+}
+
+// SKU usado no cruzamento: mantém zeros à esquerda para não unir códigos diferentes.
+export function normalizeInventorySku(value: unknown): string {
+  return toText(value).toUpperCase().replace(/\s+/g, "");
+}
+
+export function resolveReorderProductName(catalogTitle: unknown, purchaseName: unknown, sku: unknown): string {
+  return toText(catalogTitle) || toText(purchaseName) || toText(sku) || "—";
+}
+
+export function isLowStockWithoutRecentSales(qty90: number, stockQty: number | null | undefined): boolean {
+  return qty90 <= 0 && stockQty !== null && stockQty !== undefined && Number.isFinite(stockQty) && stockQty < 20;
+}
+
+export function shouldIncludeReorderCandidate(qty90: number, stockQty: number | null | undefined): boolean {
+  return qty90 > 0 || isLowStockWithoutRecentSales(qty90, stockQty);
+}
+
+export function buildReorderCandidateSkus(
+  salesBySku: Record<string, SalesAgg>,
+  inventoryBySku: Record<string, InventoryInfo>,
+): string[] {
+  return Array.from(new Set([
+    ...Object.keys(salesBySku || {}),
+    ...Object.keys(inventoryBySku || {}),
+  ])).filter((sku) => {
+    const sales = salesBySku?.[sku];
+    const stock = inventoryBySku?.[normalizeInventorySku(sku)]?.qty;
+    return shouldIncludeReorderCandidate(sales?.qty90 || 0, stock);
+  });
+}
+
+export function isPurchaseHistoryLimited(warnings: string[] = []): boolean {
+  return warnings.some((warning) => warning.includes("Histórico de compras: foram carregados 2.000 registos"));
+}
+ 
+export interface PurchasePricePoint {
+  date: string;
+  supplier: string;
+  price: number;
+  qty: number | null;
+  source: "planilha" | "historico";
+}
+
+export interface PurchasePriceAnalysis {
+  sku: string;
+  productName: string;
+  currency: "USD" | "BRL" | "EUR" | "CNY";
+  points: PurchasePricePoint[];
+  min: number;
+  max: number;
+  weightedAverage: number | null;
+  variationPct: number;
+  supplierCount: number;
+  suppliers: Array<{ name: string; weightedAverage: number | null; observations: number }>;
+}
+
+/**
+ * Compara preços apenas dentro do mesmo SKU e moeda.
+ * O histórico antigo guarda custo unitário em BRL; não converte nem mistura
+ * esse valor com total USD ou com preços noutras moedas.
+ */
+export function buildPurchasePriceAnalysis(
+  currentItems: Array<{ sku?: unknown; nome?: unknown; fornecedor?: unknown; unit?: number | null; qty?: number | null; currency?: string; embarque?: string; previsao?: string }>,
+  historicalPurchases: PurchaseRecord[] = [],
+): PurchasePriceAnalysis[] {
+  const groups = new Map<string, {
+    sku: string; productName: string; currency: PurchasePriceAnalysis["currency"];
+    points: PurchasePricePoint[];
+  }>();
+  const add = (skuValue: unknown, name: unknown, supplier: unknown, currencyValue: string,
+    priceValue: number | null | undefined, qtyValue: number | null | undefined, date: string, source: PurchasePricePoint["source"]) => {
+    const sku = normalizeInventorySku(skuValue);
+    const price = Number(priceValue);
+    if (!sku || !Number.isFinite(price) || price <= 0) return;
+    if (!["USD", "BRL", "EUR", "CNY"].includes(currencyValue)) return;
+    const currency = currencyValue as PurchasePriceAnalysis["currency"];
+    const key = `${sku}::${currency}`;
+    const group = groups.get(key) || { sku, productName: toText(name) || sku, currency, points: [] };
+    if (!group.productName || group.productName === sku) group.productName = toText(name) || group.productName;
+    group.points.push({
+      date: toText(date), supplier: toText(supplier) || "Fornecedor não identificado",
+      price,
+      qty: qtyValue !== null && qtyValue !== undefined && Number.isFinite(Number(qtyValue)) && Number(qtyValue) > 0
+        ? Number(qtyValue) : null,
+      source,
+    });
+    groups.set(key, group);
+  };
+  for (const item of currentItems || []) {
+    add(item.sku, item.nome, item.fornecedor, item.currency || "USD", item.unit, item.qty,
+      item.embarque || item.previsao || "", "planilha");
+  }
+  for (const purchase of historicalPurchases || []) {
+    // unitBrl é explicitamente BRL. totalUsd não é usado como custo unitário.
+    add(purchase.sku, purchase.productName, purchase.supplier, "BRL", purchase.unitBrl,
+      purchase.qty, purchase.purchaseDate, "historico");
+  }
+  return Array.from(groups.values()).map(group => {
+    const points = [...group.points].sort((a, b) => a.date.localeCompare(b.date));
+    const min = Math.min(...points.map(point => point.price));
+    const max = Math.max(...points.map(point => point.price));
+    const knownQtyPoints = points.filter(point => point.qty !== null && point.qty > 0);
+    const totalQty = knownQtyPoints.reduce((sum, point) => sum + (point.qty || 0), 0);
+    // Não apresentar uma média ponderada parcial como se incluísse todas as observações.
+    const weightedAverage = knownQtyPoints.length === points.length && totalQty > 0
+      ? points.reduce((sum, point) => sum + point.price * (point.qty || 0), 0) / totalQty
+      : null;
+    const bySupplier = new Map<string, PurchasePricePoint[]>();
+    for (const point of points) {
+      if (!bySupplier.has(point.supplier)) bySupplier.set(point.supplier, []);
+      bySupplier.get(point.supplier)!.push(point);
+    }
+    const suppliers = Array.from(bySupplier.entries()).map(([name, supplierPoints]) => {
+      const knownQtyPoints = supplierPoints.filter(point => point.qty !== null && point.qty > 0);
+      const qty = knownQtyPoints.reduce((sum, point) => sum + (point.qty || 0), 0);
+      return {
+        name,
+        weightedAverage: knownQtyPoints.length === supplierPoints.length && qty > 0
+          ? supplierPoints.reduce((sum, point) => sum + point.price * (point.qty || 0), 0) / qty
+          : null,
+        observations: supplierPoints.length,
+      };
+    }).sort((a, b) => (a.weightedAverage ?? Number.POSITIVE_INFINITY) - (b.weightedAverage ?? Number.POSITIVE_INFINITY));
+    return {
+      ...group, points, min, max, weightedAverage,
+      variationPct: min > 0 ? ((max - min) / min) * 100 : 0,
+      supplierCount: suppliers.length, suppliers,
+    };
+  }).sort((a, b) => (b.variationPct - a.variationPct) || (b.points.length - a.points.length));
+}
+
+
+export function buildLatestPurchaseBySku(purchases: PurchaseRecord[]): Map<string, PurchaseRecord> {
+  const latest = new Map<string, PurchaseRecord>();
+  for (const purchase of purchases || []) {
+    const sku = normalizeInventorySku(purchase.sku);
+    if (!sku) continue;
+    const current = latest.get(sku);
+    if (!current || toText(purchase.purchaseDate).localeCompare(toText(current.purchaseDate)) > 0) {
+      latest.set(sku, purchase);
+    }
+  }
+  return latest;
+}
+
+export function countUniqueSkuMatches<T extends { sku?: unknown }>(
+  items: T[],
+  predicate: (item: T) => boolean,
+): number {
+  const matched = new Set<string>();
+  for (const item of items) {
+    const sku = normalizeCrossMatchSku(item.sku);
+    if (sku && predicate(item)) matched.add(sku);
+  }
+  return matched.size;
+}
+
+function normalizeCrossMatchSku(value: unknown): string {
+  return toText(value).toUpperCase().replace(/\s+/g, "");
+}
+
+export function buildUniqueCatalogSkuIndex(
+  products: CatalogProduct[],
+  normalizeSku: (value: unknown) => string,
+): Map<string, CatalogProduct | null> {
+  const index = new Map<string, CatalogProduct | null>();
+  for (const product of products) {
+    const key = normalizeSku(product.sku);
+    if (!key) continue;
+    if (index.has(key)) index.set(key, null);
+    else index.set(key, product);
+  }
+  return index;
+}
+
+export function findCatalogProductByUniqueSku(
+  index: ReadonlyMap<string, CatalogProduct | null>,
+  sku: unknown,
+  normalizeSku: (value: unknown) => string,
+): CatalogProduct | undefined {
+  const key = normalizeSku(sku);
+  if (!key) return undefined;
+  return index.get(key) || undefined;
+}
+
+export function getExactProductCodeMatch(
+  left: { sku?: unknown; codigoFabricante?: unknown; ean?: unknown },
+  right: { sku?: unknown; codigoFabricante?: unknown; ean?: unknown },
+): "SKU igual" | "Código do fabricante igual" | "EAN/GTIN igual" | null {
+  const pairs = [
+    [left.sku, right.sku, "SKU igual"],
+    [left.codigoFabricante, right.codigoFabricante, "Código do fabricante igual"],
+    [left.ean, right.ean, "EAN/GTIN igual"],
+  ] as const;
+  for (const [a, b, reason] of pairs) {
+    const normalizedA = normalizeCrossMatchSku(a);
+    const normalizedB = normalizeCrossMatchSku(b);
+    if (normalizedA && normalizedB && normalizedA === normalizedB) return reason;
+  }
+  return null;
+}
+
+export function buildProductComparisonCandidates<T extends {
+  fornecedor: string;
+  nome?: string;
+  catalog?: { title?: string } | null;
+  sku?: unknown;
+  codigoFabricante?: unknown;
+  ean?: unknown;
+}>(items: T[]): Array<[number, number]> {
+  const candidates = new Set<string>();
+  const addPair = (left: number, right: number) => {
+    if (left === right || norm(items[left].fornecedor) === norm(items[right].fornecedor)) return;
+    const a = Math.min(left, right);
+    const b = Math.max(left, right);
+    candidates.add(`${a}:${b}`);
+  };
+
+  // Identificadores exactos são indexados separadamente por tipo.
+  const identifierIndexes = [
+    (item: T) => item.sku,
+    (item: T) => item.codigoFabricante,
+    (item: T) => item.ean,
+  ];
+  for (const getIdentifier of identifierIndexes) {
+    const index = new Map<string, number[]>();
+    items.forEach((item, itemIndex) => {
+      const key = normalizeCrossMatchSku(getIdentifier(item));
+      if (!key) return;
+      if (!index.has(key)) index.set(key, []);
+      index.get(key)!.push(itemIndex);
+    });
+    for (const indexes of index.values()) {
+      for (let i = 0; i < indexes.length; i++) {
+        for (let j = i + 1; j < indexes.length; j++) addPair(indexes[i], indexes[j]);
+      }
+    }
+  }
+
+  // A regra de semelhança exige pelo menos três tokens partilhados.
+  // Indexar combinações de três tokens gera todos os pares elegíveis sem
+  // percorrer indiscriminadamente todas as combinações de produtos.
+  const tripleIndex = new Map<string, number[]>();
+  items.forEach((item, itemIndex) => {
+    const text = `${item.nome || ""} ${item.catalog?.title || ""}`;
+    const tokens = [...productComparisonTokens(text)].sort();
+    for (let a = 0; a < tokens.length - 2; a++) {
+      for (let b = a + 1; b < tokens.length - 1; b++) {
+        for (let c = b + 1; c < tokens.length; c++) {
+          const key = `${tokens[a]}|${tokens[b]}|${tokens[c]}`;
+          if (!tripleIndex.has(key)) tripleIndex.set(key, []);
+          tripleIndex.get(key)!.push(itemIndex);
+        }
+      }
+    }
+  });
+  const identityAnchors = items.map(item =>
+    productIdentityAnchor(`${item.nome || ""} ${item.catalog?.title || ""}`),
+  );
+  for (const indexes of tripleIndex.values()) {
+    for (let i = 0; i < indexes.length; i++) {
+      for (let j = i + 1; j < indexes.length; j++) {
+        const left = indexes[i], right = indexes[j];
+        // Nomes parecidos só são candidatos quando começam pelo mesmo tipo de produto.
+        // Correspondências por SKU/código/EAN continuam independentes desta regra.
+        if (identityAnchors[left] && identityAnchors[left] === identityAnchors[right]) {
+          addPair(left, right);
+        }
+      }
+    }
+  }
+
+  return [...candidates]
+    .map(key => key.split(":").map(Number) as [number, number])
+    .sort((left, right) => left[0] - right[0] || left[1] - right[1]);
+}
+export function productSpecSignature(value: unknown): Set<string> {
+  const source = norm(value).replace(/(\d)\s+(v|w|kg|mm|cm|pol|inch|l|litros?|pcs?|pecas?|unidades?|unid)\b/g, "$1$2");
+  const specs = source.match(/\b\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)?(?:v|w|kg|g|mm|cm|m|psi|rpm|pol|inch|l|litros?|pcs?|pecas?|unidades?|unid)\b/g) || [];
+  return new Set(specs.map(item => {
+    const normalized = item.replace(/,/g, ".");
+    const match = normalized.match(/^(\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?)?)(.+)$/);
+    if (!match) return normalized;
+    const unit = match[2];
+    const canonicalUnit = /^(pcs?|pecas?|unidades?|unid)$/.test(unit) ? "pcs" : /^litros?$/.test(unit) ? "l" : unit;
+    return match[1] + canonicalUnit;
+  }));
+}
+export function hasConflictingProductSpecs(left: Set<string>, right: Set<string>): boolean {
+  if (!left.size || !right.size) return false;
+  const dimensions = [
+    { name: "voltage", units: ["v"] }, { name: "power", units: ["w"] },
+    { name: "mass-kg", units: ["kg"] }, { name: "mass-g", units: ["g"] },
+    { name: "length-mm", units: ["mm"] }, { name: "length-cm", units: ["cm"] },
+    { name: "length-m", units: ["m"] }, { name: "pressure", units: ["psi"] },
+    { name: "speed", units: ["rpm"] }, { name: "length-inch", units: ["pol", "inch"] },
+    { name: "volume", units: ["l"] }, { name: "count", units: ["pcs"] },
+  ];
+  const getUnit = (value: string) => value.match(/(rpm|psi|inch|pol|pcs|kg|mm|cm|unidades?|unid|pecas?|litros?|v|w|g|m|l)$/)?.[1];
+  const canonicalUnit = (unit: string | undefined) => !unit ? undefined : /^(unidades?|unid|pecas?)$/.test(unit) ? "pcs" : /^litros?$/.test(unit) ? "l" : unit;
+  const getKind = (value: string) => { const unit = canonicalUnit(getUnit(value)); return dimensions.find(d => d.units.includes(unit || ""))?.name; };
+  const leftKinds = [...left].map(getKind).filter(Boolean);
+  const rightKinds = [...right].map(getKind).filter(Boolean);
+  if (leftKinds.length && rightKinds.length && !leftKinds.some(kind => rightKinds.includes(kind))) return true;
+  for (const dimension of dimensions) {
+    const a = [...left].filter(value => getKind(value) === dimension.name);
+    const b = [...right].filter(value => getKind(value) === dimension.name);
+    if (a.length && b.length && !a.some(value => b.includes(value))) return true;
+  }
+  return false;
+}
+
+export function areProductClustersCompatible(left: Set<string>[], right: Set<string>[]): boolean {
+  // A compatibilidade tem de valer entre todos os pares dos dois grupos.
+  // Um produto sem especificações não pode servir de ponte entre variantes incompatíveis.
+  for (const leftSpecs of left) {
+    for (const rightSpecs of right) {
+      if (hasConflictingProductSpecs(leftSpecs, rightSpecs)) return false;
+    }
+  }
+  return true;
 }
 
 
 export default function ComprasChinaPage() {
+  const [activeTab, setActiveTab] = useState("painel");
   const [search, setSearch] = useState("");
   const [supplierFilter, setSupplierFilter] = useState("all");
   const [empresaFilter, setEmpresaFilter] = useState("all");
+  const [scheduleView, setScheduleView] = useState<"financeiro" | "logistica">("financeiro");
   const [selectedSupplier, setSelectedSupplier] = useState<string>("");
   const [productSearch, setProductSearch] = useState("");
+  const [expandedProductSku, setExpandedProductSku] = useState<string | null>(null);
+  const [expandedComparisonKey, setExpandedComparisonKey] = useState<string | null>(null);
+  const [productSupplierFilter, setProductSupplierFilter] = useState("all");
+  const [productMatchFilter, setProductMatchFilter] = useState<"all" | "catalogo" | "sem_catalogo" | "com_sku" | "sem_sku" | "divergencia">("all");
   const [productFilter, setProductFilter] = useState<"all" | "giro" | "sem_giro" | "sem_catalogo" | "sem_sku">("all");
   const [productSort, setProductSort] = useState<"giro90" | "valor_compra" | "valor_venda" | "ultima_venda">("giro90");
+  const [magentoImages, setMagentoImages] = useState<Record<string, string>>({});
+  const [magentoImagesLoading, setMagentoImagesLoading] = useState(false);
+  const [magentoImagesError, setMagentoImagesError] = useState<string | null>(null);
+  const [comparisonWidths, setComparisonWidths] = useState([290, 190, 110, 120, 120, 110, 180]);
+  const comparisonResize = useRef<{ index: number; startX: number; startWidth: number } | null>(null);
+  const startComparisonResize = (event: PointerEvent<HTMLDivElement>, index: number) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    comparisonResize.current = { index, startX: event.clientX, startWidth: comparisonWidths[index] };
+  };
+  const moveComparisonResize = (event: PointerEvent<HTMLDivElement>) => {
+    const active = comparisonResize.current;
+    if (!active) return;
+    const next = [...comparisonWidths];
+    next[active.index] = Math.max(75, Math.min(560, active.startWidth + event.clientX - active.startX));
+    setComparisonWidths(next);
+  };
+  const stopComparisonResize = () => { comparisonResize.current = null; };
 
   const { data, loading, refreshing, refresh, error } = useCachedData<ComprasChinaData>(
-    "compras_china_v4",
+    "compras_china_v6",
     loadComprasChina,
-    { maxAgeMs: 30 * 60 * 1000 },
+    { maxAgeMs: 2 * 60 * 1000 },
   );
 
   const cronograma = data?.cronograma || [];
 
-  const catalogBySku = useMemo(() => {
-    const m = new Map<string, CatalogProduct>();
-    for (const p of data?.catalog || []) {
-      const k = normSku(p.sku);
-      if (k) m.set(k, p);
+  const catalogBySku = useMemo(
+    () => buildUniqueCatalogSkuIndex(data?.catalog || [], normSku),
+    [data?.catalog],
+  );
+
+  const catalogByExactSku = useMemo(
+    () => buildUniqueCatalogSkuIndex(data?.catalog || [], normalizeCrossMatchSku),
+    [data?.catalog],
+  );
+
+  const catalogByName = useMemo(
+    () => buildUniqueCatalogNameIndex(data?.catalog || []),
+    [data?.catalog],
+  );
+
+  const findCatalogProduct = useCallback((sku: unknown, name: unknown) => {
+    const exactSku = normalizeCrossMatchSku(sku);
+    if (exactSku) {
+      const exact = findCatalogProductByUniqueSku(catalogByExactSku, exactSku, normalizeCrossMatchSku);
+      if (exact) return exact;
     }
-    return m;
-  }, [data?.catalog]);
+    const normalizedSku = normSku(sku);
+    if (normalizedSku) {
+      const compatible = findCatalogProductByUniqueSku(catalogBySku, normalizedSku, normSku);
+      if (compatible) return compatible;
+    }
+    const exactName = findCatalogProductByUniqueName(catalogByName, name);
+    if (exactName) return exactName;
+    return undefined;
+  }, [catalogByExactSku, catalogBySku, catalogByName]);
 
   const filtered = useMemo(() => {
     const q = norm(search);
@@ -577,56 +1599,190 @@ export default function ComprasChinaPage() {
   const allItems = useMemo(() => {
     const out: Array<{
       fornecedor: string; quote: string; invoice: string; trade: string; embarque: string; previsao: string;
-      sku: string; skuNorm: string; nome: string; qty: number | null; unit: number | null; total: number | null;
-      photo: string; catalog?: CatalogProduct; sales?: SalesAgg;
+      sku: string; skuNorm: string; codigoFabricante: string; ean: string; nome: string; qty: number | null; unit: number | null; currency: "USD" | "BRL" | "EUR" | "CNY"; total: number | null; currencyConflict: boolean;
+      photo: string; catalog?: CatalogProduct; sales?: SalesAgg; inventory?: InventoryInfo;
     }> = [];
     for (const s of data?.suppliers || []) {
       for (const q of s.quotes) {
         for (const it of q.items) {
           const sku = getItemSku(it);
-          const skuNorm = normSku(sku);
+          const codigoFabricante = getItemManufacturerCode(it);
+          const ean = getItemEan(it);
+          const skuNorm = normalizeInventorySku(sku);
           const nome = getItemName(it);
-          const cat = skuNorm ? catalogBySku.get(skuNorm) : undefined;
+          const cat = findCatalogProduct(sku, nome);
           const sales = skuNorm ? data?.salesBySku?.[skuNorm] : undefined;
           out.push({
             fornecedor: s.name, quote: q.quote, invoice: q.invoice, trade: q.trade,
             embarque: q.embarqueChina, previsao: q.previsaoNavio,
-            sku, skuNorm, nome, qty: getItemQty(it), unit: getItemUnit(it), total: getItemTotal(it),
+            sku, skuNorm, codigoFabricante, ean, nome, qty: getItemQty(it), unit: getItemUnit(it), currency: getItemCurrency(it), total: getItemTotal(it), currencyConflict: hasItemCurrencyConflict(it),
             photo: getItemPhoto(it) || cat?.image || "",
-            catalog: cat, sales,
+            catalog: cat, sales, inventory: sku ? data?.inventoryBySku?.[normalizeInventorySku(sku)] : undefined,
           });
         }
       }
     }
     return out;
-  }, [data?.suppliers, catalogBySku, data?.salesBySku]);
+  }, [data?.suppliers, findCatalogProduct, data?.salesBySku, data?.inventoryBySku]);
 
-  // Similar products across suppliers (by SKU or normalized name)
+  const currencyConflictCount = allItems.filter(item => item.currencyConflict).length;
+
+  // Comparação entre fornecedores: códigos exactos OU nomes suficientemente semelhantes.
+  // SKU/código diferente não elimina um possível produto equivalente.
   const similarGroups = useMemo(() => {
-    const byKey = new Map<string, typeof allItems>();
-    for (const it of allItems) {
-      const key = it.skuNorm || (norm(it.nome).slice(0, 40) || "");
-      if (!key || key.length < 3) continue;
-      if (!byKey.has(key)) byKey.set(key, []);
-      byKey.get(key)!.push(it);
+    // Linhas em que preço unitário e total declaram moedas diferentes não podem
+    // participar do cruzamento, mesmo que o preço unitário isolado pareça válido.
+    const items = allItems.filter(item => !item.currencyConflict);
+    const parent = items.map((_, index) => index);
+    // Um grupo de comparação nunca pode conter dois registos do mesmo fornecedor.
+    // Isto impede que uma correspondência indirecta (A≈B e B≈C) una produtos
+    // diferentes do fornecedor B no mesmo grupo.
+    const clusterSuppliers = items.map(item => new Set([norm(item.fornecedor)]));
+    const clusterMembers = items.map((_, index) => new Set([index]));
+    const reasons = new Map<string, Set<string>>();
+    const find = (value: number): number => {
+      let root = value;
+      while (parent[root] !== root) root = parent[root];
+      while (parent[value] !== value) { const next = parent[value]; parent[value] = root; value = next; }
+      return root;
+    };
+    const join = (a: number, b: number, reason: string) => {
+      const ra = find(a), rb = find(b);
+      if (ra === rb) return;
+      const leftSuppliers = clusterSuppliers[ra];
+      const rightSuppliers = clusterSuppliers[rb];
+      // Não permitir grupos com mais de um produto do mesmo fornecedor.
+      for (const supplier of leftSuppliers) {
+        if (rightSuppliers.has(supplier)) return;
+      }
+      const leftSpecs = Array.from(clusterMembers[ra], index => specSets[index]);
+      const rightSpecs = Array.from(clusterMembers[rb], index => specSets[index]);
+      if (!areProductClustersCompatible(leftSpecs, rightSpecs)) return;
+      parent[rb] = ra;
+      for (const supplier of rightSuppliers) leftSuppliers.add(supplier);
+      for (const index of clusterMembers[rb]) clusterMembers[ra].add(index);
+      const key = [Math.min(a, b), Math.max(a, b)].join(":");
+      if (!reasons.has(key)) reasons.set(key, new Set());
+      reasons.get(key)!.add(reason);
+    };
+    const productTexts = items.map(item => `${item.nome || ""} ${item.catalog?.title || ""}`);
+    const tokenSets = productTexts.map(productComparisonTokens);
+    const specSets = productTexts.map(productSpecSignature);
+    const candidatePairs = buildProductComparisonCandidates(items);
+    for (const [a, b] of candidatePairs) {
+        const exactMatch = getExactProductCodeMatch(items[a], items[b]);
+        // Só compara identificadores da mesma natureza: SKU com SKU,
+        // código do fabricante com código do fabricante e EAN com EAN.
+        // Mesmo código não basta quando a descrição indica variantes incompatíveis.
+        if (exactMatch) {
+          if (!hasConflictingProductSpecs(specSets[a], specSets[b])) join(a, b, exactMatch);
+          continue;
+        }
+        const left = tokenSets[a], right = tokenSets[b];
+        if (left.size < 3 || right.size < 3) continue;
+        if (hasConflictingProductSpecs(specSets[a], specSets[b])) continue;
+        let shared = 0;
+        for (const token of left) if (right.has(token)) shared++;
+        const smaller = Math.min(left.size, right.size);
+        const union = left.size + right.size - shared;
+        const jaccard = union ? shared / union : 0;
+        const containment = smaller ? shared / smaller : 0;
+        if (shared >= 3 && (jaccard >= 0.65 || (containment >= 0.85 && shared >= 4))) {
+          join(a, b, "Nome semelhante");
+        }
     }
-    const groups = Array.from(byKey.entries())
-      .map(([key, items]) => {
-        const suppliers = Array.from(new Set(items.map(i => i.fornecedor)));
-        const prices = items.map(i => i.unit).filter((v): v is number => v !== null && v > 0);
-        const min = prices.length ? Math.min(...prices) : null;
-        const max = prices.length ? Math.max(...prices) : null;
-        const avg = prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : null;
-        const variationPct = min && max && min > 0 ? ((max - min) / min) * 100 : 0;
-        const totalQty = items.reduce((s, i) => s + (i.qty || 0), 0);
-        const sample = items[0];
-        return { key, items, suppliers, min, max, avg, variationPct, totalQty, sample };
-      })
-      .filter(g => g.items.length > 1 || g.suppliers.length > 1 || g.variationPct > 10)
-      .sort((a, b) => (b.variationPct - a.variationPct) || (b.suppliers.length - a.suppliers.length) || (b.totalQty - a.totalQty));
-    return groups.slice(0, 80);
+    const clusters = new Map<number, number[]>();
+    items.forEach((_, index) => {
+      const root = find(index);
+      if (!clusters.has(root)) clusters.set(root, []);
+      clusters.get(root)!.push(index);
+    });
+    const groups = Array.from(clusters.values()).map(indices => {
+      const groupItems = indices.map(index => items[index]);
+      const suppliers = Array.from(new Set(groupItems.map(item => item.fornecedor)));
+      const pricedItems = groupItems.filter(item => item.unit !== null && item.unit > 0);
+      const currencyComparisons = summarizeSupplierPrices(pricedItems);
+      const currencies = currencyComparisons.map(item => item.currency);
+      const mixedCurrencies = currencies.length > 1;
+      const currency = currencies[0] || "USD";
+      // Nunca comparar numericamente moedas diferentes sem uma taxa de câmbio validada.
+      const singleCurrency = !mixedCurrencies ? currencyComparisons[0] : undefined;
+      const min = singleCurrency?.min ?? null;
+      const max = singleCurrency?.max ?? null;
+      const avg = singleCurrency?.weightedAverage ?? null;
+      const variationPct = min !== null && max !== null && min > 0 ? ((max - min) / min) * 100 : null;
+      const totalQty = groupItems.reduce((sum, item) => sum + (item.qty || 0), 0);
+      const sample = groupItems[0];
+      const indexSet = new Set(indices);
+      const matchTypes = new Set<string>();
+      for (const [pair, pairReasons] of reasons) {
+        const [a, b] = pair.split(":").map(Number);
+        if (indexSet.has(a) && indexSet.has(b)) pairReasons.forEach(reason => matchTypes.add(reason));
+      }
+      return { key: `similar:${indices.join("-")}`, items: groupItems, suppliers, min, max, avg, variationPct, currency, mixedCurrencies, currencyComparisons, totalQty, sample, matchTypes: Array.from(matchTypes) };
+    }).filter(group => group.suppliers.length > 1 && group.items.length > 1)
+      .sort((a, b) => (b.suppliers.length - a.suppliers.length) || (b.variationPct - a.variationPct) || (b.totalQty - a.totalQty));
+    return groups.slice(0, 120);
   }, [allItems]);
 
+
+  useEffect(() => {
+    let cancelled = false;
+    // Um único carregador abastece tanto o cruzamento como a aba Por fornecedor.
+    // Evita duas consultas Magento para os mesmos SKUs.
+    const skuList = Array.from(new Set(
+      allItems.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean)
+    ));
+    if (!skuList.length) {
+      setMagentoImages({});
+      setMagentoImagesLoading(false);
+      setMagentoImagesError(null);
+      return;
+    }
+
+    const loadMagentoImages = async () => {
+      setMagentoImagesLoading(true);
+      setMagentoImagesError(null);
+      const images: Record<string, string> = {};
+      const batches = Array.from({ length: Math.ceil(skuList.length / 50) }, (_, index) =>
+        skuList.slice(index * 50, (index + 1) * 50)
+      );
+      let nextBatch = 0;
+      let failedBatches = 0;
+
+      // A função Magento recebe até 50 SKUs por chamada. Limita a concorrência
+      // para não sobrecarregar a API quando a planilha contém muitos produtos.
+      const worker = async () => {
+        while (!cancelled) {
+          const batchIndex = nextBatch++;
+          if (batchIndex >= batches.length) return;
+          try {
+            const { data: result, error: invokeError } = await supabase.functions.invoke("magento-products", {
+              body: { sku_list: batches[batchIndex], page: 1, pageSize: 50 },
+            });
+            if (invokeError || !result || result.success === false || result.error || !Array.isArray(result.products)) {
+              failedBatches += 1;
+              continue;
+            }
+            Object.assign(images, buildMagentoImageMap(result.products));
+          } catch (error) {
+            failedBatches += 1;
+            console.warn("Falha ao carregar imagens Magento para um lote de SKUs:", error);
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: Math.min(3, batches.length) }, worker));
+      if (!cancelled) {
+        setMagentoImages(images);
+        if (failedBatches) setMagentoImagesError("Algumas imagens não puderam ser consultadas no Magento.");
+        setMagentoImagesLoading(false);
+      }
+    };
+
+    void loadMagentoImages();
+    return () => { cancelled = true; };
+  }, [allItems]);
   // Alerts / issues
   const issues = useMemo(() => {
     const list: Array<{ tipo: string; severidade: "alta" | "media" | "baixa"; fornecedor: string; detalhe: string; ref: string }> = [];
@@ -678,15 +1834,20 @@ export default function ComprasChinaPage() {
     const factoryCost = cronograma.reduce((s, r) => s + (r.factoryCost || 0), 0);
     const freightUsd = cronograma.reduce((s, r) => s + (r.freteUsd || 0), 0);
     const taxes = cronograma.reduce((s, r) => s + (parseNumber(r.impostos) || 0), 0);
-    const exchangeRate = 5; // default USD->BRL
     const otherCosts = cronograma.reduce((s, r) => s + (r.otherCosts || 0), 0);
-    return { total, saldoHf, saldoHorus, pend70, emTransito, emProducao, concluidos, alertasAltos, monthly, topSuppliers, factoryCost, freightUsd, taxes, exchangeRate, otherCosts };
+    return { total, saldoHf, saldoHorus, pend70, emTransito, emProducao, concluidos, alertasAltos, monthly, topSuppliers, factoryCost, freightUsd, taxes, otherCosts };
   }, [cronograma, issues]);
 
   const productResults = useMemo(() => {
     const q = norm(productSearch);
     let list = allItems.filter(it => {
-      if (q && ![it.sku, it.nome, it.fornecedor, it.invoice, it.catalog?.title, it.catalog?.brand].some(v => norm(v).includes(q))) return false;
+      if (productSupplierFilter !== "all" && norm(it.fornecedor) !== norm(productSupplierFilter)) return false;
+      if (productMatchFilter === "catalogo" && !it.catalog) return false;
+      if (productMatchFilter === "sem_catalogo" && it.catalog) return false;
+      if (productMatchFilter === "com_sku" && !it.skuNorm) return false;
+      if (productMatchFilter === "sem_sku" && it.skuNorm) return false;
+      if (productMatchFilter === "divergencia" && !(it.catalog && normalizeCrossMatchSku(it.sku) && normalizeCrossMatchSku(it.sku) !== normalizeCrossMatchSku(it.catalog.sku))) return false;
+      if (q && ![it.sku, it.codigoFabricante, it.ean, it.nome, it.fornecedor, it.invoice, it.quote, it.catalog?.title, it.catalog?.brand, ...Object.values(it).filter(value => typeof value === "string")].some(v => norm(v).includes(q))) return false;
       if (productFilter === "giro") return (it.sales?.qty90 || 0) >= 5;
       if (productFilter === "sem_giro") return !it.sales || (it.sales.qty365 === 0);
       if (productFilter === "sem_catalogo") return !it.catalog;
@@ -699,8 +1860,74 @@ export default function ComprasChinaPage() {
       if (productSort === "ultima_venda") return (b.sales?.ultimaVenda || "").localeCompare(a.sales?.ultimaVenda || "");
       return (b.sales?.qty90 || 0) - (a.sales?.qty90 || 0);
     });
-    return list.slice(0, 150);
-  }, [allItems, productSearch, productFilter, productSort]);
+    return list;
+  }, [allItems, productSearch, productFilter, productSort, productSupplierFilter, productMatchFilter]);
+
+  const crossMatchSummary = useMemo(() => {
+    const catalog = data?.catalog || [];
+    // O cruzamento com o catálogo é exclusivamente por SKU real. Código de fabricante
+    // e EAN permanecem identificadores próprios e nunca são tratados como SKU.
+    const supplierSkus = new Set(allItems.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean));
+    const catalogSkuIndex = buildUniqueCatalogSkuIndex(catalog, normalizeCrossMatchSku);
+    const catalogSkus = new Set(catalog.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean));
+    const matchedSkus = [...supplierSkus].filter(sku => !!findCatalogProductByUniqueSku(catalogSkuIndex, sku, normalizeCrossMatchSku));
+    const ambiguousSkus = [...supplierSkus].filter(sku => catalogSkuIndex.has(sku) && !catalogSkuIndex.get(sku));
+    const missingSkus = [...supplierSkus].filter(sku => !catalogSkuIndex.has(sku));
+    // Contabiliza o stock uma única vez por SKU de compra, mesmo que apareça
+    // em várias quotes/fornecedores. Só conta quantidades realmente conhecidas.
+    const purchaseStockBySku = new Map<string, number>();
+    const matchedWithoutStock = new Set<string>();
+    const matchedOutOfStock = new Set<string>();
+    for (const item of allItems) {
+      const sku = normalizeCrossMatchSku(item.sku);
+      if (!sku || !findCatalogProductByUniqueSku(catalogSkuIndex, sku, normalizeCrossMatchSku)) continue;
+      const inventory = item.inventory;
+      if (inventory?.qty === null || inventory?.qty === undefined || !Number.isFinite(inventory.qty)) {
+        matchedWithoutStock.add(sku);
+        continue;
+      }
+      if (inventory.qty <= 0 || inventory.isInStock === false) matchedOutOfStock.add(sku);
+      if (!purchaseStockBySku.has(sku)) purchaseStockBySku.set(sku, inventory.qty);
+    }
+    const catalogOnly = catalog
+      .filter(item => {
+        const sku = normalizeCrossMatchSku(item.sku);
+        return !!sku && !supplierSkus.has(sku);
+      })
+      .map(item => {
+        const exactKey = normalizeInventorySku(item.sku);
+        return {
+          ...item,
+          sales: data?.salesBySku?.[exactKey],
+          inventory: data?.inventoryBySku?.[normalizeInventorySku(item.sku)],
+          fiscal: data?.fiscalBySku?.[exactKey],
+        };
+      })
+      .sort((a, b) => (b.sales?.qty90 || 0) - (a.sales?.qty90 || 0));
+    return {
+      catalogCount: catalogSkus.size,
+      supplierCount: supplierSkus.size,
+      matchedCount: matchedSkus.length,
+      missingSkuCount: missingSkus.length,
+      ambiguousSkuCount: ambiguousSkus.length,
+      withoutSkuCount: allItems.filter(item => !normalizeCrossMatchSku(item.sku)).length,
+      matchedWithoutStockCount: matchedWithoutStock.size,
+      matchedOutOfStockCount: matchedOutOfStock.size,
+      purchaseStockCount: purchaseStockBySku.size,
+      purchaseStockQty: [...purchaseStockBySku.values()].reduce((total, qty) => total + qty, 0),
+      catalogOnly,
+      purchaseOnlyCount: allItems.filter(item => {
+        const sku = normalizeCrossMatchSku(item.sku);
+        return !!sku && !catalogSkus.has(sku);
+      }).length,
+      salesMatchedCount: countUniqueSkuMatches(allItems, item => (item.sales?.qty365 || 0) > 0),
+      fiscalMatchedCount: countUniqueSkuMatches(allItems, item => !!item.skuNorm && !!data?.fiscalBySku?.[item.skuNorm]),
+      inventoryMatchedCount: countUniqueSkuMatches(allItems, item => {
+        const inventory = data?.inventoryBySku?.[normalizeInventorySku(item.sku)];
+        return inventory?.qty !== null && inventory?.qty !== undefined;
+      }),
+    };
+  }, [allItems, data?.catalog, data?.salesBySku, data?.inventoryBySku, data?.fiscalBySku]);
 
   const recompras = useMemo(() => {
     // SKUs com giro nos últimos 90d que aparecem no catálogo/sistema, ordenados por giro.
@@ -717,24 +1944,78 @@ export default function ComprasChinaPage() {
       if (dt && dt > e.ultimaCompra) e.ultimaCompra = dt;
       map.set(k, e);
     }
+
+    // Completa a tabela com SKUs que existem no catálogo/stock/vendas,
+    // mesmo quando ainda não aparecem nas folhas de fornecedores.
+    const catalogBySku = new Map<string, CatalogProduct>();
+    for (const product of data?.catalog || []) {
+      const key = normalizeInventorySku(product.sku);
+      if (key && !catalogBySku.has(key)) catalogBySku.set(key, product);
+    }
+    const candidateKeys = new Set([
+      ...Object.keys(data?.salesBySku || {}),
+      ...Object.keys(data?.inventoryBySku || {}),
+    ].map(normalizeInventorySku).filter(Boolean));
+    for (const key of candidateKeys) {
+      if (map.has(key)) continue;
+      const sales = data?.salesBySku?.[key];
+      const stock = data?.inventoryBySku?.[key]?.qty;
+      const lowKnownStock = stock !== null && stock !== undefined && Number.isFinite(stock) && stock < 20;
+      const qty90 = sales?.qty90 || 0;
+      if (qty90 < 3 && !lowKnownStock) continue;
+      const product = catalogBySku.get(key);
+      map.set(key, {
+        sku: product?.sku || data?.inventoryBySku?.[key]?.sku || sales?.sku || key,
+        nome: product?.title || key,
+        image: product?.image || "",
+        qty90,
+        qty365: sales?.qty365 || 0,
+        ultimaVenda: sales?.ultimaVenda || "",
+        compradoUsd: 0,
+        ultimaCompra: "",
+        fornecedores: new Set<string>(),
+      });
+    }
     return Array.from(map.values())
-      .filter(x => x.qty90 >= 3)
+      .filter(x => {
+        const stock = data?.inventoryBySku?.[normalizeInventorySku(x.sku)]?.qty;
+        return x.qty90 >= 3 || (stock !== null && stock !== undefined && Number.isFinite(stock) && stock < 20);
+      })
       .sort((a,b)=> b.qty90 - a.qty90)
       .slice(0, 20);
-  }, [allItems]);
+  }, [allItems, data?.inventoryBySku, data?.salesBySku, data?.catalog]);
 
   const activeSupplier = useMemo(() => {
     const list = data?.suppliers || [];
     if (!list.length) return null;
     return list.find((s) => s.name === selectedSupplier) || list[0];
   }, [data?.suppliers, selectedSupplier]);
+  const priceAnalysis = useMemo(
+    () => buildPurchasePriceAnalysis(allItems.filter(item => !item.currencyConflict), data?.purchases || []),
+    [allItems, data?.purchases],
+  );
+  const priceComparisons = useMemo(
+    () => priceAnalysis.filter(item => item.supplierCount > 1),
+    [priceAnalysis],
+  );
+  const topSupplierSpend = useMemo(
+    () => (data?.suppliers || []).map(supplier => ({
+      name: supplier.name, totalUsd: supplier.totalUsd, itemCount: supplier.itemCount,
+    })).sort((a, b) => b.totalUsd - a.totalUsd).slice(0, 8),
+    [data?.suppliers],
+  );
+
 
   const onRefresh = useCallback(() => { void refresh(); }, [refresh]);
   const maxMonthly = Math.max(1, ...ceo.monthly.map(([,v]) => v));
 
+  const scheduleColumns = scheduleView === "financeiro"
+    ? ["#","Fornecedor","Status","Valor USD","30% (data/valor)","70% (data/valor)","Frete USD","Impostos","Saldo HF","Saldo Hórus","Alerta"]
+    : ["#","Fornecedor","Status","Peso","CBM","QTY","Invoice","Trade","Embarque","Prev. Navio","Chegada Galpão","Empresa","Alerta"];
+
   return (
     <AnimatedPage>
-      <div className="space-y-6">
+      <div className="min-w-0 space-y-6 overflow-x-hidden">
         <DashboardHeader title="Compras China" subtitle="Inteligência de compras: planilha (somente leitura) + catálogo + vendas do sistema, tudo cruzado em uma visão executiva" />
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -775,8 +2056,9 @@ export default function ComprasChinaPage() {
         </div>
 
 
-        <Tabs defaultValue="ceo" className="space-y-4">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
           <TabsList className="flex flex-wrap h-auto gap-1">
+            <TabsTrigger value="painel" className="gap-2"><BarChart3 className="w-4 h-4" />Painel central</TabsTrigger>
             <TabsTrigger value="ceo" className="gap-2"><BarChart3 className="w-4 h-4" />Visão CEO</TabsTrigger>
             <TabsTrigger value="produtos" className="gap-2"><Boxes className="w-4 h-4" />Produtos & cruzamento</TabsTrigger>
             <TabsTrigger value="cronograma" className="gap-2"><Ship className="w-4 h-4" />Cronograma</TabsTrigger>
@@ -785,6 +2067,60 @@ export default function ComprasChinaPage() {
             <TabsTrigger value="aux" className="gap-2"><Wallet className="w-4 h-4" />DI / Fretes / Aux</TabsTrigger>
             <TabsTrigger value="custos" className="gap-2"><TrendingUp className="w-4 h-4" />Custos & Histórico</TabsTrigger>
           </TabsList>
+
+
+          <TabsContent value="painel" className="space-y-4">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+              <Card><CardContent className="p-4"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Compras na planilha</p><p className="mt-1 text-2xl font-bold">{data?.suppliers?.reduce((sum, supplier) => sum + supplier.itemCount, 0) || 0}</p><p className="text-[10px] text-muted-foreground">Itens reconhecidos por fornecedor</p></CardContent></Card>
+              <Card><CardContent className="p-4"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Fornecedores</p><p className="mt-1 text-2xl font-bold">{data?.suppliers?.length || 0}</p><p className="text-[10px] text-muted-foreground">Abas com dados carregados</p></CardContent></Card>
+              <Card><CardContent className="p-4"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Comparações de preço</p><p className="mt-1 text-2xl font-bold">{priceComparisons.length}</p><p className="text-[10px] text-muted-foreground">Mesmo SKU e mesma moeda</p></CardContent></Card>
+              <Card><CardContent className="p-4"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Alertas prioritários</p><p className="mt-1 text-2xl font-bold">{issues.filter(issue => issue.severidade === "alta").length}</p><p className="text-[10px] text-muted-foreground">Verificar pagamentos e logística</p></CardContent></Card>
+            </div>
+
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><AlertTriangle className="w-4 h-4" />O que precisa de atenção</CardTitle></CardHeader>
+                <CardContent className="space-y-2">
+                  {ceo.pend70 > 0 && <div className="flex items-center justify-between rounded border p-2 text-sm"><span>Pagamentos 70% pendentes</span><strong>{money(ceo.pend70)}</strong></div>}
+                  {ceo.alertasAltos > 0 && <div className="flex items-center justify-between rounded border p-2 text-sm"><span>Alertas de prioridade alta</span><strong>{ceo.alertasAltos}</strong></div>}
+                  {isPurchaseHistoryLimited(data?.warnings || []) && <div className="rounded border border-amber-300/60 bg-amber-50/60 p-2 text-xs text-amber-900">O histórico de compras está limitado aos 2.000 registos mais recentes. As análises históricas podem estar incompletas.</div>}
+                  {issues.length === 0 && ceo.pend70 <= 0 && !isPurchaseHistoryLimited(data?.warnings || []) && <p className="text-sm text-muted-foreground">Não existem alertas prioritários identificados nos dados carregados.</p>}
+                  <Button size="sm" variant="outline" onClick={() => setActiveTab("erros")}>Abrir alertas e erros</Button>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Factory className="w-4 h-4" />Fornecedores com maior volume</CardTitle></CardHeader>
+                <CardContent className="space-y-2">
+                  {topSupplierSpend.length ? topSupplierSpend.map((supplier, index) => (
+                    <div key={supplier.name} className="flex items-center justify-between gap-3 border-b pb-2 last:border-0">
+                      <div className="min-w-0"><p className="truncate text-sm font-medium">{index + 1}. {supplier.name}</p><p className="text-[10px] text-muted-foreground">{supplier.itemCount} itens</p></div>
+                      <strong className="shrink-0 text-sm">{money(supplier.totalUsd)}</strong>
+                    </div>
+                  )) : <p className="text-sm text-muted-foreground">Sem dados de fornecedores carregados.</p>}
+                  <Button size="sm" variant="outline" onClick={() => setActiveTab("fornecedores")}>Ver todos os fornecedores</Button>
+                </CardContent>
+              </Card>
+            </div>
+
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingUp className="w-4 h-4" />Oportunidades de negociação</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                {priceComparisons.length ? (
+                  <div className="overflow-auto rounded-md border">
+                    <Table>
+                      <TableHeader><TableRow><TableHeaderCell>Produto / SKU</TableHeaderCell><TableHeaderCell>Moeda</TableHeaderCell><TableHeaderCell className="text-right">Menor preço</TableHeaderCell><TableHeaderCell className="text-right">Maior preço</TableHeaderCell><TableHeaderCell className="text-right">Variação</TableHeaderCell><TableHeaderCell>Fornecedores</TableHeaderCell></TableRow></TableHeader>
+                      <TableBody>{priceComparisons.slice(0, 8).map(item => <TableRow key={item.sku + item.currency}><TableCell><div className="font-medium">{item.productName}</div><div className="text-[10px] text-muted-foreground">{item.sku}</div></TableCell><TableCell>{item.currency}</TableCell><TableCell className="text-right font-mono">{money(item.min, item.currency)}</TableCell><TableCell className="text-right font-mono">{money(item.max, item.currency)}</TableCell><TableCell className="text-right font-semibold">{num(item.variationPct)}%</TableCell><TableCell className="text-xs">{item.suppliers.map(supplier => supplier.name).join(", ")}</TableCell></TableRow>)}</TableBody>
+                    </Table>
+                  </div>
+                ) : <p className="text-sm text-muted-foreground">Ainda não há dois fornecedores com preços válidos para o mesmo SKU e moeda. Não são feitas conversões cambiais automáticas.</p>}
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" onClick={() => setActiveTab("custos")}>Abrir histórico e evolução de preços</Button>
+                  <Button size="sm" variant="outline" onClick={() => setActiveTab("produtos")}>Abrir produtos e cruzamentos</Button>
+                  <Button size="sm" variant="outline" onClick={() => setActiveTab("cronograma")}>Abrir cronograma</Button>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
 
           <TabsContent value="ceo" className="space-y-4">
             <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
@@ -833,33 +2169,73 @@ export default function ComprasChinaPage() {
                 <CardContent>
                   <p className="text-[11px] text-muted-foreground mb-3">Mesmo SKU/código (ou nome parecido) comprado em fornecedores diferentes. Mostra variação de preço para negociação.</p>
                   <div className="overflow-auto border rounded-md max-h-[420px]">
-                    <table className="w-full text-[11px] min-w-[760px]">
+                    <table className="w-full text-[11px] min-w-[900px] table-fixed">
+                      <colgroup>{comparisonWidths.map((width, index) => <col key={index} style={{ width }} />)}</colgroup>
                       <thead className="bg-muted/40 sticky top-0"><tr>
-                        {["Produto / SKU","Fornecedores","Qtd total","Menor preço","Maior preço","Variação","Vendas 90d (sistema)"].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
+                        {["Produto / SKU","Fornecedores","Qtd total","Menor preço","Maior preço","Variação","Vendas 90d (sistema)"].map((h, index) => <th key={h} style={{ width: comparisonWidths[index] }} className="relative px-3 py-2 text-left font-mono text-muted-foreground whitespace-normal break-words">
+                          {h}<div role="separator" aria-orientation="vertical" aria-label={"Ajustar largura de " + h} onPointerDown={event => startComparisonResize(event, index)} onPointerMove={moveComparisonResize} onPointerUp={stopComparisonResize} onPointerCancel={stopComparisonResize} className="absolute right-0 top-0 z-10 h-full w-2 cursor-col-resize touch-none hover:bg-primary/30" />
+                        </th>)}
                       </tr></thead>
                       <tbody>
                         {similarGroups.length === 0 ? <tr><td colSpan={7} className="px-2 py-6 text-center text-muted-foreground">Nenhuma similaridade relevante encontrada.</td></tr> :
                           similarGroups.slice(0, 30).map((g) => {
                             const cat = g.sample.catalog;
                             const sales = g.sample.sales;
+                            const expanded = expandedComparisonKey === g.key;
                             return (
-                              <tr key={g.key} className="border-t align-top">
-                                <td className="px-2 py-2 min-w-[240px]">
-                                  <div className="flex items-center gap-2">
-                                    {(cat?.image || g.sample.photo) ? <img src={cat?.image || g.sample.photo} alt="" className="w-9 h-9 rounded object-cover border bg-white" onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} /> : <div className="w-9 h-9 rounded border bg-muted/40 flex items-center justify-center"><ImageOff className="w-3 h-3 text-muted-foreground" /></div>}
-                                    <div>
-                                      <div className="font-medium line-clamp-2">{cat?.title || g.sample.nome || "—"}</div>
-                                      <div className="text-muted-foreground font-mono">{g.sample.sku || g.key}</div>
+                              <>
+                                <tr key={g.key} className="border-t align-top">
+                                  <td className="px-2 py-2 min-w-[260px]">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <ProductPhoto sources={g.items.flatMap(item => [item.photo, item.catalog?.image || "", magentoImages[normalizeCrossMatchSku(item.sku)] || ""])} size="w-12 h-12 shrink-0" />
+                                      <div className="min-w-0">
+                                        <div className="font-medium leading-snug line-clamp-2">{cat?.title || g.sample.nome || "—"}</div>
+                                        <div className="text-muted-foreground font-mono text-[10px] whitespace-nowrap">{g.sample.sku || g.key}</div>
+                                        <div className="mt-1 flex flex-wrap gap-1">
+                                          {g.matchTypes.map((reason: string) => <Badge key={reason} variant="outline" className="text-[9px]">{reason}</Badge>)}
+                                        </div>
+                                        <button type="button" className="mt-1 text-[10px] font-medium text-primary underline-offset-2 hover:underline" onClick={() => setExpandedComparisonKey(expanded ? null : g.key)}>
+                                          {expanded ? "Fechar detalhes" : "Ver preços e dados por fornecedor"}
+                                        </button>
+                                      </div>
                                     </div>
-                                  </div>
-                                </td>
-                                <td className="px-2 py-2">{g.suppliers.slice(0,3).join(", ")}{g.suppliers.length>3?` +${g.suppliers.length-3}`:""}</td>
-                                <td className="px-2 py-2 font-mono">{num(g.totalQty)}</td>
-                                <td className="px-2 py-2 font-mono">{money(g.min)}</td>
-                                <td className="px-2 py-2 font-mono">{money(g.max)}</td>
-                                <td className="px-2 py-2">{g.variationPct > 0 ? <Badge variant={g.variationPct > 20 ? "destructive" : "outline"}>{g.variationPct.toFixed(1)}%</Badge> : "—"}</td>
-                                <td className="px-2 py-2 font-mono">{sales ? `${num(sales.qty90)} un / ${money(sales.valor90, "BRL")}` : "—"}</td>
-                              </tr>
+                                  </td>
+                                  <td className="px-2 py-2 min-w-[150px] leading-snug">{g.suppliers.slice(0,3).join(", ")}{g.suppliers.length>3 ? " +" + (g.suppliers.length-3) : ""}</td>
+                                  <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap">{num(g.totalQty)}</td>
+                                  <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{g.mixedCurrencies ? g.currencyComparisons.map((price: any) => <div key={price.currency}>{price.currency}: {money(price.min, price.currency)}</div>) : money(g.min, g.currency)}</td>
+                                  <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{g.mixedCurrencies ? g.currencyComparisons.map((price: any) => <div key={price.currency}>{price.currency}: {money(price.max, price.currency)}</div>) : money(g.max, g.currency)}</td>
+                                  <td className="px-2 py-2 whitespace-nowrap min-w-[92px]">{g.mixedCurrencies ? <span className="text-amber-700 font-medium">Sem câmbio para comparar</span> : g.variationPct !== null && g.variationPct > 0 ? <span className="inline-flex min-w-[76px] items-center justify-center rounded-md border border-border bg-muted/50 px-2.5 py-1 text-xs font-semibold tabular-nums text-foreground whitespace-nowrap">{g.variationPct.toFixed(1)}%</span> : "—"}</td>
+                                  <td className="px-2 py-2 font-mono tabular-nums whitespace-nowrap min-w-[150px]">{sales ? num(sales.qty90) + " un / " + money(sales.valor90, "BRL") : "—"}</td>
+                                </tr>
+                                {expanded && (
+                                  <tr key={g.key + "-details"} className="border-t bg-muted/20">
+                                    <td colSpan={7} className="px-3 py-3">
+                                      <div className="mb-2 text-[11px] font-medium">Comparação detalhada por fornecedor</div>
+                                      <div className="overflow-x-auto">
+                                        <table className="w-full min-w-[850px] text-[10px]">
+                                          <thead><tr className="text-muted-foreground">
+                                            {["Fornecedor","Produto informado","SKU","Código fabricante","EAN/GTIN","Quantidade","Preço unitário","Total"].map(label => <th key={label} className="px-2 py-1.5 text-left font-mono">{label}</th>)}
+                                          </tr></thead>
+                                          <tbody>
+                                            {g.items.map((item: any, index: number) => (
+                                              <tr key={g.key + "-item-" + index} className="border-t">
+                                                <td className="px-2 py-2 font-medium">{item.fornecedor}</td>
+                                                <td className="px-2 py-2 min-w-[180px]">{item.nome || "—"}</td>
+                                                <td className="px-2 py-2 font-mono">{item.sku || "—"}</td>
+                                                <td className="px-2 py-2 font-mono">{item.codigoFabricante || "—"}</td>
+                                                <td className="px-2 py-2 font-mono">{item.ean || "—"}</td>
+                                                <td className="px-2 py-2 font-mono">{num(item.qty)}</td>
+                                                <td className="px-2 py-2 font-mono font-semibold">{money(item.unit, item.currency || getItemCurrency(item))}</td>
+                                                <td className="px-2 py-2 font-mono">{money(item.total, item.currency || getItemCurrency(item))}</td>
+                                              </tr>
+                                            ))}
+                                          </tbody>
+                                        </table>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+                              </>
                             );
                           })}
                       </tbody>
@@ -889,41 +2265,63 @@ export default function ComprasChinaPage() {
             </div>
 
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><ShoppingCart className="w-4 h-4" />Sugestão de recompra (giro x estoque Magento)</CardTitle></CardHeader>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm flex items-center gap-2"><ShoppingCart className="w-4 h-4" />Sugestão de recompra</CardTitle>
+              </CardHeader>
               <CardContent>
                 <div className="overflow-auto max-h-[520px]">
                   <table className="w-full text-[11px] min-w-[920px]">
-                    <thead className="bg-muted/40 sticky top-0"><tr>
-                      {[ "Produto","SKU","Estoque","Estoque min.","Vendas 90d","Vendas 365d","Comprado (USD)","Última compra","Sugestão" ].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
-                    </tr></thead>
+                    <thead className="bg-muted/40 sticky top-0">
+                      <tr>
+                        {["Produto", "SKU", "Estoque", "Cobertura (dias)", "Vendas 90d", "Vendas 365d", "Comprado (USD)", "Última compra", "Sinal"].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
+                      </tr>
+                    </thead>
                     <tbody>
                       {recompras.length === 0 ? <tr><td colSpan={9} className="px-2 py-6 text-center text-muted-foreground">Sem dados suficientes para sugestão (precisa de match por SKU entre compras e vendas).</td></tr> :
                         recompras.map((r) => {
-                          const inv = data?.inventoryBySku?.[r.skuNorm];
-                          const qt = inv?.qty ?? 0;
-                          const emStock = inv?.isInStock ?? false;
-                          const estoqueMin = Math.max(1, Math.ceil((r.qty90 || 0) * 1.5));
-                          const falta = qt < estoqueMin ? qt - estoqueMin : 0;
-                          const sugere = falta > 0 || (r.qty90 > 0 && !emStock) ? "RECOMPRAR" : "Revisar";
-                          const sugClass = falta > 0 || (r.qty90 > 0 && !emStock) ? "bg-red-500 text-white" : "bg-emerald-600 text-white";
+                          const inv = data?.inventoryBySku?.[normalizeInventorySku(r.sku)];
+                          const qt = inv?.qty ?? null;
+                          const coberturaDias = qt !== null && r.qty90 > 0 ? Math.round(qt / (r.qty90 / 90)) : null;
+                          const sugere = qt === null ? "Sem dado de estoque" : qt <= 0 && r.qty90 > 0 ? "Sem estoque" : coberturaDias !== null && coberturaDias <= 30 ? "Cobertura baixa" : "Acompanhar";
+                          const sugClass = qt === null ? "bg-slate-100 text-slate-700" : qt <= 0 && r.qty90 > 0 ? "bg-red-500 text-white" : coberturaDias !== null && coberturaDias <= 30 ? "bg-amber-500 text-white" : "bg-emerald-600 text-white";
                           return (
                             <tr key={r.sku} className="border-t align-top">
                               <td className="px-2 py-2 min-w-[240px]">
                                 <div className="flex items-center gap-2">
-                                  {r.image ? <img src={r.image} alt="" className="w-8 h-8 rounded object-cover border bg-white" onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} /> : <div className="w-8 h-8 rounded border bg-muted/40" />}
+                                  <ProductPhoto sources={[r.image]} size="w-8 h-8" />
                                   <span className="font-medium line-clamp-2">{r.nome}</span>
                                 </div>
                               </td>
+                              <td className="px-2 py-2 font-mono">{r.sku || "—"}</td>
                               <td className="px-2 py-2 font-mono">{qt !== null ? num(qt) : "—"}</td>
-                              <td className="px-2 py-2 font-mono">{num(estoqueMin)}</td>
+                              <td className="px-2 py-2 font-mono">{coberturaDias !== null ? `${num(coberturaDias)} dias` : "—"}</td>
                               <td className="px-2 py-2 font-mono font-semibold text-emerald-700">{num(r.qty90)}</td>
                               <td className="px-2 py-2 font-mono">{num(r.qty365)}</td>
                               <td className="px-2 py-2 font-mono">{money(r.compradoUsd)}</td>
                               <td className="px-2 py-2 whitespace-nowrap">{r.ultimaCompra || "—"}</td>
-                              <td className="px-2 py-2"><span className={`px-2 py-0.5 rounded text-[10px] font-mono ${sugClass}`}>{sugere}</span></td>
+                              <td className="px-2 py-2 font-mono"><span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-semibold ${sugClass}`}>{sugere}</span></td>
                             </tr>
                           );
-                        })}</tbody></table>
+                        })}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm">Painel de decisão executiva</CardTitle></CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Itens ligados ao catálogo</p><p className="text-2xl font-semibold">{allItems.filter(item => item.catalog).length} / {allItems.length}</p><p className="text-xs text-muted-foreground">Correspondência por SKU ou nome exacto.</p></div>
+                  <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Itens sem venda identificada em 365 dias</p><p className="text-2xl font-semibold">{allItems.filter(item => !item.sales || item.sales.qty365 === 0).length}</p><p className="text-xs text-muted-foreground">Podem ser novos, sazonais ou estar sem correspondência.</p></div>
+                  <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Maior fornecedor por valor</p><p className="text-lg font-semibold">{ceo.topSuppliers[0]?.name || "Sem dados"}</p><p className="text-xs text-muted-foreground">{ceo.topSuppliers[0] ? money(ceo.topSuppliers[0].valor) : "Não há valor de fornecedor disponível."}</p></div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 border-t pt-3">
+                  <div><p className="text-xs font-medium">Compromissos de pagamento 70%</p><p className="text-xl font-semibold">{money(ceo.pend70)}</p><p className="text-xs text-muted-foreground">Marcados como pendentes, aguardando ou a pagar. Confirmar vencimentos na planilha.</p></div>
+                  <div><p className="text-xs font-medium">Situação logística</p><p className="text-xl font-semibold">{ceo.emTransito} em trânsito · {ceo.emProducao} em produção · {ceo.concluidos} concluídos</p><p className="text-xs text-muted-foreground">Contagem baseada nos estados identificados no cronograma.</p></div>
+                </div>
+                <div className="border-t pt-3"><p className="mb-2 text-xs font-semibold">Prioridades que exigem decisão</p>
+                  {issues.filter(issue => issue.severidade === "alta").length ? issues.filter(issue => issue.severidade === "alta").slice(0, 6).map((issue, index) => <div key={index} className="mb-2 rounded-lg border border-destructive/20 bg-destructive/5 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{issue.tipo} · {issue.fornecedor}</p><Badge variant="destructive">Prioridade alta</Badge></div><p className="text-xs text-muted-foreground">{issue.detalhe}</p></div>) : <p className="text-sm text-muted-foreground">Não há alertas de prioridade alta nos dados carregados.</p>}
                 </div>
               </CardContent>
             </Card>
@@ -931,13 +2329,80 @@ export default function ComprasChinaPage() {
 
 
           <TabsContent value="produtos" className="space-y-4">
+            {currencyConflictCount > 0 && <div className="rounded-md border border-amber-300/70 bg-amber-50/60 p-3 text-xs text-amber-900">{currencyConflictCount} linha(s) com moeda diferente entre preço unitário e total foram excluídas das comparações. Corrija a moeda na planilha para voltar a incluir esses registos.</div>}
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+              <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">SKUs no catálogo</p><p className="text-2xl font-semibold">{crossMatchSummary.catalogCount}</p></CardContent></Card>
+              <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">SKUs em compras</p><p className="text-2xl font-semibold">{crossMatchSummary.supplierCount}</p></CardContent></Card>
+              <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Correspondência exacta</p><p className="text-2xl font-semibold text-emerald-600">{crossMatchSummary.matchedCount}</p></CardContent></Card>
+              <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Compras sem catálogo</p><p className="text-2xl font-semibold">{crossMatchSummary.purchaseOnlyCount}</p></CardContent></Card>
+              <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Produtos com stock Magento</p><p className="text-2xl font-semibold">{crossMatchSummary.purchaseStockCount}</p><p className="text-[10px] text-muted-foreground">{num(crossMatchSummary.purchaseStockQty)} unidades actuais</p></CardContent></Card>
+            </div>
+
             <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2"><Boxes className="w-4 h-4" />Inteligência de produtos (compras x catálogo x vendas x fiscal)</CardTitle>
-                <p className="text-xs text-muted-foreground">Cruza itens das abas de fornecedores com o catálogo (imagem/preço/SKU), vendas do sistema (giro 90/365 dias) e base fiscal (NCM/custo). Use para decidir recompra, negociar preço e achar inconsistências.</p>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">Qualidade do cruzamento por SKU</CardTitle>
+                <p className="text-xs text-muted-foreground">Contagem por SKU único. Códigos de fabricante e EAN não são tratados como SKU. Correspondências ambíguas ficam separadas para evitar ligar a compra ao produto errado.</p>
+              </CardHeader>
+              <CardContent className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">SKUs encontrados</span><p className="text-xl font-semibold text-emerald-600">{crossMatchSummary.matchedCount}</p></div>
+                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">SKUs sem catálogo</span><p className="text-xl font-semibold">{crossMatchSummary.missingSkuCount}</p></div>
+                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">SKUs ambíguos</span><p className="text-xl font-semibold text-amber-600">{crossMatchSummary.ambiguousSkuCount}</p></div>
+                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">Itens sem SKU</span><p className="text-xl font-semibold">{crossMatchSummary.withoutSkuCount}</p></div>
+                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">Encontrados sem stock</span><p className="text-xl font-semibold">{crossMatchSummary.matchedWithoutStockCount}</p></div>
+                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">Sem stock / stock zero</span><p className="text-xl font-semibold">{crossMatchSummary.matchedOutOfStockCount}</p></div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">Produtos existentes no sistema que não aparecem nas compras</CardTitle>
+                <p className="text-xs text-muted-foreground">Cruza o catálogo do sistema com a planilha por SKU exacto. Mostra vendas, stock e dados fiscais quando existem. Estes produtos não são descartados só porque não aparecem na planilha.</p>
               </CardHeader>
               <CardContent className="space-y-3">
-                <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-2 text-xs">
+                  <div className="rounded-md border p-2"><span className="text-muted-foreground">Com vendas ligadas</span><p className="text-lg font-semibold">{crossMatchSummary.salesMatchedCount}</p></div>
+                  <div className="rounded-md border p-2"><span className="text-muted-foreground">Com dados fiscais</span><p className="text-lg font-semibold">{crossMatchSummary.fiscalMatchedCount}</p></div>
+                  <div className="rounded-md border p-2"><span className="text-muted-foreground">Com registo de stock</span><p className="text-lg font-semibold">{crossMatchSummary.inventoryMatchedCount}</p></div>
+                </div>
+                <div className="overflow-auto border rounded-md max-h-[360px]">
+                  <table className="w-full text-xs min-w-[850px]">
+                    <thead className="bg-muted/40 sticky top-0"><tr>
+                      {["Produto do sistema","SKU","Preço catálogo","Vendas 90d","Vendas 365d","Stock","NCM","Estado do cruzamento"].map(h => <th key={h} className="px-2 py-2 text-left font-mono text-muted-foreground">{h}</th>)}
+                    </tr></thead>
+                    <tbody>
+                      {crossMatchSummary.catalogOnly.length === 0 ? (
+                        <tr><td colSpan={8} className="px-3 py-6 text-center text-muted-foreground">Todos os SKUs válidos do catálogo também aparecem na planilha, ou não há catálogo carregado.</td></tr>
+                      ) : crossMatchSummary.catalogOnly.slice(0, 40).map(item => (
+                        <tr key={item.sku} className="border-t align-top hover:bg-muted/20">
+                          <td className="px-2 py-2 min-w-[220px]">
+                            <div className="flex items-center gap-2">
+                              {item.image ? <img src={item.image} alt="" className="w-9 h-9 rounded object-cover border bg-white" loading="lazy" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} /> : <div className="w-9 h-9 rounded border bg-muted/40 flex items-center justify-center"><ImageOff className="w-3 h-3 text-muted-foreground" /></div>}
+                              <span className="font-medium">{item.title || "Produto sem nome"}</span>
+                            </div>
+                          </td>
+                          <td className="px-2 py-2 font-mono">{item.sku}</td>
+                          <td className="px-2 py-2 font-mono">{item.price !== null ? money(item.price, "BRL") : "—"}</td>
+                          <td className="px-2 py-2 font-mono">{item.sales ? num(item.sales.qty90) : "—"}</td>
+                          <td className="px-2 py-2 font-mono">{item.sales ? num(item.sales.qty365) : "—"}</td>
+                          <td className="px-2 py-2 font-mono">{item.inventory?.qty ?? "—"}</td>
+                          <td className="px-2 py-2 font-mono">{item.fiscal?.ncm || "—"}</td>
+                          <td className="px-2 py-2"><Badge variant="outline">No catálogo, sem compra ligada</Badge></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {crossMatchSummary.catalogOnly.length > 40 ? <p className="text-[10px] text-muted-foreground">A mostrar 40 de {crossMatchSummary.catalogOnly.length} produtos. Use a pesquisa abaixo para consultar os itens da planilha.</p> : null}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2"><Boxes className="w-4 h-4" />Inteligência de produtos (compras x catálogo x stock Magento x vendas x fiscal)</CardTitle>
+                <p className="text-xs text-muted-foreground">Cruza os itens das abas de fornecedores com o catálogo, consulta o stock actual do Magento pelo SKU e apresenta vendas e dados fiscais quando disponíveis. O cruzamento não depende de saídas ou movimentos de stock.</p>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
                   <div className="relative md:col-span-2">
                     <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                     <Input value={productSearch} onChange={(e) => setProductSearch(e.target.value)} placeholder="Buscar SKU, produto, fornecedor, invoice, marca..." className="pl-9" />
@@ -947,13 +2412,25 @@ export default function ComprasChinaPage() {
                     <option value="giro">Giro alto (90d)</option>
                     <option value="sem_giro">Sem giro 365d</option>
                     <option value="sem_catalogo">Sem vínculo catálogo</option>
-                    <option value="sem_sku">Sem SKU</option>
+                    <option value="sem_sku">Sem SKU/código fabricante</option>
                   </select>
                   <select value={productSort} onChange={(e) => setProductSort(e.target.value as any)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
                     <option value="giro90">Ordenar: giro 90d</option>
                     <option value="valor_venda">Ordenar: venda 90d (R$)</option>
                     <option value="valor_compra">Ordenar: valor compra USD</option>
                     <option value="ultima_venda">Ordenar: última venda</option>
+                  </select>
+                  <select value={productSupplierFilter} onChange={(e) => setProductSupplierFilter(e.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
+                    <option value="all">Todos os fornecedores</option>
+                    {Array.from(new Set(allItems.map(item => item.fornecedor).filter(Boolean))).sort((a, b) => a.localeCompare(b)).map(name => <option key={name} value={name}>{name}</option>)}
+                  </select>
+                  <select value={productMatchFilter} onChange={(e) => setProductMatchFilter(e.target.value as any)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
+                    <option value="all">Todos os vínculos</option>
+                    <option value="catalogo">Com produto no catálogo</option>
+                    <option value="sem_catalogo">Sem produto no catálogo</option>
+                    <option value="com_sku">Com SKU ou código fabricante</option>
+                    <option value="sem_sku">Sem SKU</option>
+                    <option value="divergencia">Possível divergência de código</option>
                   </select>
                   <div className="text-xs text-muted-foreground flex flex-col justify-center">
                     <span>Resultados: {productResults.length} / {allItems.length}</span>
@@ -964,28 +2441,29 @@ export default function ComprasChinaPage() {
                   <table className="w-full text-[11px] min-w-[1300px]">
                     <thead className="bg-muted/40 sticky top-0 z-10">
                       <tr className="text-left">
-                        {["Produto","SKU compra","Fornecedor / Quote","Qtd compra","Valor unit.","Total USD","Data embarque","Preço venda (catálogo)","Vendas 90d","Vendas 365d","Última venda","Sinal"].map(h => <th key={h} className="px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
+                        {["Produto","SKU / Código fabricante","Fornecedor / Quote","Qtd compra","Valor unit.","Total USD","Importações","Data embarque","Stock Magento","Preço venda (catálogo)","Vendas 90d","Vendas 365d","Última venda","Sinal"].map(h => <th key={h} className="px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
                       </tr>
                     </thead>
                     <tbody>
                       {loading && !data ? (
-                        <tr><td colSpan={12} className="px-3 py-10 text-center text-muted-foreground">Carregando e cruzando dados...</td></tr>
+                        <tr><td colSpan={13} className="px-3 py-10 text-center text-muted-foreground">Carregando e cruzando dados...</td></tr>
                       ) : productResults.length === 0 ? (
-                        <tr><td colSpan={12} className="px-3 py-10 text-center text-muted-foreground">Nenhum item encontrado.</td></tr>
-                      ) : productResults.map((it, idx) => {
-                        const cat = it.catalog;
+                        <tr><td colSpan={14} className="px-3 py-10 text-center text-muted-foreground">Nenhum item encontrado.</td></tr>
+                      ) : productResults.slice(0, 250).map((it, idx) => {
+                        const cat = it.catalog || findCatalogProduct(it.sku, it.nome);
                         const s = it.sales;
                         const fiscal = data?.fiscalBySku?.[it.skuNorm];
                         const margem = (cat?.price && it.unit) ? ((cat.price - it.unit) / it.unit) * 100 : null;
                         const giroAlto = (s?.qty90 || 0) >= 10;
                         const semVenda = !s || (s.qty365 === 0);
-                        const sinal = !cat ? "Sem vínculo catálogo" : semVenda ? "Sem giro 365d" : giroAlto ? "Giro alto" : "OK";
-                        const sinalClass = !cat ? "bg-slate-100 text-slate-700" : semVenda ? "bg-amber-100 text-amber-800" : giroAlto ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800";
+                        const codigoDivergente = !!(cat && normalizeCrossMatchSku(it.sku) && normalizeCrossMatchSku(it.sku) !== normalizeCrossMatchSku(cat.sku));
+                        const sinal = codigoDivergente ? "Rever código" : !cat ? "Sem vínculo catálogo" : semVenda ? "Sem giro 365d" : giroAlto ? "Giro alto" : "OK";
+                        const sinalClass = codigoDivergente ? "bg-red-100 text-red-800" : !cat ? "bg-slate-100 text-slate-700" : semVenda ? "bg-amber-100 text-amber-800" : giroAlto ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800";
                         return (
                           <tr key={`${it.fornecedor}-${it.skuNorm}-${idx}`} className="border-t align-top hover:bg-muted/20">
                             <td className="px-2 py-2 min-w-[280px]">
                               <div className="flex items-center gap-2">
-                                {(cat?.image || it.photo) ? <img src={cat?.image || it.photo} alt="" className="w-10 h-10 rounded object-cover border bg-white" loading="lazy" onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} /> : <div className="w-10 h-10 rounded border bg-muted/40 flex items-center justify-center"><ImageOff className="w-4 h-4 text-muted-foreground" /></div>}
+                                <ProductPhoto sources={[getItemPhoto(it), cat?.image || "", it.photo, magentoImages[normalizeCrossMatchSku(it.sku)] || ""]} size="w-10 h-10" />
                                 <div className="min-w-0">
                                   <div className="font-medium line-clamp-2">{cat?.title || it.nome || "—"}</div>
                                   <div className="text-muted-foreground truncate">{cat?.brand || ""}{cat?.availability ? ` · ${cat.availability}` : ""}</div>
@@ -994,24 +2472,55 @@ export default function ComprasChinaPage() {
                                 </div>
                               </div>
                             </td>
-                            <td className="px-2 py-2 font-mono whitespace-nowrap">{it.sku || <span className="text-amber-600">sem SKU</span>}</td>
+                            <td className="px-2 py-2 font-mono whitespace-nowrap">{it.sku || <span className="text-amber-600">sem SKU identificado</span>}{it.codigoFabricante ? <div className="text-[10px] text-muted-foreground">Fab.: {it.codigoFabricante}</div> : null}{it.ean ? <div className="text-[10px] text-muted-foreground">EAN: {it.ean}</div> : null}</td>
                             <td className="px-2 py-2 min-w-[180px]"><div className="font-medium">{it.fornecedor}</div><div className="text-muted-foreground">Q:{it.quote || "—"} · Inv:{it.invoice || "—"}</div></td>
                             <td className="px-2 py-2 font-mono">{num(it.qty)}</td>
                             <td className="px-2 py-2 font-mono">{money(it.unit)}</td>
                             <td className="px-2 py-2 font-mono">{money(it.total)}</td>
+                            <td className="px-2 py-2 text-[10px] min-w-[150px]"><div className="font-medium">{allItems.filter(other => other.skuNorm && other.skuNorm === it.skuNorm).length} registos</div><div className="text-muted-foreground">{num(allItems.filter(other => other.skuNorm && other.skuNorm === it.skuNorm).reduce((sum, other) => sum + (other.qty || 0), 0))} un. acumuladas</div></td>
                             <td className="px-2 py-2 whitespace-nowrap">{it.embarque || it.previsao || "—"}</td>
+                            <td className="px-2 py-2 font-mono">{it.inventory?.qty ?? "—"}{it.inventory?.isInStock === false ? <div className="text-[10px] text-red-600">Indisponível</div> : it.inventory?.isInStock === true ? <div className="text-[10px] text-emerald-600">Disponível</div> : null}</td>
                             <td className="px-2 py-2 font-mono">{cat?.price ? money(cat.price, "BRL") : "—"}{margem !== null ? <div className={`text-[10px] ${margem>=0?"text-emerald-600":"text-red-600"}`}>margem ref. {margem.toFixed(0)}%</div> : null}{fiscal?.valorVista ? <div className="text-[10px] text-muted-foreground">custo fisc. {money(fiscal.valorVista, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 font-mono">{s ? `${num(s.qty90)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor90, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 font-mono">{s ? `${num(s.qty365)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor365, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 whitespace-nowrap">{s?.ultimaVenda ? s.ultimaVenda.slice(0,10) : "—"}</td>
-                            <td className="px-2 py-2"><span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-mono ${sinalClass}`}>{sinal}</span></td>
+                            <td className="px-2 py-2"><span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-mono ${sinalClass}`}>{sinal}</span>{it.skuNorm ? <Button type="button" size="sm" variant="ghost" className="mt-1 h-7 px-2 text-[10px]" onClick={() => setExpandedProductSku(expandedProductSku === it.skuNorm ? null : it.skuNorm)}>{expandedProductSku === it.skuNorm ? "Fechar histórico" : "Ver histórico"}</Button> : null}</td>
                           </tr>
                         );
                       })}
                     </tbody>
                   </table>
                 </div>
-                <p className="text-[11px] text-muted-foreground">Dica: itens com "Giro alto" e pouco estoque comprado merecem atenção de recompra; itens "Sem giro 365d" indicam risco de estoque parado.</p>
+                {expandedProductSku ? (() => {
+                  const current = allItems.filter(item => item.skuNorm === expandedProductSku);
+                  const past = (data?.purchases || []).filter(item => normalizeInventorySku(item.sku) === expandedProductSku);
+                  const purchaseHistoryLimited = isPurchaseHistoryLimited(data?.warnings || []);
+                  const qty = current.reduce((sum, item) => sum + (item.qty || 0), 0);
+                  const total = current.reduce((sum, item) => sum + (item.total || 0), 0);
+                  return (
+                    <Card className="mt-3">
+                      <CardHeader className="pb-2"><div className="flex items-center justify-between gap-2"><CardTitle className="text-sm">Histórico de compras · {expandedProductSku}</CardTitle><Button size="sm" variant="ghost" onClick={() => setExpandedProductSku(null)}>Fechar</Button></div></CardHeader>
+                      <CardContent className="space-y-3">
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                          <div className="rounded border p-2"><div className="text-[10px] text-muted-foreground">Registos actuais</div><div className="font-semibold">{current.length}</div></div>
+                          <div className="rounded border p-2"><div className="text-[10px] text-muted-foreground">Quantidade actual</div><div className="font-semibold">{num(qty)} un.</div></div>
+                          <div className="rounded border p-2"><div className="text-[10px] text-muted-foreground">Total actual USD</div><div className="font-semibold">{money(total)}</div></div>
+                          <div className="rounded border p-2"><div className="text-[10px] text-muted-foreground">Compras anteriores</div><div className="font-semibold">{past.length}</div></div>
+                        </div>
+                        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                          <div className="rounded border p-2"><div className="mb-2 text-xs font-semibold">Importações actuais</div>
+                            {current.length ? <div className="overflow-x-auto"><table className="w-full text-[11px]"><thead><tr className="border-b text-left"><th className="p-2">Fornecedor</th><th className="p-2">Quote / Invoice</th><th className="p-2">Qtd.</th><th className="p-2">Unit. USD</th><th className="p-2">Total USD</th><th className="p-2">Embarque</th></tr></thead><tbody>{current.map((item, index) => <tr key={index} className="border-b"><td className="p-2">{item.fornecedor}</td><td className="p-2">{item.quote || "—"} / {item.invoice || "—"}</td><td className="p-2">{num(item.qty)}</td><td className="p-2">{money(item.unit, item.currency || getItemCurrency(item))}</td><td className="p-2">{money(item.total, item.currency || getItemCurrency(item))}</td><td className="p-2">{item.embarque || item.previsao || "—"}</td></tr>)}</tbody></table></div> : <p className="text-xs text-muted-foreground">Sem registos actuais.</p>}
+                          </div>
+                          <div className="rounded border p-2"><div className="mb-2 text-xs font-semibold">Histórico anterior no sistema</div>
+                            {past.length ? <div className="space-y-2"><div className="overflow-x-auto"><table className="w-full text-[11px]"><thead><tr className="border-b text-left"><th className="p-2">Data</th><th className="p-2">Fornecedor</th><th className="p-2">Qtd.</th><th className="p-2">Total USD</th><th className="p-2">Unit. BRL</th></tr></thead><tbody>{past.map((item, index) => <tr key={index} className="border-b"><td className="p-2">{item.purchaseDate || "—"}</td><td className="p-2">{item.supplier || "—"}</td><td className="p-2">{num(item.qty)}</td><td className="p-2">{money(item.totalUsd)}</td><td className="p-2">{money(item.unitBrl, "BRL")}</td></tr>)}</tbody></table></div>{purchaseHistoryLimited ? <p className="text-[10px] text-amber-700">Atenção: o sistema carregou apenas os 2.000 registos mais recentes. Podem existir compras mais antigas deste SKU que não aparecem aqui.</p> : null}</div> : <p className="text-xs text-muted-foreground">{purchaseHistoryLimited ? "Este SKU não aparece nos 2.000 registos mais recentes. Podem existir compras anteriores fora do limite carregado." : "Não há compras anteriores deste SKU na tabela de histórico."}</p>}
+                          </div>
+                        </div>
+                        <p className="text-[10px] text-muted-foreground">Correspondência por código exacto normalizado. Os valores actuais em USD e os custos históricos em BRL ficam separados para evitar comparar moedas diferentes.</p>
+                      </CardContent>
+                    </Card>
+                  );
+                })() : null}
+                <p className="text-[11px] text-muted-foreground">A tabela mostra até 250 resultados por vez. Use a pesquisa e os filtros de fornecedor e vínculo para reduzir a lista. Itens com "Giro alto" merecem análise de recompra; "Sem giro 365d" podem indicar stock parado, mas confirme se o SKU está correctamente associado.</p>
               </CardContent>
             </Card>
           </TabsContent>
@@ -1037,49 +2546,62 @@ export default function ComprasChinaPage() {
                     <option value="MISTO">Misto</option>
                   </select>
                 </div>
-                <div className="overflow-auto border rounded-lg">
-                  <table className="w-full text-xs min-w-[1500px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex rounded-lg border bg-muted/30 p-1" role="group" aria-label="Visualização do cronograma">
+                    <Button type="button" size="sm" variant={scheduleView === "financeiro" ? "default" : "ghost"} onClick={() => setScheduleView("financeiro")}>Financeiro</Button>
+                    <Button type="button" size="sm" variant={scheduleView === "logistica" ? "default" : "ghost"} onClick={() => setScheduleView("logistica")}>Logística</Button>
+                  </div>
+                  <span className="text-xs text-muted-foreground">{scheduleView === "financeiro" ? "Pagamentos, valores e saldos" : "Volumes, documentos e percurso da carga"}</span>
+                </div>
+                <SyncedCronogramaScroller>
+                  <table className={`w-full text-xs table-auto ${scheduleView === "financeiro" ? "min-w-[1180px]" : "min-w-[1300px]"}`}>
                     <thead className="bg-muted/40 sticky top-0"><tr className="text-left">
-                      {["#","Fornecedor","Status","Valor USD","30% (data/valor)","70% (data/valor)","Frete USD","Impostos","Saldo HF","Saldo Hórus","Peso","CBM","QTY","Invoice","Trade","Embarque","Prev. Navio","Chegada Galpão","Empresa","Alerta"].map((h) => (
-                        <th key={h} className="px-3 py-2 font-mono font-semibold text-muted-foreground whitespace-nowrap">{h}</th>
+                      {scheduleColumns.map((h) => (
+                        <th key={h} className={`px-3 py-2 font-mono font-semibold text-muted-foreground whitespace-nowrap ${h === "#" ? "sticky left-0 z-30 w-[56px] min-w-[56px] bg-muted text-center" : h === "Fornecedor" ? "sticky left-[56px] z-30 w-[190px] min-w-[190px] bg-muted" : ""}`}>{h}</th>
                       ))}
                     </tr></thead>
                     <tbody>
                       {loading && !data ? (
-                        <tr><td colSpan={20} className="px-3 py-10 text-center text-muted-foreground">Lendo planilha e normalizando dados...</td></tr>
+                        <tr><td colSpan={scheduleColumns.length} className="px-3 py-10 text-center text-muted-foreground">Lendo planilha e normalizando dados...</td></tr>
                       ) : filtered.length === 0 ? (
-                        <tr><td colSpan={20} className="px-3 py-10 text-center text-muted-foreground">Nenhum registro encontrado.</td></tr>
+                        <tr><td colSpan={scheduleColumns.length} className="px-3 py-10 text-center text-muted-foreground">Nenhum registro encontrado.</td></tr>
                       ) : filtered.map((r, idx) => {
                         const atrasado = dateToTs(r.previsaoNavio) > 0 && dateToTs(r.previsaoNavio) < Date.now() - 7*86400000 && !r.chegadaGalpao;
                         const pend70 = /a pagar|pend|aguard/i.test(r.pag70Status || "") && (r.pag70Valor || 0) > 0;
                         const alerta = atrasado ? "Atraso" : pend70 ? "70% pendente" : (!r.invoice ? "Sem invoice" : "");
+                        const values: Record<string, ReactNode> = {
+                          "#": <span className="whitespace-nowrap tabular-nums">{r.numero}</span>,
+                          "Fornecedor": <span className="font-medium">{r.fornecedor}</span>,
+                          "Status": <span className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-mono ${statusColor(r.status)}`}>{r.status || "—"}</span>,
+                          "Valor USD": <span className="font-mono">{money(r.valorTotalUsd)}</span>,
+                          "30% (data/valor)": <><div>{r.pag30Status || "—"}</div><div className="text-muted-foreground">{money(r.pag30Valor)} {r.pag30Dolar ? `(USD ${num(r.pag30Dolar)})` : ""}</div></>,
+                          "70% (data/valor)": <><div>{r.pag70Status || "—"}</div><div className="text-muted-foreground">{money(r.pag70Valor)} {r.pag70Dolar ? `(USD ${num(r.pag70Dolar)})` : ""}</div></>,
+                          "Frete USD": <span className="font-mono">{money(r.freteUsd)}</span>,
+                          "Impostos": <span className="font-mono">{r.impostos || "—"}</span>,
+                          "Saldo HF": <span className="font-mono">{money(r.saldoHf)}</span>,
+                          "Saldo Hórus": <span className="font-mono">{money(r.saldoHorus)}</span>,
+                          "Peso": <span className="font-mono">{num(r.peso)}</span>,
+                          "CBM": <span className="font-mono">{num(r.cbm)}</span>,
+                          "QTY": <span className="font-mono">{num(r.qty)}</span>,
+                          "Invoice": <span className="block max-w-[180px] truncate" title={r.invoice}>{r.invoice || "—"}</span>,
+                          "Trade": <span className="block max-w-[160px] truncate" title={r.trade}>{r.trade || "—"}</span>,
+                          "Embarque": <span className="whitespace-nowrap">{r.embarqueChina || "—"}</span>,
+                          "Prev. Navio": <span className="whitespace-nowrap">{r.previsaoNavio || "—"}</span>,
+                          "Chegada Galpão": <span className="whitespace-nowrap">{r.chegadaGalpao || "—"}</span>,
+                          "Empresa": <Badge variant="outline">{r.empresa || "—"}</Badge>,
+                          "Alerta": alerta ? <Badge variant={atrasado ? "destructive" : "outline"}>{alerta}</Badge> : <span className="text-muted-foreground">—</span>,
+                        };
                         return (
-                        <tr key={`${r.numero}-${r.fornecedor}-${idx}`} className="border-t hover:bg-muted/20 align-top">
-                          <td className="px-3 py-2 font-mono">{r.numero}</td>
-                          <td className="px-3 py-2 font-medium min-w-[180px]">{r.fornecedor}</td>
-                          <td className="px-3 py-2"><span className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-mono ${statusColor(r.status)}`}>{r.status || "—"}</span></td>
-                          <td className="px-3 py-2 font-mono">{money(r.valorTotalUsd)}</td>
-                          <td className="px-3 py-2 whitespace-nowrap"><div>{r.pag30Status || "—"}</div><div className="text-muted-foreground">{money(r.pag30Valor)} {r.pag30Dolar ? `(USD ${num(r.pag30Dolar)})` : ""}</div></td>
-                          <td className="px-3 py-2 whitespace-nowrap"><div>{r.pag70Status || "—"}</div><div className="text-muted-foreground">{money(r.pag70Valor)} {r.pag70Dolar ? `(USD ${num(r.pag70Dolar)})` : ""}</div></td>
-                          <td className="px-3 py-2 font-mono">{money(r.freteUsd)}</td>
-                          <td className="px-3 py-2 font-mono">{r.impostos || "—"}</td>
-                          <td className="px-3 py-2 font-mono">{money(r.saldoHf)}</td>
-                          <td className="px-3 py-2 font-mono">{money(r.saldoHorus)}</td>
-                          <td className="px-3 py-2 font-mono">{num(r.peso)}</td>
-                          <td className="px-3 py-2 font-mono">{num(r.cbm)}</td>
-                          <td className="px-3 py-2 font-mono">{num(r.qty)}</td>
-                          <td className="px-3 py-2 max-w-[180px] truncate" title={r.invoice}>{r.invoice || "—"}</td>
-                          <td className="px-3 py-2 max-w-[160px] truncate" title={r.trade}>{r.trade || "—"}</td>
-                          <td className="px-3 py-2 whitespace-nowrap">{r.embarqueChina || "—"}</td>
-                          <td className="px-3 py-2 whitespace-nowrap">{r.previsaoNavio || "—"}</td>
-                          <td className="px-3 py-2 whitespace-nowrap">{r.chegadaGalpao || "—"}</td>
-                          <td className="px-3 py-2"><Badge variant="outline">{r.empresa || "—"}</Badge></td>
-                          <td className="px-3 py-2">{alerta ? <Badge variant={atrasado ? "destructive" : "outline"}>{alerta}</Badge> : <span className="text-muted-foreground">—</span>}</td>
-                        </tr>
-                      );})}
+                          <tr key={`${r.numero}-${r.fornecedor}-${idx}`} className="border-t hover:bg-muted/20 align-top">
+                            {scheduleColumns.map((column) => (
+                              <td key={column} className={`px-3 py-2 ${column === "#" ? "sticky left-0 z-20 w-[56px] min-w-[56px] whitespace-nowrap bg-background text-center font-mono" : column === "Fornecedor" ? "sticky left-[56px] z-20 w-[190px] min-w-[190px] bg-background font-medium shadow-[2px_0_3px_-2px_hsl(var(--border))]" : ""} ${["30% (data/valor)","70% (data/valor)","Embarque","Prev. Navio","Chegada Galpão"].includes(column) ? "whitespace-nowrap" : ""}`}>{values[column]}</td>
+                            ))}
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
-                </div>
+                </SyncedCronogramaScroller>
                 <p className="text-[11px] text-muted-foreground">Mostrando {filtered.length} de {cronograma.length} registros normalizados da aba IMPORTAÇÕES. Dados lidos somente da planilha (sem escrita no Google).</p>
               </CardContent>
             </Card>
@@ -1137,7 +2659,7 @@ export default function ComprasChinaPage() {
                 </CardContent>
               </Card>
               <Card className="lg:col-span-3">
-                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center justify-between gap-2"><span>{activeSupplier?.name || "Selecione um fornecedor"}</span>{activeSupplier && <Badge variant="secondary">{activeSupplier.itemCount} itens normalizados</Badge>}</CardTitle></CardHeader>
+                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center justify-between gap-2"><span>{activeSupplier?.name || "Selecione um fornecedor"}</span>{activeSupplier && <Badge variant="secondary">{activeSupplier.itemCount} itens normalizados</Badge>}</CardTitle>{activeSupplier && <p className="text-[11px] text-muted-foreground">{magentoImagesLoading ? "A procurar imagens dos SKUs no Magento…" : magentoImagesError || `${Object.keys(magentoImages).length} imagens do Magento carregadas por SKU`}</p>}</CardHeader>
                 <CardContent className="space-y-4">
                   {!activeSupplier ? (
                     <p className="text-sm text-muted-foreground">Selecione uma aba de fornecedor para ver os dados unificados.</p>
@@ -1168,18 +2690,27 @@ export default function ComprasChinaPage() {
                             ) : q.items.map((it, ii) => {
                               const get = (...keys: string[]) => keys.map(k => it[k]).find(v => toText(v)) || "";
                               const sku = getItemSku(it);
-                              const cat = catalogBySku.get(normSku(sku));
-                              const sales = data?.salesBySku?.[normSku(sku)];
-                              const img = getItemPhoto(it) || cat?.image || "";
+                              const productName = getItemName(it) || get("PRODUTO", "Produto", "ITEM", "Descrição");
+                              const quantity = getItemQty(it);
+                              const unitPrice = getItemUnit(it);
+                              const declaredTotal = getItemTotal(it);
+                              const totalPrice = declaredTotal ?? (unitPrice !== null && quantity !== null ? unitPrice * quantity : null);
+                              const displayCurrencies = getItemDisplayCurrencies(it);
+                              const cat = findCatalogProduct(sku, productName);
+                              const sales = data?.salesBySku?.[normalizeInventorySku(sku)];
+                              const imageSources = [...getItemPhotoCandidates(it), cat?.image || "", magentoImages[normalizeCrossMatchSku(sku)] || ""];
                               return (
                                 <tr key={ii} className="border-t align-top">
-                                  <td className="px-2 py-1.5">{img ? <img src={img} alt="" className="w-9 h-9 rounded object-cover border bg-white" loading="lazy" onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} /> : <div className="w-9 h-9 rounded border bg-muted/40" />}</td>
-                                  <td className="px-2 py-1.5 min-w-[220px]"><div className="font-medium">{get("PRODUTO","Produto","ITEM","Descrição")}</div>{cat?.title && <div className="text-muted-foreground line-clamp-1">{cat.title}</div>}</td>
-                                  <td className="px-2 py-1.5 min-w-[200px] text-muted-foreground whitespace-pre-wrap">{get("Caracteristica","Característica","DESCRIÇÃO","Descricao")}</td>
-                                  <td className="px-2 py-1.5 font-mono">{get("QTY","Qtd","QUANTIDADE")}</td>
-                                  <td className="px-2 py-1.5 font-mono">{get("VALOR DE COMPRA","VALOR UNITARIO","Valor Unitário")}</td>
-                                  <td className="px-2 py-1.5 font-mono">{get("TOTAL QTYxVALOR","TOTAL","VALOR TOTAL")}</td>
-                                  <td className="px-2 py-1.5 font-mono">{sku || "—"}</td>
+                                  <td className="px-2 py-1.5"><ProductPhoto sources={imageSources} /></td>
+                                  <td className="px-2 py-1.5 min-w-[220px]"><div className="font-medium">{productName || "—"}</div>{cat?.title && cat.title !== productName && <div className="text-muted-foreground line-clamp-1">{cat.title}</div>}</td>
+                                  <td className="px-2 py-1.5 min-w-[200px] text-muted-foreground whitespace-pre-wrap">{get("Caracteristica","Característica","DESCRIÇÃO","Descricao","Description","Specification") || "—"}</td>
+                                  <td className="px-2 py-1.5 font-mono">{quantity !== null ? num(quantity) : "—"}</td>
+                                  <td className="px-2 py-1.5 font-mono">{unitPrice !== null ? money(unitPrice, displayCurrencies.unitCurrency) : "—"}</td>
+                                  <td className="px-2 py-1.5 font-mono">
+                                    {totalPrice !== null ? money(totalPrice, displayCurrencies.totalCurrency) : "—"}
+                                    {displayCurrencies.conflict ? <div className="text-[10px] text-amber-700 font-sans" title="A moeda do preço unitário difere da moeda do total da linha.">Moedas divergentes: unitário {displayCurrencies.unitCurrency} · total {displayCurrencies.totalCurrency}</div> : null}
+                                  </td>
+                                  <td className="px-2 py-1.5 font-mono">{sku || getItemManufacturerCode(it) || getItemEan(it) || "—"}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("PESO UNITARIO ","PESO UNITARIO","PESO UNITARIO COM EMBALAGEM EM KILO")}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("CBM UNITARIO","CBM UNITARIO ")}</td>
                                   <td className="px-2 py-1.5">{cat ? <div className="text-emerald-700">Catálogo: {money(cat.price, "BRL")}</div> : <div className="text-muted-foreground">Sem match</div>}{sales ? <div className="text-muted-foreground">Vendas 90d: {num(sales.qty90)} un</div> : null}</td>
@@ -1222,6 +2753,33 @@ export default function ComprasChinaPage() {
           </TabsContent>
 
           <TabsContent value="custos" className="space-y-4">
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingUp className="w-4 h-4" />Evolução de preços e comparação por fornecedor</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-[11px] text-muted-foreground">Cada análise mantém SKU e moeda separados. A média ponderada só aparece quando todas as observações têm quantidade válida. O histórico antigo em BRL não é comparado com preços USD, EUR ou CNY. Linhas com moeda diferente entre preço unitário e total ficam fora das análises até serem corrigidas.</p>
+                {priceAnalysis.length ? (
+                  <div className="overflow-auto rounded-md border">
+                    <Table>
+                      <TableHeader><TableRow><TableHeaderCell>Produto / SKU</TableHeaderCell><TableHeaderCell>Moeda</TableHeaderCell><TableHeaderCell>Menor</TableHeaderCell><TableHeaderCell>Maior</TableHeaderCell><TableHeaderCell>Média ponderada</TableHeaderCell><TableHeaderCell>Variação</TableHeaderCell><TableHeaderCell>Evolução por data</TableHeaderCell><TableHeaderCell>Fornecedores e registos</TableHeaderCell></TableRow></TableHeader>
+                      <TableBody>
+                        {priceAnalysis.slice(0, 50).map(item => <TableRow key={item.sku + item.currency}>
+                          <TableCell><div className="font-medium">{item.productName}</div><div className="text-[10px] text-muted-foreground">{item.sku}</div></TableCell>
+                          <TableCell>{item.currency}</TableCell>
+                          <TableCell className="font-mono">{money(item.min, item.currency)}</TableCell>
+                          <TableCell className="font-mono">{money(item.max, item.currency)}</TableCell>
+                          <TableCell className="font-mono">{item.weightedAverage !== null ? money(item.weightedAverage, item.currency) : <span className="text-muted-foreground">Quantidade em falta</span>}</TableCell>
+                          <TableCell className="font-semibold">{num(item.variationPct)}%</TableCell>
+                          <TableCell className="min-w-[180px] text-xs">{item.points.slice(-4).map((point, index) => <div key={point.date + point.supplier + index} className="whitespace-nowrap"><span className="text-muted-foreground">{point.date || "Data não indicada"}</span>: {money(point.price, item.currency)}</div>)}</TableCell>
+                          <TableCell className="min-w-[220px] text-xs">{item.suppliers.map(supplier => <div key={supplier.name}>{supplier.name}: {supplier.weightedAverage !== null ? money(supplier.weightedAverage, item.currency) : "Quantidade em falta"} ({supplier.observations} reg.)</div>)}</TableCell>
+                        </TableRow>)}
+                      </TableBody>
+                    </Table>
+                  </div>
+                ) : <p className="text-sm text-muted-foreground">Sem preços unitários válidos para analisar. Verifica se as folhas têm SKU, fornecedor, moeda e preço unitário.</p>}
+                {priceAnalysis.some(item => item.points.length > 1) && <p className="text-[10px] text-muted-foreground">A variação mostra a diferença entre o menor e o maior preço observado no conjunto carregado. Datas disponíveis são preservadas na sequência de observações.</p>}
+              </CardContent>
+            </Card>
+
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               <Card>
                 <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><FileText className="w-4 h-4" />Análise de Custos</CardTitle></CardHeader>
@@ -1248,10 +2806,7 @@ export default function ComprasChinaPage() {
                           <TableCell>Impostos</TableCell>
                           <TableCell className="text-right">{money(ceo.taxes || 0)}</TableCell>
                         </TableRow>
-                        <TableRow>
-                          <TableCell>Câmbio (média)</TableCell>
-                          <TableCell className="text-right">{money(ceo.exchangeRate)}</TableCell>
-                        </TableRow>
+                        <TableRow><TableCell>Câmbio USD/BRL</TableCell><TableCell className="text-right text-muted-foreground">Não configurado</TableCell></TableRow>
                         <TableRow>
                           <TableCell>Outros Custos</TableCell>
                           <TableCell className="text-right">{money(ceo.otherCosts || 0)}</TableCell>
@@ -1310,46 +2865,51 @@ export default function ComprasChinaPage() {
                     const salesBySku = data?.salesBySku || {};
                     const inventoryBySku = data?.inventoryBySku || {};
                     const purchases = data?.purchases || [];
-                    const recompras = Object.keys(salesBySku).map(sku => {
+                    const catalog = data?.catalog || [];
+                    const latestPurchaseBySku = buildLatestPurchaseBySku(purchases);
+                    const catalogBySku = new Map<string, CatalogProduct>();
+                    for (const product of catalog) {
+                      const key = normalizeInventorySku(product.sku);
+                      if (key && !catalogBySku.has(key)) catalogBySku.set(key, product);
+                    }
+                    const recompras = buildReorderCandidateSkus(salesBySku, inventoryBySku).map(sku => {
                       const sales = salesBySku[sku];
-                      const inv = inventoryBySku[sku];
-                      const lastPurchase = purchases.find(p => p.sku === sku);
-                      const qty90 = sales.qty90;
-                      const estoqueAtual = inv?.qty ?? 0;
-                      const estoqueMin = Math.max(1, Math.ceil(qty90 * 1.5));
-                      const falta = estoqueAtual < estoqueMin;
-                      const sugerir = qty90 > 0 && falta ? "RECOMPRAR" : "Revisar";
-                      const classe = falta ? "bg-red-500 text-white" : "bg-emerald-600 text-white";
-                      return {
-                        sku,
-                        nome: sales.title || "—",
-                        qty90,
-                        estoqueAtual,
-                        estoqueMin,
-                        falta,
-                        sugerir,
-                        classe,
-                        ultimaCompra: lastPurchase?.purchaseDate || "—",
-                        ultimoPreco: lastPurchase?.totalUsd > 0 ? money(lastPurchase.totalUsd / Math.max(1, lastPurchase.qty)) : "—",
-                        matchCatalog: !!catalog.find(c => c.sku === sku),
-                      };
-                    }).filter(r => r.qty90 > 0 || r.estoqueAtual < 20);
+                      const inv = inventoryBySku[normalizeInventorySku(sku)];
+                      const skuKey = normalizeInventorySku(sku);
+                      const lastPurchase = latestPurchaseBySku.get(skuKey);
+                      const qty90 = sales?.qty90 || 0;
+                      const qty365 = sales?.qty365 || 0;
+                      const estoqueAtual = inv?.qty ?? null;
+                      const coberturaDias = estoqueAtual !== null && qty90 > 0 ? Math.round(estoqueAtual / (qty90 / 90)) : null;
+                      const alvo60Dias = qty90 > 0 ? Math.ceil((qty90 / 90) * 60) : 0;
+                      const quantidadeSugerida = estoqueAtual !== null && qty90 > 0 ? Math.max(0, alvo60Dias - estoqueAtual) : null;
+                      const falta = estoqueAtual !== null && qty90 > 0 && (estoqueAtual <= 0 || (coberturaDias !== null && coberturaDias <= 30));
+                      const stockBaixoSemVendas = isLowStockWithoutRecentSales(qty90, estoqueAtual);
+                      const sugerir = estoqueAtual === null ? "Sem dado de stock" : stockBaixoSemVendas ? "Stock baixo, validar vendas" : qty90 <= 0 ? "Sem vendas recentes" : estoqueAtual <= 0 ? "Sem stock" : coberturaDias !== null && coberturaDias <= 30 ? "Cobertura baixa" : "Acompanhar";
+                      const classe = estoqueAtual === null ? "bg-slate-100 text-slate-700" : falta ? "bg-amber-500 text-white" : "bg-emerald-600 text-white";
+                      const catalogProduct = catalogBySku.get(skuKey);
+                      return { sku, nome: resolveReorderProductName(catalogProduct?.title, lastPurchase?.productName, sku), qty90, qty365, estoqueAtual, coberturaDias, alvo60Dias, quantidadeSugerida, falta, stockBaixoSemVendas, sugerir, classe, ultimaCompra: lastPurchase?.purchaseDate || "—", ultimoFornecedor: lastPurchase?.supplier || "—", ultimoPreco: lastPurchase?.totalUsd != null && lastPurchase.qty > 0 ? money(lastPurchase.totalUsd / lastPurchase.qty) : "—", matchCatalog: !!catalogProduct };
+                    });
 
                     return (
                       <div>
                         {recompras.length === 0 ? (
-                          <p className="text-sm text-muted-foreground">Nenhum produto com atividade de venda detectada para sugestão de recompra.</p>
+                          <p className="text-sm text-muted-foreground">Nenhum produto com vendas recentes ou stock Magento conhecido abaixo de 20 unidades para análise de recompra.</p>
                         ) : (
                           <Table>
                             <TableHeader>
                               <TableRow>
                                 <TableHeaderCell>SKU</TableHeaderCell>
                                 <TableHeaderCell>Produto</TableHeaderCell>
-                                <TableHeaderCell className="text-right">Giro 90d</TableHeaderCell>
-                                <TableHeaderCell className="text-right">Estoque Atual</TableHeaderCell>
-                                <TableHeaderCell className="text-right">Estoque Mín.</TableHeaderCell>
+                                <TableHeaderCell className="text-right">Vendas 90d</TableHeaderCell>
+                                <TableHeaderCell className="text-right">Vendas 365d</TableHeaderCell>
+                                <TableHeaderCell className="text-right">Stock actual</TableHeaderCell>
+                                <TableHeaderCell className="text-right">Cobertura</TableHeaderCell>
+                                <TableHeaderCell className="text-right">Reposição estimada (60d)</TableHeaderCell>
+                                <TableHeaderCell>Última compra</TableHeaderCell>
+                                <TableHeaderCell>Fornecedor</TableHeaderCell>
+                                <TableHeaderCell>Último preço unit.</TableHeaderCell>
                                 <TableHeaderCell>Status</TableHeaderCell>
-                                <TableHeaderCell className="text-right">Ação</TableHeaderCell>
                               </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -1358,9 +2918,14 @@ export default function ComprasChinaPage() {
                                   <TableCell className="font-medium line-clamp-2">{r.sku}</TableCell>
                                   <TableCell>{r.nome}</TableCell>
                                   <TableCell className="text-right font-mono">{num(r.qty90)}</TableCell>
-                                  <TableCell className="text-right font-mono">{num(r.estoqueAtual)}</TableCell>
-                                  <TableCell className="text-right font-mono">{num(r.estoqueMin)}</TableCell>
-                                                                    <TableCell className={`font-mono ${r.classe}`}>{r.sugerir}</TableCell>
+                                  <TableCell className="text-right font-mono">{num(r.qty365)}</TableCell>
+                                  <TableCell className="text-right font-mono">{r.estoqueAtual === null ? "Sem dados" : num(r.estoqueAtual)}</TableCell>
+                                  <TableCell className="text-right font-mono">{r.coberturaDias !== null ? num(r.coberturaDias) + " dias" : "—"}</TableCell>
+                                  <TableCell className="text-right font-mono font-semibold">{r.quantidadeSugerida === null ? "Indisponível" : num(r.quantidadeSugerida)}</TableCell>
+                                  <TableCell>{r.ultimaCompra}</TableCell>
+                                  <TableCell>{r.ultimoFornecedor}</TableCell>
+                                  <TableCell className="font-mono">{r.ultimoPreco}</TableCell>
+                                  <TableCell><Badge variant={r.falta || r.stockBaixoSemVendas ? "destructive" : r.estoqueAtual === null ? "outline" : "secondary"}>{r.sugerir}</Badge></TableCell>
                                 </TableRow>
                               ))}
                             </TableBody>
@@ -1370,7 +2935,7 @@ export default function ComprasChinaPage() {
                     );
                   })()}
                 </div>
-                <p className="text-[10px] text-muted-foreground mt-2">{"Quando qty90 > 0 e estoque < qty90 * 1.5 → RECOMPRAR. Quando qty90 > 0 e estoque >= qty90 * 1.5 → Revisar."}</p>
+                <p className="text-[10px] text-muted-foreground mt-2">A reposição estimada procura cobrir 60 dias de vendas médias (vendas 90d ÷ 90 × 60), descontando o stock actual. É uma referência operacional, não uma ordem de compra. Sem dados de stock, a quantidade fica indisponível. O último preço e fornecedor vêm do histórico de compras registado.</p>
               </CardContent>
             </Card>
           </TabsContent>

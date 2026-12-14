@@ -9,9 +9,10 @@ import { CheckCircle, TrendingUp, Clock } from "lucide-react";
 export interface SellerPerformanceCardsProps {
   data: any[];
   goals?: any[];
+  variant?: "overview" | "detailed";
 }
 
-export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCardsProps) => {
+export const SellerPerformanceCards = ({ data, goals = [], variant = "detailed" }: SellerPerformanceCardsProps) => {
   const pendingNfs = usePendingNfs(data);
   const commissionRates = useCommissionRates();
   const formatCurrency = (val: number) => {
@@ -76,7 +77,13 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
   weekEndRaw.setDate(wStart.getDate() + 5); // segunda a sábado
   const weekEndStr = formatYMD(weekEndRaw > mEnd ? mEnd : weekEndRaw);
 
-  const sales = (Array.isArray(data) ? data : []).filter((row: any) => isCountableSale(row) && (row.representante || row.vendedora));
+  const monthStartStr = formatYMD(mStart);
+  const todayStr = formatYMD(today);
+  const sales = (Array.isArray(data) ? data : []).filter((row: any) => {
+    if (!isCountableSale(row) || !(row.representante || row.vendedora)) return false;
+    const date = String(row.data || row.data_pedido || "").slice(0, 10);
+    return date >= monthStartStr && date <= todayStr;
+  });
   const sellerOf = (row: any) => String(row.representante || row.vendedora);
 
   // Metas únicas por vendedor+canal (mantém a maior quando há duplicidade) e só com valor.
@@ -108,7 +115,8 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
       const val = saleValue(row);
       const dia = String(row.data || row.data_pedido || "").slice(0, 10);
       mes += val;
-      orders.add(String(row.numero_pedido || row.nota || row.id || Math.random()));
+      const orderId = String(row.numero_pedido || row.nota || "").trim();
+      if (orderId) orders.add(orderId);
       if (dia && dia >= weekStartStr && dia <= weekEndStr) sem += val;
     });
     return { pedidos: orders.size, faturadoMes: mes, faturadoSemana: sem };
@@ -118,10 +126,14 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
     const metaMes = Number(g.meta_valor) || 0;
     const rows = sales.filter((row: any) => matchesGoal(row, g));
     const built = build(rows);
-    // Visões "atual" e "sem pendentes": meta, faixa de comissão e valor a receber (líquido de devoluções).
+    // As pendências e devoluções também ficam limitadas ao mês corrente.
     const pendRows = rows.filter((r: any) => pendingNfs.has(String(r.numero_pedido ?? "").trim()));
     const pendValor = pendRows.reduce((sum: number, r: any) => sum + saleValue(r), 0);
-    const devs = returnsTotal((Array.isArray(data) ? data : []).filter((r: any) => isReturnSale(r) && matchesGoal(r, g)));
+    const devs = returnsTotal((Array.isArray(data) ? data : []).filter((r: any) => {
+      if (!isReturnSale(r) || !matchesGoal(r, g)) return false;
+      const date = String(r.data || r.data_pedido || "").slice(0, 10);
+      return date >= monthStartStr && date <= todayStr;
+    }));
     const comm = findCommission(commissionRates, g.vendedor, String(g.canal || ""));
     const mk = (liquido: number) => { const t = tierFor(comm, liquido, metaMes, devs); return { liquido, pct: t.pctMeta, label: t.label, atingiu: t.atingiu, aReceber: t.valor, bate: t.bateMeta }; };
     const extra: Extra = {
@@ -161,6 +173,40 @@ export const SellerPerformanceCards = ({ data, goals = [] }: SellerPerformanceCa
   }).sort((a, b) => (a.semMeta === b.semMeta ? b.faturadoMes - a.faturadoMes : a.semMeta ? 1 : -1));
 
   if (sellerStats.length === 0) return null;
+
+  if (variant === "overview") {
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+        {sellerStats.map((seller) => (
+          <div key={`${seller.name}::${seller.canal}`} className="nexus-panel rounded-xl p-4">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="min-w-0">
+                <h3 className="font-semibold text-sm text-foreground truncate">{seller.name}</h3>
+                <p className="text-xs text-muted-foreground truncate">{seller.canal}{seller.semMeta ? " · sem meta definida" : ""}</p>
+              </div>
+              <span className="text-xs rounded-full bg-secondary px-2 py-1 text-muted-foreground">{seller.pedidos} pedidos</span>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Esta semana</p>
+                <p className="mt-1 text-base font-semibold font-mono text-foreground">{formatCurrency(seller.faturadoSemana)}</p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Este mês</p>
+                <p className="mt-1 text-base font-semibold font-mono text-foreground">{formatCurrency(seller.faturadoMes)}</p>
+              </div>
+            </div>
+            <div className="mt-3 pt-3 border-t border-border flex items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">Meta mensal atingida</span>
+              <span className={`text-sm font-bold font-mono ${seller.pctMes >= 100 ? "text-emerald-600" : "text-primary"}`}>
+                {seller.metaMes > 0 ? `${seller.pctMes.toFixed(1)}%` : "Sem meta"}
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   const getColorClass = (pct: number, expectedPct: number) => {
     if (pct >= 100) return { bg: "[&>div]:!bg-emerald-500", text: "text-emerald-500", icon: CheckCircle, title: "Meta Batida!" };

@@ -126,7 +126,7 @@ export function analyzeSheet(
   );
 
   // Normalizar headers
-  const normalizedHeaders = detectedHeaders.map(h => normalizeHeader(h));
+  const normalizedHeaders = detectedHeaders.map(h => normalizeHeaderForMap(h));
 
   // Análise de confiança
   const confidence = calculateConfidence(detectedHeaders, dataRows, locale);
@@ -250,7 +250,7 @@ function detectIssues(
 /**
  * Normaliza header para mapeamento - remove acentos, lowercase, underscore
  */
-function normalizeHeaderForMap(header: string): string {
+export function normalizeHeaderForMap(header: string): string {
   return String(header)
     .trim()
     .toLowerCase()
@@ -302,7 +302,7 @@ export interface IntelligentImportDetails {
 }
 
 /** Detecta formato de data em uma string */
-export function detectDateFormat(dateStr: string): { format: "dd/MM/yyyy" | "MM/dd/yyyy" | "yyyy-MM-dd" | "unknown"; locale: "pt-BR" | "en-US" } {
+export function detectDateFormat(dateStr: string): { format: "dd/MM/yyyy" | "MM/dd/yyyy" | "yyyy-MM-dd" | "dd/MM/yy" | "dd/MM/yyyy ou MM/dd/yyyy" | "MM/dd/yyyy ou DD/MM/yyyy" | "unknown"; locale: "pt-BR" | "en-US" | "auto" } {
   const s = String(dateStr).trim();
   if (!s) return { format: "unknown", locale: "pt-BR" };
 
@@ -348,7 +348,7 @@ export function parseValueSmart(
   if (!s) return null;
 
   // Remover moeda, percentual, espaços
-  s = s.replace(/[R$€£¥]/g).replace(/[%]/g).replace(/\s/g, "");
+  s = s.replace(/[R$€£¥]/g, "").replace(/[%]/g, "").replace(/\s/g, "");
 
   if (locale === "pt-BR") {
     // Formato brasileiro: 1.234,56 -> 1234.56
@@ -357,7 +357,7 @@ export function parseValueSmart(
   } else {
     // Formato americano/euros: 1,234.56 -> 1234.56
     // Remover vírgulas de milhar, ponto é decimal
-    s = s.replace(/,/g, "").replace(".", ",");
+    s = s.replace(/,/g, "");
     // Se após remover vírgulas sobrou dois pontos, inverter
     if (s.split(",").length > 2) {
       s = s.replace(/\./g, "").replace(",", ".");
@@ -395,3 +395,131 @@ export function extractSku(cellValue: string): string | null {
   return null;
 }
 
+export function analyzeWorkbook(workbook: any, options: { skipRows?: number; maxScanRows?: number; locale?: "pt-BR" | "en-US" | "auto" } = {}): SheetAnalysis[] {
+  const names = (workbook?.SheetNames || []) as string[];
+  if (names.length === 0) {
+    return [{
+      name: 'unknown', confidence: 'low', detectedHeaders: [], columnMap: {}, rows: [], warnings: ['Planilha sem abas detectadas'], issues: [{ type: 'structure', message: 'Nenhuma aba encontrada na planilha', severity: 'high' }]
+    }];
+  }
+  return names.map((name) => {
+    const sheet = workbook.Sheets?.[name];
+    const fakeWb = { SheetNames: [name], Sheets: { [name]: sheet } };
+    const analysis = analyzeSheet(fakeWb, options);
+    return { ...analysis, name };
+  });
+}
+
+export function suggestColumnMapping(headers: string[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  headers.forEach((h) => {
+    const n = normalizeHeaderForMap(h);
+    if (!n) return;
+    if (/^(data|date|dt|data_pedido|data_venda|emissao)$/.test(n)) map[h] = 'data';
+    else if (/^(nota|nf|numero|pedido|numero_pedido|n_pedido)$/.test(n)) map[h] = 'nota';
+    else if (/^(cliente|nome_cliente|razao_social|comprador)$/.test(n)) map[h] = 'cliente';
+    else if (/^(sku|codigo|cod|item|cditem|barcode|ean)$/.test(n)) map[h] = 'sku';
+    else if (/^(descricao|produto|nome_produto|item_desc)$/.test(n)) map[h] = 'descricao';
+    else if (/^(qtd|quantidade|qty|quantity)$/.test(n)) map[h] = 'quantidade';
+    else if (/^(valor_unit|valor_unitario|preco|preco_unitario|vl_unit)$/.test(n)) map[h] = 'valor_unitario';
+    else if (/^(valor_total|total|vl_total|valor)$/.test(n)) map[h] = 'valor_total';
+    else if (/^(frete|valor_frete|vl_frete)$/.test(n)) map[h] = 'valor_frete';
+    else if (/^(status|situacao)$/.test(n)) map[h] = 'status';
+    else if (/^(vendedora|vendedor|representante)$/.test(n)) map[h] = 'vendedora';
+    else if (/^(fornecedor|supplier)$/.test(n)) map[h] = 'fornecedor';
+    else if (/^(empresa|loja|filial)$/.test(n)) map[h] = 'empresa';
+    else if (/^(canal|origem)$/.test(n)) map[h] = 'canal';
+    else if (/^(categoria|grupo)$/.test(n)) map[h] = 'categoria';
+    else if (/^(estado|uf)$/.test(n)) map[h] = 'estado';
+    else if (/^(cidade|municipio)$/.test(n)) map[h] = 'cidade';
+  });
+  return map;
+}
+
+export function detectDuplicateRows(rows: string[][], keyIndexes: number[]): { duplicates: number; duplicateIndexes: number[] } {
+  const seen = new Set<string>();
+  const duplicateIndexes: number[] = [];
+  rows.forEach((row, idx) => {
+    const key = keyIndexes.map((i) => String(row[i] ?? '').trim().toLowerCase()).join('|');
+    if (!key.replace(/\|/g, '')) return;
+    if (seen.has(key)) duplicateIndexes.push(idx);
+    else seen.add(key);
+  });
+  return { duplicates: duplicateIndexes.length, duplicateIndexes };
+}
+export interface ColumnMapping {
+  [targetField: string]: number; // target -> source column index
+}
+
+export const TARGET_FIELDS_SALE = [
+  'data_pedido','numero_pedido','nome_cliente','sku','descricao','quantidade',
+  'valor_unitario','valor_total','valor_frete','status','empresa','forma_pagto','ncm','categoria','tipo_frete','transportadora','cidade','estado','tipo_cliente','observacoes','vendedora','canal'
+] as const;
+
+export const TARGET_FIELDS_PURCHASE = [
+  'sku','product_name','supplier','purchase_date','quantity_bought','unit_value_usd','total_value_usd','taxes_usd','exchange_rate_brl','total_value_brl'
+] as const;
+
+export function autoMapColumns(headers: string[], targetFields: string[]): ColumnMapping {
+  const mapping: ColumnMapping = {};
+  const norm = (s: string) => normalizeHeaderForMap(s);
+  const used = new Set<number>();
+  for (const field of targetFields) {
+    const nf = norm(field);
+    let bestIdx = -1;
+    headers.forEach((h, idx) => {
+      if (used.has(idx)) return;
+      const nh = norm(h);
+      if (!nh) return;
+      if (nh === nf || nh === nf.replace(/_/g, '')) { bestIdx = idx; return; }
+    });
+    if (bestIdx === -1) {
+      // heuristic synonyms
+      headers.forEach((h, idx) => {
+        if (used.has(idx) || bestIdx !== -1) return;
+        const nh = norm(h);
+        const map: Record<string, string[]> = {
+          data_pedido: ['data','date','dt','emissao','data_venda'],
+          numero_pedido: ['nota','nf','pedido','numero','n_pedido','invoice'],
+          nome_cliente: ['cliente','razao_social','razaosocial','comprador','client'],
+          sku: ['sku','codigo','cod','item','cditem','barcode','ean','referencia'],
+          descricao: ['descricao','produto','nome_produto','item_desc','desc'],
+          quantidade: ['qtd','quantidade','qty','quantity'],
+          valor_unitario: ['valor_unitario','preco_unitario','vl_unit','preco','unitario'],
+          valor_total: ['valor_total','total','vl_total','valor','total_venda'],
+          valor_frete: ['valor_frete','frete','vl_frete'],
+          status: ['status','situacao'],
+          vendedora: ['vendedora','vendedor','representante'],
+          fornecedor: ['fornecedor','supplier','fabricante'],
+          empresa: ['empresa','loja','filial'],
+          canal: ['canal','origem'],
+          categoria: ['categoria','grupo'],
+          estado: ['estado','uf'],
+          cidade: ['cidade','municipio'],
+          product_name: ['produto','descricao','nome_produto','product_name'],
+          supplier: ['fornecedor','supplier'],
+          purchase_date: ['data','data_compra','purchase_date','emissao'],
+          quantity_bought: ['qtd','quantidade','quantity_bought'],
+          unit_value_usd: ['valor_unitario_usd','unit_value_usd','vl_unit_usd','custo_unit'],
+          total_value_usd: ['total_usd','valor_total_usd','total_value_usd'],
+          taxes_usd: ['impostos','taxes','taxes_usd'],
+          exchange_rate_brl: ['cambio','exchange_rate','exchange_rate_brl','taxa_cambio'],
+          total_value_brl: ['total_brl','valor_total_brl','total_value_brl'],
+        };
+        const syns = map[field] || [];
+        if (syns.includes(nh)) bestIdx = idx;
+      });
+    }
+    if (bestIdx !== -1) { mapping[field] = bestIdx; used.add(bestIdx); }
+  }
+  return mapping;
+}
+
+export function mapRowByMapping(row: string[], mapping: ColumnMapping): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [field, idx] of Object.entries(mapping)) {
+    if (idx >= 0 && idx < row.length) out[field] = String(row[idx] ?? '').trim();
+    else out[field] = '';
+  }
+  return out;
+}

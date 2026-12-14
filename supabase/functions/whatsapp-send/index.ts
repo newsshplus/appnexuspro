@@ -1,12 +1,14 @@
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
-// Envio de mensagens WhatsApp via Evolution API.
+// Envio de mensagens WhatsApp pelo adapter selecionado na caixa de entrada.
 // Aceita (inbox_id + conversation_id) OU (inbox_id + contact_phone): neste caso a
 // conversa é criada/reutilizada — usado pelo PDV, carrinhos abandonados e modal de envio.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { normalizeBrPhone, digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
+import { sendWhatsAppMessage, type WhatsAppInteractive } from "../_shared/whatsapp-provider.ts";
+import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
@@ -28,11 +30,11 @@ serve(withAuth("user", async (req) => {
     const user = userData?.user;
     if (!user) return json({ error: "Não autenticado" }, 401);
 
-    const { inbox_id, conversation_id, contact_phone, contact_name, content, media_url, media_type, media_name } =
+    const { inbox_id, conversation_id, contact_phone, contact_name, content, media_url, media_type, media_name, interactive } =
       await req.json();
 
-    if (!inbox_id || (!conversation_id && !contact_phone) || (!content && !media_url)) {
-      return json({ error: "inbox_id, (conversation_id ou contact_phone) e content são obrigatórios" }, 400);
+    if (!inbox_id || (!conversation_id && !contact_phone) || (!content && !media_url && !interactive?.body)) {
+      return json({ error: "inbox_id, (conversation_id ou contact_phone) e conteúdo da mensagem são obrigatórios" }, 400);
     }
 
     const { data: inbox } = await supabase.from("whatsapp_inboxes").select("*").eq("id", inbox_id).single();
@@ -76,28 +78,35 @@ serve(withAuth("user", async (req) => {
       conversation = data;
     }
 
-    const base = String(inbox.evolution_api_url).replace(/\/+$/, "");
-    const secrets = await getInboxSecrets(supabase, inbox);
-    const headers = { "Content-Type": "application/json", apikey: secrets.evolutionApiKey };
-    // Conversa existente: usa o número exatamente como o WhatsApp o entregou (qualquer país).
-    const number = digitsOnly(conversation.contact_phone);
-
-    // Texto puro ou mídia (data URL base64 ou URL pública).
-    let endpoint = `${base}/message/sendText/${inbox.instance_name}`;
-    let payload: Record<string, unknown> = { number, text: content };
-    if (media_url) {
-      const kind = media_type === "audio" ? "audio" : "media";
-      endpoint = `${base}/message/${kind === "audio" ? "sendWhatsAppAudio" : "sendMedia"}/${inbox.instance_name}`;
-      const raw = String(media_url);
-      const b64 = raw.startsWith("data:") ? raw.split(",")[1] : raw;
-      payload = kind === "audio"
-        ? { number, audio: b64 }
-        : { number, mediatype: media_type || "document", media: b64, fileName: media_name || "arquivo", caption: content || "" };
+    // Verifica e reserva a carteira antes do envio externo, evitando mensagens
+    // enviadas ao provider mas recusadas depois pelo controlo de propriedade.
+    const { data: crmAuthorization, error: crmAuthorizationError } = await supabase.rpc("crm_authorize_whatsapp_send", {
+      _conversation_id: conversation.id,
+      _actor_user_id: user.id,
+    });
+    if (crmAuthorizationError) {
+      console.error("[whatsapp-send] validação CRM falhou:", crmAuthorizationError);
+      return json({ error: "Não foi possível validar o responsável deste contacto. Tente novamente." }, 503);
+    }
+    if (!crmAuthorization?.ok) {
+      return json({ error: crmAuthorization?.error || "Este contacto não está disponível para a sua carteira." }, 403);
     }
 
-    const sendResponse = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload) });
-    const sendData = await sendResponse.json().catch(() => ({}));
-    const externalId = sendData?.key?.id || sendData?.messageId || null;
+    const secrets = await getInboxSecrets(supabase, inbox);
+    const number = digitsOnly(conversation.contact_phone);
+    const sendResponse = await sendWhatsAppMessage({
+      provider: inbox.provider || "evolution_api",
+      inbox,
+      secrets,
+      phone: number,
+      content: content || "",
+      mediaUrl: media_url || null,
+      mediaType: media_type || null,
+      mediaName: media_name || null,
+      interactive: (interactive || null) as WhatsAppInteractive | null,
+    });
+    const sendData = await sendResponse.clone().json().catch(() => ({}));
+    const externalId = sendData?.key?.id || sendData?.messageId || sendData?.messages?.[0]?.id || null;
 
     const { data: message, error: msgError } = await supabase
       .from("whatsapp_messages")
@@ -106,7 +115,7 @@ serve(withAuth("user", async (req) => {
         inbox_id: inbox.id,
         organization_id: inbox.organization_id,
         direction: "out",
-        content: content || null,
+        content: content || interactive?.body || null,
         media_url: media_url && !String(media_url).startsWith("data:") ? media_url : null,
         media_type: media_type || null,
         media_name: media_name || null,
@@ -117,6 +126,13 @@ serve(withAuth("user", async (req) => {
       .select()
       .single();
     if (msgError) console.error("Erro ao salvar mensagem:", msgError);
+    else if (message?.id && sendResponse.ok) {
+      await recordWhatsAppMetric(supabase, {
+        organizationId: inbox.organization_id, inboxId: inbox.id, conversationId: conversation.id,
+        messageId: message.id, eventType: "human_sent", eventKey: "human_sent:" + message.id,
+        provider: inbox.provider, actorUserId: user.id,
+      });
+    }
 
     await supabase.from("whatsapp_conversations").update({ unread_count: 0 }).eq("id", conversation.id);
 

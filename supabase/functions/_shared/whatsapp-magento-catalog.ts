@@ -1,0 +1,107 @@
+import { applyEnvSecrets } from "./secrets.ts";
+
+export type MagentoCatalogProduct = {
+  sku: string;
+  name: string;
+  price: number | null;
+  stockQty: number | null;
+  inStock: boolean | null;
+};
+export type MagentoCatalogSearch = { configured: boolean; available: boolean; products: MagentoCatalogProduct[] };
+
+export function isCatalogQuestion(message: string): boolean {
+  const value = String(message || "").trim().toLowerCase();
+  if (!value) return false;
+  return /\b(tem|têm|possui|vende|vendem|procuro|preciso de|quero comprar|adiciona|adicionar|coloca|colocar|inclui|incluir|quanto custa|qual o preço|qual preço|preço|valor|estoque|stock|disponível|disponibilidade|sku|código do produto|modelo|produto|produtos)\b/i.test(value);
+}
+
+export function extractCatalogSearchTerm(message: string): string {
+  let value = String(message || "").trim().replace(/[?!.,;:]+$/g, "");
+  value = value.replace(/^(?:olá[, ]*)?(?:vocês|voces|vc)?\s*(?:têm|tem|possui|vendem|vende|procuro|preciso de|quero comprar|quero|busco|adiciona(?:r)?|coloca(?:r)?|inclui(?:r)?)(?:\s+(?:mais|no carrinho|ao carrinho))?\s+/i, "");
+  value = value.replace(/^(?:qual(?: é| e)? o preço|qual preço|quanto custa|preço de|preço do|preço da|valor de|valor do|valor da)\s+/i, "");
+  value = value.replace(/^(?:estoque|stock|disponibilidade)\s+(?:do|da|de)\s+/i, "");
+  value = value.replace(/^\d{1,3}\s+(?:unidades?\s+de\s+|peças?\s+de\s+)?/i, "");
+  value = value.replace(/\s+(?:ao|no) carrinho$/i, "");
+  value = value.replace(/^(?:o|a|os|as|um|uma|do|da|dos|das)\s+/i, "");
+  return value.trim().slice(0, 100);
+}
+
+function normalizeBaseUrl(value: string): string {
+  return value.trim().replace(/\/+$/, "").replace(/\/rest$/i, "") + "/rest";
+}
+
+export async function searchMagentoCatalog(sb: any, query: string): Promise<MagentoCatalogSearch> {
+  const { data, error } = await sb.from("system_settings").select("key, value")
+    .in("key", ["magento_url", "magento_access_token", "magento_username", "magento_password"]);
+  if (error) return { configured: false, available: false, products: [] };
+  const cfg: Record<string, string> = {};
+  (data || []).forEach((row: any) => { cfg[row.key] = String(row.value || ""); });
+  applyEnvSecrets(cfg);
+  if (!cfg.magento_url || (!cfg.magento_access_token && !(cfg.magento_username && cfg.magento_password))) {
+    return { configured: false, available: false, products: [] };
+  }
+  try {
+    const base = normalizeBaseUrl(cfg.magento_url);
+    let token = cfg.magento_access_token;
+    if (!token && cfg.magento_username && cfg.magento_password) {
+      const auth = await fetch(`${base}/V1/integration/admin/token`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: cfg.magento_username, password: cfg.magento_password }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!auth.ok) return { configured: true, available: false, products: [] };
+      token = String(await auth.json());
+    }
+    const term = extractCatalogSearchTerm(query);
+    if (!term) return { configured: true, available: true, products: [] };
+    const params = new URLSearchParams({
+      "searchCriteria[pageSize]": "5", "searchCriteria[currentPage]": "1",
+      "searchCriteria[filterGroups][0][filters][0][field]": "sku",
+      "searchCriteria[filterGroups][0][filters][0][value]": term,
+      "searchCriteria[filterGroups][0][filters][0][conditionType]": "eq",
+      "searchCriteria[filterGroups][0][filters][1][field]": "sku",
+      "searchCriteria[filterGroups][0][filters][1][value]": `%${term}%`,
+      "searchCriteria[filterGroups][0][filters][1][conditionType]": "like",
+      "searchCriteria[filterGroups][0][filters][2][field]": "name",
+      "searchCriteria[filterGroups][0][filters][2][value]": `%${term}%`,
+      "searchCriteria[filterGroups][0][filters][2][conditionType]": "like",
+      "fields": "items[sku,name,price,status,type_id],total_count",
+    });
+    const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+    const response = await fetch(`${base}/V1/products?${params.toString()}`, {
+      headers, signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) return { configured: true, available: false, products: [] };
+    const payload = await response.json();
+    const rows = Array.isArray(payload?.items) ? payload.items : [];
+    const products: MagentoCatalogProduct[] = rows
+      .filter((row: any) => row?.status === 1 || row?.status === "1")
+      .slice(0, 5)
+      .map((row: any) => ({
+        sku: String(row.sku || ""), name: String(row.name || ""),
+        price: Number.isFinite(Number(row.price)) ? Number(row.price) : null,
+        stockQty: null, inStock: null,
+      }))
+      .filter((row: MagentoCatalogProduct) => row.sku && row.name);
+    const stockResults = await Promise.all(products.map(async (product) => {
+      try {
+        const stockResponse = await fetch(`${base}/V1/stockItems/${encodeURIComponent(product.sku)}`, {
+          headers, signal: AbortSignal.timeout(5000),
+        });
+        if (!stockResponse.ok) return null;
+        const stock = await stockResponse.json();
+        const qty = Number(stock?.qty);
+        if (!Number.isFinite(qty)) return null;
+        return { sku: product.sku, qty, inStock: stock?.is_in_stock === true || stock?.is_in_stock === 1 };
+      } catch { return null; }
+    }));
+    for (const stock of stockResults) {
+      if (!stock) continue;
+      const product = products.find((item) => item.sku === stock.sku);
+      if (product) { product.stockQty = stock.qty; product.inStock = stock.inStock; }
+    }
+    return { configured: true, available: true, products };
+  } catch {
+    return { configured: true, available: false, products: [] };
+  }
+}

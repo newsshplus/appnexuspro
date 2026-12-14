@@ -2,6 +2,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAbandonedCartsPeriod } from "@/hooks/useAbandonedCartsPeriod";
 import { toText, norm } from "@/pages/ComprasChinaPage";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
+import { useQuery } from "@tanstack/react-query";
+import { subDays } from "date-fns";
 import { useMemo } from "react";
 
 /** Tipos de fonte de carrinho abandonado */
@@ -45,6 +47,7 @@ export interface PdvOrder {
   status: PdvStatus;
   source: "pdv" | "abandoned_cart" | "whatsapp";
   payment_link: string | null;
+  quote_id: string | null;
   sent_via_whatsapp_at: string | null;
   created_at: string;
 }
@@ -52,6 +55,7 @@ export interface PdvOrder {
 /** Resultado da análise de carrinhos abandonados */
 export interface AbandonedCartAnalysis {
   totalAbandoned: number;
+  totalValue: number;
   totalRecovered: number;
   recoveryRate: number; // percentage
   productsAbandoned: Array<{ sku: string; name: string; count: number; value: number }>;
@@ -110,7 +114,7 @@ function normalizeCartCrm(row: any): AbandonedCartNormalized {
     totalValue: Number(row.total_value || 0),
     itemsCount: Number(row.items_count ?? items.length ?? 0),
     items,
-    createdAt: row.updated_at ?? null,
+    createdAt: row.created_at ?? row.updated_at ?? null,
     updatedAt: row.updated_at ?? null,
     checkoutStep: null,
     raw: row,
@@ -181,9 +185,10 @@ function isCartConverted(cart: AbandonedCartNormalized, pdvOrders: PdvOrder[]): 
   if (!cart.quoteId) return false;
   
   // Verificar se existe um pedido PDV com o quoteId correspondente
-  return pdvOrders.some((order) => 
-    order.source === "abandoned_cart" && 
-    order.payment_link === cart.quoteId
+  return pdvOrders.some((order) =>
+    order.source === "abandoned_cart" &&
+    order.status === "paid" &&
+    order.quote_id === cart.quoteId
   );
 }
 
@@ -198,30 +203,38 @@ function calculateAbandonedCartAnalysis(
   // Identificar carrinhos convertidos (com pedido correspondente)
   const convertedCarts = carts.filter((cart) => isCartConverted(cart, pdvOrders));
   const totalRecovered = convertedCarts.reduce((sum, cart) => sum + cart.totalValue, 0);
-  const recoveryRate = totalAbandoned > 0 ? (totalRecovered / totalValue) * 100 : 0;
+  const recoveryRate = totalAbandoned > 0 ? (convertedCarts.length / totalAbandoned) * 100 : 0;
   
   // Produtos mais abandonados (contar itens em todos os carrinhos)
-  const productCounts = new Map<string, { count: number; value: number; name: string }>();
+  const productCounts = new Map<string, { sku: string; count: number; value: number; name: string }>();
   carts.forEach((cart) => {
     cart.items.forEach((item: any) => {
-      const sku = item.sku || item.productSku || item.id;
+      const sku = String(item.sku || item.productSku || item.id || "").trim();
+      const key = sku || String(item.name || item.productName || "produto-sem-identificador").trim();
       const name = item.name || item.productName || "Produto sem nome";
-      const qty = item.quantity || 1;
-      const value = item.value || item.price || 0;
-      
-      if (!productCounts.has(sku)) {
-        productCounts.set(sku, { count: 0, value: 0, name });
+      const parsedQty = Number(item.quantity);
+      const qty = Number.isFinite(parsedQty) && parsedQty > 0 ? parsedQty : 1;
+      const parsedValue = Number(item.value ?? item.price ?? 0);
+      const value = Number.isFinite(parsedValue) ? parsedValue : 0;
+
+      if (!productCounts.has(key)) {
+        productCounts.set(key, { sku, count: 0, value: 0, name });
       }
-      const existing = productCounts.get(sku)!;
+      const existing = productCounts.get(key)!;
       existing.count += qty;
       existing.value += value;
     });
   });
-  
+
   const productsAbandoned = Array.from(productCounts.values())
     .sort((a, b) => b.count - a.count)
     .slice(0, 10)
-    .map((p) => ({ sku: p.name.startsWith("SKU") ? p.name : "", name: p.name, count: p.count, value: p.value }));
+    .map((product) => ({
+      sku: product.sku,
+      name: product.name,
+      count: product.count,
+      value: product.value,
+    }));
   
   // Categorias mais abandonadas
   const categoryCounts = new Map<string, { count: number; value: number }>();
@@ -237,10 +250,10 @@ function calculateAbandonedCartAnalysis(
     });
   });
   
-  const categoriesAbandoned = Array.from(categoryCounts.values())
-    .sort((a, b) => b.count - a.count)
+  const categoriesAbandoned = Array.from(categoryCounts.entries())
+    .sort(([, a], [, b]) => b.count - a.count)
     .slice(0, 10)
-    .map((c) => ({ category: c[0], count: c[1], value: c[2] }));
+    .map(([category, c]) => ({ category, count: c.count, value: c.value }));
   
   // Clientes recorrentes (que têm mais de um carrinho abandonado)
   const customerCounts = new Map<string, { count: number; value: number; name: string }>();
@@ -255,11 +268,11 @@ function calculateAbandonedCartAnalysis(
     existing.value += cart.totalValue;
   });
   
-  const recurrentCustomers = Array.from(customerCounts.values())
-    .filter((c) => c.count > 1)
-    .sort((a, b) => b.count - a.a)
+  const recurrentCustomers = Array.from(customerCounts.entries())
+    .filter(([, c]) => c.count > 1)
+    .sort(([, a], [, b]) => b.count - a.count)
     .slice(0, 5)
-    .map((c) => ({ customerId: c[0], name: c[2], orderCount: c[1] }));
+    .map(([customerId, c]) => ({ customerId, name: c.name, orderCount: c.count }));
   
   // Motivos de abandono (baseado no checkout step e status raw)
   const reasonCounts = new Map<string, number>();
@@ -283,23 +296,25 @@ function calculateAbandonedCartAnalysis(
     .map(([reason, count]) => ({ reason, count }))
     .sort((a, b) => b.count - a.count);
   
-  // Tempo até recuperação (dias entre criação e atualização/paid status)
+  // Tempo de recuperação só é calculado com pedido pago ligado ao quote_id.
+  // updated_at do carrinho não representa necessariamente o momento da conversão.
   let totalDaysToRecovery = 0;
   let recoveryCount = 0;
-  carts.forEach((cart) => {
-    if (cart.updatedAt && cart.createdAt) {
-      const created = new Date(cart.createdAt).getTime();
-      const updated = new Date(cart.updatedAt).getTime();
-      const days = Math.round((updated - created) / 86400000);
-      if (days > 0) {
-        totalDaysToRecovery += days;
-        recoveryCount++;
-      }
-    }
+  convertedCarts.forEach((cart) => {
+    const paidOrder = pdvOrders.find((order) =>
+      order.source === "abandoned_cart" &&
+      order.status === "paid" &&
+      order.quote_id === cart.quoteId
+    );
+    if (!cart.createdAt || !paidOrder?.created_at) return;
+    const created = new Date(cart.createdAt).getTime();
+    const paid = new Date(paidOrder.created_at).getTime();
+    if (!Number.isFinite(created) || !Number.isFinite(paid) || paid < created) return;
+    totalDaysToRecovery += (paid - created) / 86400000;
+    recoveryCount++;
   });
-  
   const avgTimeToRecovery = recoveryCount > 0 ? totalDaysToRecovery / recoveryCount : null;
-  
+
   // Conversões confirmadas (pedido correspondente)
   const confirmedConversions = convertedCarts.length;
   
@@ -314,6 +329,7 @@ function calculateAbandonedCartAnalysis(
   
   return {
     totalAbandoned,
+    totalValue,
     totalRecovered,
     recoveryRate,
     productsAbandoned,
@@ -412,7 +428,7 @@ function calculatePdvAnalysis(
     totalValue: totalValueAll,
     convertedValue,
     ticketMedio,
-    productsSold: Array.from(productCounts.values()).map(p => ({ ...p, sku: p.sku || "desconhecido" })),
+    productsSold: Array.from(productsSold.entries()).map(([sku, p]) => ({ ...p, sku })),
     paymentForms: Array.from(paymentForms.entries()).map(([form, data]) => ({ form, count: data.count, value: data.value })),
     checkoutLinks: Array.from(checkoutLinks.entries()).map(([link, data]) => ({ link, status: data.status, count: data.count, value: data.value })),
     conversionRate,
@@ -446,11 +462,11 @@ function calculateCombinedDashboard(
   
   if (recoveryRate > pdvConversionRate) {
     combinedInsights.push(
-      "Taxa de recuperação de carrinhos (${recoveryRate.toFixed(1)}%) supera taxa de conversão do PDV (${pdvConversionRate.toFixed(1)}%)"
+      `Taxa de recuperação de carrinhos (${recoveryRate.toFixed(1)}%) supera taxa de conversão do PDV (${pdvConversionRate.toFixed(1)}%)`
     );
   } else {
     combinedInsights.push(
-      "Taxa de conversão do PDV (${pdvConversionRate.toFixed(1)}%) é maior que taxa de recuperação de carrinhos (${recoveryRate.toFixed(1)}%)"
+      `Taxa de conversão do PDV (${pdvConversionRate.toFixed(1)}%) é maior que taxa de recuperação de carrinhos (${recoveryRate.toFixed(1)}%)`
     );
   }
   
@@ -499,13 +515,21 @@ export function usePdvCartIntelligence(opts: {
   const defaultFrom = to ? subDays(to, 30) : undefined;
   const defaultTo = to;
   
-  const { data: pdvOrdersData, error: pdvError } = await supabase
-    .from("pdv_orders")
-    .select("id, seller_id, seller_name, customer_name, customer_email, customer_phone, total_value, status, source, payment_link, sent_via_whatsapp_at, created_at")
-    .gte("created_at", defaultFrom?.toISOString() || undefined)
-    .lte("created_at", defaultTo?.toISOString() || undefined)
-    .order("created_at", { ascending: false });
-  
+  const { data: pdvOrdersData, error: pdvError, isLoading: pdvLoading, refetch: refetchPdv } = useQuery({
+    queryKey: ["pdv-cart-intelligence", from?.toISOString(), to?.toISOString()],
+    queryFn: async () => {
+      let query = supabase.from("pdv_orders")
+        .select("id, seller_id, seller_name, customer_name, customer_email, customer_phone, total_value, status, source, payment_link, quote_id, sent_via_whatsapp_at, created_at")
+        .order("created_at", { ascending: false });
+      const start = from || defaultFrom;
+      if (start) query = query.gte("created_at", start.toISOString());
+      if (defaultTo) query = query.lte("created_at", defaultTo.toISOString());
+      const { data, error } = await query;
+      if (error) throw error;
+      return data;
+    },
+  });
+
   const pdvOrders = pdvOrdersData ? pdvOrdersData.map((r: any) => ({
     id: r.id,
     seller_id: r.seller_id,
@@ -517,6 +541,7 @@ export function usePdvCartIntelligence(opts: {
     status: r.status as PdvStatus,
     source: r.source as "pdv" | "abandoned_cart" | "whatsapp",
     payment_link: r.payment_link,
+    quote_id: r.quote_id,
     sent_via_whatsapp_at: r.sent_via_whatsapp_at,
     created_at: r.created_at,
   })) : [];
@@ -550,9 +575,9 @@ export function usePdvCartIntelligence(opts: {
     dashboard,
     
     // Metadados
-    loading: cartHook.loading || pdvError ? true : false,
+    loading: cartHook.loading || pdvLoading,
     error: cartHook.error || pdvError?.message,
-    refetch: cartHook.refetch,
+    refetch: () => { void cartHook.refetch(); void refetchPdv(); },
     
     // Métodos auxiliares
     getCartBySource: (src: AbandonedCartsSource) => 
@@ -611,7 +636,7 @@ function validatePdvCartConsistency(
   
   // Verificar se carrinhos convertidos realmente têm pedido correspondente
   const convertedCarts = carts.filter((c) => c.quoteId !== null);
-  const confirmedOrders = pdvOrders.filter((o) => o.source === "abandoned_cart" && o.payment_link !== null);
+  const confirmedOrders = pdvOrders.filter((o) => o.source === "abandoned_cart" && o.status === "paid" && o.quote_id !== null);
   
   if (convertedCarts.length > confirmedOrders.length) {
     issues.push(
@@ -627,15 +652,4 @@ function validatePdvCartConsistency(
   };
 }
 
-export { 
-  useNormalizedAbandonedCarts, 
-  calculateAbandonedCartAnalysis, 
-  calculatePdvAnalysis, 
-  calculateCombinedDashboard,
-  formatPdvCartReport,
-  validatePdvCartConsistency,
-  AbandonedCartNormalized,
-  PdvOrder,
-  PdvAnalysis,
-  AbandonedCartAnalysis,
-};
+export { calculateAbandonedCartAnalysis, calculatePdvAnalysis, calculateCombinedDashboard, validatePdvCartConsistency };

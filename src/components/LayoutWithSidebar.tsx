@@ -1,6 +1,7 @@
 import { ReactNode } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import AppSidebar from "@/components/AppSidebar";
+import AppTopbar from "@/components/AppTopbar";
 import { useAuth } from "@/hooks/useAuth";
 import { Loader2 } from "lucide-react";
 import PdvApprovalWatcher from "@/components/PdvApprovalWatcher";
@@ -10,10 +11,10 @@ interface ProtectedLayoutProps {
 }
 
 const ProtectedLayout = ({ children }: ProtectedLayoutProps) => {
-  const { user, loading } = useAuth();
+  const { user, loading, accessReady } = useAuth();
   const location = useLocation();
 
-  if (loading) {
+  if (loading || (user && !accessReady)) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Loader2 className="w-8 h-8 animate-spin text-primary" />
@@ -26,10 +27,11 @@ const ProtectedLayout = ({ children }: ProtectedLayoutProps) => {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div className="flex h-screen min-w-0 overflow-hidden bg-background">
       <AppSidebar />
       <PdvApprovalWatcher />
-      <main className="flex-1 overflow-y-auto bg-background">
+      <main className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-background">
+        <AppTopbar />
         {children || <Outlet />}
       </main>
     </div>

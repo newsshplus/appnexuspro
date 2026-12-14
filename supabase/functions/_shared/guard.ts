@@ -61,7 +61,7 @@ export function withAuth(policy: Policy, handler: (req: Request) => Response | P
       return withCors(new Response(null, {
         status: 204,
         headers: {
-          "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-health-check, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
+          "Access-Control-Allow-Headers": "authorization, api_access_token, x-client-info, apikey, content-type, x-health-check, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
           "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
         },
       }));
