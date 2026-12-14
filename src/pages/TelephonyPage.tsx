@@ -16,7 +16,9 @@ type CallRow = { id:string; account_id:string; provider_call_id:string; directio
 type Seller = { user_id:string; seller_name:string };
 type RecordingRow = { id:string; call_session_id:string; assigned_user_id:string; status:string; duration_seconds:number|null; retention_until:string|null; uploaded_at:string };
 type SummaryRow = { call_session_id:string; summary_text:string; key_points:unknown; follow_up_items:unknown; generated_at:string };
-export default function TelephonyPage() {
+export default function TelephonyPage({ workspaceOnly = false }: { workspaceOnly?: boolean }) {
+ const [searchParams] = useSearchParams();
+ const adminMode = !workspaceOnly && searchParams.get("mode") === "admin";
  const {user,isAdmin}=useAuth(); const [accounts,setAccounts]=useState<SipAccount[]>([]); const [sellers,setSellers]=useState<Seller[]>([]); const [calls,setCalls]=useState<CallRow[]>([]); const [recordings,setRecordings]=useState<RecordingRow[]>([]); const [summaries,setSummaries]=useState<SummaryRow[]>([]); const [reportPeriod,setReportPeriod]=useState<"day"|"week">("day"); const [playingUrl,setPlayingUrl]=useState(""); const [loading,setLoading]=useState(true); const [saving,setSaving]=useState(false);
  const [assigned,setAssigned]=useState(""); const [label,setLabel]=useState("Linha Virtual"); const [extension,setExtension]=useState(""); const [server,setServer]=useState(""); const [port,setPort]=useState("5060"); const [domain,setDomain]=useState(""); const [sipUser,setSipUser]=useState(""); const [sipPassword,setSipPassword]=useState(""); const [receive,setReceive]=useState(true); const [transfer,setTransfer]=useState(true); const [dialNumber,setDialNumber]=useState(""); const [selectedAccount,setSelectedAccount]=useState("");
  const [activeCall,setActiveCall]=useState<{id:string;account_id:string;provider_call_id:string;websocket_url:string}|null>(null); const [callState,setCallState]=useState("inactiva");
