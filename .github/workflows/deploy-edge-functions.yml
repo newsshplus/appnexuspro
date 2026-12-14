@@ -10,7 +10,6 @@ on:
     paths:
       - "supabase/functions/**"
       - "scripts/deploy-edge-functions.sh"
-      - ".github/workflows/deploy-edge-functions.yml"
   workflow_dispatch:
     inputs:
       functions:
