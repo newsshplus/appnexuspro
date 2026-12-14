@@ -21,9 +21,12 @@ async function markRun(sb: any, id: string, status: string, extra: Record<string
   }).eq("id", id);
 }
 
-async function recordHandoff(sb: any, inboxId: string, conversation: any, runId: string, reason: string) {
+async function recordHandoff(sb: any, inboxId: string, conversation: any, runId: string, reason: string, sourceText = "") {
   const now = new Date().toISOString();
+  const { data: teamId, error: routeError } = await sb.rpc("route_whatsapp_conversation_team", { _inbox_id: inboxId, _message: sourceText });
+  if (routeError) throw new Error("Não foi possível determinar a fila de atendimento: " + routeError.message);
   const { error } = await sb.from("whatsapp_conversations").update({
+    assigned_team_id: teamId || null,
     bot_paused_until: null,
     handoff_status: "pending",
     handoff_reason: reason.slice(0, 500),
@@ -101,7 +104,7 @@ serve(withAuth("user", async (req) => {
     const requestedHandoff = findHumanHandoffRequest(incomingText);
     if (requestedHandoff) {
       const reason = "Pedido de atendimento humano: " + requestedHandoff;
-      await recordHandoff(sb, inbox_id, conversation, runId, reason);
+      await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText);
       await markRun(sb, runId, "handoff", { handoff_reason: reason });
       return json({ ok: true, handoff: true, reason: "human_requested" });
     }
