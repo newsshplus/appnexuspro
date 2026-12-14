@@ -206,6 +206,7 @@ export const navGroups: NavGroup[] = [
       { icon: Receipt, label: "Fiscal", path: "/fiscal" },
       { icon: Brain, label: "Ferramentas IA", path: "/ia" },
       { icon: MessageSquare, label: "WhatsApp", path: "/whatsapp-inbox" },
+      { icon: Settings2, label: "Configurar Caixas WhatsApp", path: "/admin?tab=whatsapp", adminOnly: true },
       { icon: Users, label: "Equipas e Filas WhatsApp", path: "/whatsapp-teams", adminOnly: true },
       { icon: FlaskConical, label: "Simulador do Chatbot", path: "/whatsapp-chatbot-test", adminOnly: true },
       { icon: BarChart3, label: "Métricas do WhatsApp", path: "/whatsapp-metrics" },
