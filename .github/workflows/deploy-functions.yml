@@ -63,6 +63,8 @@ jobs:
             # Remove retornos de carro (Windows) e garante a quebra de linha final.
             printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
           fi
+          # Descarta qualquer lixo colado antes do cabeçalho da chave (ex.: restos do terminal).
+          LC_ALL=C sed -i '1s/^.*-----BEGIN/-----BEGIN/' ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           # Diagnóstico sem expor segredo: só tamanho e as linhas-marcador (BEGIN/END).
           echo "chave decodificada: $(wc -c < ~/.ssh/deploy_key) bytes, $(wc -l < ~/.ssh/deploy_key) linhas"
