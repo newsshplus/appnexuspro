@@ -129,7 +129,7 @@ serve(withAuth("user", async (req) => {
       const catalog = await searchMagentoCatalog(sb, String(inbound.content || ""));
       if (!catalog.configured || !catalog.available || catalog.products.length === 0) {
         const reason = !catalog.configured ? "Consulta de produto sem integração Magento configurada." : !catalog.available ? "Não foi possível consultar o catálogo Magento em tempo real." : "Nenhum produto correspondente foi confirmado no catálogo Magento.";
-        await recordHandoff(sb, inbox_id, conversation, runId, reason);
+        await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText);
         await markRun(sb, runId, "handoff", { handoff_reason: reason });
         return json({ ok: true, handoff: true, reason: "catalog_lookup_unavailable" });
       }
@@ -267,7 +267,7 @@ O pedido só será considerado pago após confirmação do Magento.`;
 
     if (!canAutoReply(decision)) {
       const reason = decision?.reason || "A IA não conseguiu responder com confiança suficiente.";
-      await recordHandoff(sb, inbox_id, conversation, runId, reason);
+      await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText);
       await markRun(sb, runId, "handoff", { handoff_reason: reason });
       return json({ ok: true, handoff: true, reason: "low_confidence_or_sensitive" });
     }
