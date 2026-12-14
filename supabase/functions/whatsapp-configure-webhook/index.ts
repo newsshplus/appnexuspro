@@ -45,6 +45,22 @@ function webhookBase(): string {
   return /\/functions\/v1$/.test(base) ? base : `${base}/functions/v1`;
 }
 
+async function goEvo(method: string, url: string, key: string, instanceId: string, body?: unknown) {
+  const headers: Record<string, string> = { "Content-Type": "application/json", apikey: key };
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(instanceId)) headers.instanceId = instanceId;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal });
+    const raw = await response.text();
+    let data: any = null;
+    try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
+    return { ok: response.ok, status: response.status, data };
+  } catch (error) {
+    return { ok: false, status: 0, data: error instanceof Error ? error.message : String(error) };
+  } finally { clearTimeout(timer); }
+}
+
 async function evo(method: string, url: string, key: string, body?: unknown) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 15000);
@@ -104,8 +120,50 @@ serve(withAuth("admin", async (req) => {
       return json({ ok: false, error: "Acção AstraCall não suportada." }, 400);
     }
 
-    if (inbox.provider === "go_evolution_api" || inbox.provider === "chcall_api") {
-      return json({ ok: false, error: "O diagnóstico automático deste fornecedor ainda não foi homologado para a versão instalada. Nenhuma sessão foi criada ou alterada." }, 409);
+    if (inbox.provider === "go_evolution_api") {
+      if (!secrets.evolutionApiKey) return json({ ok: false, error: "Token GoEvolution não configurado nesta caixa." }, 400);
+      if (!inbox.evolution_api_url || !inbox.instance_name) return json({ ok: false, error: "URL do servidor e instanceId da sessão existente são obrigatórios." }, 400);
+      if (!secrets.webhookSecret) return json({ ok: false, error: "Segredo do webhook não encontrado nesta caixa." }, 400);
+      const base = String(inbox.evolution_api_url).replace(/\\/+$/, "");
+      const instanceId = String(inbox.instance_name).trim();
+      const request = (method: string, path: string, body?: unknown) =>
+        goEvo(method, base + path, secrets.evolutionApiKey, instanceId, body);
+      if (action === "status") {
+        const status = await request("GET", "/instance/status");
+        if (!status.ok) return json({ ok: false, connected: false, error: `GoEvolution respondeu HTTP ${status.status} ao consultar o estado.`, detail: status.data }, 502);
+        const state = status.data?.data || status.data || {};
+        const connected = state.Connected === true || state.connected === true;
+        const loggedIn = state.LoggedIn === true || state.loggedIn === true;
+        const statusValue = loggedIn ? "connected" : connected ? "connecting" : "disconnected";
+        await sb.from("whatsapp_inboxes").update({ status: statusValue, ...(loggedIn ? { qr_code: null } : {}) }).eq("id", inbox_id);
+        return json({ ok: true, provider: "go_evolution_api", connected, logged_in: loggedIn, state: statusValue });
+      }
+      if (action === "pair") {
+        const connect = await request("POST", "/instance/connect", {});
+        if (!connect.ok) return json({ ok: false, error: `GoEvolution respondeu HTTP ${connect.status} ao iniciar o pareamento da sessão existente.`, detail: connect.data }, 502);
+        const qr = await request("GET", "/instance/qr");
+        if (!qr.ok) return json({ ok: false, error: `A sessão iniciou, mas o QR não ficou disponível (HTTP ${qr.status}).`, detail: qr.data }, 502);
+        const q = qr.data?.data || qr.data || {};
+        const qrCode = typeof q.qrcode === "string" && q.qrcode.startsWith("data:") ? q.qrcode : null;
+        const pairingCode = typeof q.pairingCode === "string" ? q.pairingCode : typeof q.code === "string" ? q.code : null;
+        await sb.from("whatsapp_inboxes").update({ status: "connecting", ...(qrCode ? { qr_code: qrCode } : {}) }).eq("id", inbox_id);
+        return json({ ok: true, provider: "go_evolution_api", pairing_requested: true, qr_code: qrCode, pairing_code: pairingCode });
+      }
+      if (action === "configure") {
+        const webhookUrl = `${webhookBase()}/whatsapp-webhook?inbox=${inbox_id}&secret=${encodeURIComponent(secrets.webhookSecret)}`;
+        const configured = await request("POST", "/instance/connect", {
+          webhookUrl,
+          subscribe: ["MESSAGE", "READ_RECEIPT"],
+          immediate: true,
+        });
+        if (!configured.ok) return json({ ok: false, error: `GoEvolution respondeu HTTP ${configured.status} ao configurar o webhook.`, detail: configured.data }, 502);
+        return json({ ok: true, provider: "go_evolution_api", configured: true, events: ["MESSAGE", "READ_RECEIPT"], url: webhookUrl.replace(secrets.webhookSecret, "***"), message: "Webhook configurado na instância existente." });
+      }
+      return json({ ok: false, error: "Acção GoEvolution não suportada." }, 400);
+    }
+
+    if (inbox.provider === "chcall_api") {
+      return json({ ok: false, error: "O diagnóstico automático CHCall ainda não foi homologado para a versão instalada. Nenhuma sessão foi criada ou alterada." }, 409);
     }
 
     if (inbox.provider === "meta_cloud_api") {
