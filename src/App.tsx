@@ -90,10 +90,11 @@ const RoutePermissionGate = ({ children }: { children: React.ReactNode }) => {
   if (!accessReady) return <RouteLoader />;
 
   const currentPath = `${location.pathname}${location.search}`;
-  const isAdminApproval = location.pathname === "/vendas" &&
-    new URLSearchParams(location.search).get("tab") === "aprovacoes";
+  const query = new URLSearchParams(location.search);
+  const isAdminApproval = location.pathname === "/vendas" && query.get("tab") === "aprovacoes";
+  const isAdminTelephonyConfig = location.pathname === "/telefonia" && query.get("mode") === "admin";
 
-  if ((isAdminApproval && !isAdmin) ||
+  if ((isAdminApproval && !isAdmin) || (isAdminTelephonyConfig && !isAdmin) ||
       (!isAdmin && !isMenuPathAllowed(currentPath, menuPermissions, canUpload))) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-6">
