@@ -39,9 +39,7 @@ CREATE POLICY whatsapp_teams_admin ON public.whatsapp_teams FOR ALL TO authentic
   USING (public.app_is_admin(auth.uid())) WITH CHECK (public.app_is_admin(auth.uid()));
 DROP POLICY IF EXISTS whatsapp_team_members_read ON public.whatsapp_team_members;
 CREATE POLICY whatsapp_team_members_read ON public.whatsapp_team_members FOR SELECT TO authenticated
-  USING (user_id = auth.uid() OR public.app_is_admin(auth.uid()) OR EXISTS (
-    SELECT 1 FROM public.whatsapp_team_members mine WHERE mine.team_id = whatsapp_team_members.team_id AND mine.user_id = auth.uid() AND mine.is_active
-  ));
+  USING (user_id = auth.uid() OR public.app_is_admin(auth.uid()));
 DROP POLICY IF EXISTS whatsapp_team_members_admin ON public.whatsapp_team_members;
 CREATE POLICY whatsapp_team_members_admin ON public.whatsapp_team_members FOR ALL TO authenticated
   USING (public.app_is_admin(auth.uid())) WITH CHECK (public.app_is_admin(auth.uid()));
