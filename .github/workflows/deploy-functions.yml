@@ -6,7 +6,8 @@ name: Deploy Edge Functions (VPS Supabase)
 # Secrets necessários (GitHub → Settings → Secrets and variables → Actions):
 #   VPS_HOST      endereço/IP da VPS
 #   VPS_USER      usuário SSH (ex.: root)
-#   VPS_SSH_KEY   chave PRIVADA SSH dedicada ao deploy (conteúdo completo)
+#   VPS_SSH_KEY_B64  chave PRIVADA SSH em base64, uma linha: base64 -w0 ~/deploy_key  (recomendado)
+#   VPS_SSH_KEY      alternativa: a chave privada em texto (multilinha)
 #   VPS_PORT      (opcional) porta SSH, padrão 22
 on:
   push:
@@ -39,20 +40,29 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_KEY_B64: ${{ secrets.VPS_SSH_KEY_B64 }}
         run: |
-          for v in VPS_HOST VPS_USER VPS_SSH_KEY; do
+          for v in VPS_HOST VPS_USER; do
             if [ -z "${!v}" ]; then echo "::error::Secret $v não configurado."; exit 1; fi
           done
+          if [ -z "$VPS_SSH_KEY" ] && [ -z "$VPS_SSH_KEY_B64" ]; then echo "::error::Configure VPS_SSH_KEY_B64 (recomendado) ou VPS_SSH_KEY."; exit 1; fi
 
       - name: Configura SSH
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_KEY_B64: ${{ secrets.VPS_SSH_KEY_B64 }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
         run: |
           install -m 700 -d ~/.ssh
-          # Remove retornos de carro (Windows) e garante a quebra de linha final: sem isso o ssh falha com "error in libcrypto".
-          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          if [ -n "$VPS_SSH_KEY_B64" ]; then
+            # Chave em base64 (uma linha): evita quebras de linha e cortes ao colar no GitHub.
+            printf '%s' "$VPS_SSH_KEY_B64" | tr -d ' \r\n' | base64 -d > ~/.ssh/deploy_key
+            printf '\n' >> ~/.ssh/deploy_key
+          else
+            # Remove retornos de carro (Windows) e garante a quebra de linha final.
+            printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          fi
           chmod 600 ~/.ssh/deploy_key
           ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null || { echo "::error::VPS_SSH_KEY inválida: cole a chave PRIVADA inteira (BEGIN ... END OPENSSH PRIVATE KEY)."; exit 1; }
           ssh-keyscan -p "${VPS_PORT:-22}" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
