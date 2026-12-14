@@ -3,8 +3,7 @@ name: Deploy Edge Functions
 # Publica as funções do Supabase self-hosted. Só roda quando há mudança em
 # supabase/functions/** ou no script de deploy, e somente com os secrets
 # DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS e DEPLOY_HOST configurados no repositório.
-# Se algum secret estiver vazio, o job avisa e pula a publicação automática;
-# publique manualmente com o script scripts/deploy-edge-functions.sh.
+# A ausência de qualquer credencial de deploy interrompe o job com erro explícito.
 on:
   push:
     branches: [main]
@@ -32,21 +31,18 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Verificar secrets de deploy
-        id: check
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
+          set -euo pipefail
           if [ -z "${DEPLOY_SSH_KEY:-}" ] || [ -z "${DEPLOY_KNOWN_HOSTS:-}" ] || [ -z "${DEPLOY_HOST:-}" ]; then
-            echo "::warning::Secrets ausentes (DEPLOY_SSH_KEY / DEPLOY_KNOWN_HOSTS / DEPLOY_HOST). Deploy automatico desativado; publique as Edge Functions por SSH manual."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "::error::Deploy bloqueado: configure DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS e DEPLOY_HOST no ambiente production."
+            exit 1
           fi
 
       - name: Configurar SSH
-        if: steps.check.outputs.skip != 'true'
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
@@ -60,7 +56,6 @@ jobs:
           chmod 600 ~/.ssh/known_hosts
 
       - name: Conferir conectividade
-        if: steps.check.outputs.skip != 'true'
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
@@ -68,20 +63,22 @@ jobs:
           ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_HOST" 'echo SSH OK'
 
       - name: Publicar funções
-        if: steps.check.outputs.skip != 'true'
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/supabase' }}
           SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://sbnexuspro.nextsolutions.pt' }}
           SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        env:
+          INPUT_FUNCTIONS: ${{ inputs.functions }}
         run: |
           set -euo pipefail
-          if [ -n "${{ inputs.functions }}" ]; then
-            bash scripts/deploy-edge-functions.sh ${{ inputs.functions }}
+          if [ -n "${INPUT_FUNCTIONS:-}" ]; then
+            read -r -a selected_functions <<< "$INPUT_FUNCTIONS"
+            bash scripts/deploy-edge-functions.sh "${selected_functions[@]}"
           else
             bash scripts/deploy-edge-functions.sh
           fi
 
       - name: Resumo
         if: always()
-        run: echo "Deploy das Edge Functions finalizado."
+        run: echo "Workflow de deploy encerrado. Confirme o resultado das etapas anteriores."

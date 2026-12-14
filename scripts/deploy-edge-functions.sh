@@ -92,23 +92,35 @@ restart_runtime() {
 verify() {
   local base="${SUPABASE_URL:-https://sbnexuspro.nextsolutions.pt}"
   local key="${SUPABASE_ANON_KEY:-}"
+  local failed=0
   echo "==> Verificando Functions em $base"
   for fn in "${TARGETS[@]}"; do
-    local status
-    status=$(curl -s -o /tmp/fn-check.out -w '%{http_code}' \
+    local status body_file
+    body_file="$(mktemp)"
+    if ! status=$(curl -sS -o "$body_file" -w '%{http_code}' \
+      --connect-timeout 10 --max-time 30 \
       -X POST "$base/functions/v1/$fn" \
       -H "apikey: ${key:-x}" \
       -H "Authorization: Bearer ${key:-x}" \
       -H 'Content-Type: application/json' \
-      -d '{}' || echo "000")
-    if [[ "$status" == "500" ]] && grep -q "appropriate entrypoint" /tmp/fn-check.out 2>/dev/null; then
-      printf '  [FALHA]  %-30s entrypoint não encontrado\n' "$fn"
-    elif [[ "$status" =~ ^(2|4) ]]; then
-      printf '  [OK]     %-30s HTTP %s\n' "$fn" "$status"
-    else
-      printf '  [ALERTA] %-30s HTTP %s\n' "$fn" "$status"
+      -d '{}'); then
+      status="000"
     fi
+    if [[ "$status" == "500" ]] && grep -q "appropriate entrypoint" "$body_file" 2>/dev/null; then
+      printf '  [FALHA]  %-30s entrypoint não encontrado\n' "$fn"
+      failed=1
+    elif [[ "$status" =~ ^(2|4) ]]; then
+      printf '  [OK]     %-30s HTTP %s (função respondeu)\n' "$fn" "$status"
+    else
+      printf '  [FALHA]  %-30s HTTP %s\n' "$fn" "$status"
+      failed=1
+    fi
+    rm -f "$body_file"
   done
+  if [[ "$failed" -ne 0 ]]; then
+    echo "ERRO: uma ou mais Functions não passaram na verificação pós-deploy." >&2
+    return 1
+  fi
 }
 
 if [[ "${DRY_RUN:-0}" == "1" ]]; then
