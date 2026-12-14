@@ -168,7 +168,7 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
-AS $$
+AS $nexus_fn$
 DECLARE
   v_consent public.nexuspro_telephony_recording_consents%ROWTYPE;
   v_policy public.nexuspro_telephony_recording_policy%ROWTYPE;
@@ -216,7 +216,7 @@ BEGIN
 
   RETURN NEW;
 END;
-$$;
+$nexus_fn$;
 
 REVOKE ALL ON FUNCTION public.nexuspro_telephony_guard_recording_availability() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS nexuspro_telephony_recording_availability_guard ON public.nexuspro_telephony_recordings;
@@ -243,7 +243,7 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
-AS $$
+AS $nexus_fn$
 BEGIN
   IF NEW.caller_status <> 'granted'
     OR NEW.callee_status <> 'granted'
@@ -255,7 +255,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$;
+$nexus_fn$;
 
 REVOKE ALL ON FUNCTION public.nexuspro_telephony_revoke_recording_access() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS nexuspro_telephony_revoke_recording_access ON public.nexuspro_telephony_recording_consents;
@@ -272,7 +272,7 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
-AS $$
+AS $nexus_fn$
 BEGIN
   IF NOT NEW.enabled
     OR NEW.notice_version IS DISTINCT FROM OLD.notice_version
@@ -283,7 +283,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$;
+$nexus_fn$;
 
 REVOKE ALL ON FUNCTION public.nexuspro_telephony_apply_recording_policy() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS nexuspro_telephony_apply_recording_policy ON public.nexuspro_telephony_recording_policy;
