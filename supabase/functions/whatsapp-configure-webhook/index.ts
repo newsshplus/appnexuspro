@@ -236,11 +236,42 @@ serve(withAuth("admin", async (req) => {
           phone_number_id: secrets.metaPhoneNumberId,
           instructions: "Use este callback e verify token no painel Meta Developers. Configure apenas uma vez por aplicação. Para cada número adicional da mesma aplicação, grave o respectivo Phone Number ID e o mesmo App Secret na caixa correspondente. A validação da assinatura será partilhada pelo callback.",
           requires_meta_dashboard_subscription: true,
+          waba_id_configured: Boolean(secrets.metaWabaId),
+          requires_waba_subscription: !secrets.metaWabaId,
+        });
+      }
+
+      if (action === "subscribe") {
+        if (!secrets.metaWabaId) {
+          return json({ ok: false, error: "WABA ID não configurado. Guarde o ID da conta WhatsApp Business nesta caixa antes de subscrever." }, 400);
+        }
+        const subscription = await fetch(
+          `https://graph.facebook.com/${secrets.metaApiVersion}/${encodeURIComponent(secrets.metaWabaId)}/subscribed_apps`,
+          {
+            method: "POST",
+            headers: { Authorization: `Bearer ${secrets.metaAccessToken}` },
+            signal: AbortSignal.timeout(15000),
+          },
+        );
+        const subscriptionData = await subscription.json().catch(() => ({}));
+        if (!subscription.ok || subscriptionData?.success !== true) {
+          return json({
+            ok: false,
+            subscribed: false,
+            error: subscriptionData?.error?.message || `Meta Graph API recusou a subscrição (HTTP ${subscription.status}). Confirme a permissão whatsapp_business_management do token.`,
+          }, 502);
+        }
+        return json({
+          ok: true,
+          subscribed: true,
+          provider: "meta_cloud_api",
+          waba_id: secrets.metaWabaId,
+          message: "Aplicação subscrita à conta WhatsApp Business. O callback e o campo messages também têm de estar configurados no Meta Developers.",
         });
       }
 
       if (action !== "status") {
-        return json({ ok: false, error: "Acção Meta não suportada. Use configure ou status." }, 400);
+        return json({ ok: false, error: "Acção Meta não suportada. Use configure, subscribe ou status." }, 400);
       }
       const check = await fetch(
         `https://graph.facebook.com/${secrets.metaApiVersion}/${encodeURIComponent(secrets.metaPhoneNumberId)}?fields=id,display_phone_number,verified_name`,
@@ -251,11 +282,28 @@ serve(withAuth("admin", async (req) => {
         await sb.from("whatsapp_inboxes").update({ status: "disconnected" }).eq("id", inbox_id);
         return json({ ok: false, connected: false, error: data?.error?.message || `Meta Graph API respondeu HTTP ${check.status}` }, 502);
       }
+      let subscribedAppsCount: number | null = null;
+      if (secrets.metaWabaId) {
+        const subscriptions = await fetch(
+          `https://graph.facebook.com/${secrets.metaApiVersion}/${encodeURIComponent(secrets.metaWabaId)}/subscribed_apps`,
+          { headers: { Authorization: `Bearer ${secrets.metaAccessToken}` }, signal: AbortSignal.timeout(15000) },
+        );
+        const subscriptionsData = await subscriptions.json().catch(() => ({}));
+        if (subscriptions.ok && Array.isArray(subscriptionsData?.data)) subscribedAppsCount = subscriptionsData.data.length;
+      }
       await sb.from("whatsapp_inboxes").update({
         status: "connected",
         phone_number: data.display_phone_number || inbox.phone_number,
       }).eq("id", inbox_id);
-      return json({ ok: true, connected: true, provider: "meta_cloud_api", phone_number: data.display_phone_number || null, verified_name: data.verified_name || null });
+      return json({
+        ok: true,
+        connected: true,
+        provider: "meta_cloud_api",
+        phone_number: data.display_phone_number || null,
+        verified_name: data.verified_name || null,
+        waba_id_configured: Boolean(secrets.metaWabaId),
+        waba_subscribed_apps_count: subscribedAppsCount,
+      });
     }
 
     if (!secrets.evolutionApiKey) return json({ error: "Caixa sem chave da Evolution API." }, 400);
