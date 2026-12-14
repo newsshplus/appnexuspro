@@ -12,6 +12,19 @@ import { toast } from "sonner";
 
 type ChatMessage = { role: "user" | "assistant"; content: string; meta?: string };
 
+async function getFunctionErrorMessage(error: unknown): Promise<string> {
+  const fallback = error instanceof Error ? error.message : "Não foi possível testar o chatbot."; 
+  const context = (error as { context?: unknown } | null)?.context;
+  if (context instanceof Response) {
+    const response = context.clone();
+    const payload = await response.json().catch(() => null);
+    const detail = typeof payload?.error === "string" ? payload.error : payload?.error?.message;
+    if (detail) return `${detail} (HTTP ${response.status})`;
+    return `${fallback} (HTTP ${response.status})`;
+  }
+  return fallback;
+}
+
 const DEFAULT_PROMPT = "És o assistente de atendimento da empresa. Ajuda o cliente com dúvidas sobre ferramentas, peças, compras e atendimento. Se não souberes, pergunta ou encaminha para uma pessoa.";
 
 export default function WhatsAppChatbotTestPage() {
@@ -32,7 +45,7 @@ export default function WhatsAppChatbotTestPage() {
       const { data, error } = await supabase.functions.invoke("whatsapp-chatbot-test", {
         body: { message, history, system_prompt: systemPrompt },
       });
-      if (error) throw new Error(data?.error || error.message || "Não foi possível testar o chatbot.");
+      if (error) throw new Error(await getFunctionErrorMessage(error));
       if (!data?.ok) throw new Error(data?.error || "Resposta inválida do simulador.");
       setMessages((current) => [...current, {
         role: "assistant",
@@ -40,7 +53,7 @@ export default function WhatsAppChatbotTestPage() {
         meta: `Simulação · ${data.model} · confiança ${Math.round(Number(data.confidence || 0) * 100)}% · ${data.handoff ? "encaminharia para atendimento humano" : "resposta automática"}`,
       }]);
     } catch (error: any) {
-      const message = error?.message || "Erro ao testar o chatbot.";
+      const message = await getFunctionErrorMessage(error);
       toast.error(message);
       setMessages((current) => [...current, { role: "assistant", content: `Não foi possível executar o teste: ${message}` }]);
     } finally {
