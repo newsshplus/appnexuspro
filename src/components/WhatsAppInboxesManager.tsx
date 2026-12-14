@@ -158,7 +158,7 @@ export default function WhatsAppInboxesManager() {
 
   const saveMetaWabaId = async (id: string) => {
     const wabaId = metaWabaIds[id]?.trim();
-    if (!wabaId || !/^\\d+$/.test(wabaId)) {
+    if (!wabaId || !/^\d+$/.test(wabaId)) {
       toast.error("Informe um WABA ID numérico válido.");
       return;
     }
@@ -499,7 +499,7 @@ export default function WhatsAppInboxesManager() {
                         inputMode="numeric"
                         placeholder="WABA ID da conta WhatsApp Business"
                         value={metaWabaIds[inbox.id] || ""}
-                        onChange={(e) => setMetaWabaIds((current) => ({ ...current, [inbox.id]: e.target.value.replace(/\\D/g, "") }))}
+                        onChange={(e) => setMetaWabaIds((current) => ({ ...current, [inbox.id]: e.target.value.replace(/\D/g, "") }))}
                       />
                       <Button type="button" variant="outline" size="sm" className="h-7 text-[10px] w-full" disabled={hooking === inbox.id} onClick={() => saveMetaWabaId(inbox.id)}>
                         Guardar WABA ID
