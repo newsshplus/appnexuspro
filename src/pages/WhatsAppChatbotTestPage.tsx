@@ -13,13 +13,23 @@ import { toast } from "sonner";
 type ChatMessage = { role: "user" | "assistant"; content: string; meta?: string };
 
 async function getFunctionErrorMessage(error: unknown): Promise<string> {
-  const fallback = error instanceof Error ? error.message : "Não foi possível testar o chatbot."; 
+  const fallback = error instanceof Error ? error.message : "Não foi possível testar o chatbot.";
   const context = (error as { context?: unknown } | null)?.context;
   if (context instanceof Response) {
     const response = context.clone();
-    const payload = await response.json().catch(() => null);
-    const detail = typeof payload?.error === "string" ? payload.error : payload?.error?.message;
+    const text = await response.text().catch(() => "");
+    let detail = "";
+    try {
+      const payload = JSON.parse(text);
+      detail = typeof payload?.error === "string" ? payload.error : payload?.error?.message || payload?.message || "";
+    } catch {
+      detail = text.trim().slice(0, 240);
+    }
     if (detail) return `${detail} (HTTP ${response.status})`;
+    if (response.status >= 500) {
+      return `O servidor de funções falhou antes de executar o simulador (HTTP ${response.status}, sem mensagem). Publique de novo a função whatsapp-chatbot-test junto com a pasta _shared e veja os logs dela no servidor.`;
+    }
+    if (response.status === 404) return "A função whatsapp-chatbot-test não está publicada no servidor (HTTP 404).";
     return `${fallback} (HTTP ${response.status})`;
   }
   return fallback;

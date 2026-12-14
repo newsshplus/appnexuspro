@@ -21,10 +21,17 @@ describe("dedupeSalesOrderUpserts", () => {
     expect(result[0].valor_sem_frete).toBe(13);
   });
 
-  it("ignora linhas sem pedido ou SKU", () => {
+  it("ignora linhas sem número de pedido", () => {
     expect(dedupeSalesOrderUpserts([
-      { numero_pedido: "100", sku: "", valor_total: 10 },
       { numero_pedido: "", sku: "SKU-A", valor_total: 10 },
     ])).toHaveLength(0);
+  });
+
+  it("mantém planilhas por nota (sem coluna SKU): uma linha por pedido", () => {
+    const result = dedupeSalesOrderUpserts([
+      { numero_pedido: "100", sku: "", valor_total: 10, valor_sem_frete: 9 },
+      { numero_pedido: "101", sku: "", valor_total: 20, valor_sem_frete: 18 },
+    ]);
+    expect(result).toHaveLength(2);
   });
 });

@@ -72,7 +72,9 @@ export function dedupeSalesOrderUpserts<T extends { numero_pedido: string; sku?:
   for (const row of rows) {
     const numeroPedido = normalizeSheetIdentifier(row.numero_pedido);
     const sku = normalizeSheetIdentifier(row.sku);
-    if (!numeroPedido || !sku) continue;
+    // Sem número de pedido não há como identificar a linha. Já a falta de SKU é normal em planilhas
+    // por nota fiscal (uma linha por pedido): essas linhas entram com SKU vazio e são tratadas por pedido.
+    if (!numeroPedido) continue;
 
     const normalizedRow = { ...row, numero_pedido: numeroPedido, sku };
     const key = `${numeroPedido}| ${sku}`.toLowerCase();
