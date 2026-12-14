@@ -7,9 +7,15 @@ export async function getInboxSecrets(sb: any, inbox: any): Promise<{
   metaPhoneNumberId: string;
   metaApiVersion: string;
   metaAppSecret: string;
+  chcallAccountId: string;
+  chcallInboxId: string;
+  chcallAccessToken: string;
+  chcallInboxIdentifier: string;
+  chcallWebhookUrl: string;
+  chcallEnabled: boolean;
 }> {
   const { data } = await sb.from("whatsapp_inbox_secrets")
-    .select("evolution_api_key, webhook_secret, meta_access_token, meta_phone_number_id, meta_api_version, meta_app_secret")
+    .select("evolution_api_key, webhook_secret, meta_access_token, meta_phone_number_id, meta_api_version, meta_app_secret, chcall_account_id, chcall_inbox_id, chcall_access_token, chcall_inbox_identifier, chcall_webhook_url, chcall_enabled")
     .eq("inbox_id", inbox.id)
     .maybeSingle();
 
@@ -20,6 +26,12 @@ export async function getInboxSecrets(sb: any, inbox: any): Promise<{
     metaPhoneNumberId: data?.meta_phone_number_id || "",
     metaApiVersion: data?.meta_api_version || "",
     metaAppSecret: data?.meta_app_secret || "",
+    chcallAccountId: data?.chcall_account_id || "",
+    chcallInboxId: data?.chcall_inbox_id || "",
+    chcallAccessToken: data?.chcall_access_token || "",
+    chcallInboxIdentifier: data?.chcall_inbox_identifier || "",
+    chcallWebhookUrl: data?.chcall_webhook_url || "",
+    chcallEnabled: data?.chcall_enabled === true,
   };
 }
 

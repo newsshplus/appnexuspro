@@ -79,3 +79,12 @@ verify_jwt = false
 
 [functions.telephony-link-call]
 verify_jwt = false
+
+# A função valida JWT, permissões e webhook SIP internamente.
+[functions.telephony-control]
+verify_jwt = false
+
+# API compatível com Chatwoot utilizada pelo CHCall. A função valida Access Token
+# ou Inbox Identifier por caixa e mantém a integração desligada por padrão.
+[functions.chcall-chatwoot]
+verify_jwt = false

@@ -16,6 +16,28 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 
 const EVENTS = ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "CONNECTION_UPDATE", "QRCODE_UPDATED"];
 
+async function astraRequest(method: string, url: string, key: string, clientId: string, body?: unknown) {
+  try {
+    const response = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json", Accept: "application/json", "X-API-Key": key, "X-Client-Id": clientId },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(20000),
+    });
+    const raw = await response.text();
+    let data: any = null;
+    try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
+    return { ok: response.ok, status: response.status, data };
+  } catch (error) {
+    return { ok: false, status: 0, data: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+function astraApiBase(value: string): string {
+  const base = value.replace(/\/+$/, "");
+  return base.endsWith("/api") ? base : base + "/api";
+}
+
 // URL pública que a Evolution (em outro servidor) consegue alcançar. PUBLIC_FUNCTIONS_URL tem prioridade.
 function webhookBase(): string {
   const explicit = Deno.env.get("PUBLIC_FUNCTIONS_URL") || Deno.env.get("SUPABASE_PUBLIC_URL") || Deno.env.get("API_EXTERNAL_URL");
@@ -47,6 +69,44 @@ serve(withAuth("admin", async (req) => {
     if (!inbox) return json({ error: "Caixa não encontrada" }, 404);
 
     const secrets = await getInboxSecrets(sb, inbox);
+
+    if (inbox.provider === "astracall_api") {
+      if (!secrets.evolutionApiKey) return json({ ok: false, error: "API Key AstraCall não configurada nesta caixa." }, 400);
+      if (!inbox.evolution_api_url || !inbox.instance_name) return json({ ok: false, error: "URL do servidor e sessão existente são obrigatórias." }, 400);
+      if (!secrets.webhookSecret) return json({ ok: false, error: "Segredo do webhook não encontrado nesta caixa." }, 400);
+      const base = astraApiBase(String(inbox.evolution_api_url));
+      const clientId = `bebrave-${inbox.id}`;
+      const listed = await astraRequest("GET", base + "/sessions", secrets.evolutionApiKey, clientId);
+      if (!listed.ok) return json({ ok: false, error: `AstraCall respondeu HTTP ${listed.status} ao consultar sessões.`, detail: listed.data }, 502);
+      const sessions = Array.isArray(listed.data) ? listed.data : Array.isArray(listed.data?.sessions) ? listed.data.sessions : [];
+      const target = String(inbox.instance_name).trim().toLowerCase();
+      const session = sessions.find((item: any) => String(item?.id || "").trim().toLowerCase() === target || String(item?.name || "").trim().toLowerCase() === target);
+      if (!session) return json({ ok: false, connected: false, error: "A sessão informada não foi encontrada no AstraCall. Confirme o nome ou ID da sessão existente; nenhuma sessão foi criada." }, 404);
+      const sid = String(session.id || inbox.instance_name);
+      if (action === "status") {
+        const state = String(session.state || (session.paired ? "open" : "disconnected")).toLowerCase();
+        const connected = session.paired === true || state === "open" || state === "connected" || Boolean(session.jid);
+        await sb.from("whatsapp_inboxes").update({ status: connected ? "connected" : state === "connecting" ? "connecting" : "disconnected" }).eq("id", inbox_id);
+        return json({ ok: true, connected, provider: "astracall_api", state, session_id: sid, session_name: session.name || null });
+      }
+      if (action === "pair") {
+        const paired = await astraRequest("POST", base + `/sessions/${encodeURIComponent(sid)}/pair`, secrets.evolutionApiKey, clientId);
+        if (!paired.ok) return json({ ok: false, error: `AstraCall respondeu HTTP ${paired.status} ao solicitar o QR de pareamento.`, detail: paired.data }, 502);
+        await sb.from("whatsapp_inboxes").update({ status: "connecting" }).eq("id", inbox_id);
+        return json({ ok: true, provider: "astracall_api", pairing_requested: true, message: "Pedido de pareamento aceite. O QR será actualizado pelo webhook quando o servidor o enviar." });
+      }
+      if (action === "configure") {
+        const url = `${webhookBase()}/whatsapp-webhook?inbox=${inbox_id}&secret=${encodeURIComponent(secrets.webhookSecret)}`;
+        const configured = await astraRequest("POST", base + `/sessions/${encodeURIComponent(sid)}/webhook`, secrets.evolutionApiKey, clientId, { url });
+        if (!configured.ok) return json({ ok: false, error: `AstraCall respondeu HTTP ${configured.status} ao registar o webhook.`, detail: configured.data }, 502);
+        return json({ ok: true, provider: "astracall_api", configured: true, url: url.replace(secrets.webhookSecret, "***"), message: "Webhook registado na sessão existente." });
+      }
+      return json({ ok: false, error: "Acção AstraCall não suportada." }, 400);
+    }
+
+    if (inbox.provider === "go_evolution_api" || inbox.provider === "chcall_api") {
+      return json({ ok: false, error: "O diagnóstico automático deste fornecedor ainda não foi homologado para a versão instalada. Nenhuma sessão foi criada ou alterada." }, 409);
+    }
 
     if (inbox.provider === "meta_cloud_api") {
       if (action !== "status") {
