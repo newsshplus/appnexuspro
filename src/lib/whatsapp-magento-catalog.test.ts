@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeSpecialPrice, extractCatalogSearchTerm, isCatalogQuestion } from "../../supabase/functions/_shared/whatsapp-magento-catalog";
+import { activeSpecialPrice, extractCatalogSearchTerm, isCatalogQuestion, searchTokens } from "../../supabase/functions/_shared/whatsapp-magento-catalog";
 import { isLooseProductMessage, priceLines } from "../../supabase/functions/_shared/whatsapp-catalog-context";
 
 describe("WhatsApp Magento catalog intent", () => {
@@ -59,5 +59,13 @@ describe("mensagens soltas com nome de produto", () => {
     for (const m of ["oi", "Olá bom dia", "obrigado", "qual o status do meu pedido", "quero falar com atendente", "ok"]) {
       expect(isLooseProductMessage(m)).toBe(false);
     }
+  });
+});
+
+describe("palavras de busca no Magento", () => {
+  it("remove palavras de pergunta e pontuação", () => {
+    expect(searchTokens(extractCatalogSearchTerm("Moto elétrica tem? Qual o valor ?"))).toEqual(["moto", "elétrica"]);
+    expect(searchTokens(extractCatalogSearchTerm("qual o preço da furadeira?"))).toEqual(["furadeira"]);
+    expect(searchTokens(extractCatalogSearchTerm("Churrasqueira De Inox Dobrável"))).toEqual(["churrasqueira", "inox", "dobrável"]);
   });
 });

@@ -16,8 +16,9 @@ const cleanTerm = (value: string) => value.replace(/[%,()*\\]/g, " ").replace(/\
 
 const STOP = new Set(["de", "da", "do", "das", "dos", "para", "com", "uma", "um", "que", "tem", "voces", "vocês", "vcs", "vc", "qual", "quais", "valor", "preco", "preço", "vende", "vendem", "possui", "voce", "você"]);
 
-/** Vogais e "c" viram curinga "_" para casar com ou sem acento (hidraulico = hidráulico). */
-const accentWild = (w: string) => w.toLowerCase().replace(/[aeiouc]/g, "_");
+/** Regex que casa com ou sem acento (hidraulico = hidráulico), mantendo as demais letras exatas. */
+const ACCENT_CLASS: Record<string, string> = { a: "[aàáâãä]", e: "[eèéêë]", i: "[iìíîï]", o: "[oòóôõö]", u: "[uùúûü]", c: "[cç]" };
+const accentRegex = (w: string) => w.toLowerCase().replace(/[^a-z0-9]/g, "").split("").map((ch) => ACCENT_CLASS[ch] ?? ch).join("");
 
 /** Raiz da palavra (tolera erro de digitação no final: "churrasqueria" -> "churra"). */
 const stem = (w: string) => (w.length >= 8 ? w.slice(0, 6) : w.length >= 6 ? w.slice(0, 5) : w);
@@ -37,14 +38,14 @@ export async function searchFeedProducts(sb: any, skus: string[], message: strin
     const words = wordsOf(term);
     if (words.length) {
       let q = sb.from("google_feed_products").select(FEED_COLUMNS);
-      for (const w of words) q = q.ilike("title", `%${accentWild(stem(w))}%`);
+      for (const w of words) q = q.filter("title", "imatch", accentRegex(stem(w)));
       const { data } = await q.limit(5);
       if (data?.length) return data as FeedProduct[];
       if (words.length > 1) {
         // Nenhum título tem todas as palavras: junta resultados por palavra e ordena por quantas casaram.
         const score = new Map<string, { row: FeedProduct; n: number }>();
         for (const w of words) {
-          const { data: part } = await sb.from("google_feed_products").select(FEED_COLUMNS).ilike("title", `%${accentWild(stem(w))}%`).limit(25);
+          const { data: part } = await sb.from("google_feed_products").select(FEED_COLUMNS).filter("title", "imatch", accentRegex(stem(w))).limit(25);
           for (const row of (part || []) as FeedProduct[]) {
             const cur = score.get(row.product_id);
             if (cur) cur.n += 1; else score.set(row.product_id, { row, n: 1 });
@@ -137,10 +138,10 @@ export async function buildCatalogContext(sb: any, message: string): Promise<Cat
 /** Motivo do encaminhamento para pessoa quando o Magento não confirma o produto (null = tudo certo). */
 export function catalogHandoffReason(c: CatalogContext): string | null {
   if (!c.asked) return null;
-  if (!c.magento.configured) return "Consulta de produto sem integração Magento configurada.";
-  if (!c.magento.available) return `Não foi possível consultar o catálogo Magento em tempo real${c.magento.error ? ` (${c.magento.error})` : ""}.`;
+  if (!c.magento.configured) return "Consulta de produtos não configurada no sistema.";
+  if (!c.magento.available) return `Não foi possível consultar os dados de produtos em tempo real${c.magento.error ? ` (${c.magento.error})` : ""}.`;
   if (c.magento.products.length === 0) return c.feed.length
-    ? `Produto encontrado no feed (${c.feed[0].product_id}), mas não confirmado no Magento (inativo ou sem cadastro).`
-    : "Nenhum produto correspondente foi confirmado no catálogo Magento nem no feed.";
+    ? `Produto parecido localizado (${c.feed[0].product_id}), mas sem confirmação de preço e estoque atuais (inativo ou sem cadastro).`
+    : "Produto não localizado no sistema de dados.";
   return null;
 }

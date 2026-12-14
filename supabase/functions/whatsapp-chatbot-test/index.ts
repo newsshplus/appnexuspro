@@ -51,7 +51,7 @@ const guardedHandler = withAuth("admin", async (req) => {
       return json({
         ok: true, simulated: true, persisted: false, sent_to_whatsapp: false,
         model: "-", provider: "-",
-        reply: `(O atendimento real não responderia automaticamente: encaminharia para uma pessoa. Motivo: ${handoffReason})`,
+        reply: `(Sem resposta automática: ${handoffReason} O atendimento real encaminharia a conversa para uma pessoa.)`,
         handoff: true, reason: handoffReason, confidence: 1, cart_action: "none",
         catalog: { asked: true, magento_configured: catalog.magento.configured, magento_available: catalog.magento.available, magento_products: 0, feed_products: catalog.feed.length },
       });

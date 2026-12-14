@@ -57,6 +57,14 @@ export function extractCatalogSearchTerm(message: string): string {
   return value.trim().slice(0, 100);
 }
 
+const SEARCH_STOP = new Set(["de", "da", "do", "das", "dos", "para", "com", "uma", "um", "que", "tem", "têm", "voces", "vocês", "vcs", "vc", "voce", "você", "qual", "quais", "valor", "preço", "preco", "vende", "vendem", "possui", "quanto", "custa", "sku", "produto", "produtos", "estoque", "stock", "disponivel", "disponível", "oi", "olá", "ola", "por", "favor", "mais", "gostaria", "queria", "quero", "preciso", "procuro", "busco"]);
+
+/** Palavras de busca: sem pontuação, sem palavras de pergunta e sem artigos. */
+export function searchTokens(term: string): string[] {
+  return String(term || "").toLowerCase().replace(/[?!.,;:"'()]/g, " ").split(/\s+/)
+    .filter((w) => w.length >= 3 && !SEARCH_STOP.has(w)).slice(0, 5);
+}
+
 function normalizeBaseUrl(value: string): string {
   return value.trim().replace(/\/+$/, "").replace(/\/rest$/i, "") + "/rest";
 }
@@ -85,39 +93,59 @@ export async function searchMagentoCatalog(sb: any, query: string): Promise<Mage
     }
     const term = extractCatalogSearchTerm(query);
     if (!term) return { configured: true, available: true, products: [] };
-    const params = new URLSearchParams({
-      "searchCriteria[pageSize]": "5", "searchCriteria[currentPage]": "1",
-      "searchCriteria[filterGroups][0][filters][0][field]": "sku",
-      "searchCriteria[filterGroups][0][filters][0][value]": term,
-      "searchCriteria[filterGroups][0][filters][0][conditionType]": "eq",
-      "searchCriteria[filterGroups][0][filters][1][field]": "sku",
-      "searchCriteria[filterGroups][0][filters][1][value]": `%${term}%`,
-      "searchCriteria[filterGroups][0][filters][1][conditionType]": "like",
-      "searchCriteria[filterGroups][0][filters][2][field]": "name",
-      "searchCriteria[filterGroups][0][filters][2][value]": `%${term}%`,
-      "searchCriteria[filterGroups][0][filters][2][conditionType]": "like",
-      "fields": "items[sku,name,price,status,type_id,custom_attributes],total_count",
-    });
+    const tokens = searchTokens(term);
+    if (!tokens.length) return { configured: true, available: true, products: [] };
+    const phrase = tokens.join(" ");
+
     let headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-    const url = `${base}/V1/products?${params.toString()}`;
-    let response = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
-    if ((response.status === 401 || response.status === 403) && cfg.magento_username && cfg.magento_password) {
-      // Token da integração sem permissão de catálogo: tenta o token de admin (usuário/senha), como as demais funções Magento.
-      const auth = await fetch(`${base}/V1/integration/admin/token`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: cfg.magento_username, password: cfg.magento_password }),
-        signal: AbortSignal.timeout(10000),
+    const FIELDS = "items[sku,name,price,status,type_id,custom_attributes],total_count";
+    const likeGroups = (words: string[]) => {
+      const p: Record<string, string> = { "searchCriteria[pageSize]": "5", "searchCriteria[currentPage]": "1", "fields": FIELDS };
+      words.forEach((w, i) => {
+        p[`searchCriteria[filterGroups][${i}][filters][0][field]`] = "name";
+        p[`searchCriteria[filterGroups][${i}][filters][0][value]`] = `%${w}%`;
+        p[`searchCriteria[filterGroups][${i}][filters][0][conditionType]`] = "like";
       });
-      if (auth.ok) {
-        headers = { Authorization: `Bearer ${String(await auth.json())}`, "Content-Type": "application/json" };
-        response = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
+      return p;
+    };
+    // 1) frase inteira em SKU/nome; 2) todas as palavras no nome (qualquer ordem); 3) sem a última palavra (erro de digitação).
+    const attempts: Record<string, string>[] = [
+      {
+        "searchCriteria[pageSize]": "5", "searchCriteria[currentPage]": "1",
+        "searchCriteria[filterGroups][0][filters][0][field]": "sku", "searchCriteria[filterGroups][0][filters][0][value]": phrase, "searchCriteria[filterGroups][0][filters][0][conditionType]": "eq",
+        "searchCriteria[filterGroups][0][filters][1][field]": "sku", "searchCriteria[filterGroups][0][filters][1][value]": `%${phrase}%`, "searchCriteria[filterGroups][0][filters][1][conditionType]": "like",
+        "searchCriteria[filterGroups][0][filters][2][field]": "name", "searchCriteria[filterGroups][0][filters][2][value]": `%${phrase}%`, "searchCriteria[filterGroups][0][filters][2][conditionType]": "like",
+        "fields": FIELDS,
+      },
+    ];
+    if (tokens.length > 1) attempts.push(likeGroups(tokens.slice(0, 4)));
+    if (tokens.length > 2) attempts.push(likeGroups(tokens.slice(0, -1).slice(0, 4)));
+
+    let response: Response | null = null;
+    let payload: any = null;
+    let rows: any[] = [];
+    for (const attempt of attempts) {
+      const url = `${base}/V1/products?${new URLSearchParams(attempt).toString()}`;
+      response = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
+      if ((response.status === 401 || response.status === 403) && cfg.magento_username && cfg.magento_password) {
+        // Token da integração sem permissão de catálogo: tenta o token de admin (usuário/senha), como as demais funções Magento.
+        const auth = await fetch(`${base}/V1/integration/admin/token`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: cfg.magento_username, password: cfg.magento_password }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (auth.ok) {
+          headers = { Authorization: `Bearer ${String(await auth.json())}`, "Content-Type": "application/json" };
+          response = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
+        }
       }
+      if (!response.ok) break;
+      payload = await response.json();
+      rows = (Array.isArray(payload?.items) ? payload.items : []).filter((row: any) => row?.status === 1 || row?.status === "1");
+      if (rows.length) break;
     }
-    if (!response.ok) return { configured: true, available: false, products: [], error: `catálogo HTTP ${response.status}${response.status === 401 || response.status === 403 ? " (token sem permissão; cadastre usuário e senha de admin do Magento)" : ""}` };
-    const payload = await response.json();
-    const rows = Array.isArray(payload?.items) ? payload.items : [];
+    if (!response || !response.ok) return { configured: true, available: false, products: [], error: `catálogo HTTP ${response?.status ?? "?"}${response && (response.status === 401 || response.status === 403) ? " (token sem permissão; cadastre usuário e senha de admin do Magento)" : ""}` };
     const products: MagentoCatalogProduct[] = rows
-      .filter((row: any) => row?.status === 1 || row?.status === "1")
       .slice(0, 5)
       .map((row: any) => {
         const regular = Number.isFinite(Number(row.price)) ? Number(row.price) : null;
