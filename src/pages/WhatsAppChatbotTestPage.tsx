@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Bot, Send, RotateCcw, ShieldCheck, UserRound, Loader2, FlaskConical } from "lucide-react";
 import { toast } from "sonner";
+import { HF_CHATBOT_PROMPT } from "@/lib/chatbot-prompt-hf";
 
 type ChatMessage = { role: "user" | "assistant"; content: string; meta?: string };
 
@@ -35,7 +36,7 @@ async function getFunctionErrorMessage(error: unknown): Promise<string> {
   return fallback;
 }
 
-const DEFAULT_PROMPT = "És o assistente de atendimento da empresa. Ajuda o cliente com dúvidas sobre ferramentas, peças, compras e atendimento. Se não souberes, pergunta ou encaminha para uma pessoa.";
+const DEFAULT_PROMPT = HF_CHATBOT_PROMPT;
 
 export default function WhatsAppChatbotTestPage() {
   const { isAdmin } = useAuth();
