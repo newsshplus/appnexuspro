@@ -160,4 +160,91 @@ describe("NexusPro WhatsApp provider adapter", () => {
     expect(response.status).toBe(422);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("sends AstraCall text through the existing session and authenticates the client", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: "astra-text-1" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await sendWhatsAppMessage({
+      provider: "astracall_api",
+      inbox: { id: "inbox-123", evolution_api_url: "https://astra.example", instance_name: "session-01" },
+      secrets: { evolutionApiKey: "astra-secret" },
+      phone: "351910000000",
+      content: "Teste AstraCall",
+    });
+    expect(response.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe("https://astra.example/api/sessions/session-01/messages/text");
+    const options = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(options.headers).toMatchObject({
+      apikey: "astra-secret",
+      "X-API-Key": "astra-secret",
+      "X-Client-Id": "bebrave-inbox-123",
+    });
+    expect(JSON.parse(String(options.body))).toMatchObject({ to: "351910000000", text: "Teste AstraCall" });
+  });
+
+  it("sends AstraCall media through the selected existing session", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: "astra-media-1" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await sendWhatsAppMessage({
+      provider: "astracall_api",
+      inbox: { evolution_api_url: "https://astra.example/api", instance_name: "session-01" },
+      secrets: { evolutionApiKey: "astra-secret" },
+      phone: "351910000000",
+      content: "Documento",
+      mediaUrl: "https://cdn.example/invoice.pdf",
+      mediaType: "document",
+      mediaName: "invoice.pdf",
+    });
+    expect(response.ok).toBe(true);
+    expect(fetchMock.mock.calls[0][0]).toBe("https://astra.example/api/sessions/session-01/messages/document");
+    const payload = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body));
+    expect(payload).toMatchObject({
+      to: "351910000000", type: "document",
+      base64: "https://cdn.example/invoice.pdf", media: "https://cdn.example/invoice.pdf", fileName: "invoice.pdf",
+    });
+  });
+
+  it("sends GoEvolution text to the configured existing instance", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ key: { id: "go-text-1" } }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await sendWhatsAppMessage({
+      provider: "go_evolution_api",
+      inbox: { evolution_api_url: "https://go.example", instance_name: "123e4567-e89b-12d3-a456-426614174000" },
+      secrets: { evolutionApiKey: "go-secret" },
+      phone: "351910000000",
+      content: "Teste GoEvolution",
+    });
+    expect(response.ok).toBe(true);
+    expect(fetchMock.mock.calls[0][0]).toBe("https://go.example/send/text");
+    const options = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(options.headers).toMatchObject({
+      apikey: "go-secret", Authorization: "Bearer go-secret",
+      instanceId: "123e4567-e89b-12d3-a456-426614174000",
+    });
+    expect(JSON.parse(String(options.body))).toEqual({ number: "351910000000", text: "Teste GoEvolution" });
+  });
+
+  it("sends GoEvolution media to the configured existing instance", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ key: { id: "go-media-1" } }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await sendWhatsAppMessage({
+      provider: "go_evolution_api",
+      inbox: { evolution_api_url: "https://go.example", instance_name: "session-01" },
+      secrets: { evolutionApiKey: "go-secret" },
+      phone: "351910000000",
+      content: "Imagem de teste",
+      mediaUrl: "https://cdn.example/photo.jpg",
+      mediaType: "image",
+      mediaName: "photo.jpg",
+    });
+    expect(response.ok).toBe(true);
+    expect(fetchMock.mock.calls[0][0]).toBe("https://go.example/send/media");
+    const payload = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body));
+    expect(payload).toMatchObject({
+      number: "351910000000", type: "image", url: "https://cdn.example/photo.jpg",
+      fileName: "photo.jpg", caption: "Imagem de teste",
+    });
+  });
+
 });

@@ -92,3 +92,9 @@ Ainda pendente:
 - executar testes integrados de ida e volta com números de homologação.
 
 Não copiar credenciais reais do BeBrave nem activar integrações por omissão. O ambiente de produção não foi alterado.
+
+## Etapa 4: regressão automatizada dos adapters
+
+Foi acrescentada cobertura automatizada com fetch simulado para os fluxos de envio de texto e mídia AstraCall e GoEvolution. Os testes verificam endpoint, autenticação, identificação da sessão existente e conteúdo do payload. Estes testes protegem o contrato implementado, mas não simulam uma sessão WhatsApp real nem substituem o teste de ida e volta no servidor instalado.
+
+A homologação real continua pendente até ser possível executar o diagnóstico e enviar/receber mensagens com uma caixa e um número de teste autorizados. Não criar sessões, não reinstalar serviços e não copiar credenciais do BeBrave.
