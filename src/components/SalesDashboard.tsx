@@ -209,6 +209,8 @@ const SalesDashboard = ({
   const [period, setPeriod] = useState<string>("30d");
   const [channel, setChannel] = useState<string>("all");
   const [selectedSource, setSelectedSource] = useState<string>("all");
+  const [magentoProductRows, setMagentoProductRows] = useState<any[]>([]);
+  const [magentoProductsLoading, setMagentoProductsLoading] = useState(false);
   const [dateRange, setDateRange] = useState<{ from: string; to: string }>(() => {
     const now = new Date();
     const thirtyDaysAgo = subDays(now, 30);
@@ -290,6 +292,62 @@ const SalesDashboard = ({
     return result;
   }, [effectiveData, period, channel, dateRange, hideFilters]);
 
+  // Produtos e quantidades vêm exclusivamente dos itens reais dos pedidos no Magento.
+  // A planilha de vendas não é usada como fonte de SKU/nome/quantidade de produto.
+  useEffect(() => {
+    let cancelled = false;
+    const loadMagentoProducts = async () => {
+      const orderRefs = Array.from(new Set(filteredData
+        .map((row: any) => String(row.requisicao_parceiro || "").trim())
+        .filter(Boolean)));
+      if (!orderRefs.length) {
+        setMagentoProductRows([]);
+        setMagentoProductsLoading(false);
+        return;
+      }
+      setMagentoProductsLoading(true);
+      try {
+        const orders: any[] = [];
+        for (let i = 0; i < orderRefs.length; i += 100) {
+          const { data: batch, error } = await supabase
+            .from("magento_orders")
+            .select("id,increment_id,order_date,source_platform")
+            .in("increment_id", orderRefs.slice(i, i + 100));
+          if (error) throw error;
+          orders.push(...(batch || []));
+        }
+        const orderIds = orders.map((order: any) => order.id).filter(Boolean);
+        const orderById = new Map(orders.map((order: any) => [String(order.id), order]));
+        const items: any[] = [];
+        for (let i = 0; i < orderIds.length; i += 100) {
+          const { data: batch, error } = await supabase
+            .from("magento_order_items")
+            .select("order_id,sku,name,qty_ordered,row_total")
+            .in("order_id", orderIds.slice(i, i + 100));
+          if (error) throw error;
+          items.push(...(batch || []));
+        }
+        const rows = items.filter((item: any) => String(item.sku || "").trim())
+          .map((item: any) => ({
+            ...item,
+            sku: String(item.sku).trim(),
+            name: String(item.name || item.sku).trim(),
+            quantity: Number(item.qty_ordered) || 0,
+            revenue: Number(item.row_total) || 0,
+            order: orderById.get(String(item.order_id)),
+          }));
+        if (!cancelled) setMagentoProductRows(rows);
+      } catch (error) {
+        console.error("[sales-dashboard] Falha ao carregar itens do Magento:", error);
+        if (!cancelled) setMagentoProductRows([]);
+      } finally {
+        if (!cancelled) setMagentoProductsLoading(false);
+      }
+    };
+    void loadMagentoProducts();
+    return () => { cancelled = true; };
+  }, [filteredData]);
+
   // KPIs consistentes (considerando deduplicata e devoluções/cancelamentos)
   const kpis = useMemo(() => calculateConsistentTotals(filteredData), [filteredData]);
   
@@ -346,85 +404,51 @@ const SalesDashboard = ({
       .map(([name, value]) => ({ name, value }));
   }, [filteredData]);
 
-  // Top produtos por faturamento
-  const topProductsByRevenue = useMemo(() => {
-    const productSales: Record<string, { value: number; quantity: number; name: string; sku: string }> = {};
-    
-    filteredData.forEach((row: any) => {
-      if (!isCountableSale(row)) return;
-      
-      const sku = row.sku || row.SKU || row.productSku || "";
-      const name = row.descricao || row.productName || row.nome || sku;
-      const val = saleValue(row);
-      const qty = Number(row.quantidade || row.quantidade_total || 0);
-      
-      if (!productSales[sku]) {
-        productSales[sku] = { value: 0, quantity: 0, name, sku };
-      }
-      productSales[sku].value += val;
-      productSales[sku].quantity += qty;
+  // Rankings de produtos usam apenas itens reais sincronizados do Magento.
+  const productSales = useMemo(() => {
+    const grouped: Record<string, { value: number; quantity: number; name: string; sku: string }> = {};
+    magentoProductRows.forEach((row: any) => {
+      const sku = String(row.sku || "").trim();
+      if (!sku) return;
+      if (!grouped[sku]) grouped[sku] = { value: 0, quantity: 0, name: row.name || sku, sku };
+      grouped[sku].value += Number(row.revenue) || 0;
+      grouped[sku].quantity += Number(row.quantity) || 0;
     });
-    
-    return Object.entries(productSales)
-      .sort(([, a], [, b]) => b.value - a.value)
-      .slice(0, 20)
-      .map(([sku, data]) => ({ sku, name: data.name || sku, value: data.value, quantity: data.quantity }));
-  }, [filteredData]);
+    return Object.values(grouped);
+  }, [magentoProductRows]);
 
-  // Top produtos por quantidade vendida
-  const topProductsByQuantity = useMemo(() => {
-    const productSales: Record<string, { value: number; quantity: number; name: string; sku: string }> = {};
-    
-    filteredData.forEach((row: any) => {
-      if (!isCountableSale(row)) return;
-      
-      const sku = row.sku || row.SKU || row.productSku || "";
-      const name = row.descricao || row.productName || row.nome || sku;
-      const val = saleValue(row);
-      const qty = Number(row.quantidade || row.quantidade_total || 0);
-      
-      if (!productSales[sku]) {
-        productSales[sku] = { value: 0, quantity: 0, name, sku };
-      }
-      productSales[sku].quantity += qty;
-    });
-    
-    return Object.entries(productSales)
-      .sort(([, a], [, b]) => b.quantity - a.quantity)
-      .slice(0, 20)
-      .map(([sku, data]) => ({ sku, name: data.name || sku, value: data.value, quantity: data.quantity }));
-  }, [filteredData]);
+  const topProductsByRevenue = useMemo(() => productSales
+    .filter((product) => product.value > 0)
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 20), [productSales]);
 
-  // Volume total de itens válidos, usado apenas para calcular a participação no ranking.
+  const topProductsByQuantity = useMemo(() => productSales
+    .filter((product) => product.quantity > 0)
+    .sort((a, b) => b.quantity - a.quantity)
+    .slice(0, 20), [productSales]);
+
   const totalQuantitySold = useMemo(
-    () => filteredData.reduce((total, row) => total + (isCountableSale(row) ? Number(row.quantidade || row.quantidade_total || 0) : 0), 0),
-    [filteredData],
+    () => magentoProductRows.reduce((total, row: any) => total + (Number(row.quantity) || 0), 0),
+    [magentoProductRows],
   );
-  const soldSkuCount = useMemo(() => new Set(filteredData.filter(isCountableSale).map((row: any) => String(row.sku || row.SKU || row.productSku || row.codigo_produto || "").trim()).filter(Boolean)).size, [filteredData]);
+  const soldSkuCount = useMemo(() => new Set(magentoProductRows.map((row: any) => String(row.sku || "").trim()).filter(Boolean)).size, [magentoProductRows]);
 
   // Vendas por categoria/setor
   const salesByCategory = useMemo(() => {
-    const byCategory: Record<string, { value: number; quantity: number; count: number }> = {};
-    
+    const byCategory: Record<string, { value: number; orders: Set<string> }> = {};
     filteredData.forEach((row: any) => {
       if (!isCountableSale(row)) return;
-      
-      const category = row.categoria || row.departamento || row.setor || row.category || "Outros";
-      const val = saleValue(row);
-      const qty = Number(row.quantidade || row.quantidade_total || 0);
-      
-      if (!byCategory[category]) {
-        byCategory[category] = { value: 0, quantity: 0, count: 0 };
-      }
-      byCategory[category].value += val;
-      byCategory[category].quantity += qty;
-      byCategory[category].count++;
+      const category = String(row.categoria || row.departamento || row.setor || row.category || "").trim();
+      if (!category) return;
+      if (!byCategory[category]) byCategory[category] = { value: 0, orders: new Set<string>() };
+      byCategory[category].value += saleValue(row);
+      const order = String(row.numero_pedido || row.nota || row.requisicao_parceiro || row.id || "").trim();
+      if (order) byCategory[category].orders.add(order);
     });
-    
     return Object.entries(byCategory)
       .sort(([, a], [, b]) => b.value - a.value)
       .slice(0, 12)
-      .map(([name, data]) => ({ name: String(name), value: data.value, quantity: data.quantity, count: data.count }));
+      .map(([name, data]) => ({ name, value: data.value, orderCount: data.orders.size }));
   }, [filteredData]);
 
   // Clientes novos vs recorrentes (baseado no data cross-layer logic)
@@ -759,24 +783,28 @@ const SalesDashboard = ({
         </AnimatedCard>
       </div>
       
-      {/* Vendas por Categoria / Setor */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+      {/* Faturamento por classificação comercial registada na planilha */}
+      <div>
+        <h3 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-3">Faturamento por classificação registada</h3>
+        <p className="text-xs text-muted-foreground mb-3">Valores e pedidos vêm dos registos comerciais. Quantidades de produtos são apresentadas separadamente, com base nos itens do Magento.</p>
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         {salesByCategory.map((item, i) => (
           <AnimatedCard key={i} className="nexus-panel p-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-mono text-muted-foreground">{item.name}</span>
               <span className="text-xs font-mono font-bold">{formatBrl(item.value)}</span>
             </div>
-            <p className="text-xs text-muted-foreground mt-1">{formatNumber(item.quantity)} itens | {formatNumber(item.count)} pedidos</p>
+            <p className="text-xs text-muted-foreground mt-1">{formatNumber(item.orderCount)} pedidos</p>
           </AnimatedCard>
         ))}
+        </div>
       </div>
       
       {/* Top produtos por faturamento e por quantidade */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {/* Top 20 por faturamento */}
         <AnimatedCard className="rounded-lg border border-border bg-card p-3">
-          <h4 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-3">Top 20 por Faturamento</h4>
+          <h4 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-3">Top 20 produtos por faturamento · Magento</h4>
           <Table>
             <TableHeader>
               <TableRow>
@@ -786,20 +814,21 @@ const SalesDashboard = ({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {topProductsByRevenue.slice(0, 15).map((p, idx) => (
+              {topProductsByRevenue.slice(0, 15).map((p) => (
                 <TableRow key={p.sku} className="border-t align-top">
                   <TableCell className="font-medium line-clamp-2">{p.name.substring(0, 25)}</TableCell>
                   <TableCell className="text-right font-mono text-[10px]">{formatBrl(p.value)}</TableCell>
                   <TableCell className="text-right font-mono text-[10px]">{formatNumber(p.quantity)}</TableCell>
                 </TableRow>
               ))}
+              {topProductsByRevenue.length === 0 && <TableRow><TableCell colSpan={3} className="py-6 text-center text-muted-foreground">{magentoProductsLoading ? "A carregar itens do Magento..." : "Sem itens de produto do Magento neste período."}</TableCell></TableRow>}
             </TableBody>
           </Table>
         </AnimatedCard>
         
         {/* Top 20 por quantidade */}
         <AnimatedCard className="rounded-lg border border-border bg-card p-3">
-          <h4 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-3">Top 20 por Quantidade</h4>
+          <h4 className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-3">Top 20 produtos por quantidade · Magento</h4>
           <Table>
             <TableHeader>
               <TableRow>
@@ -816,6 +845,7 @@ const SalesDashboard = ({
                   <TableCell className="text-right font-mono text-[10px]">{formatNumber(p.quantity)}</TableCell>
                 </TableRow>
               ))}
+              {topProductsByQuantity.length === 0 && <TableRow><TableCell colSpan={3} className="py-6 text-center text-muted-foreground">{magentoProductsLoading ? "A carregar itens do Magento..." : "Sem itens de produto do Magento neste período."}</TableCell></TableRow>}
             </TableBody>
           </Table>
         </AnimatedCard>
@@ -826,7 +856,7 @@ const SalesDashboard = ({
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="text-sm font-semibold text-foreground mb-1">Desempenho de produtos</h3>
-            <p className="text-sm text-muted-foreground">Ranking baseado na quantidade de itens vendidos e na participação de cada produto no volume total do período. Não apresenta custos, lucro ou margem.</p>
+            <p className="text-sm text-muted-foreground">Dados de SKU, descrição e quantidade sincronizados dos itens dos pedidos no Magento. Não apresenta custos, lucro ou margem.</p>
           </div>
           <div className="shrink-0 rounded-lg bg-muted px-4 py-3">
             <p className="text-xs text-muted-foreground">Itens vendidos</p>
