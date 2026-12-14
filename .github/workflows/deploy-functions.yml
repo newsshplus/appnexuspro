@@ -71,7 +71,11 @@ jobs:
           echo "primeira linha: $(head -n1 ~/.ssh/deploy_key | cut -c1-40)"
           echo "última linha: $(grep -v '^$' ~/.ssh/deploy_key | tail -n1 | cut -c1-40)"
           ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null || { echo "::error::VPS_SSH_KEY inválida: cole a chave PRIVADA inteira (BEGIN ... END OPENSSH PRIVATE KEY)."; exit 1; }
-          ssh-keyscan -p "${VPS_PORT:-22}" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          # ssh-keyscan pode falhar pontualmente: tenta 3 vezes e, se ainda assim falhar, o ssh aceita a chave do host na 1ª conexão.
+          for i in 1 2 3; do
+            ssh-keyscan -T 10 -p "${VPS_PORT:-22}" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null && break || sleep 3
+          done
+          true
 
       - name: Backup, envio e reinício do serviço de funções
         env:
@@ -79,7 +83,7 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
         run: |
-          SSH="ssh -i $HOME/.ssh/deploy_key -p ${VPS_PORT:-22} -o BatchMode=yes"
+          SSH="ssh -i $HOME/.ssh/deploy_key -p ${VPS_PORT:-22} -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
           TARGET="$VPS_USER@$VPS_HOST"
           $SSH "$TARGET" "cp -a $FUNCTIONS_DIR ${FUNCTIONS_DIR}_backup_\$(date +%Y%m%d_%H%M) && ls -dt ${FUNCTIONS_DIR}_backup_* | tail -n +6 | xargs -r rm -rf"
           rsync -az -e "$SSH" --exclude 'main' supabase/functions/ "$TARGET:$FUNCTIONS_DIR/"
