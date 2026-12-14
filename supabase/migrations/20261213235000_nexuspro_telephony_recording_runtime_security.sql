@@ -41,7 +41,7 @@ GRANT ALL ON public.nexuspro_telephony_recording_consents,
 
 CREATE OR REPLACE FUNCTION public.nexuspro_telephony_can_access_recording(_recording_id UUID)
 RETURNS BOOLEAN LANGUAGE SQL STABLE SECURITY DEFINER SET search_path = public
-AS $$
+AS $nexus_fn$
   SELECT EXISTS (
     SELECT 1 FROM public.nexuspro_telephony_recordings r
     WHERE r.id = _recording_id AND r.assigned_user_id = auth.uid()
@@ -51,13 +51,13 @@ AS $$
     WHERE r.id = _recording_id AND r.status = 'available' AND r.retention_until > NOW()
       AND g.grantee_user_id = auth.uid() AND g.revoked_at IS NULL AND g.expires_at > NOW()
   );
-$$;
+$nexus_fn$;
 REVOKE ALL ON FUNCTION public.nexuspro_telephony_can_access_recording(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.nexuspro_telephony_can_access_recording(UUID) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.nexuspro_telephony_can_access_call(_call_session_id UUID)
 RETURNS BOOLEAN LANGUAGE SQL STABLE SECURITY DEFINER SET search_path = public
-AS $$
+AS $nexus_fn$
   SELECT EXISTS (
     SELECT 1 FROM public.nexuspro_telephony_call_sessions c
     WHERE c.id = _call_session_id AND c.assigned_user_id = auth.uid()
@@ -67,7 +67,7 @@ AS $$
     WHERE r.call_session_id = _call_session_id AND r.status = 'available' AND r.retention_until > NOW()
       AND g.grantee_user_id = auth.uid() AND g.revoked_at IS NULL AND g.expires_at > NOW()
   );
-$$;
+$nexus_fn$;
 REVOKE ALL ON FUNCTION public.nexuspro_telephony_can_access_call(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.nexuspro_telephony_can_access_call(UUID) TO authenticated;
 
@@ -110,7 +110,7 @@ CREATE POLICY nexuspro_private_call_recordings_block_direct_access
 
 CREATE OR REPLACE FUNCTION public.nexuspro_telephony_recording_consent_timing_guard()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
-AS $$
+AS $nexus_fn$
 DECLARE
   v_caller_confirmed_at TIMESTAMPTZ;
   v_callee_confirmed_at TIMESTAMPTZ;
@@ -142,7 +142,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$;
+$nexus_fn$;
 REVOKE ALL ON FUNCTION public.nexuspro_telephony_recording_consent_timing_guard() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS nexuspro_telephony_recording_consent_timing_guard ON public.nexuspro_telephony_recordings;
 CREATE TRIGGER nexuspro_telephony_recording_consent_timing_guard
