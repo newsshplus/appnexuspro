@@ -56,25 +56,42 @@ const guardedHandler = withAuth("admin", async (req) => {
       { role: "user", content: message },
     ];
 
-    const response = await fetch(route.apiUrl, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${route.apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: route.model,
-        max_tokens: Math.max(1500, Math.min(route.maxTokens || 700, 2500)),
-        temperature: 0.2,
-        response_format: { type: "json_object" },
-        messages,
-      }),
-      signal: AbortSignal.timeout(25000),
-    });
+    const extractText = (p: any): string => {
+      const c = p?.choices?.[0]?.message?.content;
+      if (typeof c === "string") return c;
+      if (Array.isArray(c)) return c.map((x: any) => (typeof x === "string" ? x : x?.text || "")).join("");
+      if (Array.isArray(p?.content)) return p.content.map((x: any) => x?.text || "").join("");
+      if (typeof p?.output_text === "string") return p.output_text;
+      return "";
+    };
+    const callAi = async (withJsonMode: boolean) => {
+      const res = await fetch(route.apiUrl, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${route.apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: route.model,
+          max_tokens: Math.max(1500, Math.min(route.maxTokens || 700, 2500)),
+          temperature: 0.2,
+          ...(withJsonMode ? { response_format: { type: "json_object" } } : {}),
+          messages,
+        }),
+        signal: AbortSignal.timeout(25000),
+      });
+      const data = await res.json().catch(() => ({}));
+      return { res, data };
+    };
 
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      return json({ error: payload?.error?.message || payload?.error || `Serviço de IA indisponível (${response.status}).` }, 502);
+    let { res: response, data: payload } = await callAi(true);
+    let raw = response.ok ? extractText(payload) : "";
+    if (!raw.trim()) {
+      // Alguns gateways não aceitam response_format ou devolvem 200 vazio: tenta uma vez sem ele.
+      ({ res: response, data: payload } = await callAi(false));
+      raw = response.ok ? extractText(payload) : "";
     }
-
-    const raw = String(payload?.choices?.[0]?.message?.content || "");
+    if (!response.ok) {
+      const msg = payload?.error?.message || (typeof payload?.error === "string" ? payload.error : "") || `Serviço de IA indisponível (${response.status}).`;
+      return json({ error: `${msg} (modelo ${route.model})` }, 502);
+    }
     let decision = parseChatbotDecision(raw);
     if (!decision && raw.trim()) {
       // O modelo respondeu em texto livre (sem JSON): usa o texto como resposta do teste.
@@ -82,7 +99,7 @@ const guardedHandler = withAuth("admin", async (req) => {
     }
     if (!decision) {
       const finish = String(payload?.choices?.[0]?.finish_reason || "desconhecido");
-      return json({ error: `A IA devolveu uma resposta vazia (modelo ${route.model}, motivo: ${finish}). Verifique a chave e o modelo da rota de texto em Administração.` }, 502);
+      return json({ error: `A IA devolveu uma resposta vazia (modelo ${route.model}, motivo: ${finish}). Resposta do provedor: ${JSON.stringify(payload).slice(0, 500)}. Confira se o modelo existe na 9Router (Administração → IA).` }, 502);
     }
 
     const handoffTerm = findHumanHandoffRequest(message);
