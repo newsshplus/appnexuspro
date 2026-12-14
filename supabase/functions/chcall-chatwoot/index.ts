@@ -133,10 +133,6 @@ serve(withAuth("public", async req => {
     }
     if (req.method === "GET" && /^\/contacts\/[^/]+\/conversations\/?$/.test(rest)) {
       const phone = digits(decodeURIComponent(rest.match(/^\/contacts\/([^/]+)/)![1]));
-      return json({ payload: [{ id: Number(phone), inbox_id: Number(secrets.chcallInboxId), status: "open", contact_id: phone }] });
-    }
-    if (req.method === "GET" && /^\\/contacts\\/[^/]+\\/conversations\\/?$/.test(rest)) {
-      const phone = digits(decodeURIComponent(rest.match(/^\\/contacts\\/([^/]+)/)![1]));
       const { data: conversations, error } = await sb.from("whatsapp_conversations")
         .select("id, contact_phone, contact_name, status, last_message, last_message_at, unread_count")
         .eq("inbox_id", inbox.id).eq("contact_phone", phone).limit(1);
@@ -150,7 +146,7 @@ serve(withAuth("public", async req => {
         unread_count: conversation.unread_count || 0,
       }] : [] });
     }
-    if (req.method === "GET" && /^\\/contacts\\/search\\/?$/.test(rest)) {
+    if (req.method === "GET" && /^\/contacts\/search\/?$/.test(rest)) {
       const query = String(url.searchParams.get("q") || "").trim();
       const phone = digits(query);
       let request = sb.from("whatsapp_conversations").select("contact_phone, contact_name").eq("inbox_id", inbox.id).limit(20);
@@ -168,7 +164,7 @@ serve(withAuth("public", async req => {
       }
       return json({ payload: [...unique.values()] });
     }
-    const historyMatch = rest.match(/^\\/conversations\\/([^/]+)\\/messages\\/?$/);
+    const historyMatch = rest.match(/^\/conversations\/([^/]+)\/messages\/?$/);
     if (req.method === "GET" && historyMatch) {
       const phone = digits(decodeURIComponent(historyMatch[1]));
       if (phone.length < 8 || phone.length > 15) return json({ payload: [] });
