@@ -181,9 +181,49 @@ serve(withAuth("public", async (req) => {
       if (!validSignature) return jsonResponse({ error: "Assinatura Meta inválida." }, 401);
       let payload: any;
       try { payload = JSON.parse(rawBody); } catch { return jsonResponse({ error: "JSON Meta inválido." }, 400); }
-      const result = await processMetaPayload(supabase, inbox, secrets, payload);
-      await supabase.from("whatsapp_inboxes").update({ status: "connected" }).eq("id", inboxId);
-      return jsonResponse({ ok: true, provider: "meta_cloud_api", ...result });
+      // O callback da Meta é único por aplicação. A inbox presente na URL
+      // funciona como âncora de verificação; depois distribuímos cada change
+      // para a inbox correspondente ao phone_number_id, desde que use o mesmo
+      // App Secret. Assim vários números da mesma aplicação partilham o callback.
+      const { data: metaInboxes, error: inboxesError } = await supabase
+        .from("whatsapp_inboxes")
+        .select("*")
+        .eq("provider", "meta_cloud_api");
+      if (inboxesError || !metaInboxes?.length) {
+        return jsonResponse({ error: "Não foi possível localizar as caixas Meta associadas." }, 503);
+      }
+
+      let processed = 0;
+      let inboxesProcessed = 0;
+      for (const candidate of metaInboxes) {
+        const candidateSecrets = await getInboxSecrets(supabase, candidate);
+        if (!candidateSecrets.metaPhoneNumberId || !candidateSecrets.metaAppSecret ||
+            candidateSecrets.metaAppSecret !== secrets.metaAppSecret) continue;
+
+        const matchingEntries = (payload.entry || []).map((entry: any) => ({
+          ...entry,
+          changes: (entry.changes || []).filter((change: any) =>
+            change?.field === "messages" &&
+            String(change.value?.metadata?.phone_number_id || "") === candidateSecrets.metaPhoneNumberId
+          ),
+        })).filter((entry: any) => entry.changes.length > 0);
+
+        if (!matchingEntries.length) continue;
+        const result = await processMetaPayload(supabase, candidate, candidateSecrets, {
+          ...payload,
+          entry: matchingEntries,
+        });
+        processed += result.processed;
+        inboxesProcessed++;
+        await supabase.from("whatsapp_inboxes").update({ status: "connected" }).eq("id", candidate.id);
+      }
+
+      return jsonResponse({
+        ok: true,
+        provider: "meta_cloud_api",
+        processed,
+        inboxes_processed: inboxesProcessed,
+      });
     }
 
     let body = await req.json();
