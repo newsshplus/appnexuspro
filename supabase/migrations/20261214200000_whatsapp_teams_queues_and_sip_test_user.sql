@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS public.whatsapp_teams (
   UNIQUE (organization_id, inbox_id, name)
 );
 CREATE INDEX IF NOT EXISTS whatsapp_teams_route_idx ON public.whatsapp_teams(inbox_id, is_active, sort_order);
+CREATE UNIQUE INDEX IF NOT EXISTS whatsapp_teams_one_default_per_inbox_idx
+  ON public.whatsapp_teams(COALESCE(inbox_id, '00000000-0000-0000-0000-000000000000'::uuid)) WHERE is_default;
 CREATE TABLE IF NOT EXISTS public.whatsapp_team_members (
   team_id UUID NOT NULL REFERENCES public.whatsapp_teams(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -38,7 +40,7 @@ CREATE POLICY whatsapp_teams_admin ON public.whatsapp_teams FOR ALL TO authentic
 DROP POLICY IF EXISTS whatsapp_team_members_read ON public.whatsapp_team_members;
 CREATE POLICY whatsapp_team_members_read ON public.whatsapp_team_members FOR SELECT TO authenticated
   USING (user_id = auth.uid() OR public.app_is_admin(auth.uid()) OR EXISTS (
-    SELECT 1 FROM public.whatsapp_team_members mine WHERE mine.team_id = team_id AND mine.user_id = auth.uid() AND mine.is_active
+    SELECT 1 FROM public.whatsapp_team_members mine WHERE mine.team_id = whatsapp_team_members.team_id AND mine.user_id = auth.uid() AND mine.is_active
   ));
 DROP POLICY IF EXISTS whatsapp_team_members_admin ON public.whatsapp_team_members;
 CREATE POLICY whatsapp_team_members_admin ON public.whatsapp_team_members FOR ALL TO authenticated
