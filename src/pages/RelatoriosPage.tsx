@@ -438,7 +438,8 @@ const RelatoriosPage = () => {
     if (filterVendedora !== "all" && !activeVendedoras.includes(filterVendedora)) setFilterVendedora("all");
   }, [activeVendedoras, filterVendedora]);
 
-  const filtered = periodFiltered.filter(d => {
+  const matchesReportFilters = (d: SalesOrder) => {
+    if (d.categoria === "Interna") return false;
     if (filterStatus !== "all" && d.status !== filterStatus) return false;
     if (filterVendedora !== "all" && d.vendedora !== filterVendedora) return false;
     if (searchTerm) {
@@ -446,7 +447,12 @@ const RelatoriosPage = () => {
       if (!(d.vendedora?.toLowerCase().includes(q) || d.cliente?.toLowerCase().includes(q) || (d as any).nome_cliente?.toLowerCase?.().includes(q) || d.numero_pedido?.toLowerCase().includes(q) || d.sku?.toLowerCase().includes(q))) return false;
     }
     return true;
-  });
+  };
+
+  const filtered = periodFiltered.filter(matchesReportFilters);
+  // Mantém a mesma selecção de vendedor, estado e pesquisa, mas sem cortar as datas.
+  // O dashboard precisa do histórico completo para calcular os períodos de comparação.
+  const comparisonFiltered = allData.filter(matchesReportFilters);
 
   const [magentoReload, setMagentoReload] = useState(0);
   const [magentoInfo, setMagentoInfo] = useState<Map<string, { coupon_code: string | null; customer_note: string | null; platform: string | null; hasShipping: boolean }>>(new Map());
@@ -683,7 +689,7 @@ const RelatoriosPage = () => {
           </div>
 
           <div className="mb-8">
-            <SalesDashboard data={filtered} hideFilters={true} goals={sellerGoals} dateFrom={dateFromStr} dateTo={dateToStr} />
+            <SalesDashboard data={filtered} comparisonData={comparisonFiltered} hideFilters={true} goals={sellerGoals} dateFrom={dateFromStr} dateTo={dateToStr} />
           </div>
 
           <div className="mt-8">
