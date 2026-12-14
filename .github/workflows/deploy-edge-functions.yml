@@ -56,7 +56,6 @@ jobs:
           chmod 600 ~/.ssh/known_hosts
 
       - name: Conferir conectividade
-        if: steps.check.outputs.skip != 'true'
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
@@ -64,7 +63,6 @@ jobs:
           ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_HOST" 'echo SSH OK'
 
       - name: Publicar funções
-        if: steps.check.outputs.skip != 'true'
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/supabase' }}
