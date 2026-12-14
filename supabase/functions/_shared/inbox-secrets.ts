@@ -5,6 +5,7 @@ export async function getInboxSecrets(sb: any, inbox: any): Promise<{
   webhookSecret: string;
   metaAccessToken: string;
   metaPhoneNumberId: string;
+  metaWabaId: string;
   metaApiVersion: string;
   metaAppSecret: string;
   chcallAccountId: string;
@@ -15,7 +16,7 @@ export async function getInboxSecrets(sb: any, inbox: any): Promise<{
   chcallEnabled: boolean;
 }> {
   const { data } = await sb.from("whatsapp_inbox_secrets")
-    .select("evolution_api_key, webhook_secret, meta_access_token, meta_phone_number_id, meta_api_version, meta_app_secret, chcall_account_id, chcall_inbox_id, chcall_access_token, chcall_inbox_identifier, chcall_webhook_url, chcall_enabled")
+    .select("evolution_api_key, webhook_secret, meta_access_token, meta_phone_number_id, meta_waba_id, meta_api_version, meta_app_secret, chcall_account_id, chcall_inbox_id, chcall_access_token, chcall_inbox_identifier, chcall_webhook_url, chcall_enabled")
     .eq("inbox_id", inbox.id)
     .maybeSingle();
 
@@ -24,6 +25,7 @@ export async function getInboxSecrets(sb: any, inbox: any): Promise<{
     webhookSecret: data?.webhook_secret || inbox.webhook_secret || "",
     metaAccessToken: data?.meta_access_token || "",
     metaPhoneNumberId: data?.meta_phone_number_id || "",
+    metaWabaId: data?.meta_waba_id || "",
     metaApiVersion: data?.meta_api_version || "",
     metaAppSecret: data?.meta_app_secret || "",
     chcallAccountId: data?.chcall_account_id || "",
