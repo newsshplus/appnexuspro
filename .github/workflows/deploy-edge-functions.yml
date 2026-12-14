@@ -68,10 +68,13 @@ jobs:
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/supabase' }}
           SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://sbnexuspro.nextsolutions.pt' }}
           SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        env:
+          INPUT_FUNCTIONS: ${{ inputs.functions }}
         run: |
           set -euo pipefail
-          if [ -n "${{ inputs.functions }}" ]; then
-            bash scripts/deploy-edge-functions.sh ${{ inputs.functions }}
+          if [ -n "${INPUT_FUNCTIONS:-}" ]; then
+            read -r -a selected_functions <<< "$INPUT_FUNCTIONS"
+            bash scripts/deploy-edge-functions.sh "${selected_functions[@]}"
           else
             bash scripts/deploy-edge-functions.sh
           fi
