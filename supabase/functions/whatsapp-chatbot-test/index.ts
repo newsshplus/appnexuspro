@@ -3,7 +3,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
-import { buildCatalogContext } from "../_shared/whatsapp-catalog-context.ts";
+import { buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
 import { buildBotSystem, buildBotUserPrompt, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -45,14 +45,15 @@ const guardedHandler = withAuth("admin", async (req) => {
 
     // Mesmo contexto de catálogo do chatbot real (Magento em tempo real + feed XML), apenas leitura.
     const catalog = await buildCatalogContext(sb, message);
-    if (catalog.asked && (!catalog.magento.configured || !catalog.magento.available || catalog.magento.products.length === 0)) {
+    const handoffReason = catalogHandoffReason(catalog);
+    if (handoffReason) {
       // O atendimento real encaminha para uma pessoa sem chamar a IA nesses casos.
-      const reason = !catalog.magento.configured ? "Consulta de produto sem integração Magento configurada." : !catalog.magento.available ? "Não foi possível consultar o catálogo Magento em tempo real." : "Nenhum produto correspondente foi confirmado no catálogo Magento.";
       return json({
         ok: true, simulated: true, persisted: false, sent_to_whatsapp: false,
-        model: "-", provider: "-", reply: "(O atendimento real não responderia automaticamente: encaminharia esta conversa para uma pessoa.)",
-        handoff: true, reason, confidence: 1, cart_action: "none",
-        catalog: { asked: true, magento_products: 0, feed_products: catalog.feed.length },
+        model: "-", provider: "-",
+        reply: `(O atendimento real não responderia automaticamente: encaminharia para uma pessoa. Motivo: ${handoffReason})`,
+        handoff: true, reason: handoffReason, confidence: 1, cart_action: "none",
+        catalog: { asked: true, magento_configured: catalog.magento.configured, magento_available: catalog.magento.available, magento_products: 0, feed_products: catalog.feed.length },
       });
     }
     const transcript = history.map((item: TestMessage) => `${item.role === "assistant" ? "ATENDIMENTO" : "CLIENTE"}: ${item.content}`).join("\n") || "Sem histórico.";

@@ -14,7 +14,12 @@ const FEED_COLUMNS = "product_id, title, brand, description, product_type, gtin,
 
 const cleanTerm = (value: string) => value.replace(/[%,()*\\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 
-/** Busca no feed: primeiro pelos SKUs confirmados no Magento, depois por termo (título, SKU, marca, GTIN). */
+const STOP = new Set(["de", "da", "do", "das", "dos", "para", "com", "uma", "um", "que", "tem", "voces", "vocês", "vcs"]);
+
+/** Vogais e "c" viram curinga "_" para casar com ou sem acento (hidraulico = hidráulico). */
+const accentWild = (w: string) => w.toLowerCase().replace(/[aeiouc]/g, "_");
+
+/** Busca no feed: primeiro pelos SKUs confirmados no Magento, depois por palavras do título (todas), SKU, marca ou GTIN. */
 export async function searchFeedProducts(sb: any, skus: string[], message: string): Promise<FeedProduct[]> {
   try {
     const wanted = [...new Set(skus.filter(Boolean))].slice(0, 5);
@@ -24,6 +29,13 @@ export async function searchFeedProducts(sb: any, skus: string[], message: strin
     }
     const term = cleanTerm(extractCatalogSearchTerm(message));
     if (!term) return [];
+    const words = term.toLowerCase().split(/\s+/).filter((w) => w.length >= 3 && !STOP.has(w)).slice(0, 4);
+    if (words.length) {
+      let q = sb.from("google_feed_products").select(FEED_COLUMNS);
+      for (const w of words) q = q.ilike("title", `%${accentWild(w)}%`);
+      const { data } = await q.limit(5);
+      if (data?.length) return data as FeedProduct[];
+    }
     const { data } = await sb.from("google_feed_products").select(FEED_COLUMNS)
       .or(`title.ilike.%${term}%,product_id.ilike.%${term}%,brand.ilike.%${term}%,gtin.eq.${term}`)
       .limit(5);
@@ -55,10 +67,31 @@ export type CatalogContext = {
 export async function buildCatalogContext(sb: any, message: string): Promise<CatalogContext> {
   const empty: MagentoCatalogSearch = { configured: false, available: false, products: [] };
   if (!isCatalogQuestion(message)) return { asked: false, magento: empty, feed: [], context: "" };
-  const magento = await searchMagentoCatalog(sb, message);
-  const feed = await searchFeedProducts(sb, magento.products.map((p) => p.sku), message);
+  let magento = await searchMagentoCatalog(sb, message);
+  let feed = await searchFeedProducts(sb, magento.products.map((p) => p.sku), message);
+  if (magento.configured && magento.available && magento.products.length === 0 && feed.length) {
+    // O Magento não achou pelo texto: tenta pelos SKUs que o feed encontrou (nome com acento, termo diferente, etc.).
+    const seen = new Set<string>();
+    const found: MagentoCatalogProduct[] = [];
+    for (const f of feed.slice(0, 3)) {
+      const r = await searchMagentoCatalog(sb, f.product_id);
+      for (const p of r.products) if (!seen.has(p.sku)) { seen.add(p.sku); found.push(p); }
+    }
+    if (found.length) { magento = { ...magento, products: found.slice(0, 5) }; feed = await searchFeedProducts(sb, found.map((p) => p.sku), message); }
+  }
   const parts: string[] = [];
   if (magento.products.length) parts.push(`DADOS DO MAGENTO (tempo real: preço, stock, disponibilidade):\n${formatMagentoContext(magento.products)}`);
   if (feed.length) parts.push(`DADOS DO FEED XML (descrição, marca, categoria, GTIN, link; NÃO use preço nem stock do feed):\n${formatFeedContext(feed)}`);
   return { asked: true, magento, feed, context: parts.join("\n\n") };
+}
+
+/** Motivo do encaminhamento para pessoa quando o Magento não confirma o produto (null = tudo certo). */
+export function catalogHandoffReason(c: CatalogContext): string | null {
+  if (!c.asked) return null;
+  if (!c.magento.configured) return "Consulta de produto sem integração Magento configurada.";
+  if (!c.magento.available) return "Não foi possível consultar o catálogo Magento em tempo real.";
+  if (c.magento.products.length === 0) return c.feed.length
+    ? `Produto encontrado no feed (${c.feed[0].product_id}), mas não confirmado no Magento (inativo ou sem cadastro).`
+    : "Nenhum produto correspondente foi confirmado no catálogo Magento nem no feed.";
+  return null;
 }

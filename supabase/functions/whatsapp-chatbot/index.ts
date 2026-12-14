@@ -5,8 +5,7 @@ import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
 import { buildBotSystem, buildBotUserPrompt, canAutoReply, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
-import { isCatalogQuestion, searchMagentoCatalog } from "../_shared/whatsapp-magento-catalog.ts";
-import { formatFeedContext, formatMagentoContext, searchFeedProducts } from "../_shared/whatsapp-catalog-context.ts";
+import { buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -123,21 +122,18 @@ serve(withAuth("user", async (req) => {
     let cartItems: any[] = Array.isArray(shoppingCart?.items) ? shoppingCart.items : [];
     let checkoutOrderId: string | null = null;
 
-    const catalogQuestion = isCatalogQuestion(inbound.content || "");
     let catalogProducts: any[] = [];
     let catalogContext = "";
-    if (catalogQuestion) {
-      const catalog = await searchMagentoCatalog(sb, String(inbound.content || ""));
-      if (!catalog.configured || !catalog.available || catalog.products.length === 0) {
-        const reason = !catalog.configured ? "Consulta de produto sem integração Magento configurada." : !catalog.available ? "Não foi possível consultar o catálogo Magento em tempo real." : "Nenhum produto correspondente foi confirmado no catálogo Magento.";
+    const catalog = await buildCatalogContext(sb, String(inbound.content || ""));
+    if (catalog.asked) {
+      const reason = catalogHandoffReason(catalog);
+      if (reason) {
         await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText);
         await markRun(sb, runId, "handoff", { handoff_reason: reason });
         return json({ ok: true, handoff: true, reason: "catalog_lookup_unavailable" });
       }
-      catalogProducts = catalog.products;
-      const feedProducts = await searchFeedProducts(sb, catalog.products.map((product) => product.sku), String(inbound.content || ""));
-      catalogContext = `DADOS DO MAGENTO (tempo real: preço, stock, disponibilidade):\n${formatMagentoContext(catalog.products)}`;
-      if (feedProducts.length) catalogContext += `\n\nDADOS DO FEED XML (descrição, marca, categoria, GTIN, link; NÃO use preço nem stock do feed):\n${formatFeedContext(feedProducts)}`;
+      catalogProducts = catalog.magento.products;
+      catalogContext = catalog.context;
     }
 
     const route = await resolveAiRoute(sb, "copy", "openai/gpt-oss-120b");
