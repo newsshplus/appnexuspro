@@ -1,3 +1,4 @@
+import { EXTRA_TOPICS, MEDIA_BY_TOPIC } from "./help-content-extra";
 export interface HelpTopic {
   id: string;
   category: HelpCategory;
@@ -11,6 +12,14 @@ export interface HelpTopic {
   troubleshooting?: { problem: string; solution: string }[]; // Problemas comuns
   shortcuts?: string[];    // Atalhos / botões importantes
   routes?: string[];       // Rotas onde o tópico aparece (destaque contextual)
+  summary?: string;        // Resumo em 1-2 linhas (mostrado fechado, na busca e no resumo geral)
+  media?: HelpMedia[];     // Imagens, GIFs e vídeos (arquivos em public/help/)
+}
+
+export interface HelpMedia {
+  type: "image" | "gif" | "video";
+  src: string;             // ex.: "/help/compras-china.svg" ou "/help/videos/compras-china.mp4"
+  caption: string;
 }
 
 export type HelpCategory =
@@ -22,6 +31,8 @@ export type HelpCategory =
   | "E-commerce"
   | "IA & Conteúdo"
   | "Alertas & Automação"
+  | "WhatsApp & Atendimento"
+  | "Compras & Importação"
   | "Conta, Acesso & Sistema"
   | "Solução de Problemas";
 
@@ -34,11 +45,13 @@ export const HELP_CATEGORIES: HelpCategory[] = [
   "E-commerce",
   "IA & Conteúdo",
   "Alertas & Automação",
+  "WhatsApp & Atendimento",
+  "Compras & Importação",
   "Conta, Acesso & Sistema",
   "Solução de Problemas",
 ];
 
-export const HELP_TOPICS: HelpTopic[] = [
+const BASE_TOPICS: HelpTopic[] = [
   // ─────────────────── PRIMEIROS PASSOS ───────────────────
   {
     id: "intro-visao-geral",
@@ -785,4 +798,9 @@ export const HELP_TOPICS: HelpTopic[] = [
     updates: "Logs gravados em tempo real. Retenção configurável via system_settings.",
     routes: ["/admin?tab=audit"],
   },
+];
+
+export const HELP_TOPICS: HelpTopic[] = [
+  ...BASE_TOPICS.map(t => ({ ...t, media: t.media ?? MEDIA_BY_TOPIC[t.id] })),
+  ...EXTRA_TOPICS,
 ];
