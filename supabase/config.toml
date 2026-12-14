@@ -96,3 +96,6 @@ verify_jwt = false
 # Callback de notificações Mercado Livre; valida application_id e persiste em fila privada.
 [functions.mercadolivre-webhook]
 verify_jwt = false
+
+[functions.whatsapp-chatbot-test]
+verify_jwt = false
