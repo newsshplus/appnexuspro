@@ -804,6 +804,7 @@ export default function WhatsappInbox() {
             <span className="text-xs text-amber-500 font-semibold">Nenhuma caixa de entrada atribuída ao seu usuário.</span>
           )}
         </div>
+        {isAdmin && <Button size="sm" variant="outline" onClick={() => navigate("/whatsapp-teams")}>Configurar sectores e filas</Button>}
       </div>
 
       <div className="flex-1 flex overflow-hidden">
