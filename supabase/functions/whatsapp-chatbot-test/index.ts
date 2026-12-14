@@ -11,7 +11,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 type TestMessage = { role: "user" | "assistant"; content: string };
 
-serve(withAuth("admin", async (req) => {
+const guardedHandler = withAuth("admin", async (req) => {
   if (req.method !== "POST") return json({ error: "Método não suportado." }, 405);
 
   try {
@@ -97,4 +97,18 @@ serve(withAuth("admin", async (req) => {
     console.error("[whatsapp-chatbot-test]", error);
     return json({ error: error instanceof Error ? error.message : "Falha ao executar a simulação." }, 500);
   }
-}));
+});
+
+// Captura também falhas que ocorram dentro do guard (antes de o handler ser chamado),
+// para que o simulador nunca esconda a causa real atrás de um HTTP 500 vazio.
+serve(async (req) => {
+  try {
+    return await guardedHandler(req);
+  } catch (error) {
+    console.error("[whatsapp-chatbot-test] falha antes do handler:", error);
+    return json({
+      error: error instanceof Error ? error.message : "Falha de autenticação ou inicialização da função.",
+      stage: "guard_or_initialization",
+    }, 500);
+  }
+});
