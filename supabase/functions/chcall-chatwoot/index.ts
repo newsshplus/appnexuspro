@@ -22,11 +22,26 @@ const phoneFrom = (body: Record<string, any>) => {
   }
   return "";
 };
+const firstAttachment = (body: Record<string, any>) => {
+  const data = obj(body.data);
+  const attachments = Array.isArray(body.attachments) ? body.attachments : Array.isArray(data.attachments) ? data.attachments : [];
+  return obj(attachments[0] ?? body.attachment ?? data.attachment);
+};
+const attachmentFields = (body: Record<string, any>) => {
+  const attachment = firstAttachment(body);
+  const rawUrl = attachment.data_url ?? attachment.url ?? attachment.file_url ?? attachment.data ?? null;
+  const url = typeof rawUrl === "string" && rawUrl.trim() ? rawUrl.trim() : null;
+  const rawType = String(attachment.file_type ?? attachment.type ?? attachment.media_type ?? "").toLowerCase();
+  const mediaType = ["image", "video", "audio", "document", "sticker"].includes(rawType) ? rawType : null;
+  const mediaMime = String(attachment.content_type ?? attachment.mime_type ?? attachment.mimetype ?? "") || null;
+  const mediaName = String(attachment.file_name ?? attachment.filename ?? attachment.name ?? "") || null;
+  return { mediaUrl: url, mediaType, mediaMime, mediaName };
+};
 const messageText = (body: Record<string, any>) => {
   const text = body.content ?? body.message ?? body.text ?? obj(body.data).content;
   if (typeof text === "string" && text.trim()) return text.trim();
-  const attachment = (Array.isArray(body.attachments) ? body.attachments : [])[0];
-  return attachment ? "[Anexo recebido pelo CHCall]" : "";
+  const type = attachmentFields(body).mediaType;
+  return type ? `[${type === "image" ? "Imagem" : type === "video" ? "Vídeo" : type === "audio" ? "Áudio" : "Ficheiro"} recebido pelo CHCall]` : "";
 };
 async function runChatbot(inboxId: string, conversationId: string, messageId: string) {
   const base = Deno.env.get("SUPABASE_URL") || "", key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -89,7 +104,8 @@ serve(withAuth("public", async req => {
       const phone = phoneFrom(body) || (conversationPhone.length >= 8 && conversationPhone.length <= 15 ? conversationPhone : "");
       if (!phone) return json({ error: "conversation not resolved" }, 422);
       const content = messageText(body);
-      if (!content) return json({ error: "message content required" }, 422);
+      const attachment = attachmentFields(body);
+      if (!content && !attachment.mediaUrl) return json({ error: "message content required" }, 422);
       const externalId = String(body.echo_id ?? body.source_id ?? body.id ?? body.message_id ?? `chcall_${crypto.randomUUID()}`);
       const timestamp = Number(body.created_at ?? body.timestamp);
       const createdAt = new Date(Number.isFinite(timestamp) && timestamp > 0 ? (timestamp < 1e12 ? timestamp * 1000 : timestamp) : Date.now()).toISOString();
@@ -102,7 +118,10 @@ serve(withAuth("public", async req => {
       const outgoing = String(body.message_type ?? "").toLowerCase() === "outgoing" || String(body.message_type) === "1";
       const { data: saved, error: saveError } = await sb.from("whatsapp_messages").upsert({
         conversation_id: conversation.id, inbox_id: inbox.id, organization_id: inbox.organization_id,
-        direction: outgoing ? "out" : "in", content, external_message_id: externalId,
+        direction: outgoing ? "out" : "in", content,
+        media_url: attachment.mediaUrl, media_type: attachment.mediaType,
+        media_mime: attachment.mediaMime, media_name: attachment.mediaName,
+        external_message_id: externalId,
         status: outgoing ? "sent" : "received", created_at: createdAt,
       }, { onConflict: "external_message_id", ignoreDuplicates: true }).select("id").maybeSingle();
       if (saveError) throw saveError;
