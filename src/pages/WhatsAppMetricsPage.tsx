@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import MetricCard from "@/components/design-system/MetricCard";
 import { AnimatedPage } from "@/components/AnimatedComponents";
+import AiSalesReport from "@/components/whatsapp/AiSalesReport";
 import {
   Activity, Bot, CalendarDays, Clock3, MessageSquare, RefreshCw,
   ShoppingCart, TrendingUp, Users, UserRound, AlertCircle
@@ -315,6 +316,7 @@ export default function WhatsAppMetricsPage() {
                 })}
               </div>
             </section>
+            <AiSalesReport days={range} />
             <p className="mt-4 text-xs text-muted-foreground">Os indicadores são calculados a partir dos eventos e pedidos que o utilizador autenticado tem permissão para consultar. Vendas autónomas e assistidas consideram apenas pedidos WhatsApp pagos no período e eventos de intervenção humana registados.</p>
           </>
         )}

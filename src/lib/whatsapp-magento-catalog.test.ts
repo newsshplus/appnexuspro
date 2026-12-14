@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { activeSpecialPrice, extractCatalogSearchTerm, isCatalogQuestion, searchTokens } from "../../supabase/functions/_shared/whatsapp-magento-catalog";
+import { extractCustomerContact } from "../../supabase/functions/_shared/whatsapp-chatbot";
+import { summarizeAiSales } from "@/lib/ai-sales";
 import { isLooseProductMessage, priceLines } from "../../supabase/functions/_shared/whatsapp-catalog-context";
 
 describe("WhatsApp Magento catalog intent", () => {
@@ -67,5 +69,25 @@ describe("palavras de busca no Magento", () => {
     expect(searchTokens(extractCatalogSearchTerm("Moto elétrica tem? Qual o valor ?"))).toEqual(["moto", "elétrica"]);
     expect(searchTokens(extractCatalogSearchTerm("qual o preço da furadeira?"))).toEqual(["furadeira"]);
     expect(searchTokens(extractCatalogSearchTerm("Churrasqueira De Inox Dobrável"))).toEqual(["churrasqueira", "inox", "dobrável"]);
+  });
+});
+
+describe("extractCustomerContact", () => {
+  it("extrai e-mail e CEP", () => {
+    expect(extractCustomerContact(["meu email é Joao@Ex.com", "cep 01310-100"])).toEqual({ email: "joao@ex.com", postcode: "01310-100" });
+    expect(extractCustomerContact(["01310100"]).postcode).toBe("01310-100");
+    expect(extractCustomerContact(["oi"])).toEqual({ email: null, postcode: null });
+  });
+});
+
+describe("summarizeAiSales", () => {
+  it("calcula conversão e valores", () => {
+    const r = summarizeAiSales([
+      { status: "paid", total_value: 100, created_at: "2026-01-01T00:00:00Z", paid_at: "2026-01-01T02:00:00Z" },
+      { status: "awaiting_payment", total_value: "50", created_at: "2026-01-01T00:00:00Z", paid_at: null },
+      { status: "expired", total_value: 10, created_at: "2026-01-01T00:00:00Z", paid_at: null },
+    ]);
+    expect(r).toMatchObject({ total: 3, paid: 1, pending: 1, lost: 1, paidValue: 100, pendingValue: 50, avgHoursToPay: 2 });
+    expect(r.conversion).toBeCloseTo(33.3, 1);
   });
 });

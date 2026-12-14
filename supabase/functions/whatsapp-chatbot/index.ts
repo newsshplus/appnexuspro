@@ -4,7 +4,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
-import { buildBotSystem, buildBotUserPrompt, canAutoReply, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
+import { buildBotSystem, buildBotUserPrompt, canAutoReply, extractCustomerContact, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 import { buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 
@@ -117,6 +117,10 @@ serve(withAuth("user", async (req) => {
       `${message.direction === "in" ? "CLIENTE" : "ATENDIMENTO"}: ${message.content || "[" + (message.media_type || "mídia") + "]"}`
     ).join("\n");
 
+    const contact = extractCustomerContact(
+      (messages || []).filter((m: any) => m.direction === "in").map((m: any) => String(m.content || "")),
+    );
+
     const { data: shoppingCart } = await sb.from("whatsapp_shopping_carts").select("items, status, checkout_order_id")
       .eq("conversation_id", conversation_id).maybeSingle();
     let cartItems: any[] = Array.isArray(shoppingCart?.items) ? shoppingCart.items : [];
@@ -223,7 +227,12 @@ serve(withAuth("user", async (req) => {
               action: "create_whatsapp_checkout_link",
               whatsapp_conversation_id: conversation_id,
               organization_id: inbox.organization_id,
-              customer: { name: conversation.contact_name || "Cliente WhatsApp", phone: conversation.contact_phone },
+              customer: {
+                name: conversation.contact_name || "Cliente WhatsApp",
+                phone: conversation.contact_phone,
+                email: contact.email || undefined,
+                address_data: contact.postcode ? { postcode: contact.postcode } : undefined,
+              },
               items: cartItems.map((item) => ({ sku: item.sku, name: item.name, quantity: item.quantity })),
             }),
             signal: AbortSignal.timeout(30000),

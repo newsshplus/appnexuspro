@@ -695,6 +695,65 @@ async function relatedProducts(body: any) {
   return { ok: true, products };
 }
 
+
+// ──────────────────────────────────────────────────────────────
+// Conciliação das propostas criadas pelo Chatbot IA: consulta o Magento e
+// marca pago / cancelado / expirado em pdv_orders.
+// ──────────────────────────────────────────────────────────────
+async function reconcileWhatsappOrders(body: any) {
+  const cfg = await getConfig();
+  const { url, headers } = await getMagentoAuth(cfg);
+  const expireDays = Math.max(1, Number(body?.expire_days) || 7);
+  const { data: rows, error } = await sb
+    .from("pdv_orders")
+    .select("id, quote_id, status, created_at, customer_email")
+    .eq("source", "whatsapp")
+    .in("status", ["awaiting_payment", "sent"])
+    .not("quote_id", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(Math.min(200, Number(body?.limit) || 100));
+  if (error) throw new Error(error.message);
+
+  const summary = { checked: 0, paid: 0, canceled: 0, expired: 0, pending: 0, errors: 0 };
+  for (const row of rows || []) {
+    summary.checked++;
+    try {
+      let order: any = null;
+      const cartResp = await fetch(`${url}/V1/guest-carts/${encodeURIComponent(row.quote_id)}`, { headers });
+      if (cartResp.ok) {
+        const cart = await cartResp.json();
+        if (cart?.id) {
+          const q = `searchCriteria[filterGroups][0][filters][0][field]=quote_id&searchCriteria[filterGroups][0][filters][0][value]=${cart.id}&searchCriteria[filterGroups][0][filters][0][conditionType]=eq&searchCriteria[pageSize]=1`;
+          const r = await fetch(`${url}/V1/orders?${q}`, { headers });
+          if (r.ok) order = (await r.json())?.items?.[0] || null;
+        }
+      } else { await cartResp.text(); }
+
+      const now = new Date().toISOString();
+      if (order) {
+        const state = String(order.state || "").toLowerCase();
+        const status = String(order.status || "").toLowerCase();
+        const paid = Number(order.total_paid || 0) > 0 || ["processing", "complete"].includes(state) || ["processing", "complete", "paid"].includes(status);
+        const canceled = state === "canceled" || status === "canceled";
+        const patch: Record<string, unknown> = { magento_order_id: String(order.increment_id || order.entity_id || "") };
+        if (canceled) { patch.status = "canceled"; patch.canceled_at = now; summary.canceled++; }
+        else if (paid) { patch.status = "paid"; patch.paid_at = now; summary.paid++; }
+        else { summary.pending++; }
+        await sb.from("pdv_orders").update(patch).eq("id", row.id);
+      } else if (Date.now() - new Date(row.created_at).getTime() > expireDays * 86400000) {
+        await sb.from("pdv_orders").update({ status: "expired" }).eq("id", row.id);
+        summary.expired++;
+      } else {
+        summary.pending++;
+      }
+    } catch (e) {
+      console.error("[reconcile]", row.id, e);
+      summary.errors++;
+    }
+  }
+  return { ok: true, ...summary };
+}
+
 // ──────────────────────────────────────────────────────────────
 // ROUTER
 // ──────────────────────────────────────────────────────────────
@@ -736,7 +795,7 @@ serve(withAuth("user", async (req) => {
           return new Response(JSON.stringify({ error: "Todos os itens precisam de SKU e nome confirmados." }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
         }
         body.seller_id = null;
-        body.seller_name = "WhatsApp";
+        body.seller_name = "Chatbot IA Site";
         body.source = "whatsapp";
         body.payment_mode = "prazo";
         body.require_all_items = true;
@@ -744,6 +803,8 @@ serve(withAuth("user", async (req) => {
         body.require_persisted_order = true;
         return new Response(JSON.stringify(await createCheckoutLink(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
+      case "reconcile_whatsapp_orders":
+        return new Response(JSON.stringify(await reconcileWhatsappOrders(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       case "create_checkout_link":
         return new Response(JSON.stringify(await createCheckoutLink(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       case "get_abandoned_carts":

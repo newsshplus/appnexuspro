@@ -80,3 +80,16 @@ Estado do carrinho: ${p.cartStatus}
 
 Quando houver dados de catálogo, usa exclusivamente os dados fornecidos. Nunca inventes preço, SKU, stock ou características. Se o produto não estiver confirmado, não adiciones. Devolve cart_action=add_item e o SKU exacto apenas quando houver correspondência inequívoca. Para finalizar, devolve cart_action=checkout. Se puderes responder com segurança, escreve uma resposta breve. Se precisares de intervenção humana, usa handoff=true.`;
 }
+
+/** Extrai e-mail e CEP informados pelo cliente nas mensagens (mais recente vence). */
+export function extractCustomerContact(clientMessages: string[]): { email: string | null; postcode: string | null } {
+  let email: string | null = null;
+  let postcode: string | null = null;
+  for (const text of clientMessages) {
+    const e = text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+    if (e) email = e[0].toLowerCase();
+    const c = text.match(/(?<!\d)(\d{5})-?(\d{3})(?!\d)/);
+    if (c) postcode = `${c[1]}-${c[2]}`;
+  }
+  return { email, postcode };
+}
