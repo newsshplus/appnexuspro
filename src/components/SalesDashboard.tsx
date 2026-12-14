@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback } from "react";
+import { useMemo, useState, useCallback, useEffect } from "react";
 import { AnimatedCard } from "./AnimatedComponents";
 import { SellerPerformanceCards } from "./SellerPerformanceCards";
 import {
