@@ -58,16 +58,18 @@ export default function WhatsAppInboxesManager() {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [inboxRes, userRes, permRes, hookRes] = await Promise.all([
+      const [inboxRes, userRes, permRes, hookRes, wabaRes] = await Promise.all([
         (supabase as any).from("whatsapp_inboxes").select("id, name, instance_name, evolution_api_url, status, phone_number, qr_code, provider, bot_enabled, created_at").order("created_at"),
         (supabase as any).from("users").select("id, email, full_name"),
         (supabase as any).from("whatsapp_inbox_permissions").select("*"),
-        // Segredos do webhook: RPC restrita a administradores (a tabela de segredos não é legível pelo navegador).
+        // Segredos e identificadores privados são devolvidos apenas por RPCs administrativas.
         (supabase as any).rpc("list_whatsapp_inbox_webhooks"),
+        (supabase as any).rpc("list_whatsapp_meta_waba_ids"),
       ]);
 
       const secrets = new Map<string, string>((hookRes?.data || []).map((h: any) => [h.inbox_id, h.webhook_secret]));
       setInboxes((inboxRes.data || []).map((i: any) => ({ ...i, webhook_secret: secrets.get(i.id) || "" })));
+      setMetaWabaIds(Object.fromEntries((wabaRes?.data || []).map((w: any) => [w.inbox_id, w.meta_waba_id || ""])));
       setUsers(userRes.data || []);
       setPermissions(permRes.data || []);
     } catch (e: any) {
