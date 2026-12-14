@@ -89,7 +89,7 @@ export async function buildCatalogContext(sb: any, message: string): Promise<Cat
 export function catalogHandoffReason(c: CatalogContext): string | null {
   if (!c.asked) return null;
   if (!c.magento.configured) return "Consulta de produto sem integração Magento configurada.";
-  if (!c.magento.available) return "Não foi possível consultar o catálogo Magento em tempo real.";
+  if (!c.magento.available) return `Não foi possível consultar o catálogo Magento em tempo real${c.magento.error ? ` (${c.magento.error})` : ""}.`;
   if (c.magento.products.length === 0) return c.feed.length
     ? `Produto encontrado no feed (${c.feed[0].product_id}), mas não confirmado no Magento (inativo ou sem cadastro).`
     : "Nenhum produto correspondente foi confirmado no catálogo Magento nem no feed.";

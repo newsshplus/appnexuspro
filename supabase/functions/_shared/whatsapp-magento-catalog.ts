@@ -7,7 +7,7 @@ export type MagentoCatalogProduct = {
   stockQty: number | null;
   inStock: boolean | null;
 };
-export type MagentoCatalogSearch = { configured: boolean; available: boolean; products: MagentoCatalogProduct[] };
+export type MagentoCatalogSearch = { configured: boolean; available: boolean; products: MagentoCatalogProduct[]; error?: string };
 
 export function isCatalogQuestion(message: string): boolean {
   const value = String(message || "").trim().toLowerCase();
@@ -49,7 +49,7 @@ export async function searchMagentoCatalog(sb: any, query: string): Promise<Mage
         body: JSON.stringify({ username: cfg.magento_username, password: cfg.magento_password }),
         signal: AbortSignal.timeout(10000),
       });
-      if (!auth.ok) return { configured: true, available: false, products: [] };
+      if (!auth.ok) return { configured: true, available: false, products: [], error: `login admin HTTP ${auth.status}` };
       token = String(await auth.json());
     }
     const term = extractCatalogSearchTerm(query);
@@ -67,11 +67,22 @@ export async function searchMagentoCatalog(sb: any, query: string): Promise<Mage
       "searchCriteria[filterGroups][0][filters][2][conditionType]": "like",
       "fields": "items[sku,name,price,status,type_id],total_count",
     });
-    const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-    const response = await fetch(`${base}/V1/products?${params.toString()}`, {
-      headers, signal: AbortSignal.timeout(12000),
-    });
-    if (!response.ok) return { configured: true, available: false, products: [] };
+    let headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+    const url = `${base}/V1/products?${params.toString()}`;
+    let response = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
+    if ((response.status === 401 || response.status === 403) && cfg.magento_username && cfg.magento_password) {
+      // Token da integração sem permissão de catálogo: tenta o token de admin (usuário/senha), como as demais funções Magento.
+      const auth = await fetch(`${base}/V1/integration/admin/token`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: cfg.magento_username, password: cfg.magento_password }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (auth.ok) {
+        headers = { Authorization: `Bearer ${String(await auth.json())}`, "Content-Type": "application/json" };
+        response = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
+      }
+    }
+    if (!response.ok) return { configured: true, available: false, products: [], error: `catálogo HTTP ${response.status}${response.status === 401 || response.status === 403 ? " (token sem permissão; cadastre usuário e senha de admin do Magento)" : ""}` };
     const payload = await response.json();
     const rows = Array.isArray(payload?.items) ? payload.items : [];
     const products: MagentoCatalogProduct[] = rows
@@ -101,7 +112,7 @@ export async function searchMagentoCatalog(sb: any, query: string): Promise<Mage
       if (product) { product.stockQty = stock.qty; product.inStock = stock.inStock; }
     }
     return { configured: true, available: true, products };
-  } catch {
-    return { configured: true, available: false, products: [] };
+  } catch (error) {
+    return { configured: true, available: false, products: [], error: error instanceof Error ? error.message.slice(0, 120) : "falha de rede" };
   }
 }
