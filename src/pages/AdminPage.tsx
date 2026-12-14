@@ -23,6 +23,7 @@ import ColumnMappingPanel from "@/components/ColumnMappingPanel";
 import AlertRulesManager from "@/components/AlertRulesManager";
 import HealthCheck from "@/components/HealthCheck";
 import WhatsAppInboxesManager from "@/components/WhatsAppInboxesManager";
+import MercadoLivreIntegration from "@/components/MercadoLivreIntegration";
 import AiProvidersManager from "@/components/AiProvidersManager";
 import AdminFeatureFlags from "@/components/AdminFeatureFlags";
 import { getJsonCache, setJsonCache } from "@/lib/persistent-cache";
@@ -800,6 +801,7 @@ const AdminPage = () => {
             <TabsTrigger value="ia" className="gap-1.5 text-xs font-mono"><Brain className="w-3.5 h-3.5" /> IA e 9Router</TabsTrigger>
             <TabsTrigger value="ecommerce" className="gap-1.5 text-xs font-mono"><ShoppingBag className="w-3.5 h-3.5" /> E-commerce</TabsTrigger>
             <TabsTrigger value="integracao" className="gap-1.5 text-xs font-mono"><Link2 className="w-3.5 h-3.5" /> Integração</TabsTrigger>
+            <TabsTrigger value="mercadolivre" className="gap-1.5 text-xs font-mono"><ShoppingBag className="w-3.5 h-3.5" /> Mercado Livre</TabsTrigger>
             <TabsTrigger value="cambio" className="gap-1.5 text-xs font-mono"><Euro className="w-3.5 h-3.5" /> Câmbio</TabsTrigger>
             <TabsTrigger value="whatsapp" className="gap-1.5 text-xs font-mono"><MessageSquare className="w-3.5 h-3.5" /> WhatsApp</TabsTrigger>
             <TabsTrigger value="transportadoras" className="gap-1.5 text-xs font-mono"><Truck className="w-3.5 h-3.5" /> Transportadoras</TabsTrigger>
@@ -1296,6 +1298,10 @@ const AdminPage = () => {
 
           <TabsContent value="integracao">
             <Suspense fallback={<TabFallback />}><EcommerceIntegracaoPageLazy /></Suspense>
+          </TabsContent>
+
+          <TabsContent value="mercadolivre">
+            <MercadoLivreIntegration />
           </TabsContent>
 
             <TabsContent value="cambio">

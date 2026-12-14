@@ -16,7 +16,7 @@ export function safeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 export async function actorFromRequest(req: Request, sb = adminClient()) {
-  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "").trim();
+  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
   if (!token || (serviceKey && safeEqual(token, serviceKey))) return null;
   const { data, error } = await sb.auth.getUser(token);
