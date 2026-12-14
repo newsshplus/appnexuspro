@@ -24,6 +24,9 @@ for index in sorted(ROOT.glob("*/index.ts")):
         continue
     src = index.read_text()
     policy = "public" if name in PUBLIC else "admin" if name in ADMIN else "user"
+    if name in PUBLIC:
+        if CORS_STAR.search(src): problems.append(f"{name}: ainda tem CORS '*'")
+        continue  # endpoint público valida o seu próprio segredo/identidade
     if "withAuth(" in src:
         if CORS_STAR.search(src): problems.append(f"{name}: ainda tem CORS '*'")
         continue
