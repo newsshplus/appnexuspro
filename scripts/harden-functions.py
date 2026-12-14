@@ -9,7 +9,7 @@ Uso: python3 scripts/harden-functions.py [--check]
 import re, sys, pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent / "supabase" / "functions"
-PUBLIC = {"whatsapp-webhook", "admin-setup", "chcall-chatwoot"}                 # validam segredo/estado por conta própria
+PUBLIC = {"whatsapp-webhook", "admin-setup", "chcall-chatwoot", "mercadolivre-webhook"}                 # validam segredo/estado por conta própria
 ADMIN = {"create-user", "update-user", "clone-goals", "sync-ai-models", "recalculate-import-costs", "whatsapp-configure-webhook"}
 SERVE = re.compile(r'^((?:Deno\.)?serve)\(\s*(async\s*\(\s*req(?:\s*:\s*(?:Request|any))?\s*\)\s*=>\s*\{)', re.M)
 CLOSE = re.compile(r'^\}\)\s*;?[ \t]*$', re.M)   # fechamento do serve na coluna 0
@@ -24,6 +24,9 @@ for index in sorted(ROOT.glob("*/index.ts")):
         continue
     src = index.read_text()
     policy = "public" if name in PUBLIC else "admin" if name in ADMIN else "user"
+    if name in PUBLIC:
+        if CORS_STAR.search(src): problems.append(f"{name}: ainda tem CORS '*'")
+        continue  # endpoint público valida o seu próprio segredo/identidade
     if "withAuth(" in src:
         if CORS_STAR.search(src): problems.append(f"{name}: ainda tem CORS '*'")
         continue
