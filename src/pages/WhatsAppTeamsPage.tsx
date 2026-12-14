@@ -68,14 +68,15 @@ export default function WhatsAppTeamsPage() {
       const {error}=await (supabase as any).from("whatsapp_team_members").upsert({team_id:teamId,user_id:userId,is_active:true},{onConflict:"team_id,user_id"});
       if(error) throw error;
       const team=teams.find(item=>item.id===teamId);
-      if(team?.inbox_id){
+      const targetInboxes=team?.inbox_id?inboxes.filter(item=>item.id===team.inbox_id):inboxes;
+      if(targetInboxes.length){
         const {error:permissionError}=await (supabase as any).from("whatsapp_inbox_permissions").upsert(
-          {user_id:userId,inbox_id:team.inbox_id,can_read:true,can_send:true},
+          targetInboxes.map(item=>({user_id:userId,inbox_id:item.id,can_read:true,can_send:true})),
           {onConflict:"user_id,inbox_id"}
         );
         if(permissionError) throw permissionError;
       }
-      setMemberChoices(v=>({...v,[teamId]:""}));await load();toast.success(team?.inbox_id?"Utilizador adicionado à fila e à caixa de entrada.":"Utilizador adicionado à fila. Para uma equipa global, atribua também as caixas de entrada pretendidas.");
+      setMemberChoices(v=>({...v,[teamId]:""}));await load();toast.success("Utilizador adicionado à fila e recebeu acesso às caixas correspondentes.");
     } catch(error:any){toast.error("Não foi possível adicionar: "+error.message);}
   };
   const removeMember = async (teamId:string,userId:string) => {
