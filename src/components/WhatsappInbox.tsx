@@ -18,7 +18,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Sparkles, MessageSquare, Send, Paperclip, Mic, MicOff, Search, CheckCheck, Clock, Loader2, ImageIcon, Inbox as InboxIcon, UserRound, Bot, History,
-  Phone, FileText, FileAudio, LockKeyhole, Link2, Plus, Trash2, ListChecks, LayoutGrid
+  Phone, FileText, FileAudio, LockKeyhole, Link2, Plus, Trash2, ListChecks
 } from "lucide-react";
 import { toast } from "sonner";
 import { edgeErrorMessage } from "@/lib/edgeError";
