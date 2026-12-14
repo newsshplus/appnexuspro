@@ -19,7 +19,6 @@ import { isCountableSale, isReturnSale, saleValue, statusClass } from "@/lib/sal
 import { crossMatchData, getManualValidationSkus, CrossMatchOptions } from "@/lib/data-crosslayer";
 import { toText, norm, parseNumber } from "@/pages/ComprasChinaPage";
 import { supabase } from "@/integrations/supabase/client";
-import { Info } from "lucide-react";
 
 const COLORS = [
   "hsl(var(--primary))",
@@ -396,6 +395,13 @@ const SalesDashboard = ({
       .map(([sku, data]) => ({ sku, name: data.name || sku, value: data.value, quantity: data.quantity }));
   }, [filteredData]);
 
+  // Volume total de itens válidos, usado apenas para calcular a participação no ranking.
+  const totalQuantitySold = useMemo(
+    () => filteredData.reduce((total, row) => total + (isCountableSale(row) ? Number(row.quantidade || row.quantidade_total || 0) : 0), 0),
+    [filteredData],
+  );
+  const soldSkuCount = useMemo(() => new Set(filteredData.filter(isCountableSale).map((row: any) => String(row.sku || row.SKU || row.productSku || row.codigo_produto || "").trim()).filter(Boolean)).size, [filteredData]);
+
   // Vendas por categoria/setor
   const salesByCategory = useMemo(() => {
     const byCategory: Record<string, { value: number; quantity: number; count: number }> = {};
@@ -449,13 +455,6 @@ const SalesDashboard = ({
     return { newCustomers, recurrentCustomers, totalUniqueCustomers: customerPurchases.size };
   }, [filteredData]);
 
-  // Análise de margem (usando preço unitário e custo estimado)
-  // Não há custo completo conciliado por SKU nesta fonte.
-  // Nunca apresentar margem estimada como se fosse margem real.
-  const marginAnalysis = useMemo(() => ({
-    products: [] as Array<{ sku: string; name: string; revenue: number; quantity: number; marginEstimada: number; marginPct: number }>,
-    avgMarginPct: 0,
-  }), []);
 
   // Análise de tendência (crescimento vs período anterior)
   const trendAnalysis = useMemo(() => {
@@ -717,9 +716,9 @@ const SalesDashboard = ({
           <p className="text-xs text-muted-foreground mt-1">{trendAnalysis.yearFrom} a {trendAnalysis.yearTo} · {formatNumber(trendAnalysis.yearCount)} pedidos</p>
         </AnimatedCard>
         <AnimatedCard className="rounded-lg border border-border bg-card p-5">
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Margem</p>
-          <p className="text-2xl font-mono font-bold text-foreground">Não disponível</p>
-          <p className="text-xs text-muted-foreground mt-1">Sem custo real por produto. Não estimamos margem com percentagens fictícias.</p>
+          <p className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-4">Produtos com vendas</p>
+          <p className="text-2xl font-mono font-bold text-foreground">{formatNumber(soldSkuCount)}</p>
+          <p className="text-xs text-muted-foreground mt-1">SKUs diferentes vendidos no período seleccionado</p>
         </AnimatedCard>
       </div>
       
@@ -805,15 +804,15 @@ const SalesDashboard = ({
             <TableHeader>
               <TableRow>
                 <TableHead className="text-[10px]">Produto</TableHead>
-                <TableHead className="text-right text-[10px]">Faturamento</TableHead>
+                <TableHead className="text-right text-[10px]">Participação</TableHead>
                 <TableHead className="text-right text-[10px]">Qtde</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {topProductsByQuantity.slice(0, 15).map((p, idx) => (
+              {topProductsByQuantity.slice(0, 15).map((p) => (
                 <TableRow key={p.sku} className="border-t align-top">
                   <TableCell className="font-medium line-clamp-2">{p.name.substring(0, 25)}</TableCell>
-                  <TableCell className="text-right font-mono text-[10px]">{formatBrl(p.value)}</TableCell>
+                  <TableCell className="text-right font-mono text-[10px]">{totalQuantitySold > 0 ? (p.quantity / totalQuantitySold * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%" : "—"}</TableCell>
                   <TableCell className="text-right font-mono text-[10px]">{formatNumber(p.quantity)}</TableCell>
                 </TableRow>
               ))}
@@ -822,13 +821,16 @@ const SalesDashboard = ({
         </AnimatedCard>
       </div>
       
-      {/* Margem real indisponível até existir custo completo por SKU */}
+      {/* Indicador operacional sem exposição de custos ou margens */}
       <AnimatedCard className="nexus-panel p-5">
-        <div className="flex items-start gap-3">
-          <div className="rounded-xl bg-muted p-3 text-muted-foreground"><Info className="h-5 w-5" /></div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h3 className="text-sm font-semibold text-foreground mb-1">Margem por Produto</h3>
-            <p className="text-sm text-muted-foreground">Ainda não disponível. Para calcular a margem real, precisamos conciliar custo de aquisição, frete, taxas e impostos por SKU. O sistema não apresenta estimativas como resultados reais.</p>
+            <h3 className="text-sm font-semibold text-foreground mb-1">Desempenho de produtos</h3>
+            <p className="text-sm text-muted-foreground">Ranking baseado na quantidade de itens vendidos e na participação de cada produto no volume total do período. Não apresenta custos, lucro ou margem.</p>
+          </div>
+          <div className="shrink-0 rounded-lg bg-muted px-4 py-3">
+            <p className="text-xs text-muted-foreground">Itens vendidos</p>
+            <p className="text-xl font-mono font-semibold text-foreground">{formatNumber(totalQuantitySold)}</p>
           </div>
         </div>
       </AnimatedCard>
