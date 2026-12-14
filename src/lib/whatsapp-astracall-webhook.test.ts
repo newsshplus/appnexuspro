@@ -32,3 +32,15 @@ describe("AstraCall webhook normalization", () => {
     expect(normalizeAstraWebhook({ event: "reaction", data: { messageId: "m1", emoji: "👍" } })).toEqual({ kind: "reaction" });
   });
 });
+
+
+describe("AstraCall webhook media persistence contract", () => {
+  it("normalizes nested media payloads and maps stickers to image-compatible storage", () => {
+    expect(normalizeAstraWebhook({ event: "message", data: { id: "m6", chat: "351910000000@s.whatsapp.net", type: "document", media: { mimetype: "application/pdf", url: "https://cdn.example/file.pdf", filename: "factura.pdf" } } })).toMatchObject({
+      kind: "message", message: { mediaType: "document", mediaMime: "application/pdf", mediaUrl: "https://cdn.example/file.pdf" },
+    });
+    expect(normalizeAstraWebhook({ event: "message", data: { id: "m7", chat: "351910000000@s.whatsapp.net", type: "sticker", mimetype: "image/webp", mediaUrl: "https://cdn.example/sticker.webp" } })).toMatchObject({
+      kind: "message", message: { mediaType: "image", mediaMime: "image/webp", mediaUrl: "https://cdn.example/sticker.webp" },
+    });
+  });
+});
