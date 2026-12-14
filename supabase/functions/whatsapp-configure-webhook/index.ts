@@ -163,7 +163,54 @@ serve(withAuth("admin", async (req) => {
     }
 
     if (inbox.provider === "chcall_api") {
-      return json({ ok: false, error: "O diagnóstico automático CHCall ainda não foi homologado para a versão instalada. Nenhuma sessão foi criada ou alterada." }, 409);
+      if (action !== "status" && action !== "configure") {
+        return json({ ok: false, error: "Acção CHCall não suportada. Use status ou configure." }, 400);
+      }
+
+      // CHCall/Chatwoot é uma integração de dois lados: o NexusPro fornece
+      // credenciais ao CHCall e recebe o webhook que o administrador copia
+      // do painel CHCall. Não existe endpoint público documentado para testar
+      // remotamente a instalação, por isso esta rotina valida apenas a
+      // configuração local e nunca declara a ligação externa como activa.
+      const required = [
+        ["Account ID", secrets.chcallAccountId],
+        ["Inbox ID", secrets.chcallInboxId],
+        ["Access Token", secrets.chcallAccessToken],
+        ["Inbox Identifier", secrets.chcallInboxIdentifier],
+      ] as const;
+      const missing = required.filter(([, value]) => !String(value || "").trim()).map(([label]) => label);
+      if (missing.length) {
+        return json({ ok: false, provider: "chcall_api", configured: false, error: "Configuração CHCall incompleta.", missing }, 400);
+      }
+
+      const callback = String(secrets.chcallWebhookUrl || "").trim();
+      if (secrets.chcallEnabled && !callback) {
+        return json({ ok: false, provider: "chcall_api", configured: false, error: "A integração está marcada como activa, mas falta o webhook recebido do CHCall." }, 400);
+      }
+      if (callback) {
+        try {
+          const parsed = new URL(callback);
+          if (parsed.protocol !== "https:") {
+            return json({ ok: false, provider: "chcall_api", configured: false, error: "O webhook CHCall tem de utilizar HTTPS." }, 400);
+          }
+        } catch {
+          return json({ ok: false, provider: "chcall_api", configured: false, error: "O endereço de webhook CHCall não é uma URL válida." }, 400);
+        }
+      }
+
+      const ready = secrets.chcallEnabled === true && Boolean(callback);
+      return json({
+        ok: true,
+        provider: "chcall_api",
+        configured: true,
+        integration_enabled: secrets.chcallEnabled === true,
+        external_webhook_received: Boolean(callback),
+        ready_for_test: ready,
+        external_connection_verified: false,
+        message: ready
+          ? "Configuração local completa. Falta validar a comunicação real com o CHCall usando uma caixa de homologação."
+          : "Credenciais locais válidas. Conclua a configuração dos dois lados no painel CHCall e active a integração quando estiver pronta.",
+      });
     }
 
     if (inbox.provider === "meta_cloud_api") {
