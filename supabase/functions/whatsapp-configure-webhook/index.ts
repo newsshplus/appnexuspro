@@ -214,14 +214,33 @@ serve(withAuth("admin", async (req) => {
     }
 
     if (inbox.provider === "meta_cloud_api") {
-      if (action !== "status") {
-        return json({ ok: false, error: "A configuração de webhook da Meta será concluída na etapa 2." }, 409);
+      if (!secrets.metaAccessToken || !secrets.metaPhoneNumberId || !secrets.metaApiVersion || !secrets.metaAppSecret) {
+        return json({ ok: false, error: "Credenciais da Meta Cloud API incompletas. Configure Access Token, Phone Number ID, versão Graph API e App Secret." }, 400);
       }
-      if (!secrets.metaAccessToken || !secrets.metaPhoneNumberId || !secrets.metaApiVersion) {
-        return json({ ok: false, error: "Credenciais da Meta Cloud API incompletas." }, 400);
-      }
-      if (!/^v[0-9]+\.[0-9]+$/.test(secrets.metaApiVersion)) {
+      if (!/^v[0-9]+\\.[0-9]+$/.test(secrets.metaApiVersion)) {
         return json({ ok: false, error: "Versão Graph API inválida." }, 400);
+      }
+
+      if (action === "configure") {
+        if (!secrets.webhookSecret) {
+          return json({ ok: false, error: "Segredo de verificação do webhook não configurado nesta caixa." }, 400);
+        }
+        const callbackUrl = `${webhookBase()}/whatsapp-webhook?inbox=${encodeURIComponent(inbox_id)}&secret=${encodeURIComponent(secrets.webhookSecret)}`;
+        return json({
+          ok: true,
+          provider: "meta_cloud_api",
+          configured: false,
+          callback_url: callbackUrl,
+          verify_token: secrets.webhookSecret,
+          app_secret_configured: true,
+          phone_number_id: secrets.metaPhoneNumberId,
+          instructions: "Use este callback e verify token no painel Meta Developers. Configure apenas uma vez por aplicação. Para cada número adicional da mesma aplicação, grave o respectivo Phone Number ID e o mesmo App Secret na caixa correspondente. A validação da assinatura será partilhada pelo callback.",
+          requires_meta_dashboard_subscription: true,
+        });
+      }
+
+      if (action !== "status") {
+        return json({ ok: false, error: "Acção Meta não suportada. Use configure ou status." }, 400);
       }
       const check = await fetch(
         `https://graph.facebook.com/${secrets.metaApiVersion}/${encodeURIComponent(secrets.metaPhoneNumberId)}?fields=id,display_phone_number,verified_name`,
