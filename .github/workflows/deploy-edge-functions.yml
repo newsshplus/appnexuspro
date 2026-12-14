@@ -3,8 +3,7 @@ name: Deploy Edge Functions
 # Publica as funções do Supabase self-hosted. Só roda quando há mudança em
 # supabase/functions/** ou no script de deploy, e somente com os secrets
 # DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS e DEPLOY_HOST configurados no repositório.
-# Se algum secret estiver vazio, o job avisa e pula a publicação automática;
-# publique manualmente com o script scripts/deploy-edge-functions.sh.
+# A ausência de qualquer credencial de deploy interrompe o job com erro explícito.
 on:
   push:
     branches: [main]
@@ -32,21 +31,18 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Verificar secrets de deploy
-        id: check
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
+          set -euo pipefail
           if [ -z "${DEPLOY_SSH_KEY:-}" ] || [ -z "${DEPLOY_KNOWN_HOSTS:-}" ] || [ -z "${DEPLOY_HOST:-}" ]; then
-            echo "::warning::Secrets ausentes (DEPLOY_SSH_KEY / DEPLOY_KNOWN_HOSTS / DEPLOY_HOST). Deploy automatico desativado; publique as Edge Functions por SSH manual."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "::error::Deploy bloqueado: configure DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS e DEPLOY_HOST no ambiente production."
+            exit 1
           fi
 
       - name: Configurar SSH
-        if: steps.check.outputs.skip != 'true'
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
@@ -84,4 +80,4 @@ jobs:
 
       - name: Resumo
         if: always()
-        run: echo "Deploy das Edge Functions finalizado."
+        run: echo "Workflow de deploy encerrado. Confirme o resultado das etapas anteriores."
