@@ -205,7 +205,7 @@ describe("compatibilidade de unidades nas especificações", () => {
 describe("compatibilidade entre grupos de produtos", () => {
   it("não permite que um produto sem especificações una variantes de 18 V e 20 V", () => {
     const grupo18v = [new Set(["18v"])];
-    const grupoPonte = [new Set(), new Set(["20v"])];
+    const grupoPonte = [new Set<string>(), new Set(["20v"])];
 
     expect(areProductClustersCompatible(grupo18v, grupoPonte)).toBe(false);
   });
@@ -218,7 +218,7 @@ describe("compatibilidade entre grupos de produtos", () => {
 
   it("mantém compatibilidade quando um dos produtos não tem especificações", () => {
     expect(
-      areProductClustersCompatible([new Set()], [new Set(["18v"])])
+      areProductClustersCompatible([new Set<string>()], [new Set(["18v"])])
     ).toBe(true);
   });
 

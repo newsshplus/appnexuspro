@@ -429,7 +429,7 @@ const AppSidebar = () => {
   const [customizing, setCustomizing] = useState(false);
   const { isActive, isAllowed, isGroupActive, isAdmin, location, customLinks } = useNavHelpers();
   const { signOut, user } = useAuth();
-  const { layout, orderedGroups, reorderGroups, reorderItems, moveItemInto, toggleGroup: saveGroupToggle, setCollapsed: saveCollapsed, restore, saving } = useUserMenuLayout(user?.id, navGroups);
+  const { layout, orderedGroups, reorderGroups, reorderItems, moveItemToGroup, moveItemInto, toggleGroup: saveGroupToggle, setCollapsed: saveCollapsed, restore, saving } = useUserMenuLayout(user?.id, navGroups);
   const { theme, toggleTheme } = useTheme();
 
   const [tokensRemaining, setTokensRemaining] = useState<number | null>(null);

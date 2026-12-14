@@ -129,6 +129,7 @@ serve(withAuth("public", async req => {
       const { data } = await sb.from("whatsapp_inboxes").select("*").eq("id", inboxId).eq("provider", "chcall_api").maybeSingle();
       inbox = data; rest = publicMatch[2] || "";
     } else {
+      if (!accountMatch) return json({ error: "Rota Chatwoot não suportada." }, 404);
       const token = req.headers.get("api_access_token") || (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       if (!token) return json({ error: "unauthorized" }, 401);
       const { data: rows } = await sb.from("whatsapp_inbox_secrets").select("inbox_id").eq("chcall_access_token", token).eq("chcall_account_id", decodeURIComponent(accountMatch[1])).eq("chcall_enabled", true).limit(1);

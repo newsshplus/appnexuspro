@@ -356,6 +356,8 @@ const WarRoomPage = () => {
 
       const mapped = dedupeSalesOrderUpserts(rawMapped);
 
+      if (mapped.length === 0) throw new Error("Nenhuma venda válida foi encontrada. Confira as colunas de data, pedido e SKU da planilha.");
+
       const batchSize = 200;
       for (let i = 0; i < mapped.length; i += batchSize) {
         const { error } = await supabase.from("sales_orders").upsert(mapped.slice(i, i + batchSize), { onConflict: "numero_pedido" });

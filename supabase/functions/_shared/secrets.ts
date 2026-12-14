@@ -16,7 +16,7 @@ export const SECRET_SETTING_KEYS = [
 /** Sobrescreve, no mapa de configurações, os valores que existirem como variável de ambiente. */
 export function applyEnvSecrets<T extends Record<string, any>>(settings: T): T {
   for (const key of SECRET_SETTING_KEYS) {
-    const fromEnv = Deno.env.get(key.toUpperCase());
+    const fromEnv = (globalThis as typeof globalThis & { Deno?: { env: { get(name: string): string | undefined } } }).Deno?.env.get(key.toUpperCase());
     if (fromEnv) (settings as Record<string, any>)[key] = fromEnv;
   }
   return settings;
@@ -24,7 +24,7 @@ export function applyEnvSecrets<T extends Record<string, any>>(settings: T): T {
 
 /** Lê um segredo isolado: ambiente primeiro, system_settings depois. */
 export async function getSecret(sb: any, key: string): Promise<string | undefined> {
-  const fromEnv = Deno.env.get(key.toUpperCase());
+  const fromEnv = (globalThis as typeof globalThis & { Deno?: { env: { get(name: string): string | undefined } } }).Deno?.env.get(key.toUpperCase());
   if (fromEnv) return fromEnv;
   const { data } = await sb.from("system_settings").select("value").eq("key", key).maybeSingle();
   return data?.value || undefined;

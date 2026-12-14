@@ -50,7 +50,7 @@ export function normalizeAstraWebhook(payload: unknown): AstraWebhookEvent {
       ...(Array.isArray(data.messageIds) ? data.messageIds : []),
       ...(Array.isArray(data.MessageIDs) ? data.MessageIDs : []),
     ];
-    const ids = [...new Set(rawIds.filter((id): id is string => typeof id === "string" && id.trim()).map(id => id.trim()))];
+    const ids = [...new Set(rawIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0).map(id => id.trim()))];
     const status = deliveryStatus(data.status ?? data.ack ?? data.receipt ?? data.state ?? data.type ??
       (/read/.test(event) ? "read" : /deliver/.test(event) ? "delivered" : ""));
     if (!status || !ids.length || /-self$|^sender$|^retry$|^inactive$|^peer_msg$|error/.test(String(data.type ?? "").toLowerCase())) {

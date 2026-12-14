@@ -474,7 +474,7 @@ export default function ImportHub() {
                     <TableBody>
                       {gsPreview.rows.slice(0, 10).map((r, i) => (
                         <TableRow key={i}>
-                          <TableCell>{r.data}</TableCell><TableCell>{r.nota}</TableCell><TableCell>{r.nomeCliente}</TableCell><TableCell>{r.sku}</TableCell><TableCell className="max-w-[220px] truncate">{r.descricao}</TableCell><TableCell>{r.qtdade}</TableCell><TableCell>{r.vlTotal}</TableCell><TableCell>{r.status}</TableCell><TableCell>{r.empresa}</TableCell><TableCell>{r.formaPagto}</TableCell>
+                          <TableCell>{r.data}</TableCell><TableCell>{r.nota}</TableCell><TableCell>{r.nomeCliente}</TableCell><TableCell>{r.sku}</TableCell><TableCell className="max-w-[220px] truncate">{r.descricao}</TableCell><TableCell>{r.quantidade}</TableCell><TableCell>{r.valorItens}</TableCell><TableCell>{r.status}</TableCell><TableCell>{r.empresa}</TableCell><TableCell>{r.formaPagto}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>

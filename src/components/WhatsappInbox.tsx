@@ -1002,7 +1002,7 @@ export default function WhatsappInbox() {
                                 <Button size="sm" variant="outline" className="mt-2" onClick={() => openNoticeDialog(call)}>Apresentar aviso de gravação</Button>
                               )}
                               {activeCall && recordingPolicy?.enabled && consent?.notice_presented_at && consentClosed && (
-                                <Button size="sm" variant="outline" className="mt-2" onClick={() => void presentCallNotice(call)}>Apresentar novo aviso</Button>
+                                <Button size="sm" variant="outline" className="mt-2" onClick={() => openNoticeDialog(call)}>Apresentar novo aviso</Button>
                               )}
                               {activeCall && recordingPolicy?.enabled && consent?.notice_presented_at && !consentClosed && (
                                 <div className="mt-2 flex flex-wrap gap-1.5">

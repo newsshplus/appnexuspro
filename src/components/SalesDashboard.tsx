@@ -166,8 +166,8 @@ export function calculateConsistentTotals(data: any[]): {
   let newCustomers = 0;
   let recurrentCustomers = 0;
   customerPurchases.forEach((purchases) => {
-    if (purchases.length === 1) newCustomers++;
-    else if (purchases.length > 1) recurrentCustomers++;
+    if (purchases.size === 1) newCustomers++;
+    else if (purchases.size > 1) recurrentCustomers++;
   });
 
   return {

@@ -21,7 +21,7 @@ export async function sendWhatsAppMessage(input:WhatsAppSendInput):Promise<Respo
   if(interactive?.kind==="buttons")payload={...payload,type:"interactive",interactive:{type:"button",body:{text:interactive.body},action:{buttons:(interactive.buttons||[]).filter(b=>!b.type||b.type==="quick_reply").slice(0,3).map(b=>({type:"reply",reply:{id:b.id,title:b.text}}))}}};
   else if(interactive?.kind==="list")payload={...payload,type:"interactive",interactive:{type:"list",body:{text:interactive.body},action:{button:interactive.buttonText||"Ver opções",sections:[{title:interactive.title||"Opções",rows:(interactive.rows||[]).slice(0,10).map(r=>({id:r.id,title:r.title,description:r.description}))}]} }};
   else if(interactive)return error("Carrossel e botões de URL/chamada/cópia não estão disponíveis neste formato da API oficial Meta.",422);
-  else if(mediaUrl){const type=["image","video","audio","document"].includes(mediaType||"")?mediaType:"document";const media=mediaUrl.startsWith("http")?{link:mediaUrl}:{id:mediaValue(mediaUrl)};payload={...payload,type,[type]:{...media,...(type==="document"?{filename:mediaName||"ficheiro"}:{}),...(content?{caption:content}:{})}};}
+  else if(mediaUrl){const type=["image","video","audio","document"].includes(mediaType||"")?String(mediaType):"document";const media=mediaUrl.startsWith("http")?{link:mediaUrl}:{id:mediaValue(mediaUrl)};payload={...payload,type,[type]:{...media,...(type==="document"?{filename:mediaName||"ficheiro"}:{}),...(content?{caption:content}:{})}};}
   else payload={...payload,type:"text",text:{preview_url:false,body:content}};
   return post(endpoint,{Authorization:`Bearer ${token}`},payload);
  }

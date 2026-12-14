@@ -1,6 +1,6 @@
 import { ReactNode, Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Loader2, ChevronDown } from "lucide-react";
+import { Loader2, ChevronDown, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BreadcrumbNav } from "@/components/BreadcrumbNav";
 import { PageHeader } from "@/components/design-system";
@@ -9,6 +9,7 @@ export interface HubTab {
   value: string;
   label: string;
   description?: string;
+  icon?: LucideIcon;
   render: () => ReactNode;
   hidden?: boolean;
 }

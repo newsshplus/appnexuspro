@@ -249,7 +249,7 @@ export default function NexusIntelligencePage() {
               onClick={() => setInput(question)}
             >
               <span className="mb-1 block text-xs font-mono uppercase tracking-widest text-muted-foreground">
-                {intent.replaceAll("_", " ")}
+                {intent.replace(/_/g, " ")}
               </span>
               <span className="block text-sm font-medium text-foreground">
                 {INTENT_DESCRIPTIONS[intent]}
@@ -391,7 +391,7 @@ export default function NexusIntelligencePage() {
             <Input
               placeholder="Faça uma pergunta sobre o seu negócio..."
               value={input}
-              onChange={(value) => setInput(value)}
+              onChange={(event) => setInput(event.target.value)}
               onKeyDown={onKeyDown}
               disabled={loading}
               aria-label="Pergunta para o Nexus Intelligence"

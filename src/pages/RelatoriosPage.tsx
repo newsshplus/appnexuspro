@@ -250,7 +250,7 @@ const RelatoriosPage = () => {
   }, [cachedSales]);
 
   const loadAllData = useCallback(async (force = false) => {
-    if (force) forceRefresh();
+    if (force) await forceRefresh();
   }, [forceRefresh]);
 
   const backgroundRefreshRelatorios = useCallback(async () => {
@@ -385,6 +385,8 @@ const RelatoriosPage = () => {
         const agg = freightByNf.get(r.numero_pedido);
         return agg ? { ...r, valor_frete: agg.valor_frete, tipo_frete: agg.tipo_frete } : r;
       });
+
+      if (mapped.length === 0) throw new Error("Nenhuma venda válida foi encontrada. Confira as colunas de data, pedido e SKU da planilha.");
 
       const batchSize = 200;
       for (let i = 0; i < mapped.length; i += batchSize) {
@@ -682,8 +684,8 @@ const RelatoriosPage = () => {
               />
             </div>
             
-            <Button onClick={() => loadAllData(true)} variant="outline" size="sm" className="h-9 gap-2">
-              <RefreshCw className="w-4 h-4" />
+            <Button onClick={() => (sheetUrl || localStorage.getItem(SHEETS_URL_KEY)) ? syncFromSheet(false) : loadAllData(true)} disabled={sheetSyncing || syncing} variant="outline" size="sm" className="h-9 gap-2">
+              <RefreshCw className={cn("w-4 h-4", sheetSyncing && "animate-spin")} />
               Atualizar
             </Button>
           </div>

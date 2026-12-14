@@ -74,7 +74,7 @@ const normalizeLayout = (value: unknown, groups: MenuGroupDefinition[]): UserMen
   };
 };
 
-export function useUserMenuLayout(userId: string | undefined, groups: MenuGroupDefinition[]) {
+export function useUserMenuLayout<T extends MenuGroupDefinition>(userId: string | undefined, groups: T[]) {
   const [layout, setLayout] = useState<UserMenuLayout>(() => createDefaultLayout(groups));
   const [loading, setLoading] = useState(Boolean(userId));
   const [saving, setSaving] = useState(false);
@@ -219,12 +219,12 @@ export function useUserMenuLayout(userId: string | undefined, groups: MenuGroupD
   const orderedItems = useCallback((groupKey: string) => {
     const allItems = new Map(groups.flatMap((group) => group.items.map((item) => [item.path, item] as const)));
     const paths = layout.itemOrder[groupKey] || groups.find((group) => group.key === groupKey)?.items.map((item) => item.path) || [];
-    return paths.map((path) => allItems.get(path)).filter((item): item is MenuGroupDefinition["items"][number] => Boolean(item));
+    return paths.map((path) => allItems.get(path)).filter((item): item is T["items"][number] => Boolean(item));
   }, [groups, layout.itemOrder]);
 
   const orderedGroups = useMemo(() => {
     const byKey = new Map(groups.map((group) => [group.key, group]));
-    return layout.groupOrder.map((key) => byKey.get(key)).filter((group): group is MenuGroupDefinition => Boolean(group));
+    return layout.groupOrder.map((key) => byKey.get(key)).filter((group): group is T => Boolean(group));
   }, [groups, layout.groupOrder]);
 
   return { layout, loading, saving, orderedGroups, orderedItems, reorderGroups, reorderItems, moveItemToGroup, moveItemInto, toggleGroup, setCollapsed, restore };

@@ -552,7 +552,7 @@ export default function WhatsAppInboxesManager() {
                     </div>
                   ) : inbox.provider === "go_evolution_api" ? (
                     <div className="bg-secondary/50 p-2 rounded mt-2 space-y-2">
-                      <p className="font-semibold text-foreground">{inbox.provider === "astracall_api" ? "Credenciais AstraCall" : "Credenciais GoEvolution"}</p>
+                      <p className="font-semibold text-foreground">Credenciais GoEvolution</p>
                       <p className="text-[9px] text-muted-foreground">O servidor já está instalado. Informe os dados da instalação existente. O NexusPro não cria nem reinstala sessões.</p>
                       <Input
                         placeholder="URL do servidor existente"
