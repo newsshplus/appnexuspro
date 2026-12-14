@@ -45,6 +45,7 @@ export default function WhatsAppInboxesManager() {
   const [metaAppSecrets, setMetaAppSecrets] = useState<Record<string, string>>({});
   const [chcallConfigs, setChcallConfigs] = useState<Record<string, { account_id: string; inbox_id: string; access_token: string; inbox_identifier: string; enabled: boolean; webhook_url: string | null }>>({});
   const [chcallWebhooks, setChcallWebhooks] = useState<Record<string, string>>({});
+  const [providerConfigs, setProviderConfigs] = useState<Record<string, { server_url: string; instance_name: string; api_key: string }>>({});
 
 
   useEffect(() => {
@@ -174,6 +175,31 @@ export default function WhatsAppInboxesManager() {
       toast.success(enabled ? "Integração CHCall activada." : "Integração CHCall desactivada.");
     } catch (e: any) { toast.error("Não foi possível guardar o webhook CHCall: " + e.message); }
     finally { setHooking(null); }
+  };
+
+  const saveProviderCredentials = async (id: string) => {
+    const config = providerConfigs[id];
+    if (!config?.server_url?.trim() || !config?.instance_name?.trim()) {
+      toast.error("Informe o endereço do servidor e o identificador da sessão já instalada.");
+      return;
+    }
+    setHooking(id);
+    try {
+      const { error } = await (supabase as any).rpc("set_whatsapp_provider_credentials", {
+        _inbox_id: id,
+        _api_url: config.server_url.trim(),
+        _instance: config.instance_name.trim(),
+        _api_key: config.api_key.trim() || null,
+      });
+      if (error) throw error;
+      setProviderConfigs((current) => ({ ...current, [id]: { ...current[id], api_key: "" } }));
+      toast.success("Credenciais guardadas. O NexusPro vai utilizar o servidor e a sessão existentes.");
+      await loadAll();
+    } catch (e: any) {
+      toast.error("Não foi possível guardar as credenciais: " + e.message);
+    } finally {
+      setHooking(null);
+    }
   };
 
   const toggleChatbot = async (id: string, enabled: boolean) => {
@@ -414,6 +440,32 @@ export default function WhatsAppInboxesManager() {
                       <Button type="button" variant="outline" size="sm" className="w-full" disabled={hooking === inbox.id || !chcallConfigs[inbox.id]} onClick={() => saveChcallWebhook(inbox.id, false)}>Guardar webhook, manter desligado</Button>
                       <Button type="button" size="sm" className="w-full" disabled={hooking === inbox.id || !chcallConfigs[inbox.id] || !(chcallWebhooks[inbox.id] || "").trim()} onClick={() => saveChcallWebhook(inbox.id, true)}>Activar integração CHCall</Button>
                       <p className="text-[9px] text-muted-foreground">A URL pública usa /public/api/v1/inboxes/{"{Inbox Identifier}"}. A API de aplicação usa /api/v1/accounts/{"{Account ID}"} e o Access Token. Teste com um número de homologação antes de activar utilizadores.</p>
+                    </div>
+                  ) : inbox.provider === "astracall_api" || inbox.provider === "go_evolution_api" ? (
+                    <div className="bg-secondary/50 p-2 rounded mt-2 space-y-2">
+                      <p className="font-semibold text-foreground">{inbox.provider === "astracall_api" ? "Credenciais AstraCall" : "Credenciais GoEvolution"}</p>
+                      <p className="text-[9px] text-muted-foreground">O servidor já está instalado. Informe os dados da instalação existente. O NexusPro não cria nem reinstala sessões.</p>
+                      <Input
+                        placeholder="URL do servidor existente"
+                        value={providerConfigs[inbox.id]?.server_url ?? inbox.evolution_api_url ?? ""}
+                        onChange={(e) => setProviderConfigs((current) => ({ ...current, [inbox.id]: { server_url: e.target.value, instance_name: current[inbox.id]?.instance_name ?? inbox.instance_name ?? "", api_key: current[inbox.id]?.api_key ?? "" } }))}
+                      />
+                      <Input
+                        placeholder="Nome / ID da sessão existente"
+                        value={providerConfigs[inbox.id]?.instance_name ?? inbox.instance_name ?? ""}
+                        onChange={(e) => setProviderConfigs((current) => ({ ...current, [inbox.id]: { server_url: current[inbox.id]?.server_url ?? inbox.evolution_api_url ?? "", instance_name: e.target.value, api_key: current[inbox.id]?.api_key ?? "" } }))}
+                      />
+                      <Input
+                        type="password"
+                        placeholder="API Key / token (deixe vazio para manter a actual)"
+                        value={providerConfigs[inbox.id]?.api_key ?? ""}
+                        onChange={(e) => setProviderConfigs((current) => ({ ...current, [inbox.id]: { server_url: current[inbox.id]?.server_url ?? inbox.evolution_api_url ?? "", instance_name: current[inbox.id]?.instance_name ?? inbox.instance_name ?? "", api_key: e.target.value } }))}
+                      />
+                      <Button type="button" size="sm" className="w-full" disabled={hooking === inbox.id} onClick={() => saveProviderCredentials(inbox.id)}>
+                        {hooking === inbox.id ? <RefreshCw className="w-3 h-3 mr-1 animate-spin" /> : <Key className="w-3 h-3 mr-1" />}
+                        Guardar credenciais do servidor
+                      </Button>
+                      <p className="text-[9px] text-muted-foreground">A chave fica em whatsapp_inbox_secrets e nunca é devolvida ao navegador. Se não alterar a chave, deixe o campo vazio.</p>
                     </div>
                   ) : (
                     <div className="bg-secondary/50 p-2 rounded mt-2">
