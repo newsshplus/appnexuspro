@@ -47,6 +47,7 @@ export default function WhatsAppInboxesManager() {
   const [chcallConfigs, setChcallConfigs] = useState<Record<string, { account_id: string; inbox_id: string; access_token: string; inbox_identifier: string; enabled: boolean; webhook_url: string | null }>>({});
   const [chcallWebhooks, setChcallWebhooks] = useState<Record<string, string>>({});
   const [providerConfigs, setProviderConfigs] = useState<Record<string, { server_url: string; instance_name: string; api_key: string }>>({});
+  const [goPairingCodes, setGoPairingCodes] = useState<Record<string, string>>({});
 
 
   useEffect(() => {
@@ -190,6 +191,27 @@ export default function WhatsAppInboxesManager() {
       await loadAll();
     } catch (e: any) {
       toast.error("AstraCall: " + e.message);
+    } finally {
+      setHooking(null);
+    }
+  };
+
+  const runGoEvolutionAction = async (id: string, action: "status" | "configure" | "pair") => {
+    setHooking(id);
+    try {
+      const { data, error } = await supabase.functions.invoke("whatsapp-configure-webhook", { body: { inbox_id: id, action } });
+      if (error) throw new Error(await edgeErrorMessage(error));
+      if (!data?.ok) throw new Error(data?.error || "A GoEvolution não confirmou a operação.");
+      if (action === "status") toast.success(data.logged_in ? "GoEvolution ligada e WhatsApp pareado." : data.connected ? "Servidor ligado, a aguardar pareamento." : "Instância desligada.");
+      if (action === "configure") toast.success("Webhook GoEvolution configurado na instância existente.");
+      if (action === "pair") {
+        if (data.pairing_code) setGoPairingCodes((current) => ({ ...current, [id]: data.pairing_code }));
+        if (data.qr_code) toast.success("QR de pareamento recebido.");
+        else toast.success(data.pairing_code ? "Código de pareamento recebido." : "Pedido de pareamento enviado.");
+      }
+      await loadAll();
+    } catch (e: any) {
+      toast.error("GoEvolution: " + e.message);
     } finally {
       setHooking(null);
     }
@@ -500,6 +522,13 @@ export default function WhatsAppInboxesManager() {
                         Guardar credenciais do servidor
                       </Button>
                       <p className="text-[9px] text-muted-foreground">A chave fica em whatsapp_inbox_secrets e nunca é devolvida ao navegador. Se não alterar a chave, deixe o campo vazio.</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button type="button" variant="outline" size="sm" disabled={hooking === inbox.id} onClick={() => runGoEvolutionAction(inbox.id, "status")}>Testar ligação</Button>
+                        <Button type="button" variant="outline" size="sm" disabled={hooking === inbox.id} onClick={() => runGoEvolutionAction(inbox.id, "configure")}>Registar webhook</Button>
+                      </div>
+                      <Button type="button" size="sm" className="w-full" disabled={hooking === inbox.id} onClick={() => runGoEvolutionAction(inbox.id, "pair")}>Solicitar QR de pareamento</Button>
+                      {inbox.qr_code && <div className="rounded border bg-background p-2 text-center"><p className="text-[10px] font-semibold mb-2">QR recebido do GoEvolution</p><img src={inbox.qr_code.startsWith("data:image/") ? inbox.qr_code : `data:image/png;base64,${inbox.qr_code}`} alt="QR de pareamento WhatsApp" className="mx-auto max-h-48 w-auto" /><p className="text-[9px] text-muted-foreground mt-1">Leia com o WhatsApp para concluir o pareamento.</p></div>}
+                      {goPairingCodes[inbox.id] && <p className="rounded border bg-background p-2 text-center text-xs">Código de pareamento: <strong className="font-mono">{goPairingCodes[inbox.id]}</strong></p>}
                     </div>
                   ) : (
                     <div className="bg-secondary/50 p-2 rounded mt-2">

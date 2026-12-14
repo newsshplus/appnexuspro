@@ -55,6 +55,19 @@ Base: `{SERVER_URL}/api`, cabeçalho `X-API-Key` e identificador de cliente.
 
 O adapter NexusPro nesta PR já encaminha texto e mídia para os endpoints conhecidos de AstraCall/CHCall, e encaminha payloads interativos para buttons, list, carousel e interactive. GoEvolution recebe texto e mídia. A API oficial Meta recebe texto, mídia por link/ID, botões de resposta e listas; carrosséis e CTA URL/chamada/cópia não são enviados por este adapter.
 
+## GoEvolution: contrato de ligação e webhook
+
+A integração GoEvolution usa a instalação e a instância já existentes. O identificador da instância é enviado no cabeçalho `instanceId` quando tem formato UUID; o token é enviado em `apikey`.
+
+Rotas confirmadas na implementação de referência BeBrave:
+- `GET /instance/status`: consulta `data.Connected` e `data.LoggedIn`.
+- `POST /instance/connect`: inicia/reconecta a instância existente e pode receber `webhookUrl`, `subscribe: ["MESSAGE", "READ_RECEIPT"]` e `immediate: true`.
+- `GET /instance/qr`: obtém `data.qrcode` e/ou `data.pairingCode` depois do pedido de ligação.
+
+O NexusPro não chama rotas de criação de instância. A configuração do webhook e o pareamento operam sobre o `instanceId` informado. O webhook universal valida o segredo da caixa, normaliza eventos `MESSAGE` e `READ_RECEIPT`, ignora grupos e eventos não suportados e encaminha mensagens e recibos para o fluxo comum.
+
+A homologação final depende de executar diagnóstico e teste de ida/volta contra a versão GoEvolution realmente instalada, com credenciais autorizadas. A existência destas rotas na referência BeBrave não substitui esse teste real.
+
 ## Estado desta entrega
 
 Implementado no código desta PR:
@@ -74,7 +87,7 @@ Implementado no código:
 Ainda pendente:
 - completar o ciclo de estados de entrega, eventos interactivos recebidos e webhook nativo AstraCall, para além do endpoint Chatwoot/CHCall;
 - completar ferramentas administrativas de diagnóstico/teste de ligação e QR/pareamento por fornecedor;
-- homologar GoEvolution e AstraCall contra as versões realmente instaladas;
+- executar teste de ida e volta e homologar GoEvolution e AstraCall contra as versões realmente instaladas;
 - configurar e homologar credenciais, assinatura e webhooks Meta;
 - executar testes integrados de ida e volta com números de homologação.
 
