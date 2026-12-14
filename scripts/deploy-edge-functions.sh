@@ -94,7 +94,7 @@ verify() {
   local key="${SUPABASE_ANON_KEY:-}"
   local failed=0
   echo "==> Verificando Functions em $base"
-  for fn in "${TARGETS[@]}]"; do
+  for fn in "${TARGETS[@]}"; do
     local status body_file
     body_file="$(mktemp)"
     if ! status=$(curl -sS -o "$body_file" -w '%{http_code}' \
