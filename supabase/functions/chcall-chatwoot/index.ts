@@ -135,9 +135,63 @@ serve(withAuth("public", async req => {
       const phone = digits(decodeURIComponent(rest.match(/^\/contacts\/([^/]+)/)![1]));
       return json({ payload: [{ id: Number(phone), inbox_id: Number(secrets.chcallInboxId), status: "open", contact_id: phone }] });
     }
-    if (req.method === "GET" && /^\/contacts\/search\/?$/.test(rest)) {
-      const phone = digits(url.searchParams.get("q"));
-      return json({ payload: phone ? [{ id: phone, name: phone, phone_number: phone, identifier: phone }] : [] });
+    if (req.method === "GET" && /^\\/contacts\\/[^/]+\\/conversations\\/?$/.test(rest)) {
+      const phone = digits(decodeURIComponent(rest.match(/^\\/contacts\\/([^/]+)/)![1]));
+      const { data: conversations, error } = await sb.from("whatsapp_conversations")
+        .select("id, contact_phone, contact_name, status, last_message, last_message_at, unread_count")
+        .eq("inbox_id", inbox.id).eq("contact_phone", phone).limit(1);
+      if (error) throw error;
+      const conversation = conversations?.[0];
+      return json({ payload: conversation ? [{
+        id: Number(phone), uuid: conversation.id, inbox_id: Number(secrets.chcallInboxId),
+        status: conversation.status || "open", contact_id: phone,
+        meta: { sender: { id: phone, name: conversation.contact_name || phone, phone_number: phone } },
+        last_message: conversation.last_message || "", timestamp: conversation.last_message_at || null,
+        unread_count: conversation.unread_count || 0,
+      }] : [] });
+    }
+    if (req.method === "GET" && /^\\/contacts\\/search\\/?$/.test(rest)) {
+      const query = String(url.searchParams.get("q") || "").trim();
+      const phone = digits(query);
+      let request = sb.from("whatsapp_conversations").select("contact_phone, contact_name").eq("inbox_id", inbox.id).limit(20);
+      if (phone) request = request.ilike("contact_phone", "%" + phone + "%");
+      else if (query) request = request.ilike("contact_name", "%" + query.replace(/[%,]/g, "") + "%");
+      else return json({ payload: [] });
+      const { data: contacts, error } = await request;
+      if (error) throw error;
+      const unique = new Map<string, any>();
+      for (const contact of contacts || []) {
+        const number = String(contact.contact_phone || "");
+        if (number && !unique.has(number)) unique.set(number, {
+          id: number, name: contact.contact_name || number, phone_number: number, identifier: number,
+        });
+      }
+      return json({ payload: [...unique.values()] });
+    }
+    const historyMatch = rest.match(/^\\/conversations\\/([^/]+)\\/messages\\/?$/);
+    if (req.method === "GET" && historyMatch) {
+      const phone = digits(decodeURIComponent(historyMatch[1]));
+      if (phone.length < 8 || phone.length > 15) return json({ payload: [] });
+      const { data: conversations, error: conversationError } = await sb.from("whatsapp_conversations")
+        .select("id").eq("inbox_id", inbox.id).eq("contact_phone", phone).limit(1);
+      if (conversationError) throw conversationError;
+      const conversation = conversations?.[0];
+      if (!conversation) return json({ payload: [] });
+      const { data: messages, error: messagesError } = await sb.from("whatsapp_messages")
+        .select("id, direction, content, media_url, media_type, media_mime, media_name, status, external_message_id, created_at")
+        .eq("conversation_id", conversation.id).order("created_at", { ascending: true }).limit(100);
+      if (messagesError) throw messagesError;
+      return json({ payload: (messages || []).map((message: any) => ({
+        id: message.external_message_id || message.id,
+        content: message.content || "",
+        message_type: message.direction === "out" ? 1 : 0,
+        created_at: Math.floor(new Date(message.created_at).getTime() / 1000),
+        status: message.status,
+        attachments: message.media_url ? [{
+          data_url: message.media_url, file_type: message.media_type,
+          content_type: message.media_mime, file_name: message.media_name,
+        }] : [],
+      })) });
     }
     return json(publicMatch ? {} : { payload: [], data: [] });
   } catch (error) {
