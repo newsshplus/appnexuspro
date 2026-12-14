@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  LayoutDashboard, FileBarChart, Receipt, Truck,
+  LayoutDashboard, FileBarChart, Receipt, Truck, FlaskConical,
   Users, Settings, ChevronLeft, ChevronRight, ChevronDown, Zap, Brain,
   LogOut, UserCog, Menu, Target, Banknote, KeyRound, ShoppingBag, Euro,
   ExternalLink, Shield, PenTool, Palette, Mic, Video, Film,
@@ -206,6 +206,7 @@ export const navGroups: NavGroup[] = [
       { icon: Receipt, label: "Fiscal", path: "/fiscal" },
       { icon: Brain, label: "Ferramentas IA", path: "/ia" },
       { icon: MessageSquare, label: "WhatsApp", path: "/whatsapp-inbox" },
+      { icon: FlaskConical, label: "Simulador do Chatbot", path: "/whatsapp-chatbot-test", adminOnly: true },
       { icon: BarChart3, label: "Métricas do WhatsApp", path: "/whatsapp-metrics" },
       { icon: BarChart3, label: "AI Insights / Auditoria", path: "/ai-insights" },
       { icon: Settings2, label: "Configurações", path: "/admin?tab=configuracoes" },
