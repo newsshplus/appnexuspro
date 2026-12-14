@@ -124,7 +124,7 @@ serve(withAuth("admin", async (req) => {
       if (!secrets.evolutionApiKey) return json({ ok: false, error: "Token GoEvolution não configurado nesta caixa." }, 400);
       if (!inbox.evolution_api_url || !inbox.instance_name) return json({ ok: false, error: "URL do servidor e instanceId da sessão existente são obrigatórios." }, 400);
       if (!secrets.webhookSecret) return json({ ok: false, error: "Segredo do webhook não encontrado nesta caixa." }, 400);
-      const base = String(inbox.evolution_api_url).replace(/\\/+$/, "");
+      const base = String(inbox.evolution_api_url).replace(/\/+$/, "");
       const instanceId = String(inbox.instance_name).trim();
       const request = (method: string, path: string, body?: unknown) =>
         goEvo(method, base + path, secrets.evolutionApiKey, instanceId, body);
