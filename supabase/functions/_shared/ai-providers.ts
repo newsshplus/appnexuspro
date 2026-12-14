@@ -56,6 +56,8 @@ function providers(s: Record<string, string>): Provider[] {
     out.push({ id: "9router", name: "9Router", chat: `${base}/chat/completions`, models: `${base}/models`, keys: [s.ninerouter_key] });
   }
   const groqKeys = [...new Set([s.groq_api_key_1, s.groq_api_key_2, s.groq_api_key_3, s.groq_api_key].filter(isKey).map(clean))];
+  // Rodízio aleatório: distribui o uso (e o rate limit) entre as chaves Groq e tenta outra se uma falhar.
+  for (let i = groqKeys.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [groqKeys[i], groqKeys[j]] = [groqKeys[j], groqKeys[i]]; }
   if (groqKeys.length) out.push({ id: "groq", name: "Groq", chat: GROQ_CHAT, models: GROQ_MODELS, keys: groqKeys });
   if (isKey(s.grok_api_key)) out.push({ id: "grok", name: "xAI Grok", chat: XAI_CHAT, models: XAI_MODELS, keys: [s.grok_api_key] });
   if (isKey(s.openai_api_key)) out.push({ id: "openai", name: "OpenAI", chat: OPENAI_CHAT, models: OPENAI_MODELS, keys: [s.openai_api_key] });

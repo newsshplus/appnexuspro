@@ -2,6 +2,7 @@ import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
+import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -61,36 +62,28 @@ const guardedHandler = withAuth("admin", async (req) => {
       if (typeof c === "string") return c;
       if (Array.isArray(c)) return c.map((x: any) => (typeof x === "string" ? x : x?.text || "")).join("");
       if (Array.isArray(p?.content)) return p.content.map((x: any) => x?.text || "").join("");
-      if (typeof p?.output_text === "string") return p.output_text;
       return "";
     };
-    const callAi = async (withJsonMode: boolean) => {
-      const res = await fetch(route.apiUrl, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${route.apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: route.model,
-          max_tokens: Math.max(1500, Math.min(route.maxTokens || 700, 2500)),
-          temperature: 0.2,
-          ...(withJsonMode ? { response_format: { type: "json_object" } } : {}),
-          messages,
-        }),
-        signal: AbortSignal.timeout(25000),
-      });
-      const data = await res.json().catch(() => ({}));
-      return { res, data };
-    };
 
-    let { res: response, data: payload } = await callAi(true);
-    let raw = response.ok ? extractText(payload) : "";
-    if (!raw.trim()) {
-      // Alguns gateways não aceitam response_format ou devolvem 200 vazio: tenta uma vez sem ele.
-      ({ res: response, data: payload } = await callAi(false));
-      raw = response.ok ? extractText(payload) : "";
-    }
-    if (!response.ok) {
-      const msg = payload?.error?.message || (typeof payload?.error === "string" ? payload.error : "") || `Serviço de IA indisponível (${response.status}).`;
-      return json({ error: `${msg} (modelo ${route.model})` }, 502);
+    // Modelo da rota primeiro (9Router) e, se falhar ou vier vazio, os demais provedores (Groq com chaves em rodízio aleatório).
+    const candidates = await buildCandidates(sb, `${route.provider}/${route.model}`);
+    const maxTokens = Math.max(1500, Math.min(route.maxTokens || 700, 2500));
+    let raw = "";
+    let usedLabel = `${route.provider}/${route.model}`;
+    const errors: string[] = [];
+    for (const jsonMode of [true, false]) {
+      const result = await chatWithFailover(
+        candidates,
+        { max_tokens: maxTokens, temperature: 0.2, ...(jsonMode ? { response_format: { type: "json_object" } } : {}), messages },
+        25_000,
+      );
+      errors.push(...result.errors);
+      if (result.ok) {
+        raw = extractText(result.data);
+        usedLabel = result.used.id;
+        if (raw.trim()) break;
+        errors.push(`${result.used.name}: resposta vazia`);
+      }
     }
     let decision = parseChatbotDecision(raw);
     if (!decision && raw.trim()) {
@@ -98,8 +91,7 @@ const guardedHandler = withAuth("admin", async (req) => {
       decision = { reply: raw.trim().slice(0, 1200), handoff: false, reason: "Resposta em texto livre (fora do formato JSON).", confidence: 0.5, cartAction: "none", sku: "", quantity: 0 };
     }
     if (!decision) {
-      const finish = String(payload?.choices?.[0]?.finish_reason || "desconhecido");
-      return json({ error: `A IA devolveu uma resposta vazia (modelo ${route.model}, motivo: ${finish}). Resposta do provedor: ${JSON.stringify(payload).slice(0, 500)}. Confira se o modelo existe na 9Router (Administração → IA).` }, 502);
+      return json({ error: `Nenhum provedor de IA respondeu. Tentativas: ${errors.slice(-4).join(" | ").slice(0, 700)}` }, 502);
     }
 
     const handoffTerm = findHumanHandoffRequest(message);
@@ -109,8 +101,8 @@ const guardedHandler = withAuth("admin", async (req) => {
       simulated: true,
       persisted: false,
       sent_to_whatsapp: false,
-      model: route.model,
-      provider: route.provider,
+      model: usedLabel,
+      provider: usedLabel.split("/")[0],
       reply: decision.reply || "Não foi possível gerar uma resposta.",
       handoff,
       reason: handoffTerm ? "Pedido de atendimento humano identificado." : decision.reason,
