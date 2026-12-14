@@ -34,7 +34,7 @@ async function astraRequest(method: string, url: string, key: string, clientId: 
 }
 
 function astraApiBase(value: string): string {
-  const base = value.replace(/\\/+$/, "");
+  const base = value.replace(/\/+$/, "");
   return base.endsWith("/api") ? base : base + "/api";
 }
 
