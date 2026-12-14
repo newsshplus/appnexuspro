@@ -1,4 +1,5 @@
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
+import { MessageSquare, Phone } from "lucide-react";
 import { FileBarChart, Target, Banknote, ShoppingCart, Send, ShieldCheck, Sparkles } from "lucide-react";
 import { HubTabs } from "@/components/hubs/HubTabs";
 
@@ -9,6 +10,8 @@ const PdvPropostasPage = lazy(() => import("@/pages/PdvPropostasPage"));
 const PdvAprovacoesPage = lazy(() => import("@/pages/PdvAprovacoesPage"));
 const InteligenciaVendasPage = lazy(() => import("@/pages/InteligenciaVendasPage"));
 const AbandonedCartsPage = lazy(() => import("@/pages/AbandonedCartsPage"));
+const WhatsAppInboxPage = lazy(() => import("@/pages/WhatsAppInboxPage"));
+const TelephonyPage = lazy(() => import("@/pages/TelephonyPage"));
 
 export default function VendasHub() {
   return (
@@ -16,6 +19,8 @@ export default function VendasHub() {
       title="Vendas"
       description="Relatórios, metas, comissão e clientes em um só lugar."
       tabs={[
+        { value: "atendimento", label: "Mensagens", description: "Atenda os clientes pelo WhatsApp e outros canais.", icon: MessageSquare, render: () => <WhatsAppInboxPage /> },
+        { value: "chamadas", label: "Chamadas", description: "Receba e efectue chamadas dos clientes.", icon: Phone, render: () => <TelephonyPage workspaceOnly /> },
         { value: "relatorios", label: "Relatórios", description: "Acompanhe resultados e desempenho.", icon: FileBarChart, render: () => <RelatoriosPage /> },
         { value: "metas", label: "Metas", description: "Consulte objectivos e evolução.", icon: Target, render: () => <MetasPage /> },
         { value: "pagamento", label: "Pagamento", description: "Veja comissões e valores a pagar.", icon: Banknote, render: () => <RelatorioPagamentoPage /> },
