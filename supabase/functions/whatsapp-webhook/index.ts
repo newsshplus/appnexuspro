@@ -8,6 +8,7 @@ import { getInboxSecrets, inboxMatchesSecret } from "../_shared/inbox-secrets.ts
 import { constantTimeEqual, normalizeMetaMessage, verifyMetaSignature } from "../_shared/whatsapp-meta-webhook.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 import { normalizeAstraWebhook } from "../_shared/whatsapp-astracall-webhook.ts";
+import { normalizeGoEvolutionWebhook } from "../_shared/whatsapp-go-evolution-webhook.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
@@ -186,6 +187,47 @@ serve(withAuth("public", async (req) => {
     }
 
     let body = await req.json();
+    if (inbox.provider === "go_evolution_api") {
+      const go = normalizeGoEvolutionWebhook(body);
+      if (go.kind === "connection") {
+        const status = go.state === "open" ? "connected" : go.state === "close" ? "disconnected" : "connecting";
+        await supabase.from("whatsapp_inboxes").update({ status, ...(status === "connected" ? { qr_code: null } : {}) }).eq("id", inboxId);
+        return jsonResponse({ ok: true, provider: "go_evolution_api", event: "connection" });
+      }
+      if (go.kind === "qr") {
+        await supabase.from("whatsapp_inboxes").update({ status: "connecting", qr_code: go.value }).eq("id", inboxId);
+        return jsonResponse({ ok: true, provider: "go_evolution_api", event: "qr" });
+      }
+      if (go.kind === "reaction" || go.kind === "ignore") {
+        return jsonResponse({ ok: true, provider: "go_evolution_api", ignored: true });
+      }
+      if (go.kind === "status") {
+        body = { event: "messages.update", data: go.updates.map(update => ({
+          key: { id: update.id },
+          status: update.status === "read" ? "READ" : update.status === "delivered" ? "DELIVERED" : "SERVER",
+        })) };
+      } else if (go.kind === "message") {
+        const message = go.message;
+        const mediaNode = message.mediaType ? {
+          mimetype: message.mediaMime,
+          fileName: message.mediaName,
+          url: message.mediaUrl,
+          base64: message.mediaBase64,
+        } : null;
+        const messagePayload: Record<string, unknown> = message.mediaType === "image" ? { imageMessage: { ...mediaNode, caption: message.text } }
+          : message.mediaType === "video" ? { videoMessage: { ...mediaNode, caption: message.text } }
+          : message.mediaType === "audio" ? { audioMessage: mediaNode }
+          : message.mediaType === "document" ? { documentMessage: { ...mediaNode, caption: message.text } }
+          : { conversation: message.text };
+        body = { event: "messages.upsert", data: { messages: [{
+          key: { id: message.id, remoteJid: message.chat, fromMe: message.fromMe },
+          pushName: message.pushName,
+          messageTimestamp: message.timestamp,
+          message: messagePayload,
+        }] } };
+      }
+    }
+
     // AstraCall envia eventos nativos { session, event, data }; converte-os para o
     // contrato interno do webhook sem alterar o caminho Evolution já existente.
     if (inbox.provider === "astracall_api") {
