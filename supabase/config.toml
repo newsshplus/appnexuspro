@@ -88,3 +88,7 @@ verify_jwt = false
 # ou Inbox Identifier por caixa e mantém a integração desligada por padrão.
 [functions.chcall-chatwoot]
 verify_jwt = false
+
+# OAuth callback público; a ação de início exige sessão e perfil de administrador.
+[functions.mercadolivre-oauth]
+verify_jwt = false
