@@ -84,7 +84,7 @@ export default function WhatsAppChatbotTestPage() {
           <ShieldCheck className="h-5 w-5 text-primary mt-0.5 shrink-0" />
           <div className="space-y-1">
             <div className="font-semibold text-sm">Ambiente isolado e sem envio</div>
-            <p className="text-sm text-muted-foreground">As mensagens ficam apenas nesta página. O simulador consulta a rota de IA configurada, mas não grava conversas, não envia WhatsApp, não consulta o Magento e não cria carrinhos ou pedidos.</p>
+            <p className="text-sm text-muted-foreground">As mensagens ficam apenas nesta página. O simulador consulta a rota de IA configurada, mas consulta o Magento e o feed XML só para leitura (igual ao atendimento real), mas não grava conversas, não envia WhatsApp e não cria carrinhos ou pedidos.</p>
             <div className="flex flex-wrap gap-2 pt-1">
               <Badge variant="outline">Sem clientes reais</Badge>
               <Badge variant="outline">Sem gravação na base</Badge>

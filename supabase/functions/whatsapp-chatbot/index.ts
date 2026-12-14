@@ -6,6 +6,7 @@ import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
 import { canAutoReply, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 import { isCatalogQuestion, searchMagentoCatalog } from "../_shared/whatsapp-magento-catalog.ts";
+import { formatFeedContext, formatMagentoContext, searchFeedProducts } from "../_shared/whatsapp-catalog-context.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -134,7 +135,9 @@ serve(withAuth("user", async (req) => {
         return json({ ok: true, handoff: true, reason: "catalog_lookup_unavailable" });
       }
       catalogProducts = catalog.products;
-      catalogContext = catalog.products.map((product) => `SKU: ${product.sku} | Produto: ${product.name} | Preço Magento: ${product.price === null ? "não informado" : `${product.price} (moeda não informada)`} | Stock confirmado: ${product.stockQty === null ? "não consultado" : product.stockQty} | Disponibilidade: ${product.inStock === null ? "não confirmada" : product.inStock ? "em stock" : "sem stock"}`).join("\n");
+      const feedProducts = await searchFeedProducts(sb, catalog.products.map((product) => product.sku), String(inbound.content || ""));
+      catalogContext = `DADOS DO MAGENTO (tempo real: preço, stock, disponibilidade):\n${formatMagentoContext(catalog.products)}`;
+      if (feedProducts.length) catalogContext += `\n\nDADOS DO FEED XML (descrição, marca, categoria, GTIN, link; NÃO use preço nem stock do feed):\n${formatFeedContext(feedProducts)}`;
     }
 
     const route = await resolveAiRoute(sb, "copy", "openai/gpt-oss-120b");

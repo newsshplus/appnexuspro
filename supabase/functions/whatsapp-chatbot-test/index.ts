@@ -3,6 +3,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
+import { buildCatalogContext } from "../_shared/whatsapp-catalog-context.ts";
 import { findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -41,7 +42,7 @@ const guardedHandler = withAuth("admin", async (req) => {
 
     const system = [
       "És o assistente virtual de atendimento da empresa. Responde em português do Brasil, de forma natural, clara e curta.",
-      "Estás num SIMULADOR ISOLADO. Não tens acesso a clientes, pedidos, catálogo, stock, carrinhos ou sistemas externos.",
+      "Estás num SIMULADOR ISOLADO (somente leitura): não envias mensagens, não gravas conversas, não crias carrinhos nem pedidos. Quando a mensagem for sobre produtos, o sistema fornece o bloco de CATÁLOGO (Magento + feed XML), igual ao do atendimento real; usa só esses dados.",
       "Nunca afirmes que enviaste mensagens, consultaste produtos, alteraste dados, criaste pedidos ou realizaste pagamentos.",
       "Se o cliente pedir uma ação real, explica que este ambiente é apenas de teste.",
       "Se houver reclamação, pedido de cancelamento, reembolso, negociação ou pedido para falar com uma pessoa, marca handoff=true.",
@@ -51,10 +52,15 @@ const guardedHandler = withAuth("admin", async (req) => {
       systemPrompt,
     ].filter(Boolean).join("\n");
 
+    // Mesmo contexto de catálogo do chatbot real (Magento em tempo real + feed XML), apenas leitura.
+    const catalog = await buildCatalogContext(sb, message);
+    const catalogNote = catalog.asked
+      ? `\n\nCATÁLOGO CONSULTADO EM TEMPO REAL:\n${catalog.context || "Nenhum produto correspondente foi confirmado no catálogo (Magento/feed). Não invente produto, preço nem stock; marque handoff=true."}`
+      : "";
     const messages = [
       { role: "system", content: system },
       ...history,
-      { role: "user", content: message },
+      { role: "user", content: `${message}${catalogNote}` },
     ];
 
     const extractText = (p: any): string => {
@@ -108,6 +114,7 @@ const guardedHandler = withAuth("admin", async (req) => {
       reason: handoffTerm ? "Pedido de atendimento humano identificado." : decision.reason,
       confidence: decision.confidence,
       cart_action: "none",
+      catalog: { asked: catalog.asked, magento_products: catalog.magento.products.length, feed_products: catalog.feed.length },
     });
   } catch (error) {
     console.error("[whatsapp-chatbot-test]", error);
