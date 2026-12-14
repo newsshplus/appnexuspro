@@ -198,6 +198,8 @@ export default function WhatsappInbox() {
         setInboxes(accessibleInboxes);
         const { data: teams } = await (supabase as any).from("whatsapp_teams").select("id,name").eq("is_active", true);
         setTeamNames(Object.fromEntries((teams || []).map((team: any) => [team.id, team.name])));
+        const { data: teams } = await (supabase as any).from("whatsapp_teams").select("id,name").eq("is_active", true);
+        setTeamNames(Object.fromEntries((teams || []).map((team: any) => [team.id, team.name])));
         if (accessibleInboxes.length > 0) {
           setSelectedInboxId(accessibleInboxes[0].id);
         }
