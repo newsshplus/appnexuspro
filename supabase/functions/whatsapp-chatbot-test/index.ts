@@ -18,7 +18,7 @@ const guardedHandler = withAuth("admin", async (req) => {
   try {
     const body = await req.json();
     const message = String(body?.message || "").trim().slice(0, 2000);
-    const systemPrompt = String(body?.system_prompt || "").trim().slice(0, 6000);
+    const systemPrompt = String(body?.system_prompt || "").trim().slice(0, 8000);
     const history = (Array.isArray(body?.history) ? body.history : [])
       .slice(-12)
       .map((item: TestMessage) => ({
