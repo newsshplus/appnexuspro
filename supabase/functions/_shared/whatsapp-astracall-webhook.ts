@@ -83,9 +83,10 @@ export function normalizeAstraWebhook(payload: unknown): AstraWebhookEvent {
   const rawType = text(data.type).toLowerCase().replace(/_message$/, "");
   const mime = text(data.mimetype, record(data.media).mimetype);
   const mediaType = rawType === "ptt" || rawType === "voice" ? "audio"
-    : ["image", "video", "audio", "document", "sticker"].includes(rawType) ? rawType
+    : rawType === "sticker" ? "image"
+    : ["image", "video", "audio", "document"].includes(rawType) ? rawType
     : mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : mime.startsWith("audio/") ? "audio"
-    : data.mediaUrl || data.base64 ? "document" : null;
+    : data.mediaUrl || data.url || data.base64 || record(data.media).url || record(data.media).base64 ? "document" : null;
   const messageText = text(data.text, data.conversation, data.body, record(data.message).conversation,
     record(data.message).extendedTextMessage && record(record(data.message).extendedTextMessage).text);
   return {
@@ -97,8 +98,8 @@ export function normalizeAstraWebhook(payload: unknown): AstraWebhookEvent {
       timestamp: Number(data.timestamp ?? data.messageTimestamp) || Date.now() / 1000,
       mediaType, mediaMime: mime || null,
       mediaName: text(data.fileName, data.filename) || null,
-      mediaUrl: text(data.mediaUrl, data.url) || null,
-      mediaBase64: text(data.base64) || null,
+      mediaUrl: text(data.mediaUrl, data.url, record(data.media).mediaUrl, record(data.media).url) || null,
+      mediaBase64: text(data.base64, record(data.media).base64) || null,
     },
   };
 }
