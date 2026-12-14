@@ -52,7 +52,30 @@ async function persistAttachment(sb: any, inbox: any, secrets: any, body: Record
     if (!response.ok) throw new Error("CHCall não disponibilizou o anexo (HTTP " + response.status + ")");
     if (Number(response.headers.get("content-length") || 0) > MAX_MEDIA_BYTES) throw new Error("Anexo excede o limite de 20 MB");
     mime = (response.headers.get("content-type") || mime || "application/octet-stream").split(";")[0].trim();
-    bytes = new Uint8Array(await response.arrayBuffer());
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("Resposta do anexo CHCall sem conteúdo legível");
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_MEDIA_BYTES) {
+          await reader.cancel();
+          throw new Error("Anexo excede o limite de 20 MB");
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
   } else throw new Error("Formato de anexo CHCall não suportado");
   if (!bytes?.byteLength || bytes.byteLength > MAX_MEDIA_BYTES) throw new Error("Anexo vazio ou superior a 20 MB");
   if (!allowedMediaMime(mime)) throw new Error("Tipo de ficheiro não permitido: " + (mime || "desconhecido"));
