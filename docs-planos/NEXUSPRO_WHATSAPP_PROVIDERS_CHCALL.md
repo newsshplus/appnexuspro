@@ -63,12 +63,19 @@ Implementado no código desta PR:
 - passagem opcional de payload interativo à camada de envio;
 - documentação dos campos e contratos de integração CHCall.
 
-Ainda precisa de conclusão e validação:
-- ecrã administrativo de configuração de cada fornecedor e lista de caixas com botões de activar/desactivar, definir padrão, testar ligação e QR;
-- endpoint de entrada para webhooks AstraCall e Chatwoot/CHCall com normalização de mensagens, estados, anexos e eventos interactivos;
-- interface de composição para criar botões, listas e carrosséis, incluindo validação de limites e imagens;
-- validação por versão real da GoEvolution e AstraCall instaladas;
-- configuração e homologação de credenciais e webhooks Meta;
-- testes integrados de ida e volta com números de homologação.
+Estado actualizado após a revisão de 14/12/2026:
 
-Não copiar credenciais reais do BeBrave nem ativar integrações por omissão. O ambiente de produção não foi alterado.
+Implementado no código:
+- ecrã administrativo para criar caixas por fornecedor e configurar credenciais por caixa; configuração CHCall com geração de Account ID, Inbox ID, Access Token e Inbox Identifier, campo de webhook e activação/desactivação explícita;
+- endpoint Chatwoot/CHCall em `chcall-chatwoot`, com autenticação por caixa, resolução de contacto/conversa, entrada de mensagens e anexos e encaminhamento para o motor de atendimento;
+- compositor no Inbox para botões de resposta, listas e carrosséis, com limites de quantidade, campos obrigatórios e validação HTTPS das imagens e destinos;
+- testes do adapter para botões Meta, carrossel AstraCall/CHCall e bloqueio explícito de mensagens interactivas GoEvolution ainda não homologadas.
+
+Ainda pendente:
+- completar o ciclo de estados de entrega, eventos interactivos recebidos e webhook nativo AstraCall, para além do endpoint Chatwoot/CHCall;
+- completar ferramentas administrativas de diagnóstico/teste de ligação e QR/pareamento por fornecedor;
+- homologar GoEvolution e AstraCall contra as versões realmente instaladas;
+- configurar e homologar credenciais, assinatura e webhooks Meta;
+- executar testes integrados de ida e volta com números de homologação.
+
+Não copiar credenciais reais do BeBrave nem activar integrações por omissão. O ambiente de produção não foi alterado.
