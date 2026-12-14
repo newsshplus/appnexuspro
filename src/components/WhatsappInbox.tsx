@@ -42,6 +42,7 @@ interface Conversation {
   unread_count: number;
   status: string;
   assigned_to?: string | null;
+  assigned_team_id?: string | null;
   bot_paused_until?: string | null;
   handoff_status?: "none" | "pending" | "accepted" | "resolved";
   handoff_reason?: string | null;
@@ -117,6 +118,8 @@ export default function WhatsappInbox() {
 
   const [inboxes, setInboxes] = useState<Inbox[]>([]);
   const [selectedInboxId, setSelectedInboxId] = useState<string>("");
+  const [teamNames, setTeamNames] = useState<Record<string,string>>({});
+  const [myTeamIds, setMyTeamIds] = useState<string[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [handoffEvents, setHandoffEvents] = useState<HandoffEvent[]>([]);
@@ -194,6 +197,10 @@ export default function WhatsappInbox() {
         }
 
         setInboxes(accessibleInboxes);
+        const { data: teams } = await (supabase as any).from("whatsapp_teams").select("id,name").eq("is_active", true);
+        setTeamNames(Object.fromEntries((teams || []).map((team: any) => [team.id, team.name])));
+        const { data: myTeams } = await (supabase as any).from("whatsapp_team_members").select("team_id").eq("user_id", user.id).eq("is_active", true);
+        setMyTeamIds((myTeams || []).map((item: any) => item.team_id));
         if (accessibleInboxes.length > 0) {
           setSelectedInboxId(accessibleInboxes[0].id);
         }
@@ -514,13 +521,17 @@ export default function WhatsappInbox() {
 
   const handleTakeover = async () => {
     if (!selectedConversation || !user || handoffBusy) return;
+    if (selectedConversation.assigned_team_id && !isAdmin && !myTeamIds.includes(selectedConversation.assigned_team_id)) {
+      toast.error("Esta conversa pertence a outra fila. Peça ao administrador para o adicionar ao sector correspondente."); return;
+    }
     setHandoffBusy(true);
     try {
-      const { data, error } = await (supabase as any).from("whatsapp_conversations")
-        .update({ assigned_to: user.id, bot_paused_until: null, handoff_status: "accepted" })
-        .eq("id", selectedConversation.id).is("assigned_to", null).select("*").maybeSingle();
+      const { data: claimedId, error: claimError } = await (supabase as any).rpc("claim_whatsapp_conversation", {
+        _conversation_id: selectedConversation.id,
+      });
+      if (claimError) throw claimError;
+      const { data, error } = await (supabase as any).from("whatsapp_conversations").select("*").eq("id", claimedId).single();
       if (error) throw error;
-      if (!data) throw new Error("Esta conversa já foi assumida por outra pessoa. Actualize a lista.");
       await (supabase as any).from("whatsapp_handoff_events").insert({
         organization_id: (selectedConversation as any).organization_id,
         inbox_id: selectedConversation.inbox_id,
@@ -794,6 +805,7 @@ export default function WhatsappInbox() {
             <span className="text-xs text-amber-500 font-semibold">Nenhuma caixa de entrada atribuída ao seu usuário.</span>
           )}
         </div>
+        {isAdmin && <Button size="sm" variant="outline" onClick={() => navigate("/whatsapp-teams")}>Configurar sectores e filas</Button>}
       </div>
 
       <div className="flex-1 flex overflow-hidden">
@@ -873,6 +885,7 @@ export default function WhatsappInbox() {
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold text-sm">{selectedConversation.contact_name || selectedConversation.contact_phone}</p>
                   <p className="text-[10px] text-muted-foreground">{selectedConversation.contact_phone}</p>
+                  {selectedConversation.assigned_team_id && <p className="text-[10px] mt-0.5 font-semibold text-primary">Fila: {teamNames[selectedConversation.assigned_team_id] || "Sector atribuído"}</p>}
                   <p className="text-[10px] mt-0.5 text-muted-foreground">
                     {selectedConversation.assigned_to
                       ? selectedConversation.assigned_to === user?.id ? "Atendimento assumido por si" : "Atendimento com outro responsável"

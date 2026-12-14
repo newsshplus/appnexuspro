@@ -21,9 +21,12 @@ async function markRun(sb: any, id: string, status: string, extra: Record<string
   }).eq("id", id);
 }
 
-async function recordHandoff(sb: any, inboxId: string, conversation: any, runId: string, reason: string) {
+async function recordHandoff(sb: any, inboxId: string, conversation: any, runId: string, reason: string, sourceText = "") {
   const now = new Date().toISOString();
+  const { data: teamId, error: routeError } = await sb.rpc("route_whatsapp_conversation_team", { _inbox_id: inboxId, _message: sourceText });
+  if (routeError) throw new Error("Não foi possível determinar a fila de atendimento: " + routeError.message);
   const { error } = await sb.from("whatsapp_conversations").update({
+    assigned_team_id: teamId || null,
     bot_paused_until: null,
     handoff_status: "pending",
     handoff_reason: reason.slice(0, 500),
@@ -101,7 +104,7 @@ serve(withAuth("user", async (req) => {
     const requestedHandoff = findHumanHandoffRequest(incomingText);
     if (requestedHandoff) {
       const reason = "Pedido de atendimento humano: " + requestedHandoff;
-      await recordHandoff(sb, inbox_id, conversation, runId, reason);
+      await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText);
       await markRun(sb, runId, "handoff", { handoff_reason: reason });
       return json({ ok: true, handoff: true, reason: "human_requested" });
     }
@@ -126,7 +129,7 @@ serve(withAuth("user", async (req) => {
       const catalog = await searchMagentoCatalog(sb, String(inbound.content || ""));
       if (!catalog.configured || !catalog.available || catalog.products.length === 0) {
         const reason = !catalog.configured ? "Consulta de produto sem integração Magento configurada." : !catalog.available ? "Não foi possível consultar o catálogo Magento em tempo real." : "Nenhum produto correspondente foi confirmado no catálogo Magento.";
-        await recordHandoff(sb, inbox_id, conversation, runId, reason);
+        await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText);
         await markRun(sb, runId, "handoff", { handoff_reason: reason });
         return json({ ok: true, handoff: true, reason: "catalog_lookup_unavailable" });
       }
@@ -264,7 +267,7 @@ O pedido só será considerado pago após confirmação do Magento.`;
 
     if (!canAutoReply(decision)) {
       const reason = decision?.reason || "A IA não conseguiu responder com confiança suficiente.";
-      await recordHandoff(sb, inbox_id, conversation, runId, reason);
+      await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText);
       await markRun(sb, runId, "handoff", { handoff_reason: reason });
       return json({ ok: true, handoff: true, reason: "low_confidence_or_sensitive" });
     }

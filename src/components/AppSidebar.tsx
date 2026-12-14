@@ -77,7 +77,7 @@ const MenuTree = ({ items, parentMap, customizing, onMoveInto, isActive, onNavig
           <div className="flex items-center gap-1" style={{ paddingLeft: Math.min(depth, 5) * 12 }}>
             <button onClick={() => children ? setExpanded(prev => ({ ...prev, [item.path]: !isOpen })) : onNavigate(item.path)}
               className={cn("min-w-0 flex-1 flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium transition-colors",
-                isActive(item.path) ? "bg-primary/10 text-primary font-semibold" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground")}>
+                isActive(item.path) ? "bg-primary/10 text-primary font-semibold" : "text-sidebar-foreground/85 hover:bg-accent hover:text-accent-foreground")}>
               <Icon className={compact ? "h-3.5 w-3.5 shrink-0" : "h-4 w-4 shrink-0"} />
               <span className="truncate">{item.label}</span>
               {children && <ChevronDown className={cn("ml-auto h-3.5 w-3.5 transition-transform", isOpen && "rotate-180")} />}
@@ -206,6 +206,7 @@ export const navGroups: NavGroup[] = [
       { icon: Receipt, label: "Fiscal", path: "/fiscal" },
       { icon: Brain, label: "Ferramentas IA", path: "/ia" },
       { icon: MessageSquare, label: "WhatsApp", path: "/whatsapp-inbox" },
+      { icon: Users, label: "Equipas e Filas WhatsApp", path: "/whatsapp-teams", adminOnly: true },
       { icon: FlaskConical, label: "Simulador do Chatbot", path: "/whatsapp-chatbot-test", adminOnly: true },
       { icon: BarChart3, label: "Métricas do WhatsApp", path: "/whatsapp-metrics" },
       { icon: BarChart3, label: "AI Insights / Auditoria", path: "/ai-insights" },
@@ -308,7 +309,7 @@ const MobileHeader = () => {
           </div>
 
           <div className="flex gap-2 border-b border-border px-3 py-2"><Button size="sm" variant={customizing ? "default" : "outline"} className="flex-1" onClick={() => setCustomizing(value => !value)}>{customizing ? "Concluir" : "Personalizar menu"}</Button>{customizing && <Button size="sm" variant="outline" onClick={() => void restoreMenu()} disabled={saving}><RotateCcw className="mr-1 h-4 w-4" /> Restaurar</Button>}</div>
-          <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto">
+          <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {orderedGroups.map(group => {
               const query = menuSearch.trim().toLocaleLowerCase();
               const visibleItems = orderedItems(group.key).filter(i => isAllowed(i.path) && (!i.adminOnly || isAdmin) && (!query || i.label.toLocaleLowerCase().includes(query) || group.label.toLocaleLowerCase().includes(query))).sort((a, b) => (layout.itemOrder[group.key] || group.items.map(item => item.path)).indexOf(a.path) - (layout.itemOrder[group.key] || group.items.map(item => item.path)).indexOf(b.path));
@@ -387,7 +388,7 @@ const MobileHeader = () => {
                 <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center">
                   <span className="text-[9px] font-mono font-bold text-primary">{(user.email || "U")[0].toUpperCase()}</span>
                 </div>
-                <span className="text-[11px] text-muted-foreground truncate">{user.email}</span>
+                <span className="text-[11px] text-sidebar-foreground/80 truncate">{user.email}</span>
               </div>
             )}
             <button
@@ -503,7 +504,7 @@ const AppSidebar = () => {
           </AnimatePresence>
         </div>
 
-        <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto overflow-x-hidden">
+        <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <div className="mb-2 flex gap-1 px-1"><Button size="sm" variant={customizing ? "default" : "outline"} className="flex-1" onClick={() => setCustomizing(value => !value)}>{customizing ? "Concluir" : "Personalizar menu"}</Button>{customizing && <Button size="sm" variant="outline" onClick={() => void restoreMenu()} disabled={saving} title="Restaurar menu original"><RotateCcw className="h-4 w-4" /></Button>}</div>
           {orderedGroups.map(group => {
             const visibleItems = group.items.filter(i => isAllowed(i.path) && (!i.adminOnly || isAdmin)).sort((a, b) => (layout.itemOrder[group.key] || group.items.map(item => item.path)).indexOf(a.path) - (layout.itemOrder[group.key] || group.items.map(item => item.path)).indexOf(b.path));
@@ -544,7 +545,7 @@ const AppSidebar = () => {
                 <button onClick={() => isExpanded ? toggleGroup(group.key) : go(visibleItems[0].path)}
                   className={cn(
                     "w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[11px] font-bold uppercase tracking-widest transition-all duration-300",
-                    groupActive ? "text-primary" : "text-sidebar-foreground/50 hover:text-sidebar-foreground"
+                    groupActive ? "text-primary" : "text-sidebar-foreground/85 hover:text-sidebar-foreground"
                   )}
                   title={!isExpanded ? group.label : undefined}>
                   <span className="flex items-center gap-2.5">
@@ -611,7 +612,7 @@ const AppSidebar = () => {
                   <span className={`text-[11px] font-mono font-bold ${tokensRemaining && tokensRemaining > 0 ? "text-accent" : isAuthAdmin ? "text-emerald-500" : "text-destructive"}`}>
                     {isAuthAdmin ? "∞" : (tokensRemaining ?? 0)}
                   </span>
-                  <span className="text-[10px] text-muted-foreground uppercase tracking-tighter">
+                  <span className="text-[10px] text-sidebar-foreground/75 uppercase tracking-tighter">
                     {isAuthAdmin ? "ADMIN" : "tokens IA"}
                   </span>
                 </motion.div>
