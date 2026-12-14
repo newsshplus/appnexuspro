@@ -97,7 +97,7 @@ export function normalizeAstraWebhook(payload: unknown): AstraWebhookEvent {
       pushName: text(data.pushName, data.senderName),
       timestamp: Number(data.timestamp ?? data.messageTimestamp) || Date.now() / 1000,
       mediaType, mediaMime: mime || null,
-      mediaName: text(data.fileName, data.filename) || null,
+      mediaName: text(data.fileName, data.filename, record(data.media).fileName, record(data.media).filename) || null,
       mediaUrl: text(data.mediaUrl, data.url, record(data.media).mediaUrl, record(data.media).url) || null,
       mediaBase64: text(data.base64, record(data.media).base64) || null,
     },
