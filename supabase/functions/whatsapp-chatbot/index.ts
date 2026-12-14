@@ -132,9 +132,9 @@ serve(withAuth("user", async (req) => {
         await markRun(sb, runId, "handoff", { handoff_reason: reason });
         return json({ ok: true, handoff: true, reason: "catalog_lookup_unavailable" });
       }
-      catalogProducts = catalog.magento.products;
-      catalogContext = catalog.context;
     }
+    catalogProducts = catalog.magento.products;
+    catalogContext = catalog.context;
 
     const route = await resolveAiRoute(sb, "copy", "openai/gpt-oss-120b");
     if (!route.apiKey) throw new Error("Nenhuma chave de IA está configurada na rota de texto.");

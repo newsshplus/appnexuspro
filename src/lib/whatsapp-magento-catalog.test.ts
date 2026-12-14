@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { activeSpecialPrice, extractCatalogSearchTerm, isCatalogQuestion } from "../../supabase/functions/_shared/whatsapp-magento-catalog";
-import { priceLines } from "../../supabase/functions/_shared/whatsapp-catalog-context";
+import { isLooseProductMessage, priceLines } from "../../supabase/functions/_shared/whatsapp-catalog-context";
 
 describe("WhatsApp Magento catalog intent", () => {
   it("recognizes product and price questions", () => {
@@ -46,5 +46,18 @@ describe("preço promocional e condições de pagamento", () => {
     expect(text).toContain("22,22");
     expect(text).toContain("199,99");
     expect(text).toContain("31/12/2026");
+  });
+});
+
+describe("mensagens soltas com nome de produto", () => {
+  it("consulta o catálogo mesmo sem verbo de compra", () => {
+    for (const m of ["Moto elétrica", "Moto Elétrica Scooter", "estante de aço", "churrasqueria a bafo"]) {
+      expect(isLooseProductMessage(m)).toBe(true);
+    }
+  });
+  it("não consulta em saudações, agradecimentos e assuntos de pedido", () => {
+    for (const m of ["oi", "Olá bom dia", "obrigado", "qual o status do meu pedido", "quero falar com atendente", "ok"]) {
+      expect(isLooseProductMessage(m)).toBe(false);
+    }
   });
 });

@@ -14,12 +14,17 @@ const FEED_COLUMNS = "product_id, title, brand, description, product_type, gtin,
 
 const cleanTerm = (value: string) => value.replace(/[%,()*\\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 
-const STOP = new Set(["de", "da", "do", "das", "dos", "para", "com", "uma", "um", "que", "tem", "voces", "vocês", "vcs"]);
+const STOP = new Set(["de", "da", "do", "das", "dos", "para", "com", "uma", "um", "que", "tem", "voces", "vocês", "vcs", "vc", "qual", "quais", "valor", "preco", "preço", "vende", "vendem", "possui", "voce", "você"]);
 
 /** Vogais e "c" viram curinga "_" para casar com ou sem acento (hidraulico = hidráulico). */
 const accentWild = (w: string) => w.toLowerCase().replace(/[aeiouc]/g, "_");
 
-/** Busca no feed: primeiro pelos SKUs confirmados no Magento, depois por palavras do título (todas), SKU, marca ou GTIN. */
+/** Raiz da palavra (tolera erro de digitação no final: "churrasqueria" -> "churra"). */
+const stem = (w: string) => (w.length >= 8 ? w.slice(0, 6) : w.length >= 6 ? w.slice(0, 5) : w);
+
+const wordsOf = (term: string) => term.toLowerCase().split(/\s+/).filter((w) => w.length >= 3 && !STOP.has(w)).slice(0, 5);
+
+/** Busca no feed: pelos SKUs do Magento; depois por palavras do título (todas); depois pela melhor combinação parcial. */
 export async function searchFeedProducts(sb: any, skus: string[], message: string): Promise<FeedProduct[]> {
   try {
     const wanted = [...new Set(skus.filter(Boolean))].slice(0, 5);
@@ -29,12 +34,25 @@ export async function searchFeedProducts(sb: any, skus: string[], message: strin
     }
     const term = cleanTerm(extractCatalogSearchTerm(message));
     if (!term) return [];
-    const words = term.toLowerCase().split(/\s+/).filter((w) => w.length >= 3 && !STOP.has(w)).slice(0, 4);
+    const words = wordsOf(term);
     if (words.length) {
       let q = sb.from("google_feed_products").select(FEED_COLUMNS);
-      for (const w of words) q = q.ilike("title", `%${accentWild(w)}%`);
+      for (const w of words) q = q.ilike("title", `%${accentWild(stem(w))}%`);
       const { data } = await q.limit(5);
       if (data?.length) return data as FeedProduct[];
+      if (words.length > 1) {
+        // Nenhum título tem todas as palavras: junta resultados por palavra e ordena por quantas casaram.
+        const score = new Map<string, { row: FeedProduct; n: number }>();
+        for (const w of words) {
+          const { data: part } = await sb.from("google_feed_products").select(FEED_COLUMNS).ilike("title", `%${accentWild(stem(w))}%`).limit(25);
+          for (const row of (part || []) as FeedProduct[]) {
+            const cur = score.get(row.product_id);
+            if (cur) cur.n += 1; else score.set(row.product_id, { row, n: 1 });
+          }
+        }
+        const ranked = [...score.values()].sort((x, y) => y.n - x.n).slice(0, 5);
+        if (ranked.length && ranked[0].n >= Math.max(2, Math.ceil(words.length / 2))) return ranked.map((r) => r.row);
+      }
     }
     const { data } = await sb.from("google_feed_products").select(FEED_COLUMNS)
       .or(`title.ilike.%${term}%,product_id.ilike.%${term}%,brand.ilike.%${term}%,gtin.eq.${term}`)
@@ -69,6 +87,17 @@ export function formatFeedContext(feed: FeedProduct[]): string {
   return feed.map((f) => `SKU: ${f.product_id} | Título: ${f.title} | Marca: ${f.brand || "não informada"} | Categoria: ${f.product_type || "não informada"} | GTIN: ${f.gtin || "não informado"} | Descrição: ${(f.description || "não informada").replace(/\s+/g, " ").slice(0, 600)} | Link: ${f.link || "não informado"}`).join("\n");
 }
 
+const NON_PRODUCT = /\b(pedido|rastreio|rastrear|entrega|prazo|frete|nota fiscal|pagamento|pagar|troca|trocar|devolu\w*|garantia|reclama\w*|cancel\w*|atendente|humano|pessoa|falar|obrigad\w*|bom dia|boa tarde|boa noite|tudo bem|tchau|valeu|ola|oi|beleza|certo|entendi)\b/;
+
+/** Mensagem curta que parece nome de produto ("Moto elétrica", "estante de aço"), sem verbo de compra. */
+export function isLooseProductMessage(message: string): boolean {
+  const value = String(message || "").trim();
+  if (!value || value.length > 80) return false;
+  const plain = value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (NON_PRODUCT.test(plain)) return false;
+  return wordsOf(plain).some((w) => w.length >= 4);
+}
+
 export type CatalogContext = {
   asked: boolean;
   magento: MagentoCatalogSearch;
@@ -79,7 +108,10 @@ export type CatalogContext = {
 /** Monta o contexto (Magento + feed) para uma mensagem. Somente leitura. */
 export async function buildCatalogContext(sb: any, message: string): Promise<CatalogContext> {
   const empty: MagentoCatalogSearch = { configured: false, available: false, products: [] };
-  if (!isCatalogQuestion(message)) return { asked: false, magento: empty, feed: [], context: "" };
+  const intent = isCatalogQuestion(message);
+  const loose = !intent && isLooseProductMessage(message);
+  if (!intent && !loose) return { asked: false, magento: empty, feed: [], context: "" };
+
   let magento = await searchMagentoCatalog(sb, message);
   let feed = await searchFeedProducts(sb, magento.products.map((p) => p.sku), message);
   if (magento.configured && magento.available && magento.products.length === 0 && feed.length) {
@@ -95,7 +127,11 @@ export async function buildCatalogContext(sb: any, message: string): Promise<Cat
   const parts: string[] = [];
   if (magento.products.length) parts.push(`DADOS DO MAGENTO (tempo real: preço, stock, disponibilidade):\n${formatMagentoContext(magento.products)}`);
   if (feed.length) parts.push(`DADOS DO FEED XML (descrição, marca, categoria, GTIN, link; NÃO use preço nem stock do feed):\n${formatFeedContext(feed)}`);
-  return { asked: true, magento, feed, context: parts.join("\n\n") };
+  if (!parts.length && loose) {
+    parts.push("A busca automática não encontrou produto correspondente a esta mensagem. NÃO afirme que a loja vende nem que não vende: diga que vai confirmar com a equipe e pergunte o nome ou o SKU do produto.");
+  }
+  // Mensagem solta (sem verbo de compra): usa o contexto se houver, mas nunca força encaminhamento por falta de produto.
+  return { asked: intent, magento, feed, context: parts.join("\n\n") };
 }
 
 /** Motivo do encaminhamento para pessoa quando o Magento não confirma o produto (null = tudo certo). */
