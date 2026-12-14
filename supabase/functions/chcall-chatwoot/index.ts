@@ -27,6 +27,43 @@ const firstAttachment = (body: Record<string, any>) => {
   const attachments = Array.isArray(body.attachments) ? body.attachments : Array.isArray(data.attachments) ? data.attachments : [];
   return obj(attachments[0] ?? body.attachment ?? data.attachment);
 };
+const CHCALL_MEDIA_BUCKET = "whatsapp-inbound";
+const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
+const allowedMediaMime = (mime: string) => /^(image\/(jpeg|png|webp|gif)|video\/(mp4|quicktime|webm)|audio\/(mpeg|mp4|ogg|opus|wav|webm)|application\/(pdf|msword|vnd\.openxmlformats-officedocument\.wordprocessingml\.document|vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet)|text\/plain)$/i.test(mime);
+async function persistAttachment(sb: any, inbox: any, secrets: any, body: Record<string, any>) {
+  const attachment = firstAttachment(body);
+  const raw = attachment.data_url ?? attachment.url ?? attachment.file_url ?? attachment.data ?? null;
+  if (!raw || typeof raw !== "string") return { ...attachmentFields(body), storagePath: null };
+  let bytes: Uint8Array | null = null;
+  let mime = String(attachment.content_type ?? attachment.mime_type ?? attachment.mimetype ?? "").split(";")[0].trim();
+  if (raw.startsWith("data:")) {
+    const comma = raw.indexOf(",");
+    if (comma < 6) throw new Error("Anexo CHCall com data URL inválida");
+    const metadata = raw.slice(5, comma);
+    mime = metadata.split(";")[0].trim() || mime || "application/octet-stream";
+    const payload = raw.slice(comma + 1);
+    try { bytes = /;base64/i.test(metadata) ? Uint8Array.from(atob(payload), ch => ch.charCodeAt(0)) : new TextEncoder().encode(decodeURIComponent(payload)); }
+    catch { throw new Error("Não foi possível descodificar o anexo CHCall"); }
+  } else if (raw.startsWith("https://")) {
+    const expectedHost = (() => { try { return new URL(secrets.chcallWebhookUrl).host; } catch { return ""; } })();
+    const mediaUrl = new URL(raw);
+    if (!expectedHost || mediaUrl.host !== expectedHost || mediaUrl.protocol !== "https:") throw new Error("URL de anexo recusada: o host não corresponde ao servidor CHCall configurado");
+    const response = await fetch(mediaUrl, { signal: AbortSignal.timeout(15000), redirect: "error" });
+    if (!response.ok) throw new Error("CHCall não disponibilizou o anexo (HTTP " + response.status + ")");
+    if (Number(response.headers.get("content-length") || 0) > MAX_MEDIA_BYTES) throw new Error("Anexo excede o limite de 20 MB");
+    mime = (response.headers.get("content-type") || mime || "application/octet-stream").split(";")[0].trim();
+    bytes = new Uint8Array(await response.arrayBuffer());
+  } else throw new Error("Formato de anexo CHCall não suportado");
+  if (!bytes?.byteLength || bytes.byteLength > MAX_MEDIA_BYTES) throw new Error("Anexo vazio ou superior a 20 MB");
+  if (!allowedMediaMime(mime)) throw new Error("Tipo de ficheiro não permitido: " + (mime || "desconhecido"));
+  const type = mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : mime.startsWith("audio/") ? "audio" : "document";
+  const ext = (String(attachment.file_name ?? attachment.filename ?? attachment.name ?? "").match(/\.([a-z0-9]{1,8})$/i)?.[1] || mime.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "bin").toLowerCase();
+  const safeName = crypto.randomUUID() + "." + ext;
+  const path = inbox.organization_id + "/" + inbox.id + "/" + safeName;
+  const { error } = await sb.storage.from(CHCALL_MEDIA_BUCKET).upload(path, bytes, { contentType: mime, upsert: false });
+  if (error) throw new Error("Falha ao guardar anexo no Storage: " + error.message);
+  return { ...attachmentFields(body), mediaUrl: "storage://" + CHCALL_MEDIA_BUCKET + "/" + path, mediaType: type, mediaMime: mime, mediaName: String(attachment.file_name ?? attachment.filename ?? attachment.name ?? safeName), storagePath: path };
+}
 const attachmentFields = (body: Record<string, any>) => {
   const attachment = firstAttachment(body);
   const rawUrl = attachment.data_url ?? attachment.url ?? attachment.file_url ?? attachment.data ?? null;
@@ -81,7 +118,24 @@ serve(withAuth("public", async req => {
     secrets = await getInboxSecrets(sb, inbox);
     if (!secrets.chcallEnabled) return json({ error: "integration disabled" }, 403);
 
-    const body = req.method === "GET" ? {} : obj(await req.json().catch(() => ({})));
+    let body: Record<string, any> = {};
+    if (req.method !== "GET") {
+      const contentType = req.headers.get("content-type") || "";
+      if (contentType.includes("multipart/form-data") || contentType.includes("application/x-www-form-urlencoded")) {
+        const form = await req.formData();
+        const fields: Record<string, any> = {}, attachments: Record<string, any>[] = [];
+        for (const [key, value] of form.entries()) {
+          if (value instanceof File) {
+            if (value.size > MAX_MEDIA_BYTES) return json({ error: "Anexo excede o limite de 20 MB" }, 413);
+            const bytes = new Uint8Array(await value.arrayBuffer());
+            let binary = "";
+            for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+            attachments.push({ data_url: "data:" + (value.type || "application/octet-stream") + ";base64," + btoa(binary), file_type: value.type.split("/")[0], content_type: value.type, file_name: value.name });
+          } else fields[key] = String(value);
+        }
+        body = { ...fields, attachments };
+      } else body = obj(await req.json().catch(() => ({})));
+    }
     if (req.method === "POST" && /^\/contacts\/?$/.test(rest)) {
       const phone = phoneFrom(body);
       if (!phone) return json({ error: "phone_number required" }, 422);
@@ -104,7 +158,8 @@ serve(withAuth("public", async req => {
       const phone = phoneFrom(body) || (conversationPhone.length >= 8 && conversationPhone.length <= 15 ? conversationPhone : "");
       if (!phone) return json({ error: "conversation not resolved" }, 422);
       const content = messageText(body);
-      const attachment = attachmentFields(body);
+      let attachment = attachmentFields(body);
+      if (attachment.mediaUrl) attachment = await persistAttachment(sb, inbox, secrets, body);
       if (!content && !attachment.mediaUrl) return json({ error: "message content required" }, 422);
       const externalId = String(body.echo_id ?? body.source_id ?? body.id ?? body.message_id ?? `chcall_${crypto.randomUUID()}`);
       const timestamp = Number(body.created_at ?? body.timestamp);
@@ -177,17 +232,28 @@ serve(withAuth("public", async req => {
         .select("id, direction, content, media_url, media_type, media_mime, media_name, status, external_message_id, created_at")
         .eq("conversation_id", conversation.id).order("created_at", { ascending: true }).limit(100);
       if (messagesError) throw messagesError;
-      return json({ payload: (messages || []).map((message: any) => ({
-        id: message.external_message_id || message.id,
-        content: message.content || "",
-        message_type: message.direction === "out" ? 1 : 0,
-        created_at: Math.floor(new Date(message.created_at).getTime() / 1000),
-        status: message.status,
-        attachments: message.media_url ? [{
-          data_url: message.media_url, file_type: message.media_type,
-          content_type: message.media_mime, file_name: message.media_name,
-        }] : [],
-      })) });
+      const payload = await Promise.all((messages || []).map(async (message: any) => {
+        let mediaUrl = message.media_url || null;
+        const storagePrefix = "storage://" + CHCALL_MEDIA_BUCKET + "/";
+        if (typeof mediaUrl === "string" && mediaUrl.startsWith(storagePrefix)) {
+          const objectPath = mediaUrl.slice(storagePrefix.length);
+          const { data: signed, error: signedError } = await sb.storage.from(CHCALL_MEDIA_BUCKET).createSignedUrl(objectPath, 3600);
+          if (signedError) console.error("[chcall-chatwoot] signed URL:", signedError.message);
+          mediaUrl = signed?.signedUrl || null;
+        }
+        return {
+          id: message.external_message_id || message.id,
+          content: message.content || "",
+          message_type: message.direction === "out" ? 1 : 0,
+          created_at: Math.floor(new Date(message.created_at).getTime() / 1000),
+          status: message.status,
+          attachments: mediaUrl ? [{
+            data_url: mediaUrl, file_url: mediaUrl, file_type: message.media_type,
+            content_type: message.media_mime, file_name: message.media_name,
+          }] : [],
+        };
+      }));
+      return json({ payload });
     }
     return json(publicMatch ? {} : { payload: [], data: [] });
   } catch (error) {
