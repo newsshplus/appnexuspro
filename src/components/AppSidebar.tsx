@@ -136,8 +136,8 @@ export const navGroups: NavGroup[] = [
       { icon: BarChart3, label: "Relatórios de Vendas", path: "/vendas?tab=relatorios" },
       { icon: Target, label: "Metas", path: "/vendas?tab=metas" },
       { icon: CreditCard, label: "Relatório de Pagamento", path: "/vendas?tab=pagamento" },
-      { icon: MessageSquare, label: "Caixa de Entrada", path: "/whatsapp-inbox" },
-      { icon: Phone, label: "Chamadas", path: "/telefonia?mode=workspace" },
+      { icon: MessageSquare, label: "Caixa de Entrada", path: "/vendas?tab=atendimento" },
+      { icon: Phone, label: "Chamadas", path: "/vendas?tab=chamadas" },
     ],
   },
   {
