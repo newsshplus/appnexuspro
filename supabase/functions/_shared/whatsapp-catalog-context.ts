@@ -46,10 +46,23 @@ export async function searchFeedProducts(sb: any, skus: string[], message: strin
   }
 }
 
-const money = (n: number | null) => (n === null ? "não informado" : `${n}`);
+const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/** Preços já calculados no servidor (o modelo só repete): a prazo = preço efetivo do Magento; à vista = a prazo - 10%; parcela = a prazo / 10. */
+export function priceLines(p: MagentoCatalogProduct): string {
+  if (p.price === null || p.price <= 0) return "Preço: não informado";
+  const prazo = round2(p.price);
+  const avista = round2(prazo * 0.9);
+  const parcela = round2(prazo / 10);
+  const promo = p.specialPrice !== null && p.regularPrice !== null
+    ? `Preço normal: ${brl(p.regularPrice)} (riscado) | PROMOÇÃO VIGENTE${p.specialTo ? ` até ${p.specialTo.split("-").reverse().join("/")}` : ""} | `
+    : "";
+  return `${promo}PREÇO A PRAZO (cartão, até 10x): ${brl(prazo)} (10x de ${brl(parcela)}) | PREÇO À VISTA (Pix/boleto, 10% de desconto): ${brl(avista)}`;
+}
 
 export function formatMagentoContext(products: MagentoCatalogProduct[]): string {
-  return products.map((p) => `SKU: ${p.sku} | Produto: ${p.name} | Preço Magento (valor a prazo, R$): ${money(p.price)} | Stock confirmado: ${p.stockQty === null ? "não consultado" : p.stockQty} | Disponibilidade: ${p.inStock === null ? "não confirmada" : p.inStock ? "em stock" : "sem stock"}`).join("\n");
+  return products.map((p) => `SKU: ${p.sku} | Produto: ${p.name} | ${priceLines(p)} | Stock confirmado: ${p.stockQty === null ? "não consultado" : p.stockQty} | Disponibilidade: ${p.inStock === null ? "não confirmada" : p.inStock ? "em stock" : "sem stock"}`).join("\n");
 }
 
 export function formatFeedContext(feed: FeedProduct[]): string {

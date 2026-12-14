@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { extractCatalogSearchTerm, isCatalogQuestion } from "../../supabase/functions/_shared/whatsapp-magento-catalog";
+import { activeSpecialPrice, extractCatalogSearchTerm, isCatalogQuestion } from "../../supabase/functions/_shared/whatsapp-magento-catalog";
+import { priceLines } from "../../supabase/functions/_shared/whatsapp-catalog-context";
 
 describe("WhatsApp Magento catalog intent", () => {
   it("recognizes product and price questions", () => {
@@ -17,5 +18,33 @@ describe("WhatsApp Magento catalog intent", () => {
   it("does not classify ordinary greetings as catalog searches", () => {
     expect(isCatalogQuestion("Olá, tudo bem?")).toBe(false);
     expect(isCatalogQuestion("Obrigado pelo atendimento")).toBe(false);
+  });
+});
+
+describe("preço promocional e condições de pagamento", () => {
+  const row = (special: string, from = "", to = "") => ({
+    custom_attributes: [
+      { attribute_code: "special_price", value: special },
+      { attribute_code: "special_from_date", value: from },
+      { attribute_code: "special_to_date", value: to },
+    ],
+  });
+  const now = Date.parse("2026-12-14T12:00:00-03:00");
+
+  it("usa a promoção vigente dentro das datas", () => {
+    expect(activeSpecialPrice(row("222.21", "2026-12-01 00:00:00", "2026-12-31 00:00:00"), 248.49, now)).toEqual({ price: 222.21, to: "2026-12-31" });
+  });
+  it("ignora promoção vencida, futura ou maior que o preço normal", () => {
+    expect(activeSpecialPrice(row("222.21", "", "2026-12-10 00:00:00"), 248.49, now)).toBeNull();
+    expect(activeSpecialPrice(row("222.21", "2026-12-20 00:00:00", ""), 248.49, now)).toBeNull();
+    expect(activeSpecialPrice(row("300", "", ""), 248.49, now)).toBeNull();
+    expect(activeSpecialPrice({ custom_attributes: [] }, 248.49, now)).toBeNull();
+  });
+  it("calcula a prazo, parcela de 10x e à vista com 10% de desconto", () => {
+    const text = priceLines({ sku: "00433", name: "x", price: 222.21, regularPrice: 248.49, specialPrice: 222.21, specialTo: "2026-12-31", stockQty: 3, inStock: true });
+    expect(text).toContain("222,21");
+    expect(text).toContain("22,22");
+    expect(text).toContain("199,99");
+    expect(text).toContain("31/12/2026");
   });
 });

@@ -3,11 +3,42 @@ import { applyEnvSecrets } from "./secrets.ts";
 export type MagentoCatalogProduct = {
   sku: string;
   name: string;
-  price: number | null;
+  price: number | null;          // preço a prazo efetivo (promoção vigente, se houver; senão o preço normal)
+  regularPrice: number | null;   // preço normal cadastrado no Magento
+  specialPrice: number | null;   // preço promocional vigente (null se não há promoção válida hoje)
+  specialTo: string | null;      // fim da promoção (YYYY-MM-DD), quando informado
   stockQty: number | null;
   inStock: boolean | null;
 };
 export type MagentoCatalogSearch = { configured: boolean; available: boolean; products: MagentoCatalogProduct[]; error?: string };
+
+const attr = (row: any, code: string): string => {
+  const list = Array.isArray(row?.custom_attributes) ? row.custom_attributes : [];
+  const hit = list.find((a: any) => a?.attribute_code === code);
+  return hit?.value === undefined || hit?.value === null ? "" : String(hit.value);
+};
+
+/** Datas do Magento ("YYYY-MM-DD HH:MM:SS") no fuso de Brasília. */
+const brDate = (value: string, endOfDay = false): number | null => {
+  const v = value.trim();
+  if (!v) return null;
+  const day = v.slice(0, 10);
+  const t = Date.parse(`${day}T${endOfDay ? "23:59:59" : "00:00:00"}-03:00`);
+  return Number.isFinite(t) ? t : null;
+};
+
+/** Promoção (special_price) válida hoje: dentro de special_from_date/special_to_date e menor que o preço normal. */
+export function activeSpecialPrice(row: any, regular: number | null, now = Date.now()): { price: number; to: string | null } | null {
+  const special = Number(attr(row, "special_price"));
+  if (!Number.isFinite(special) || special <= 0) return null;
+  if (regular !== null && special >= regular) return null;
+  const from = brDate(attr(row, "special_from_date"));
+  const to = brDate(attr(row, "special_to_date"), true);
+  if (from !== null && now < from) return null;
+  if (to !== null && now > to) return null;
+  const toRaw = attr(row, "special_to_date").slice(0, 10);
+  return { price: special, to: toRaw || null };
+}
 
 export function isCatalogQuestion(message: string): boolean {
   const value = String(message || "").trim().toLowerCase();
@@ -65,7 +96,7 @@ export async function searchMagentoCatalog(sb: any, query: string): Promise<Mage
       "searchCriteria[filterGroups][0][filters][2][field]": "name",
       "searchCriteria[filterGroups][0][filters][2][value]": `%${term}%`,
       "searchCriteria[filterGroups][0][filters][2][conditionType]": "like",
-      "fields": "items[sku,name,price,status,type_id],total_count",
+      "fields": "items[sku,name,price,status,type_id,custom_attributes],total_count",
     });
     let headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
     const url = `${base}/V1/products?${params.toString()}`;
@@ -88,11 +119,16 @@ export async function searchMagentoCatalog(sb: any, query: string): Promise<Mage
     const products: MagentoCatalogProduct[] = rows
       .filter((row: any) => row?.status === 1 || row?.status === "1")
       .slice(0, 5)
-      .map((row: any) => ({
-        sku: String(row.sku || ""), name: String(row.name || ""),
-        price: Number.isFinite(Number(row.price)) ? Number(row.price) : null,
-        stockQty: null, inStock: null,
-      }))
+      .map((row: any) => {
+        const regular = Number.isFinite(Number(row.price)) ? Number(row.price) : null;
+        const promo = activeSpecialPrice(row, regular);
+        return {
+          sku: String(row.sku || ""), name: String(row.name || ""),
+          price: promo ? promo.price : regular, regularPrice: regular,
+          specialPrice: promo ? promo.price : null, specialTo: promo ? promo.to : null,
+          stockQty: null, inStock: null,
+        } as MagentoCatalogProduct;
+      })
       .filter((row: MagentoCatalogProduct) => row.sku && row.name);
     const stockResults = await Promise.all(products.map(async (product) => {
       try {
