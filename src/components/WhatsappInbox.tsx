@@ -526,11 +526,12 @@ export default function WhatsappInbox() {
     }
     setHandoffBusy(true);
     try {
-      const { data, error } = await (supabase as any).from("whatsapp_conversations")
-        .update({ assigned_to: user.id, bot_paused_until: null, handoff_status: "accepted" })
-        .eq("id", selectedConversation.id).is("assigned_to", null).select("*").maybeSingle();
+      const { data: claimedId, error: claimError } = await (supabase as any).rpc("claim_whatsapp_conversation", {
+        _conversation_id: selectedConversation.id,
+      });
+      if (claimError) throw claimError;
+      const { data, error } = await (supabase as any).from("whatsapp_conversations").select("*").eq("id", claimedId).single();
       if (error) throw error;
-      if (!data) throw new Error("Esta conversa já foi assumida por outra pessoa. Actualize a lista.");
       await (supabase as any).from("whatsapp_handoff_events").insert({
         organization_id: (selectedConversation as any).organization_id,
         inbox_id: selectedConversation.inbox_id,
