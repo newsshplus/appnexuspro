@@ -89,6 +89,62 @@ describe("NexusPro WhatsApp provider adapter", () => {
     expect(JSON.parse(String(options.body))).toEqual({ number: "5511999999999", text: "Olá!" });
   });
 
+
+  it("sends Meta quick-reply buttons using the official interactive payload", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ messages: [{ id: "wamid.buttons-1" }] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await sendWhatsAppMessage({
+      provider: "meta_cloud_api",
+      inbox: {},
+      secrets: { metaAccessToken: "secret-token", metaPhoneNumberId: "123456789", metaApiVersion: "v23.0" },
+      phone: "5511999999999",
+      content: "Como podemos ajudar?",
+      interactive: { kind: "buttons", body: "Como podemos ajudar?", buttons: [{ id: "sales", text: "Vendas" }, { id: "support", text: "Suporte" }] },
+    });
+    expect(response.ok).toBe(true);
+    const payload = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body));
+    expect(payload.interactive.action.buttons).toEqual([
+      { type: "reply", reply: { id: "sales", title: "Vendas" } },
+      { type: "reply", reply: { id: "support", title: "Suporte" } },
+    ]);
+  });
+
+  it("sends a CHCall carousel to the documented session endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: "chcall-carousel-1" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await sendWhatsAppMessage({
+      provider: "astracall_api",
+      inbox: { evolution_api_url: "https://chcall.example/api", instance_name: "session-01" },
+      secrets: { evolutionApiKey: "chcall-secret" },
+      phone: "5511999999999",
+      content: "Veja as opções",
+      interactive: {
+        kind: "carousel",
+        body: "Veja as opções",
+        cards: [{ imageUrl: "https://cdn.example/item.jpg", title: "Produto", body: "Descrição", buttons: [{ id: "open", text: "Ver produto", type: "cta_url", value: "https://shop.example/item" }] }],
+      },
+    });
+    expect(response.ok).toBe(true);
+    expect(fetchMock.mock.calls[0][0]).toBe("https://chcall.example/api/api/sessions/session-01/messages/carousel");
+    const payload = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body));
+    expect(payload.cards[0].buttons[0]).toMatchObject({ type: "cta_url", url: "https://shop.example/item" });
+  });
+
+  it("rejects interactive payloads for GoEvolution until its installed version is validated", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await sendWhatsAppMessage({
+      provider: "go_evolution_api",
+      inbox: { evolution_api_url: "https://go.example", instance_name: "session" },
+      secrets: { evolutionApiKey: "secret" },
+      phone: "5511999999999",
+      content: "Escolha",
+      interactive: { kind: "buttons", body: "Escolha", buttons: [{ id: "yes", text: "Sim" }] },
+    });
+    expect(response.status).toBe(422);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("fails closed for an unknown provider before checking inbox credentials", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
