@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { edgeErrorMessage } from "@/lib/edgeError";
 import { useAuth } from "@/hooks/useAuth";
+import CreditPolicyEditor from "@/components/score/CreditPolicyEditor";
 import { Input } from "@/components/ui/input";
 import AiProvidersManager from "@/components/AiProvidersManager";
 import { Button } from "@/components/ui/button";
@@ -694,6 +695,7 @@ const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
                               Estas regras são enviadas junto com o prompt de análise de crédito, e o parecer da IA informa em qual regra a operação se enquadra. Edite livremente e clique em Salvar.
                             </p>
                           </div>
+                          <CreditPolicyEditor />
                         </div>
                         <div className="grid grid-cols-1 gap-6 pt-4 border-t border-border">
                           <div>

@@ -52,6 +52,12 @@ export default function CreditPolicyPanel({ policy }: { policy: any }) {
       {policy.counterProposal && (
         <p className="mt-3 text-xs"><span className="font-semibold">Contraproposta permitida: </span>{policy.counterProposal}</p>
       )}
+      {Array.isArray(policy.pendingDocuments) && policy.pendingDocuments.length > 0 && (
+        <div className="mt-3">
+          <div className="text-xs font-semibold">Documentos a solicitar (anexe e rode a análise novamente)</div>
+          <ul className="list-disc pl-5 text-xs">{policy.pendingDocuments.map((d: string) => <li key={d}>{d}</li>)}</ul>
+        </div>
+      )}
       {policy.scenarios && (
         <div className="mt-3 grid gap-2 text-xs sm:grid-cols-3">
           <div><div className="font-semibold">Melhor cenário</div>{policy.scenarios.best}</div>

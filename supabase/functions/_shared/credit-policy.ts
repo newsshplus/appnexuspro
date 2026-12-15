@@ -66,6 +66,7 @@ export interface PolicyResult {
   violations: PolicyFinding[];
   alerts: PolicyFinding[];
   counterProposal: string | null;
+  pendingDocuments: string[];
   scenarios: { best: string; base: string; worst: string };
 }
 
@@ -175,6 +176,16 @@ export function evaluateCreditPolicy(input: PolicyInput, cfg: PolicyConfig = DEF
     if (financedValue > input.capital) alerts.push({ code: "exposicao_maior_que_capital", text: "Valor a prazo maior que o capital social." });
   }
 
+  const codes = new Set([...violations, ...alerts].map((f) => f.code));
+  const pending: string[] = [];
+  if (codes.has("sem_bureau")) pending.push("Relatório Serasa (ou SPC/Boa Vista) atualizado");
+  if (codes.has("acima_do_limite_bureau") || codes.has("exposicao_maior_que_capital")) pending.push("Balanço patrimonial e DRE", "Extratos bancários dos últimos 3 a 6 meses", "Comprovante de faturamento");
+  if (codes.has("empresa_recente") || codes.has("empresa_jovem")) pending.push("Contrato social e última alteração contratual");
+  if (codes.has("score_divergente")) pending.push("Esclarecimento sobre a divergência de score (relatório mais recente)");
+  if (codes.has("sem_entrada")) pending.push("Comprovante da entrada inicial");
+  if (codes.has("restricoes")) pending.push("Comprovante de regularização das restrições");
+  if (codes.has("prazo_caso_a_caso")) pending.push("Aval/garantia dos sócios, se a diretoria autorizar o prazo");
+
   const installmentValue = round2(financedValue / installments);
   return {
     version: POLICY_VERSION,
@@ -186,6 +197,7 @@ export function evaluateCreditPolicy(input: PolicyInput, cfg: PolicyConfig = DEF
     exposure: financedValue,
     violations, alerts,
     counterProposal: counter,
+    pendingDocuments: [...new Set(pending)],
     scenarios: {
       best: `Entrada de ${brl(entryValue)} compensada e ${installments} parcela(s) de ${brl(installmentValue)} pagas no vencimento: exposição zerada.`,
       base: `Exposição de ${brl(financedValue)} a prazo, sem garantias registradas; o resultado depende do histórico de pagamento e dos documentos apresentados.`,
@@ -254,5 +266,5 @@ Violações:
 ${list(p.violations)}
 Alertas:
 ${list(p.alerts)}
-${p.counterProposal ? `Contraproposta permitida: ${p.counterProposal}` : ""}`;
+${p.counterProposal ? `Contraproposta permitida: ${p.counterProposal}\n` : ""}${p.pendingDocuments.length ? `Documentos a solicitar: ${p.pendingDocuments.join("; ")}` : ""}`;
 }
