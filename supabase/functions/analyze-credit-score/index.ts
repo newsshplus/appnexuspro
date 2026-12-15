@@ -3,6 +3,7 @@ import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { enforceDecision, evaluateCreditPolicy, extractBureauFromText, mergePolicyConfig, policyPromptBlock } from "../_shared/credit-policy.ts";
+import { condenseSniperReport } from "../_shared/sniper-report.ts";
 import { resolveAiRoute, type AiRouteConfig } from "../_shared/ai-route.ts";
 
 const corsHeaders = {
@@ -658,10 +659,15 @@ Deno.serve(withAuth("user", async (req: Request) => {
       attachment_names,
       score_factors,
       images, // base64 images array
-      document_extracts,
+      document_extracts: rawDocumentExtracts,
       model: clientModel,
       reclame_aqui_data,
     } = body;
+
+    // Relatórios do Sniper Buscas chegam com dados pessoais de funcionários: condensa antes de usar/enviar à IA.
+    const document_extracts = Array.isArray(rawDocumentExtracts)
+      ? rawDocumentExtracts.map((x: unknown) => condenseSniperReport(String(x || "")))
+      : rawDocumentExtracts;
 
     const hasVisualAttachments = Array.isArray(images) && images.some((img) => typeof img === "string" && img.startsWith("data:"));
     const hasDocumentExtracts = Array.isArray(document_extracts) && document_extracts.some((extract) => String(extract || "").trim().length > 0);
