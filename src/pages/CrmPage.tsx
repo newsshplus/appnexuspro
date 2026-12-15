@@ -16,6 +16,8 @@ type Contact = {
   id: string; full_name: string; phone: string | null; email: string | null;
   company: string | null; source: string; lifecycle_stage: string; assigned_to: string | null;
   tags: string[]; updated_at: string;
+  cnpj?: string | null; cnpj_razao_social?: string | null; cnpj_situacao?: string | null; cnpj_abertura?: string | null;
+  cnpj_porte?: string | null; cnpj_capital?: number | null; cnpj_consultado_em?: string | null; qualification_score?: number | null;
 };
 type TimelineEvent = { id: string; event_type: string; summary: string; details: Record<string, unknown>; channel: string; occurred_at: string };
 type Task = { id: string; title: string; status: string; priority: string; due_at: string | null };
@@ -42,6 +44,8 @@ export default function CrmPage() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [sellerOptions, setSellerOptions] = useState<{ user_id: string; seller_name: string }[]>([]);
   const [selectedOwner, setSelectedOwner] = useState("");
+  const [cnpjInput, setCnpjInput] = useState("");
+  const [cnpjBusy, setCnpjBusy] = useState(false);
   const [ownerReason, setOwnerReason] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -58,7 +62,7 @@ export default function CrmPage() {
     setLoading(true);
     try {
       const [contactResult, opportunityResult] = await Promise.all([
-        crmDb.from("crm_contacts").select("id, full_name, phone, email, company, source, lifecycle_stage, assigned_to, tags, updated_at").order("updated_at", { ascending: false }).limit(300),
+        crmDb.from("crm_contacts").select("id, full_name, phone, email, company, source, lifecycle_stage, assigned_to, tags, updated_at, cnpj, cnpj_razao_social, cnpj_situacao, cnpj_abertura, cnpj_porte, cnpj_capital, cnpj_consultado_em, qualification_score").order("updated_at", { ascending: false }).limit(300),
         crmDb.from("crm_opportunities").select("id, contact_id, title, stage, amount, currency, probability").order("updated_at", { ascending: false }).limit(300),
       ]);
       if (contactResult.error) throw contactResult.error;
@@ -150,7 +154,7 @@ export default function CrmPage() {
         source: "manual",
         assigned_to: user.id,
         created_by: user.id,
-      }).select("id, full_name, phone, email, company, source, lifecycle_stage, assigned_to, tags, updated_at").single();
+      }).select("id, full_name, phone, email, company, source, lifecycle_stage, assigned_to, tags, updated_at, cnpj, cnpj_razao_social, cnpj_situacao, cnpj_abertura, cnpj_porte, cnpj_capital, cnpj_consultado_em, qualification_score").single();
       if (error) throw error;
       toast.success("Cliente criado no CRM.");
       setContactDialog(false);
@@ -199,6 +203,24 @@ export default function CrmPage() {
     const { error } = await crmDb.from("crm_tasks").update({ status, completed_at: status === "done" ? new Date().toISOString() : null }).eq("id", task.id);
     if (error) toast.error("Não foi possível actualizar a tarefa.");
     else if (selected) await loadContactDetail(selected);
+  };
+
+  const consultCnpj = async (force = false) => {
+    if (!selected) return;
+    setCnpjBusy(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("crm-cnpj-enrich", { body: { contact_id: selected.id, cnpj: cnpjInput || undefined, force } });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      const { data: fresh, error: rerr } = await crmDb.from("crm_contacts").select("id, full_name, phone, email, company, source, lifecycle_stage, assigned_to, tags, updated_at, cnpj, cnpj_razao_social, cnpj_situacao, cnpj_abertura, cnpj_porte, cnpj_capital, cnpj_consultado_em, qualification_score").eq("id", selected.id).single();
+      if (rerr) throw rerr;
+      setSelected(fresh as Contact);
+      setContacts(list => list.map(c => c.id === selected.id ? (fresh as Contact) : c));
+      setCnpjInput("");
+      toast.success(`CNPJ consultado. Score de qualificação: ${data.score}/100`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível consultar o CNPJ.");
+    } finally { setCnpjBusy(false); }
   };
 
   const transferContact = async () => {
@@ -290,6 +312,22 @@ export default function CrmPage() {
                 <CardHeader><div className="flex items-start justify-between gap-2"><div className="min-w-0"><CardTitle className="truncate text-lg">{selected.full_name}</CardTitle><p className="mt-1 text-xs text-muted-foreground">{selected.company || "Cliente"} · {selected.source}</p></div><Badge>{selected.lifecycle_stage}</Badge></div></CardHeader>
                 <CardContent className="space-y-5">
                   <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2"><p><span className="text-muted-foreground">Telefone:</span> {selected.phone || "Não informado"}</p><p><span className="text-muted-foreground">Email:</span> {selected.email || "Não informado"}</p></div>
+                  <div className="rounded-lg border border-border p-3">
+                    <p className="mb-2 flex items-center gap-2 text-sm font-semibold"><ShieldCheck className="h-4 w-4" />Receita Federal (CNPJ)
+                      {selected.qualification_score != null && <Badge variant="outline" className="ml-auto">Score {selected.qualification_score}/100</Badge>}
+                    </p>
+                    {selected.cnpj_situacao ? <div className="space-y-1 text-xs">
+                      <p><span className="text-muted-foreground">CNPJ:</span> {selected.cnpj} · <span className={/baixad|inapt|suspens|nula/i.test(selected.cnpj_situacao) ? "font-semibold text-destructive" : "font-semibold text-emerald-600"}>{selected.cnpj_situacao}</span></p>
+                      {selected.cnpj_razao_social && <p><span className="text-muted-foreground">Razão social:</span> {selected.cnpj_razao_social}</p>}
+                      {selected.cnpj_abertura && <p><span className="text-muted-foreground">Abertura:</span> {selected.cnpj_abertura.split("-").reverse().join("/")}{selected.cnpj_porte ? ` · ${selected.cnpj_porte}` : ""}</p>}
+                      {selected.cnpj_capital != null && <p><span className="text-muted-foreground">Capital social:</span> {new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(selected.cnpj_capital)}</p>}
+                      {/baixad|inapt|suspens|nula/i.test(selected.cnpj_situacao) && <p className="text-destructive">Empresa com situação irregular: atenção em crédito e prazo.</p>}
+                    </div> : <p className="text-xs text-muted-foreground">Ainda não consultado. Informe o CNPJ para validar a empresa na Receita Federal.</p>}
+                    <div className="mt-3 flex gap-2">
+                      <Input value={cnpjInput} onChange={e => setCnpjInput(e.target.value)} placeholder={selected.cnpj || "CNPJ (somente números ou formatado)"} className="h-8 text-xs" />
+                      <Button size="sm" onClick={() => void consultCnpj(!!selected.cnpj_situacao)} disabled={cnpjBusy || (!cnpjInput && !selected.cnpj)}>{cnpjBusy ? "Consultando..." : selected.cnpj_situacao ? "Atualizar" : "Consultar"}</Button>
+                    </div>
+                  </div>
                   <div className="rounded-lg border border-border p-3">
                     <p className="mb-2 flex items-center gap-2 text-sm font-semibold"><ShieldCheck className="h-4 w-4" />Responsável da carteira</p>
                     <p className="text-xs text-muted-foreground">{selected.assigned_to ? (sellerOptions.find(s => s.user_id === selected.assigned_to)?.seller_name || (selected.assigned_to === user?.id ? "A sua carteira" : "Vendedor atribuído")) : "Sem responsável. Disponível para atribuição autorizada."}</p>
