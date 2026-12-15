@@ -1,4 +1,4 @@
-import { extractCatalogSearchTerm, isCatalogQuestion, searchMagentoCatalog, type MagentoCatalogProduct, type MagentoCatalogSearch } from "./whatsapp-magento-catalog.ts";
+import { extractCatalogSearchTerm, isCatalogQuestion, searchMagentoCatalog, searchTokens, type MagentoCatalogProduct, type MagentoCatalogSearch } from "./whatsapp-magento-catalog.ts";
 
 // Contexto de catálogo compartilhado pelo chatbot real (whatsapp-chatbot) e pelo simulador (whatsapp-chatbot-test),
 // para que os dois enxerguem exatamente os mesmos dados:
