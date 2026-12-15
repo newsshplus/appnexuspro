@@ -532,6 +532,26 @@ const ScoreTab = ({ data, score, deepScanData, setDeepScanData, includeReclameAq
                     <br />
                     CEP: {formatValue("cep", data.cep || data.estabelecimento?.cep)}
                   </p>
+                  {(() => {
+                    const st = data.estabelecimento || {};
+                    const addr = [
+                      [data.logradouro || data.endereco || st.logradouro, data.numero || st.numero].filter(Boolean).join(", "),
+                      data.bairro || st.bairro,
+                      [data.municipio?.nome || data.cidade || st.cidade?.nome || st.municipio?.nome, data.uf || st.estado?.sigla].filter(Boolean).join("/"),
+                      data.cep || st.cep ? `CEP ${String(data.cep || st.cep).replace(/\D/g, "")}` : "",
+                    ].filter(Boolean).join(" - ");
+                    if (!addr) return null;
+                    const q = encodeURIComponent(`${data.razao_social || data.nome_fantasia || ""} ${addr}`.trim());
+                    return (
+                      <div className="mt-2 space-y-2">
+                        <iframe title="Localização da empresa" src={`https://www.google.com/maps?q=${q}&output=embed`} className="h-52 w-full rounded-lg border border-border/40" loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
+                        <div className="flex flex-wrap gap-3 text-xs">
+                          <a className="text-primary underline" href={`https://www.google.com/maps/search/?api=1&query=${q}`} target="_blank" rel="noopener noreferrer">Abrir no Google Maps</a>
+                          <a className="text-primary underline" href={`https://www.google.com/maps/@?api=1&map_action=pano&query=${q}`} target="_blank" rel="noopener noreferrer">Ver no Street View</a>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="space-y-1">
@@ -939,7 +959,7 @@ const ScoreTab = ({ data, score, deepScanData, setDeepScanData, includeReclameAq
                   <div className="bg-muted/30 p-3 rounded-lg border border-border/20">
                     <span className="text-[9px] uppercase font-bold text-muted-foreground mb-2 block">Reputação Online</span>
                     <p className="text-xs">{deepScanData.reputacao_online}</p>
-                    <p className="text-[10px] text-muted-foreground mt-2">{deepScanData.presenca_digital.mencoes_forum}</p>
+                    <p className="text-[10px] text-muted-foreground mt-2">{deepScanData.presenca_digital?.mencoes_forum}</p>
                   </div>
                 </div>
                 {includeReclameAqui && deepScanData.reclame_aqui && deepScanData.reclame_aqui.total_reclamacoes > 0 && (
@@ -982,7 +1002,7 @@ const ScoreTab = ({ data, score, deepScanData, setDeepScanData, includeReclameAq
                         <Brain className="w-4 h-4" />
                         <span className="text-xs font-bold uppercase">Análise de Sentimento & Insights (IA)</span>
                       </div>
-                      <p className="text-xs text-foreground/80 leading-relaxed">{deepScanData.reclame_aqui.analise_ia.resumo_sentimento}</p>
+                      <p className="text-xs text-foreground/80 leading-relaxed">{deepScanData.reclame_aqui?.analise_ia?.resumo_sentimento}</p>
                       <div className="flex flex-wrap gap-2 pt-1">
                         {deepScanData.reclame_aqui?.analise_ia?.principais_temas?.map((tema: string, idx: number) => (
                           <Badge key={idx} variant="secondary" className="text-[9px] py-0 px-2 bg-primary/10 text-primary border-none">
