@@ -2,7 +2,7 @@
 // Minimização de dados (LGPD): mantém dados da empresa, sócios (CPF mascarado) e estatísticas do quadro
 // de funcionários; descarta linhas individuais de CAGED/RAIS/FGTS (CPF, nascimento, mãe, salário).
 
-const SECTION_RE = /^([A-ZÀ-Ý][A-ZÀ-Ý0-9 ·\/\-]+?)(?:\s*·\s*(.+))?$/;
+const SECTION_RE = /^([A-ZÀ-Ý][A-ZÀ-Ý0-9 ·/-]+?)(?:\s*·\s*(.+))?$/;
 
 export function isSniperReport(text: string): boolean {
   return /sniper\s*buscas/i.test(text) && /DADOS DA EMPRESA/i.test(text);
