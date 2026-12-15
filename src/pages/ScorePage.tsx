@@ -19,6 +19,7 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { useAiTokens } from "@/hooks/useAiTokens";
 import { toast } from "sonner";
+import ImportCrmClientButton from "@/components/score/ImportCrmClientButton";
 import {
   Search, Trash2, TrendingUp, Building2, Upload,
   User, Brain, ImagePlus, X, Paperclip, Shield, BanknoteIcon, Loader2,
@@ -1734,6 +1735,7 @@ const ScorePage = () => {
                     {searching ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Search className="w-4 h-4 mr-1" />}
                     Consultar
                   </Button>
+                  {docType === "cnpj" && <ImportCrmClientButton cnpj={docNumber} />}
                   </div>
                 </div>
 

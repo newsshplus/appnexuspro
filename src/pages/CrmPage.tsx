@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, CalendarClock, CircleDollarSign, ContactRound, ListTodo, Plus, RefreshCw, Search, UserRound, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
+import { edgeErrorMessage } from "@/lib/edgeError";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import CrmBolsaoPanel from "@/components/CrmBolsaoPanel";
@@ -55,7 +56,7 @@ export default function CrmPage() {
   const [opportunityDialog, setOpportunityDialog] = useState(false);
   const [note, setNote] = useState("");
   const [taskTitle, setTaskTitle] = useState("");
-  const [contactForm, setContactForm] = useState({ full_name: "", phone: "", email: "", company: "" });
+  const [contactForm, setContactForm] = useState({ full_name: "", phone: "", email: "", company: "", cnpj: "" });
   const [opportunityForm, setOpportunityForm] = useState({ contact_id: "", title: "", amount: "" });
 
   const loadData = useCallback(async () => {
@@ -144,9 +145,25 @@ export default function CrmPage() {
   }, [contacts, search]);
 
   const createContact = async () => {
-    if (!user || !contactForm.full_name.trim()) return;
+    const cnpjDigits = contactForm.cnpj.replace(/\D/g, "");
+    if (!user || (!contactForm.full_name.trim() && !cnpjDigits)) return;
     setSaving(true);
     try {
+      if (cnpjDigits) {
+        // Com CNPJ: importa pela Receita Federal (razão social, endereço, situação) e cria a ficha.
+        const { data: imp, error: ierr } = await supabase.functions.invoke("crm-cnpj-import", {
+          body: { cnpj: cnpjDigits, contact_name: contactForm.full_name.trim() || undefined, phone: contactForm.phone.trim() || undefined, email: contactForm.email.trim() || undefined },
+        });
+        if (ierr) throw new Error(await edgeErrorMessage(ierr));
+        if (imp?.error) throw new Error(imp.error);
+        if (imp?.already_exists) { toast.info(imp.message || "Este CNPJ já está no CRM."); return; }
+        toast.success("Cliente importado pelo CNPJ.");
+        setContactDialog(false);
+        setContactForm({ full_name: "", phone: "", email: "", company: "", cnpj: "" });
+        await loadData();
+        if (imp?.contact?.id) { const { data: full } = await crmDb.from("crm_contacts").select("*").eq("id", imp.contact.id).single(); if (full) await loadContactDetail(full as Contact); }
+        return;
+      }
       const { data, error } = await crmDb.from("crm_contacts").insert({
         full_name: contactForm.full_name.trim(),
         phone: contactForm.phone.trim() || null,
@@ -159,11 +176,11 @@ export default function CrmPage() {
       if (error) throw error;
       toast.success("Cliente criado no CRM.");
       setContactDialog(false);
-      setContactForm({ full_name: "", phone: "", email: "", company: "" });
+      setContactForm({ full_name: "", phone: "", email: "", company: "", cnpj: "" });
       await loadData();
       if (data) await loadContactDetail(data as Contact);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível criar o cliente.");
+      toast.error(error instanceof Error ? error.message : String((error as any)?.message || "Não foi possível criar o cliente."));
     } finally { setSaving(false); }
   };
 
@@ -379,8 +396,8 @@ export default function CrmPage() {
 
       <Dialog open={contactDialog} onOpenChange={setContactDialog}>
         <DialogContent><DialogHeader><DialogTitle>Novo cliente</DialogTitle><DialogDescription>A ficha será atribuída à sua carteira e poderá ser ligada a outros canais nas próximas etapas.</DialogDescription></DialogHeader>
-          <div className="space-y-3"><Input value={contactForm.full_name} onChange={e => setContactForm(v => ({ ...v, full_name: e.target.value }))} placeholder="Nome completo *" /><Input value={contactForm.phone} onChange={e => setContactForm(v => ({ ...v, phone: e.target.value }))} placeholder="Telefone" /><Input type="email" value={contactForm.email} onChange={e => setContactForm(v => ({ ...v, email: e.target.value }))} placeholder="Email" /><Input value={contactForm.company} onChange={e => setContactForm(v => ({ ...v, company: e.target.value }))} placeholder="Empresa" /></div>
-          <DialogFooter><Button variant="outline" onClick={() => setContactDialog(false)}>Cancelar</Button><Button onClick={() => void createContact()} disabled={saving || !contactForm.full_name.trim()}>{saving ? "A guardar..." : "Criar cliente"}</Button></DialogFooter>
+          <div className="space-y-3"><Input value={contactForm.full_name} onChange={e => setContactForm(v => ({ ...v, full_name: e.target.value }))} placeholder="Nome completo *" /><Input value={contactForm.phone} onChange={e => setContactForm(v => ({ ...v, phone: e.target.value }))} placeholder="Telefone" /><Input type="email" value={contactForm.email} onChange={e => setContactForm(v => ({ ...v, email: e.target.value }))} placeholder="Email" /><Input value={contactForm.company} onChange={e => setContactForm(v => ({ ...v, company: e.target.value }))} placeholder="Empresa" /><Input value={contactForm.cnpj} onChange={e => setContactForm(v => ({ ...v, cnpj: e.target.value }))} placeholder="CNPJ (opcional: preenche pela Receita Federal)" /></div>
+          <DialogFooter><Button variant="outline" onClick={() => setContactDialog(false)}>Cancelar</Button><Button onClick={() => void createContact()} disabled={saving || (!contactForm.full_name.trim() && !contactForm.cnpj.replace(/\D/g, "")) }>{saving ? "A guardar..." : "Criar cliente"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 
