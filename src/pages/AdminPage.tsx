@@ -1465,6 +1465,7 @@ const CustomLinksAdmin = () => {
     const { data } = await (supabase as any).from("custom_links").select("*").order("sort_order");
     setLinks(data || []);
     setLoading(false);
+    window.dispatchEvent(new Event("custom-links-changed"));
   }, []);
 
   useEffect(() => { loadLinks(); }, [loadLinks]);

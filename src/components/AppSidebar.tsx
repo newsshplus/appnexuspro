@@ -237,6 +237,13 @@ const useNavHelpers = () => {
       }
     };
     load();
+    // Recarrega quando o Admin cria/edita/remove um link externo e ao voltar para a aba.
+    window.addEventListener("custom-links-changed", load);
+    window.addEventListener("focus", load);
+    return () => {
+      window.removeEventListener("custom-links-changed", load);
+      window.removeEventListener("focus", load);
+    };
   }, []);
 
   const isAllowed = (path: string) => {
