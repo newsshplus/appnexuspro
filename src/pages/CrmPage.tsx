@@ -346,8 +346,7 @@ export default function CrmPage() {
                           {(selected.cnpj_telefone || selected.cnpj_email) && <p><span className="text-muted-foreground">Contato (Receita):</span> {[selected.cnpj_telefone, selected.cnpj_email].filter(Boolean).join(" · ")}</p>}
                           <iframe title="Localização da empresa" src={`https://www.google.com/maps?q=${q}&output=embed`} className="h-48 w-full rounded-md border border-border" loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
                           <div className="flex flex-wrap gap-3">
-                            <a className="text-primary underline" href={`https://www.google.com/maps/search/?api=1&query=${q}`} target="_blank" rel="noopener noreferrer">Abrir no Google Maps</a>
-                            <a className="text-primary underline" href={`https://www.google.com/maps/@?api=1&map_action=pano&query=${q}`} target="_blank" rel="noopener noreferrer">Ver no Street View</a>
+                            <a className="text-primary underline" href={`https://www.google.com/maps/search/?api=1&query=${q}`} target="_blank" rel="noopener noreferrer">Abrir no Google Maps (Street View pelo bonequinho)</a>
                           </div>
                         </div>;
                       })()}

@@ -546,8 +546,7 @@ const ScoreTab = ({ data, score, deepScanData, setDeepScanData, includeReclameAq
                       <div className="mt-2 space-y-2">
                         <iframe title="Localização da empresa" src={`https://www.google.com/maps?q=${q}&output=embed`} className="h-52 w-full rounded-lg border border-border/40" loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
                         <div className="flex flex-wrap gap-3 text-xs">
-                          <a className="text-primary underline" href={`https://www.google.com/maps/search/?api=1&query=${q}`} target="_blank" rel="noopener noreferrer">Abrir no Google Maps</a>
-                          <a className="text-primary underline" href={`https://www.google.com/maps/@?api=1&map_action=pano&query=${q}`} target="_blank" rel="noopener noreferrer">Ver no Street View</a>
+                          <a className="text-primary underline" href={`https://www.google.com/maps/search/?api=1&query=${q}`} target="_blank" rel="noopener noreferrer">Abrir no Google Maps (Street View pelo bonequinho)</a>
                         </div>
                       </div>
                     );
