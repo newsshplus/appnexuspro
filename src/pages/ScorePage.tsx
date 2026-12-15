@@ -2168,7 +2168,7 @@ const ScorePage = () => {
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2"><Brain className="w-5 h-5" /> Análise de Risco IA</DialogTitle>
             </DialogHeader>
-            {policyResult && <CreditPolicyPanel policy={policyResult} />}
+            {policyResult && <CreditPolicyPanel policy={policyResult} documentNumber={docNumber} />}
             <div className="prose prose-sm dark:prose-invert max-w-none">
               <ReactMarkdown>{aiAnalysis}</ReactMarkdown>
             </div>

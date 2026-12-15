@@ -44,7 +44,11 @@ export interface PolicyInput {
   openedAt?: string | null;
   capital?: number | null;
   hasRestrictions?: boolean | null;
+  /** Exceções autorizadas por admin para este cliente (códigos de regra). Restrições e pessoa física nunca são liberadas. */
+  exceptions?: { code: string; by: string; reason: string }[];
 }
+
+export const EXCEPTION_CODES = ["abaixo_do_piso", "sem_entrada", "prazo_acima_da_faixa", "acima_do_limite_bureau", "entrada_baixa"] as const;
 
 export interface PolicyFinding { code: string; text: string }
 
@@ -99,6 +103,15 @@ export function evaluateCreditPolicy(input: PolicyInput, cfg: PolicyConfig = DEF
   const alerts: PolicyFinding[] = [];
   let max: Decision = "APROVADO";
   const cap = (d: Decision) => { max = worse(max, d); };
+  const excMap = new Map((input.exceptions || []).filter((e) => (EXCEPTION_CODES as readonly string[]).includes(e.code)).map((e) => [e.code, e]));
+  /** Se a regra tem exceção autorizada, vira alerta com o nome de quem autorizou e não limita a decisão. */
+  const rule = (code: string, text: string, decision: Decision, asViolation = true): boolean => {
+    const ex = excMap.get(code);
+    if (ex) { alerts.push({ code: `${code}_excecao`, text: `Exceção autorizada por ${ex.by} (${ex.reason}): ${text}` }); return false; }
+    (asViolation ? violations : alerts).push({ code, text });
+    cap(decision);
+    return true;
+  };
   let counter: string | null = null;
 
   const bureauScore = input.bureauScore ?? null;
@@ -126,39 +139,35 @@ export function evaluateCreditPolicy(input: PolicyInput, cfg: PolicyConfig = DEF
     cap("REPROVADO");
     counter = "Vender à vista (Pix/boleto) ou no cartão em até 10x.";
   } else if (faturado && amount <= cfg.minFaturamento) {
-    violations.push({ code: "abaixo_do_piso", text: `Faturamento a prazo só é permitido acima de ${brl(cfg.minFaturamento)}; o pedido é de ${brl(amount)}. Score e capital social não alteram essa regra.` });
-    cap("REPROVADO");
-    counter = "Pagamento à vista (Pix/boleto) ou cartão em até 10x, ou ampliar o pedido acima do piso e reanalisar.";
+    if (rule("abaixo_do_piso", `Faturamento a prazo só é permitido acima de ${brl(cfg.minFaturamento)}; o pedido é de ${brl(amount)}. Score e capital social não alteram essa regra.`, "REPROVADO")) {
+      counter = "Pagamento à vista (Pix/boleto) ou cartão em até 10x, ou ampliar o pedido acima do piso e reanalisar.";
+    }
   }
 
-  if (faturado && amount > cfg.minFaturamento) {
-    if (entryPct <= 0) {
-      violations.push({ code: "sem_entrada", text: "Entrada inicial é obrigatória no faturamento." });
-      cap("EM ATENÇÃO");
+  if (faturado && (amount > cfg.minFaturamento || excMap.has("abaixo_do_piso"))) {
+    if (entryPct <= 0 && rule("sem_entrada", "Entrada inicial é obrigatória no faturamento.", "EM ATENÇÃO")) {
       counter = counter || "Exigir entrada inicial antes de liberar o faturamento.";
     }
     const maxParcelas = amount <= cfg.maxValueThreeInstallments ? 3 : cfg.maxInstallmentsHigh;
     if (installments > maxParcelas) {
-      violations.push({ code: "prazo_acima_da_faixa", text: `Prazo de ${installments} parcela(s) excede o máximo da faixa (${maxParcelas}) para ${brl(amount)}.` });
-      cap("EM ATENÇÃO");
-      counter = counter || `Reduzir para até ${maxParcelas} parcelas.`;
+      if (rule("prazo_acima_da_faixa", `Prazo de ${installments} parcela(s) excede o máximo da faixa (${maxParcelas}) para ${brl(amount)}.`, "EM ATENÇÃO")) {
+        counter = counter || `Reduzir para até ${maxParcelas} parcelas.`;
+      }
     } else if (installments > 3) {
       alerts.push({ code: "prazo_caso_a_caso", text: "Prazo acima de 90 dias (30/60/90/120) é avaliado caso a caso pela diretoria." });
       cap("APROVADO COM RESSALVAS");
     }
   }
 
-  if (faturado && amount > cfg.minFaturamento) {
+  if (faturado && (amount > cfg.minFaturamento || excMap.has("abaixo_do_piso"))) {
     // O risco limita a decisão; entrada alta é mitigador, não anula a classe.
     if (riskClass === "muito elevado") cap(bureauLimit !== null && financedValue <= bureauLimit ? "APROVADO COM RESSALVAS" : "EM ATENÇÃO");
     else if (riskClass === "elevado") cap("APROVADO COM RESSALVAS");
     else if (riskClass === "moderado" && entryPct < cfg.minEntryPctModerate) {
-      alerts.push({ code: "entrada_baixa", text: `Risco moderado pede entrada de pelo menos ${cfg.minEntryPctModerate}%; o pedido tem ${entryPct}%.` });
-      cap("APROVADO COM RESSALVAS");
+      rule("entrada_baixa", `Risco moderado pede entrada de pelo menos ${cfg.minEntryPctModerate}%; o pedido tem ${entryPct}%.`, "APROVADO COM RESSALVAS", false);
     }
     if (bureauLimit !== null && financedValue > bureauLimit) {
-      alerts.push({ code: "acima_do_limite_bureau", text: `Valor a prazo (${brl(financedValue)}) acima do limite sugerido pelo bureau (${brl(bureauLimit)}). Exige análise reforçada e comprovação de capacidade de pagamento; a entrada mitiga, mas não justifica aprovação automática.` });
-      cap("EM ATENÇÃO");
+      rule("acima_do_limite_bureau", `Valor a prazo (${brl(financedValue)}) acima do limite sugerido pelo bureau (${brl(bureauLimit)}). Exige análise reforçada e comprovação de capacidade de pagamento; a entrada mitiga, mas não justifica aprovação automática.`, "EM ATENÇÃO", false);
       counter = counter || "Solicitar balanço, DRE e extratos para comprovar capacidade; ou reduzir o valor a prazo ao limite do bureau.";
     }
   }

@@ -731,6 +731,11 @@ ${buildMandatoryRules(grantorName)}`;
     // Motor de regras determinístico: define o teto da decisão; a IA só escreve o parecer dentro dele.
     let policyConfigRaw: unknown = null;
     try { policyConfigRaw = promptMap.credit_policy_config ? JSON.parse(promptMap.credit_policy_config) : null; } catch { /* usa o padrão */ }
+    const { data: excRows } = await supabase.from("credit_policy_exceptions")
+      .select("rule_code, reason, authorized_by_email")
+      .eq("document_number", String(document_number || "").replace(/\D/g, ""))
+      .gt("expires_at", new Date().toISOString());
+    const exceptions = (excRows || []).map((e: any) => ({ code: e.rule_code, by: e.authorized_by_email || "administrador", reason: e.reason }));
     const bureau = extractBureauFromText(Array.isArray(document_extracts) ? document_extracts.map((x: unknown) => String(x || "")) : []);
     const policy = evaluateCreditPolicy({
       documentType: String(document_type || ""),
@@ -742,6 +747,7 @@ ${buildMandatoryRules(grantorName)}`;
       bureauLimit: bureau.limit,
       openedAt: (result_data as any)?.data_inicio_atividade || null,
       capital: Number((result_data as any)?.capital_social) || null,
+      exceptions,
     }, mergePolicyConfig(policyConfigRaw));
 
     const cadastral = (() => {

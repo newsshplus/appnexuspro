@@ -1,3 +1,10 @@
+import { useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import { toast } from "sonner";
+
+const EXCEPTION_CODES = ["abaixo_do_piso", "sem_entrada", "prazo_acima_da_faixa", "acima_do_limite_bureau", "entrada_baixa"];
+
 const brl = (n: number) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 const TONE: Record<string, string> = {
@@ -10,8 +17,18 @@ const TONE: Record<string, string> = {
 type Finding = { code: string; text: string };
 
 /** Resumo do motor de regras (determinístico) exibido acima do parecer da IA. */
-export default function CreditPolicyPanel({ policy }: { policy: any }) {
+export default function CreditPolicyPanel({ policy, documentNumber }: { policy: any; documentNumber?: string }) {
+  const { isAdmin, user } = useAuth();
+  const [reason, setReason] = useState("");
+  const [done, setDone] = useState<string[]>([]);
   if (!policy) return null;
+  const authorize = async (code: string) => {
+    if (!user || !documentNumber || reason.trim().length < 5) { toast.error("Informe o motivo da exceção (mínimo 5 caracteres)."); return; }
+    const { error } = await (supabase as any).from("credit_policy_exceptions").insert({ document_number: documentNumber.replace(/\D/g, ""), rule_code: code, reason: reason.trim(), authorized_by: user.id, authorized_by_email: user.email });
+    if (error) { toast.error(`Não foi possível registrar: ${error.message}`); return; }
+    setDone((d) => [...d, code]);
+    toast.success("Exceção registrada por 30 dias. Rode a análise novamente para aplicá-la.");
+  };
   const violations: Finding[] = policy.violations || [];
   const alerts: Finding[] = policy.alerts || [];
   const cells: [string, string][] = [
@@ -40,14 +57,18 @@ export default function CreditPolicyPanel({ policy }: { policy: any }) {
       {violations.length > 0 && (
         <div className="mt-3">
           <div className="text-xs font-semibold text-red-600">Regras violadas</div>
-          <ul className="list-disc pl-5 text-xs">{violations.map((v) => <li key={v.code}>{v.text}</li>)}</ul>
+          <ul className="list-disc pl-5 text-xs">{violations.map((v) => <li key={v.code}>{v.text}{isAdmin && EXCEPTION_CODES.includes(v.code) && !done.includes(v.code) && <button type="button" onClick={() => authorize(v.code)} className="ml-2 underline text-primary">Autorizar exceção</button>}</li>)}</ul>
         </div>
       )}
       {alerts.length > 0 && (
         <div className="mt-3">
           <div className="text-xs font-semibold text-orange-600">Alertas e divergências</div>
-          <ul className="list-disc pl-5 text-xs">{alerts.map((a) => <li key={a.code}>{a.text}</li>)}</ul>
+          <ul className="list-disc pl-5 text-xs">{alerts.map((a) => <li key={a.code}>{a.text}{isAdmin && EXCEPTION_CODES.includes(a.code) && !done.includes(a.code) && <button type="button" onClick={() => authorize(a.code)} className="ml-2 underline text-primary">Autorizar exceção</button>}</li>)}</ul>
         </div>
+      )}
+      {isAdmin && (
+        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Motivo da exceção (obrigatório para autorizar)"
+          className="mt-3 h-8 w-full rounded-md border border-border bg-background px-2 text-xs" />
       )}
       {policy.counterProposal && (
         <p className="mt-3 text-xs"><span className="font-semibold">Contraproposta permitida: </span>{policy.counterProposal}</p>

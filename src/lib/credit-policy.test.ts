@@ -47,3 +47,14 @@ describe("motor de regras de crédito", () => {
     expect(extractBureauFromText(["Arquivo: Serasa.pdf\nScore Serasa 488 de 1000\nLimite de crédito sugerido R$ 25.000,00"])).toEqual({ score: 488, limit: 25000 });
   });
 });
+
+describe("exceções autorizadas", () => {
+  it("exceção do piso vira alerta com o nome de quem autorizou; pessoa física nunca é liberada", () => {
+    const base = { documentType: "cnpj", amount: 4376.25, entryPct: 30, installments: 3, bureauScore: 488 };
+    const r = evaluateCreditPolicy({ ...base, exceptions: [{ code: "abaixo_do_piso", by: "Diretor", reason: "cliente antigo" }] }, undefined, now);
+    expect(r.maxDecision).toBe("APROVADO");
+    expect(r.alerts.some((a) => a.text.includes("Diretor"))).toBe(true);
+    const pf = evaluateCreditPolicy({ documentType: "cpf", amount: 9000, entryPct: 30, installments: 3, bureauScore: 488, exceptions: [{ code: "pessoa_fisica", by: "x", reason: "y" }] }, undefined, now);
+    expect(pf.maxDecision).toBe("REPROVADO");
+  });
+});
