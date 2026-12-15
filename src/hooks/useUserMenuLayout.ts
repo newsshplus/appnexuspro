@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { clearMenuPreferenceCache, readMenuPreferenceCache, writeMenuPreferenceCache } from "@/lib/menuPreferenceCache";
+import { isMissingSchemaError } from "@/lib/supabaseErrors";
 import { toast } from "sonner";
 
 export interface MenuGroupDefinition {
@@ -96,11 +98,15 @@ export function useUserMenuLayout<T extends MenuGroupDefinition>(userId: string 
         .eq("user_id", userId)
         .maybeSingle();
       if (!active) return;
+      const cached = readMenuPreferenceCache(userId);
       if (error) {
-        console.error("[menu] Não foi possível carregar a organização pessoal:", error);
-        setLayout(defaults);
+        if (!isMissingSchemaError(error, "user_menu_preferences")) {
+          console.error("[menu] Não foi possível carregar a organização pessoal:", error);
+        }
+        setLayout(normalizeLayout(cached, groups));
       } else {
-        setLayout(normalizeLayout(data?.preferences, groups));
+        setLayout(normalizeLayout(data?.preferences ?? cached, groups));
+        if (data?.preferences) writeMenuPreferenceCache(userId, data.preferences);
       }
       setLoading(false);
     })();
@@ -110,7 +116,8 @@ export function useUserMenuLayout<T extends MenuGroupDefinition>(userId: string 
   const persist = useCallback(async (next: UserMenuLayout) => {
     setLayout(next);
     window.dispatchEvent(new CustomEvent("nexus-menu-layout-updated", { detail: { userId, layout: next } }));
-    if (!userId) return;
+    if (!userId) return true;
+    const cached = writeMenuPreferenceCache(userId, next);
     setSaving(true);
     const { error } = await (supabase as any)
       .from("user_menu_preferences")
@@ -121,10 +128,17 @@ export function useUserMenuLayout<T extends MenuGroupDefinition>(userId: string 
       }, { onConflict: "user_id" });
     setSaving(false);
     if (error) {
+      if (cached && isMissingSchemaError(error, "user_menu_preferences")) {
+        console.warn("[menu] Tabela remota ainda não instalada; organização pessoal guardada neste navegador.");
+        return true;
+      }
       console.error("[menu] Não foi possível guardar a organização pessoal:", error);
-      toast.error("Não foi possível guardar a organização do menu.");
+      toast.error(cached ? "Organização guardada neste navegador, mas não sincronizada." : "Não foi possível guardar a organização do menu.", {
+        description: String((error as { message?: unknown })?.message || "Tente novamente."),
+      });
       return false;
     }
+    writeMenuPreferenceCache(userId, next);
     return true;
   }, [userId]);
 
@@ -192,13 +206,14 @@ export function useUserMenuLayout<T extends MenuGroupDefinition>(userId: string 
 
   const restore = useCallback(async () => {
     if (!userId) { setLayout(defaults); return true; }
+    clearMenuPreferenceCache(userId);
     setSaving(true);
     const { error } = await (supabase as any)
       .from("user_menu_preferences")
       .delete()
       .eq("user_id", userId);
     setSaving(false);
-    if (error) {
+    if (error && !isMissingSchemaError(error, "user_menu_preferences")) {
       console.error("[menu] Não foi possível restaurar o menu:", error);
       return false;
     }
