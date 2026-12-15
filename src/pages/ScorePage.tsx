@@ -85,24 +85,17 @@ function scoreCNPJ(data: any, deepScanData?: any, includeReclameAqui?: boolean):
   else if (situacao === "BAIXADA") add(-400, "Situação cadastral BAIXADA");
   else if (situacao !== "") add(-200, `Situação cadastral ${situacao}`);
 
-  // 2. Tempo de Atividade (Fator de Estabilidade)
+  // Tempo de atividade e capital social são dados cadastrais, não prova de capacidade de pagamento.
+  // Permanecem no dossiê, mas não elevam o score de solvência sem fluxo de caixa,
+  // faturamento, demonstrações financeiras ou histórico de pagamento comprovados.
   const dataAbertura = data.data_inicio_atividade || data.data_abertura;
   if (dataAbertura) {
-    const years = (Date.now() - new Date(dataAbertura).getTime()) / (365.25 * 24 * 60 * 60 * 1000);
-    const label = `Tempo de atividade (${years.toFixed(1)} anos, aberta em ${dataAbertura})`;
-    if (years >= 20) add(200, label);
-    else if (years >= 10) add(150, label);
-    else if (years >= 5) add(100, label);
-    else if (years >= 2) add(50, label);
-    else add(-100, label);
+    factors.push(`Tempo de atividade registrado (${dataAbertura}); contexto cadastral, sem bônus automático de solvência`);
   }
-
-  // 3. Capital Social
   const capital = parseFloat(data.capital_social || 0);
-  const capitalLabel = `Capital social de R$ ${capital.toLocaleString("pt-BR")}`;
-  if (capital >= 1000000) add(150, capitalLabel);
-  else if (capital >= 100000) add(80, capitalLabel);
-  else if (capital >= 50000) add(40, capitalLabel);
+  if (capital > 0) {
+    factors.push(`Capital social declarado de R$ ${capital.toLocaleString("pt-BR")}; não representa caixa ou liquidez e não gera bônus de score`);
+  }
 
   // 4. Módulo Reclame AQUI (Ponderação Dinâmica)
   // Se não existe (total_reclamacoes === 0), o módulo é ignorado e não penaliza nem bonifica.
@@ -793,12 +786,10 @@ const ScoreTab = ({ data, score, deepScanData, setDeepScanData, includeReclameAq
 
               <div className="space-y-2">
                 <div className="flex justify-between text-xs">
-                  <span className="text-muted-foreground font-medium">Estabilidade Financeira</span>
-                  <span className="text-emerald-500 font-bold">{data.capital_social > 100000 ? "Sólida" : "Em Crescimento"}</span>
+                  <span className="text-muted-foreground font-medium">Capital social declarado</span>
+                  <span className="text-muted-foreground font-bold">Não comprova liquidez</span>
                 </div>
-                <div className="h-2 w-full bg-muted/30 rounded-full overflow-hidden">
-                  <div className={cn("h-full bg-emerald-500 rounded-full", data.capital_social > 100000 ? "w-[90%]" : "w-[40%]")} />
-                </div>
+                <p className="text-[10px] text-muted-foreground">A capacidade de pagamento depende de faturamento, fluxo de caixa, demonstrações financeiras e histórico de pagamentos comprovados.</p>
               </div>
             </CardContent>
           </Card>
