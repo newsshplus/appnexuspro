@@ -13,5 +13,5 @@ GRANT SELECT, INSERT ON public.credit_policy_history TO authenticated;
 GRANT ALL ON public.credit_policy_history TO service_role;
 DROP POLICY IF EXISTS credit_policy_history_select ON public.credit_policy_history;
 DROP POLICY IF EXISTS credit_policy_history_insert ON public.credit_policy_history;
-CREATE POLICY credit_policy_history_select ON public.credit_policy_history FOR SELECT TO authenticated USING (public.app_is_admin(auth.uid()));
-CREATE POLICY credit_policy_history_insert ON public.credit_policy_history FOR INSERT TO authenticated WITH CHECK (public.app_is_admin(auth.uid()) AND changed_by = auth.uid());
+CREATE POLICY credit_policy_history_select ON public.credit_policy_history FOR SELECT TO authenticated USING (EXISTS (SELECT 1 FROM public.user_roles ur WHERE ur.user_id = auth.uid() AND ur.role::text = 'admin'));
+CREATE POLICY credit_policy_history_insert ON public.credit_policy_history FOR INSERT TO authenticated WITH CHECK (EXISTS (SELECT 1 FROM public.user_roles ur WHERE ur.user_id = auth.uid() AND ur.role::text = 'admin') AND changed_by = auth.uid());
