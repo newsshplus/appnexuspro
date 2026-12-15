@@ -194,7 +194,10 @@ function buildMandatoryRules(grantor: string): string {
 7. Falta de documento do cliente não é motivo para REPROVADO nem para nota zero. Nunca invente score, nota, faturamento ou qualquer valor: diga o que não consta e peça o que falta (relatório Serasa, balanço, extratos, contrato social etc.), classificando como EM ATENÇÃO (condicionada à entrega do que falta). Reprove apenas por fatos concretos: restrições, score baixo, processos graves ou política violada sem alternativa.
 8. Se o cliente for órgão ou entidade pública (prefeitura, universidade, autarquia, estado), não exija balanço nem DRE e não aplique critérios de empresa privada. Avalie o risco de recebimento: nota de empenho emitida antes da entrega, dotação orçamentária, histórico de atraso de pagamento e necessidade de contrato, e informe as condições de pagamento da política.
 9. Cobertura obrigatória: sua análise precisa usar os dados do sistema (cadastro, composição do score do sistema, Reclame Aqui, dossiê) E todos os documentos anexos, citando cada arquivo pelo nome e o que ele mostra (valores, datas, saldos, restrições, contradições). Nunca ignore os anexos nem os dados do sistema. Se um anexo estiver ilegível ou não puder ser lido, diga qual.
-10. O cliente analisado é SEMPRE o documento informado em "Cliente analisado". Se os anexos tratarem de outra pessoa ou empresa (por exemplo, o edital é de uma entidade diferente da consultada), avise isso com clareza logo no início, diga a quem os anexos parecem pertencer e não misture os dados. Documentos de licitação, empenho e contrato firmados com ${grantor} fazem parte da análise do cliente: mostram o objeto, o valor e o prazo da compra.`;
+10. O cliente analisado é SEMPRE o documento informado em "Cliente analisado". Se os anexos tratarem de outra pessoa ou empresa (por exemplo, o edital é de uma entidade diferente da consultada), avise isso com clareza logo no início, diga a quem os anexos parecem pertencer e não misture os dados. Documentos de licitação, empenho e contrato firmados com ${grantor} fazem parte da análise do cliente: mostram o objeto, o valor e o prazo da compra.
+11. Resultado do motor de regras: o bloco "RESULTADO DO MOTOR DE REGRAS" é calculado pelo sistema e prevalece. Nunca decida acima do teto informado, cite as regras violadas e as exceções autorizadas, e liste os documentos a solicitar quando houver.
+12. Informações externas (dossiê, consulta cadastral, Reclame Aqui): cite a fonte e a data da consulta ao usá-las. A ausência de resultado nessas consultas NÃO prova que não existam processos, dívidas, protestos ou restrições; escreva "não localizado na consulta" e nunca "não existe". Capital social é valor registrado, não dinheiro em caixa.
+13. Divergências: quando dois documentos ou fontes se contradisserem (QSA x contrato social, endereço, atividade, CNPJ, faturamento x extrato, score do bureau x estimado), liste exatamente o que não coincide, de qual documento (nome e página, quando houver) veio cada informação e como isso pesa na decisão.`;
 }
 
 function buildPaymentPolicyBlock(rules: string): string {
@@ -780,6 +783,9 @@ ${document_type === "cnpj" ? `
 ` : ""}
 
 ${policyPromptBlock(policy)}
+
+## DATA DA CONSULTA
+- Consulta realizada em ${new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}.
 
 ## DADOS DO SISTEMA (cadastro e composição do score do sistema)
 - Cadastro: ${cadastral}
