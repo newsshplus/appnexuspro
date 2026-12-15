@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeSpecialPrice, extractCatalogSearchTerm, isCatalogQuestion, searchTokens } from "../../supabase/functions/_shared/whatsapp-magento-catalog";
+import { stemWord, activeSpecialPrice, extractCatalogSearchTerm, isCatalogQuestion, searchTokens } from "../../supabase/functions/_shared/whatsapp-magento-catalog";
 import { extractCustomerContact } from "../../supabase/functions/_shared/whatsapp-chatbot";
 import { summarizeAiSales } from "@/lib/ai-sales";
 import { isLooseProductMessage, priceLines } from "../../supabase/functions/_shared/whatsapp-catalog-context";
@@ -89,5 +89,13 @@ describe("summarizeAiSales", () => {
     ]);
     expect(r).toMatchObject({ total: 3, paid: 1, pending: 1, lost: 1, paidValue: 100, pendingValue: 50, avgHoursToPay: 2 });
     expect(r.conversion).toBeCloseTo(33.3, 1);
+  });
+});
+
+describe("stemWord", () => {
+  it("aproxima plural, erro de digitação e sinônimos", () => {
+    expect(stemWord("posicionados")).toBe(stemWord("posicionador"));
+    expect(stemWord("carrinhos")).toBe(stemWord("carrinho"));
+    expect(stemWord("troller")).toBe(stemWord("carrinho"));
   });
 });

@@ -1,4 +1,4 @@
-import { extractCatalogSearchTerm, isCatalogQuestion, searchMagentoCatalog, searchTokens, type MagentoCatalogProduct, type MagentoCatalogSearch } from "./whatsapp-magento-catalog.ts";
+import { extractCatalogSearchTerm, isCatalogQuestion, searchMagentoCatalog, searchTokens, stemWord, type MagentoCatalogProduct, type MagentoCatalogSearch } from "./whatsapp-magento-catalog.ts";
 
 // Contexto de catálogo compartilhado pelo chatbot real (whatsapp-chatbot) e pelo simulador (whatsapp-chatbot-test),
 // para que os dois enxerguem exatamente os mesmos dados:
@@ -21,7 +21,7 @@ const ACCENT_CLASS: Record<string, string> = { a: "[aàáâãä]", e: "[eèéê�
 const accentRegex = (w: string) => w.toLowerCase().replace(/[^a-z0-9]/g, "").split("").map((ch) => ACCENT_CLASS[ch] ?? ch).join("");
 
 /** Raiz da palavra (tolera erro de digitação no final: "churrasqueria" -> "churra"). */
-const stem = (w: string) => (w.length >= 8 ? w.slice(0, 6) : w.length >= 6 ? w.slice(0, 5) : w);
+const stem = (w: string) => stemWord(w);
 
 const wordsOf = (term: string) => term.toLowerCase().split(/\s+/).filter((w) => w.length >= 3 && !STOP.has(w)).slice(0, 5);
 
@@ -52,7 +52,7 @@ export async function searchFeedProducts(sb: any, skus: string[], message: strin
           }
         }
         const ranked = [...score.values()].sort((x, y) => y.n - x.n).slice(0, 5);
-        if (ranked.length && ranked[0].n >= Math.max(2, Math.ceil(words.length / 2))) return ranked.map((r) => r.row);
+        if (ranked.length && ranked[0].n >= Math.max(1, Math.ceil(words.length / 2))) return ranked.map((r) => r.row);
       }
     }
     const { data } = await sb.from("google_feed_products").select(FEED_COLUMNS)

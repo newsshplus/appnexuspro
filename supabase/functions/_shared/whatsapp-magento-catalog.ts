@@ -59,6 +59,14 @@ export function extractCatalogSearchTerm(message: string): string {
 
 const SEARCH_STOP = new Set(["de", "da", "do", "das", "dos", "para", "com", "uma", "um", "que", "tem", "têm", "voces", "vocês", "vcs", "vc", "voce", "você", "qual", "quais", "valor", "preço", "preco", "vende", "vendem", "possui", "quanto", "custa", "sku", "produto", "produtos", "estoque", "stock", "disponivel", "disponível", "oi", "olá", "ola", "por", "favor", "mais", "gostaria", "queria", "quero", "preciso", "procuro", "busco"]);
 
+const SYNONYMS: Record<string, string> = { troller: "carrinho", trolley: "carrinho", trole: "carrinho", troley: "carrinho", carrinhos: "carrinho" };
+
+/** Raiz da palavra: tolera plural, gênero e erro de digitação no final (posicionados ~ posicionador). */
+export function stemWord(w: string): string {
+  const x = (SYNONYMS[w] ?? w).toLowerCase();
+  return x.length >= 9 ? x.slice(0, 6) : x.length >= 7 ? x.slice(0, 5) : x.length >= 5 ? x.slice(0, 4) : x;
+}
+
 /** Palavras de busca: sem pontuação, sem palavras de pergunta e sem artigos. */
 export function searchTokens(term: string): string[] {
   return String(term || "").toLowerCase().replace(/[?!.,;:"'()]/g, " ").split(/\s+/)
@@ -134,6 +142,18 @@ export async function searchMagentoCatalog(sb: any, query: string): Promise<Mage
     }
     if (tokens.length > 1) attempts.push(likeGroups(tokens.slice(0, 4)));
     if (tokens.length > 2) attempts.push(likeGroups(tokens.slice(0, -1).slice(0, 4)));
+    // Raízes das palavras (plural/erro de digitação) e, por fim, qualquer uma das palavras (OR).
+    const stems = [...new Set(tokens.filter((t) => !/\d/.test(t)).map(stemWord))].slice(0, 4);
+    if (stems.length) {
+      attempts.push(likeGroups(stems));
+      const any: Record<string, string> = { "searchCriteria[pageSize]": "5", "searchCriteria[currentPage]": "1", "fields": FIELDS };
+      stems.forEach((w, i) => {
+        any[`searchCriteria[filterGroups][0][filters][${i}][field]`] = "name";
+        any[`searchCriteria[filterGroups][0][filters][${i}][value]`] = `%${w}%`;
+        any[`searchCriteria[filterGroups][0][filters][${i}][conditionType]`] = "like";
+      });
+      attempts.push(any);
+    }
 
     let response: Response | null = null;
     let payload: any = null;
