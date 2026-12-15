@@ -118,6 +118,20 @@ export async function searchMagentoCatalog(sb: any, query: string): Promise<Mage
         "fields": FIELDS,
       },
     ];
+    // Códigos (palavras com número, ex.: 01004) são procurados no SKU antes do nome.
+    const codes = tokens.filter((t) => /\d/.test(t));
+    if (codes.length) {
+      const skuAttempt: Record<string, string> = { "searchCriteria[pageSize]": "5", "searchCriteria[currentPage]": "1", "fields": FIELDS };
+      codes.slice(0, 3).forEach((c, i) => {
+        skuAttempt[`searchCriteria[filterGroups][0][filters][${i * 2}][field]`] = "sku";
+        skuAttempt[`searchCriteria[filterGroups][0][filters][${i * 2}][value]`] = c;
+        skuAttempt[`searchCriteria[filterGroups][0][filters][${i * 2}][conditionType]`] = "eq";
+        skuAttempt[`searchCriteria[filterGroups][0][filters][${i * 2 + 1}][field]`] = "sku";
+        skuAttempt[`searchCriteria[filterGroups][0][filters][${i * 2 + 1}][value]`] = `%${c}%`;
+        skuAttempt[`searchCriteria[filterGroups][0][filters][${i * 2 + 1}][conditionType]`] = "like";
+      });
+      attempts.unshift(skuAttempt);
+    }
     if (tokens.length > 1) attempts.push(likeGroups(tokens.slice(0, 4)));
     if (tokens.length > 2) attempts.push(likeGroups(tokens.slice(0, -1).slice(0, 4)));
 

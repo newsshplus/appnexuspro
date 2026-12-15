@@ -128,7 +128,7 @@ serve(withAuth("user", async (req) => {
 
     let catalogProducts: any[] = [];
     let catalogContext = "";
-    const catalog = await buildCatalogContext(sb, String(inbound.content || ""));
+    const catalog = await buildCatalogContext(sb, String(inbound.content || ""), (messages || []).filter((m: any) => m.direction === "in").map((m: any) => String(m.content || "")).slice(0, -1));
     if (catalog.asked) {
       const reason = catalogHandoffReason(catalog);
       if (reason) {

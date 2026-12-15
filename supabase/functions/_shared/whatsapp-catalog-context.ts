@@ -107,14 +107,24 @@ export type CatalogContext = {
 };
 
 /** Monta o contexto (Magento + feed) para uma mensagem. Somente leitura. */
-export async function buildCatalogContext(sb: any, message: string): Promise<CatalogContext> {
+export async function buildCatalogContext(sb: any, message: string, history: string[] = []): Promise<CatalogContext> {
   const empty: MagentoCatalogSearch = { configured: false, available: false, products: [] };
   const intent = isCatalogQuestion(message);
   const loose = !intent && isLooseProductMessage(message);
   if (!intent && !loose) return { asked: false, magento: empty, feed: [], context: "" };
 
   let magento = await searchMagentoCatalog(sb, message);
-  let feed = await searchFeedProducts(sb, magento.products.map((p) => p.sku), message);
+  // Mensagem curta de continuação ("e que aceita 800 kg?"): inclui também o produto da conversa anterior.
+  const shortFollowUp = String(message).trim().split(/\s+/).length <= 8;
+  const prev = [...history].reverse().find((m) => m && m.trim() !== message.trim() && (isCatalogQuestion(m) || isLooseProductMessage(m)));
+  if (shortFollowUp && prev && magento.configured && magento.available) {
+    const before = await searchMagentoCatalog(sb, prev);
+    const seen = new Set<string>();
+    const merged = [...before.products, ...magento.products].filter((p) => !seen.has(p.sku) && seen.add(p.sku));
+    if (merged.length) magento = { ...magento, products: merged.slice(0, 6) };
+  }
+  const codes = searchTokens(extractCatalogSearchTerm(message)).filter((t) => /\d/.test(t));
+  let feed = await searchFeedProducts(sb, [...magento.products.map((p) => p.sku), ...codes], message);
   if (magento.configured && magento.available && magento.products.length === 0 && feed.length) {
     // O Magento não achou pelo texto: tenta pelos SKUs que o feed encontrou (nome com acento, termo diferente, etc.).
     const seen = new Set<string>();
