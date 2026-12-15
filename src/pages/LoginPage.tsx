@@ -14,6 +14,21 @@ const LoginPage = () => {
   const navigate = useNavigate();
   const { user, loading } = useAuth();
 
+  // A tela de login é sempre escura; a preferência de tema do usuário (nexus-theme) não é alterada
+  // e é reaplicada ao sair da tela.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.remove("light");
+    root.classList.add("dark");
+    return () => {
+      let saved: string | null = null;
+      try { saved = localStorage.getItem("nexus-theme"); } catch { /* ignora */ }
+      const theme = saved === "light" ? "light" : "dark";
+      root.classList.remove("light", "dark");
+      root.classList.add(theme);
+    };
+  }, []);
+
   useEffect(() => {
     if (!loading && user) {
       navigate("/", { replace: true });
