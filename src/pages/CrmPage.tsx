@@ -18,6 +18,7 @@ type Contact = {
   tags: string[]; updated_at: string;
   cnpj?: string | null; cnpj_razao_social?: string | null; cnpj_situacao?: string | null; cnpj_abertura?: string | null;
   cnpj_porte?: string | null; cnpj_capital?: number | null; cnpj_consultado_em?: string | null; qualification_score?: number | null;
+  cnpj_endereco?: string | null; cnpj_telefone?: string | null; cnpj_email?: string | null;
 };
 type TimelineEvent = { id: string; event_type: string; summary: string; details: Record<string, unknown>; channel: string; occurred_at: string };
 type Task = { id: string; title: string; status: string; priority: string; due_at: string | null };
@@ -62,7 +63,7 @@ export default function CrmPage() {
     setLoading(true);
     try {
       const [contactResult, opportunityResult] = await Promise.all([
-        crmDb.from("crm_contacts").select("id, full_name, phone, email, company, source, lifecycle_stage, assigned_to, tags, updated_at, cnpj, cnpj_razao_social, cnpj_situacao, cnpj_abertura, cnpj_porte, cnpj_capital, cnpj_consultado_em, qualification_score").order("updated_at", { ascending: false }).limit(300),
+        crmDb.from("crm_contacts").select("id, full_name, phone, email, company, source, lifecycle_stage, assigned_to, tags, updated_at, cnpj, cnpj_razao_social, cnpj_situacao, cnpj_abertura, cnpj_porte, cnpj_capital, cnpj_consultado_em, qualification_score, cnpj_endereco, cnpj_telefone, cnpj_email").order("updated_at", { ascending: false }).limit(300),
         crmDb.from("crm_opportunities").select("id, contact_id, title, stage, amount, currency, probability").order("updated_at", { ascending: false }).limit(300),
       ]);
       if (contactResult.error) throw contactResult.error;
@@ -154,7 +155,7 @@ export default function CrmPage() {
         source: "manual",
         assigned_to: user.id,
         created_by: user.id,
-      }).select("id, full_name, phone, email, company, source, lifecycle_stage, assigned_to, tags, updated_at, cnpj, cnpj_razao_social, cnpj_situacao, cnpj_abertura, cnpj_porte, cnpj_capital, cnpj_consultado_em, qualification_score").single();
+      }).select("id, full_name, phone, email, company, source, lifecycle_stage, assigned_to, tags, updated_at, cnpj, cnpj_razao_social, cnpj_situacao, cnpj_abertura, cnpj_porte, cnpj_capital, cnpj_consultado_em, qualification_score, cnpj_endereco, cnpj_telefone, cnpj_email").single();
       if (error) throw error;
       toast.success("Cliente criado no CRM.");
       setContactDialog(false);
@@ -212,7 +213,7 @@ export default function CrmPage() {
       const { data, error } = await supabase.functions.invoke("crm-cnpj-enrich", { body: { contact_id: selected.id, cnpj: cnpjInput || undefined, force } });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
-      const { data: fresh, error: rerr } = await crmDb.from("crm_contacts").select("id, full_name, phone, email, company, source, lifecycle_stage, assigned_to, tags, updated_at, cnpj, cnpj_razao_social, cnpj_situacao, cnpj_abertura, cnpj_porte, cnpj_capital, cnpj_consultado_em, qualification_score").eq("id", selected.id).single();
+      const { data: fresh, error: rerr } = await crmDb.from("crm_contacts").select("id, full_name, phone, email, company, source, lifecycle_stage, assigned_to, tags, updated_at, cnpj, cnpj_razao_social, cnpj_situacao, cnpj_abertura, cnpj_porte, cnpj_capital, cnpj_consultado_em, qualification_score, cnpj_endereco, cnpj_telefone, cnpj_email").eq("id", selected.id).single();
       if (rerr) throw rerr;
       setSelected(fresh as Contact);
       setContacts(list => list.map(c => c.id === selected.id ? (fresh as Contact) : c));
@@ -321,6 +322,18 @@ export default function CrmPage() {
                       {selected.cnpj_razao_social && <p><span className="text-muted-foreground">Razão social:</span> {selected.cnpj_razao_social}</p>}
                       {selected.cnpj_abertura && <p><span className="text-muted-foreground">Abertura:</span> {selected.cnpj_abertura.split("-").reverse().join("/")}{selected.cnpj_porte ? ` · ${selected.cnpj_porte}` : ""}</p>}
                       {selected.cnpj_capital != null && <p><span className="text-muted-foreground">Capital social:</span> {new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(selected.cnpj_capital)}</p>}
+                      {selected.cnpj_endereco && (() => {
+                        const q = encodeURIComponent(`${selected.cnpj_razao_social || selected.company || ""} ${selected.cnpj_endereco}`.trim());
+                        return <div className="mt-2 space-y-2">
+                          <p><span className="text-muted-foreground">Endereço (Receita):</span> {selected.cnpj_endereco}</p>
+                          {(selected.cnpj_telefone || selected.cnpj_email) && <p><span className="text-muted-foreground">Contato (Receita):</span> {[selected.cnpj_telefone, selected.cnpj_email].filter(Boolean).join(" · ")}</p>}
+                          <iframe title="Localização da empresa" src={`https://www.google.com/maps?q=${q}&output=embed`} className="h-48 w-full rounded-md border border-border" loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
+                          <div className="flex flex-wrap gap-3">
+                            <a className="text-primary underline" href={`https://www.google.com/maps/search/?api=1&query=${q}`} target="_blank" rel="noopener noreferrer">Abrir no Google Maps</a>
+                            <a className="text-primary underline" href={`https://www.google.com/maps/@?api=1&map_action=pano&query=${q}`} target="_blank" rel="noopener noreferrer">Ver no Street View</a>
+                          </div>
+                        </div>;
+                      })()}
                       {/baixad|inapt|suspens|nula/i.test(selected.cnpj_situacao) && <p className="text-destructive">Empresa com situação irregular: atenção em crédito e prazo.</p>}
                     </div> : <p className="text-xs text-muted-foreground">Ainda não consultado. Informe o CNPJ para validar a empresa na Receita Federal.</p>}
                     <div className="mt-3 flex gap-2">

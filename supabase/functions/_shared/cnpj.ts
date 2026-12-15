@@ -37,6 +37,9 @@ export interface CnpjInfo {
   porte: string | null;
   capital: number | null;
   cnae: string | null;
+  endereco: string | null; // logradouro, número, bairro, cidade/UF, CEP
+  telefone: string | null;
+  email: string | null;
 }
 
 export type CnpjLookup = { ok: true; info: CnpjInfo } | { ok: false; notFound: boolean; error: string };
@@ -59,9 +62,20 @@ export async function fetchCnpjInfo(cnpj: string, fetchImpl: typeof fetch = fetc
         porte: j.porte ?? j.descricao_porte ?? null,
         capital: j.capital_social != null ? Number(j.capital_social) : null,
         cnae: j.cnae_fiscal_descricao ?? null,
+        endereco: formatAddress(j),
+        telefone: j.ddd_telefone_1 ? String(j.ddd_telefone_1) : null,
+        email: j.email ? String(j.email).toLowerCase() : null,
       },
     };
   } catch (e) {
     return { ok: false, notFound: false, error: String((e as Error)?.message || e) };
   }
+}
+
+function formatAddress(j: any): string | null {
+  const street = [j.descricao_tipo_de_logradouro, j.logradouro].filter(Boolean).join(" ").trim();
+  const line1 = [street, j.numero && j.numero !== "S/N" ? j.numero : null].filter(Boolean).join(", ");
+  const parts = [line1, j.complemento, j.bairro, [j.municipio, j.uf].filter(Boolean).join("/"), j.cep ? `CEP ${String(j.cep).replace(/^(\d{5})(\d{3})$/, "$1-$2")}` : null]
+    .map((x) => String(x ?? "").trim()).filter(Boolean);
+  return parts.length ? parts.join(" - ") : null;
 }

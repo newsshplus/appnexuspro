@@ -22,7 +22,7 @@ serve(withAuth("user", async (req) => {
       ? createClient(url, serviceKey)
       : createClient(url, Deno.env.get("SUPABASE_ANON_KEY") || serviceKey, { global: { headers: { Authorization: `Bearer ${token}` } } });
     const { data: contact, error } = await reader.from("crm_contacts")
-      .select("id, full_name, phone, email, company, notes, cnpj, cnpj_situacao, cnpj_abertura, cnpj_porte, cnpj_capital, cnpj_consultado_em")
+      .select("id, full_name, phone, email, company, notes, cnpj, cnpj_situacao, cnpj_abertura, cnpj_porte, cnpj_capital, cnpj_consultado_em, cnpj_endereco")
       .eq("id", contact_id).maybeSingle();
     if (error) return json({ error: error.message }, 400);
     if (!contact) return json({ error: "Cliente não encontrado ou sem acesso." }, 404);
@@ -43,6 +43,7 @@ serve(withAuth("user", async (req) => {
       patch = {
         cnpj, cnpj_razao_social: r.info.razao_social, cnpj_situacao: r.info.situacao,
         cnpj_abertura: r.info.abertura, cnpj_porte: r.info.porte, cnpj_capital: r.info.capital,
+        cnpj_endereco: r.info.endereco, cnpj_telefone: r.info.telefone, cnpj_email: r.info.email,
         cnpj_consultado_em: new Date().toISOString(),
       };
     }
