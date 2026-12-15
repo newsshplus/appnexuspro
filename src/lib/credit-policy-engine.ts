@@ -34,7 +34,7 @@ export function evaluateCreditPolicy(input: CreditPolicyInput): CreditPolicyResu
   const financed = Math.max(0, amount - entry);
   const cnpj = String(input.documentType).toLowerCase() === "cnpj";
   const minimumAmount = 5000;
-  const maximumTermsDays = amount > 5000 && amount <= 20000 ? 90 : amount > 20000 ? 90 : null;
+  const maximumTermsDays = amount > 20000 ? 120 : amount > 5000 ? 90 : null;
 
   if (!cnpj) blockers.push("A política comercial não permite faturamento a prazo para pessoa física.");
   if (amount <= minimumAmount) {
