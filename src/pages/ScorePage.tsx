@@ -1292,6 +1292,7 @@ const ScorePage = () => {
         
         // Normalização de campos para garantir consistência entre APIs
         const rawSituacao = data.descricao_situacao_cadastral || 
+                           data.situacao_cadastral ||
                            data.situacao || 
                            data.estabelecimento?.situacao?.descricao || 
                            data.estabelecimento?.situacao;

@@ -20,6 +20,11 @@ type CadastralData = {
   natureza_juridica: string | null;
   socios: Array<{ nome: string; qualificacao?: string }>;
   fonte: "brasilapi" | "receitaws" | null;
+  // Localização e contato cadastrados na Receita (permitem ver a empresa no mapa).
+  logradouro?: string | null; numero?: string | null; complemento?: string | null; bairro?: string | null;
+  cidade?: string | null; uf?: string | null; cep?: string | null;
+  telefone?: string | null; email?: string | null; porte?: string | null;
+  cnae_fiscal?: string | null; cnae_fiscal_descricao?: string | null;
 };
 
 const EMPTY_CADASTRAL: CadastralData = {
@@ -60,6 +65,18 @@ async function fetchBrasilAPI(cnpj: string): Promise<CadastralData | null> {
           })).filter((s: any) => s.nome)
         : [],
       fonte: "brasilapi",
+      logradouro: [d.descricao_tipo_de_logradouro, d.logradouro].filter(Boolean).join(" ").trim() || null,
+      numero: d.numero ?? null,
+      complemento: d.complemento || null,
+      bairro: d.bairro ?? null,
+      cidade: d.municipio ?? null,
+      uf: d.uf ?? null,
+      cep: d.cep ? String(d.cep).replace(/\D/g, "") : null,
+      telefone: d.ddd_telefone_1 ? String(d.ddd_telefone_1) : null,
+      email: d.email ? String(d.email).toLowerCase() : null,
+      porte: d.porte ?? d.descricao_porte ?? null,
+      cnae_fiscal: d.cnae_fiscal != null ? String(d.cnae_fiscal) : null,
+      cnae_fiscal_descricao: d.cnae_fiscal_descricao ?? null,
     };
   } catch {
     return null;
@@ -86,6 +103,18 @@ async function fetchReceitaWS(cnpj: string): Promise<{ data: CadastralData | nul
           ? d.qsa.map((s: any) => ({ nome: s.nome ?? "", qualificacao: s.qual ?? undefined })).filter((s: any) => s.nome)
           : [],
         fonte: "receitaws",
+        logradouro: d.logradouro || null,
+        numero: d.numero || null,
+        complemento: d.complemento || null,
+        bairro: d.bairro || null,
+        cidade: d.municipio || null,
+        uf: d.uf || null,
+        cep: d.cep ? String(d.cep).replace(/\D/g, "") : null,
+        telefone: d.telefone || null,
+        email: d.email ? String(d.email).toLowerCase() : null,
+        porte: d.porte || null,
+        cnae_fiscal: d.atividade_principal?.[0]?.code ? String(d.atividade_principal[0].code).replace(/\D/g, "") : null,
+        cnae_fiscal_descricao: d.atividade_principal?.[0]?.text || null,
       },
       rateLimited: false,
     };
