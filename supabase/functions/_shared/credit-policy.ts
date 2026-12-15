@@ -1,0 +1,258 @@
+// Motor de regras de crédito: determinístico, independente da IA.
+// A IA escreve o parecer, mas NUNCA pode decidir acima do teto (maxDecision) calculado aqui.
+// Faixas e pisos são os da política comercial vigente (Admin > Regras de pagamento do Score) e podem
+// ser sobrescritos em system_settings `credit_policy_config` (JSON parcial de DEFAULT_POLICY_CONFIG).
+
+export const POLICY_VERSION = "2026-12-15.1";
+
+export type Decision = "APROVADO" | "APROVADO COM RESSALVAS" | "EM ATENÇÃO" | "REPROVADO";
+export const DECISION_RANK: Record<Decision, number> = { "APROVADO": 0, "APROVADO COM RESSALVAS": 1, "EM ATENÇÃO": 2, "REPROVADO": 3 };
+
+export type RiskClass = "muito baixo" | "baixo" | "moderado" | "elevado" | "muito elevado" | "indeterminado";
+
+export interface PolicyConfig {
+  /** Valor mínimo (exclusive) para faturar a prazo. */
+  minFaturamento: number;
+  /** Até este valor: no máximo 3 parcelas (30/60/90). Acima: até 4 (30/60/90/120), caso a caso. */
+  maxValueThreeInstallments: number;
+  maxInstallmentsHigh: number;
+  /** Entrada mínima (%) para risco moderado ou pior. */
+  minEntryPctModerate: number;
+  /** Faixas do score (0 a 1000): >= valor => classe. */
+  bands: { muitoBaixo: number; baixo: number; moderado: number; elevado: number };
+  /** Empresa com menos anos que isto gera alerta; com menos de 1 ano limita a ressalvas. */
+  youngCompanyYears: number;
+}
+
+export const DEFAULT_POLICY_CONFIG: PolicyConfig = {
+  minFaturamento: 5000,
+  maxValueThreeInstallments: 10000,
+  maxInstallmentsHigh: 4,
+  minEntryPctModerate: 30,
+  bands: { muitoBaixo: 700, baixo: 550, moderado: 400, elevado: 300 },
+  youngCompanyYears: 3,
+};
+
+export interface PolicyInput {
+  documentType: string;
+  amount: number;
+  entryPct: number;
+  installments: number;
+  systemScore?: number | null;
+  bureauScore?: number | null;
+  bureauLimit?: number | null;
+  openedAt?: string | null;
+  capital?: number | null;
+  hasRestrictions?: boolean | null;
+}
+
+export interface PolicyFinding { code: string; text: string }
+
+export interface PolicyResult {
+  version: string;
+  maxDecision: Decision;
+  riskClass: RiskClass;
+  scoreUsed: { value: number | null; source: "bureau" | "sistema" | "nenhum" };
+  bureauScore: number | null;
+  systemScore: number | null;
+  bureauLimit: number | null;
+  amount: number;
+  entryValue: number;
+  financedValue: number;
+  installments: number;
+  installmentValue: number;
+  /** Valor exposto: o que fica a prazo (a entrada só conta depois de recebida e compensada). */
+  exposure: number;
+  violations: PolicyFinding[];
+  alerts: PolicyFinding[];
+  counterProposal: string | null;
+  scenarios: { best: string; base: string; worst: string };
+}
+
+const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+const worse = (a: Decision, b: Decision): Decision => (DECISION_RANK[a] >= DECISION_RANK[b] ? a : b);
+
+export function classifyRisk(score: number | null | undefined, cfg: PolicyConfig = DEFAULT_POLICY_CONFIG): RiskClass {
+  if (score === null || score === undefined || !Number.isFinite(score)) return "indeterminado";
+  if (score >= cfg.bands.muitoBaixo) return "muito baixo";
+  if (score >= cfg.bands.baixo) return "baixo";
+  if (score >= cfg.bands.moderado) return "moderado";
+  if (score >= cfg.bands.elevado) return "elevado";
+  return "muito elevado";
+}
+
+export function mergePolicyConfig(raw: unknown): PolicyConfig {
+  if (!raw || typeof raw !== "object") return DEFAULT_POLICY_CONFIG;
+  const r = raw as Partial<PolicyConfig>;
+  return { ...DEFAULT_POLICY_CONFIG, ...r, bands: { ...DEFAULT_POLICY_CONFIG.bands, ...(r.bands || {}) } };
+}
+
+export function evaluateCreditPolicy(input: PolicyInput, cfg: PolicyConfig = DEFAULT_POLICY_CONFIG, now: Date = new Date()): PolicyResult {
+  const amount = Math.max(0, Number(input.amount) || 0);
+  const entryPct = Math.min(100, Math.max(0, Number(input.entryPct) || 0));
+  const installments = Math.max(1, Math.floor(Number(input.installments) || 1));
+  const entryValue = round2(amount * entryPct / 100);
+  const financedValue = round2(amount - entryValue);
+  const violations: PolicyFinding[] = [];
+  const alerts: PolicyFinding[] = [];
+  let max: Decision = "APROVADO";
+  const cap = (d: Decision) => { max = worse(max, d); };
+  let counter: string | null = null;
+
+  const bureauScore = input.bureauScore ?? null;
+  const systemScore = input.systemScore ?? null;
+  const scoreValue = bureauScore ?? systemScore;
+  const riskClass = classifyRisk(scoreValue, cfg);
+  const bureauLimit = input.bureauLimit && input.bureauLimit > 0 ? input.bureauLimit : null;
+
+  if (bureauScore !== null && systemScore !== null && Math.abs(bureauScore - systemScore) >= 100) {
+    alerts.push({ code: "score_divergente", text: `Score do bureau (${bureauScore}) diverge do score estimado do sistema (${systemScore}). O score do documento é a referência.` });
+  }
+  if (bureauScore === null) {
+    alerts.push({ code: "sem_bureau", text: "Score de bureau não identificado automaticamente no texto dos documentos (PDFs em imagem são lidos só pela IA). Sem relatório Serasa/SPC válido, o score do sistema é só uma estimativa de menor confiança: conferir ou solicitar relatório atualizado." });
+    cap("APROVADO COM RESSALVAS");
+  }
+
+  if (input.hasRestrictions === true) {
+    violations.push({ code: "restricoes", text: "Há restrições (protesto, PEFIN/REFIN, cheque ou ação) impeditivas segundo os documentos." });
+    cap("REPROVADO");
+  }
+
+  const faturado = financedValue > 0;
+  if (String(input.documentType).toLowerCase() === "cpf" && faturado) {
+    violations.push({ code: "pessoa_fisica", text: "Faturamento para pessoa física não está disponível na empresa." });
+    cap("REPROVADO");
+    counter = "Vender à vista (Pix/boleto) ou no cartão em até 10x.";
+  } else if (faturado && amount <= cfg.minFaturamento) {
+    violations.push({ code: "abaixo_do_piso", text: `Faturamento a prazo só é permitido acima de ${brl(cfg.minFaturamento)}; o pedido é de ${brl(amount)}. Score e capital social não alteram essa regra.` });
+    cap("REPROVADO");
+    counter = "Pagamento à vista (Pix/boleto) ou cartão em até 10x, ou ampliar o pedido acima do piso e reanalisar.";
+  }
+
+  if (faturado && amount > cfg.minFaturamento) {
+    if (entryPct <= 0) {
+      violations.push({ code: "sem_entrada", text: "Entrada inicial é obrigatória no faturamento." });
+      cap("EM ATENÇÃO");
+      counter = counter || "Exigir entrada inicial antes de liberar o faturamento.";
+    }
+    const maxParcelas = amount <= cfg.maxValueThreeInstallments ? 3 : cfg.maxInstallmentsHigh;
+    if (installments > maxParcelas) {
+      violations.push({ code: "prazo_acima_da_faixa", text: `Prazo de ${installments} parcela(s) excede o máximo da faixa (${maxParcelas}) para ${brl(amount)}.` });
+      cap("EM ATENÇÃO");
+      counter = counter || `Reduzir para até ${maxParcelas} parcelas.`;
+    } else if (installments > 3) {
+      alerts.push({ code: "prazo_caso_a_caso", text: "Prazo acima de 90 dias (30/60/90/120) é avaliado caso a caso pela diretoria." });
+      cap("APROVADO COM RESSALVAS");
+    }
+  }
+
+  if (faturado && amount > cfg.minFaturamento) {
+    // O risco limita a decisão; entrada alta é mitigador, não anula a classe.
+    if (riskClass === "muito elevado") cap(bureauLimit !== null && financedValue <= bureauLimit ? "APROVADO COM RESSALVAS" : "EM ATENÇÃO");
+    else if (riskClass === "elevado") cap("APROVADO COM RESSALVAS");
+    else if (riskClass === "moderado" && entryPct < cfg.minEntryPctModerate) {
+      alerts.push({ code: "entrada_baixa", text: `Risco moderado pede entrada de pelo menos ${cfg.minEntryPctModerate}%; o pedido tem ${entryPct}%.` });
+      cap("APROVADO COM RESSALVAS");
+    }
+    if (bureauLimit !== null && financedValue > bureauLimit) {
+      alerts.push({ code: "acima_do_limite_bureau", text: `Valor a prazo (${brl(financedValue)}) acima do limite sugerido pelo bureau (${brl(bureauLimit)}). Exige análise reforçada e comprovação de capacidade de pagamento; a entrada mitiga, mas não justifica aprovação automática.` });
+      cap("EM ATENÇÃO");
+      counter = counter || "Solicitar balanço, DRE e extratos para comprovar capacidade; ou reduzir o valor a prazo ao limite do bureau.";
+    }
+  }
+
+  if (input.openedAt) {
+    const opened = new Date(input.openedAt);
+    if (!Number.isNaN(opened.getTime())) {
+      const years = (now.getTime() - opened.getTime()) / (365.25 * 86400000);
+      if (years < 1) { alerts.push({ code: "empresa_recente", text: "Empresa com menos de 1 ano de atividade." }); if (faturado) cap("APROVADO COM RESSALVAS"); }
+      else if (years < cfg.youngCompanyYears) alerts.push({ code: "empresa_jovem", text: `Empresa com ${years.toFixed(1)} anos de atividade; avaliar exposição com cautela.` });
+    }
+  }
+  if (input.capital && input.capital > 0 && faturado) {
+    alerts.push({ code: "capital_nao_e_caixa", text: `Capital social (${brl(input.capital)}) é valor registrado, não caixa disponível; não foi usado para aprovar.` });
+    if (financedValue > input.capital) alerts.push({ code: "exposicao_maior_que_capital", text: "Valor a prazo maior que o capital social." });
+  }
+
+  const installmentValue = round2(financedValue / installments);
+  return {
+    version: POLICY_VERSION,
+    maxDecision: max,
+    riskClass,
+    scoreUsed: { value: scoreValue, source: bureauScore !== null ? "bureau" : systemScore !== null ? "sistema" : "nenhum" },
+    bureauScore, systemScore, bureauLimit,
+    amount, entryValue, financedValue, installments, installmentValue,
+    exposure: financedValue,
+    violations, alerts,
+    counterProposal: counter,
+    scenarios: {
+      best: `Entrada de ${brl(entryValue)} compensada e ${installments} parcela(s) de ${brl(installmentValue)} pagas no vencimento: exposição zerada.`,
+      base: `Exposição de ${brl(financedValue)} a prazo, sem garantias registradas; o resultado depende do histórico de pagamento e dos documentos apresentados.`,
+      worst: `Inadimplência total do saldo: perda potencial de ${brl(financedValue)}, mais custos de cobrança, sem recuperação garantida (não há dados para estimar recuperação).`,
+    },
+  };
+}
+
+/** Procura score e limite do bureau (Serasa/SPC/Boa Vista) no texto extraído dos PDFs. Melhor esforço. */
+export function extractBureauFromText(texts: string[]): { score: number | null; limit: number | null } {
+  let score: number | null = null;
+  let limit: number | null = null;
+  for (const t of texts) {
+    const text = String(t || "");
+    if (!/serasa|spc|boa vista|score/i.test(text)) continue;
+    if (score === null) {
+      const m = text.match(/score[^0-9]{0,40}(\d{2,4})(?!\d)/i);
+      const v = m ? Number(m[1]) : NaN;
+      if (Number.isFinite(v) && v >= 0 && v <= 1000) score = v;
+    }
+    if (limit === null) {
+      const m = text.match(/limite[^\n]{0,60}?R\$\s*([\d.]+,\d{2})/i);
+      if (m) { const v = Number(m[1].replace(/\./g, "").replace(",", ".")); if (Number.isFinite(v) && v > 0) limit = v; }
+    }
+  }
+  return { score, limit };
+}
+
+const DECISION_RE = /\*\*\s*(APROVADO COM RESSALVAS|APROVADO|EM ATENÇÃO|EM ATENCAO|REPROVADO)\s*\*\*/gi;
+
+export function extractDecision(text: string): Decision | null {
+  let last: string | null = null;
+  for (const m of String(text || "").matchAll(DECISION_RE)) last = m[1].toUpperCase();
+  if (!last) return null;
+  return (last === "EM ATENCAO" ? "EM ATENÇÃO" : last) as Decision;
+}
+
+/** Garante que a decisão do parecer não passa do teto do motor de regras. */
+export function enforceDecision(analysis: string, policy: PolicyResult): { analysis: string; decision: Decision; adjusted: boolean } {
+  const found = extractDecision(analysis);
+  const decision = found ?? policy.maxDecision;
+  if (found && DECISION_RANK[found] >= DECISION_RANK[policy.maxDecision]) return { analysis, decision: found, adjusted: false };
+  const final = found ? policy.maxDecision : policy.maxDecision;
+  const reasons = [...policy.violations, ...policy.alerts].slice(0, 4).map((f) => f.text).join(" ");
+  let out = analysis;
+  if (found) {
+    const idx = [...analysis.matchAll(DECISION_RE)].pop()!;
+    out = analysis.slice(0, idx.index!) + `**${final}**` + analysis.slice((idx.index as number) + idx[0].length);
+  } else {
+    out = `${analysis}\n\n**${final}**`;
+  }
+  out += `\n\nNota do motor de regras (política ${policy.version}): a decisão foi limitada a ${final} porque a política interna não permite uma decisão mais favorável. ${reasons}${policy.counterProposal ? ` Contraproposta: ${policy.counterProposal}` : ""}`;
+  return { analysis: out, decision: final, adjusted: true };
+}
+
+/** Bloco que entra no prompt para a IA respeitar o resultado do motor. */
+export function policyPromptBlock(p: PolicyResult): string {
+  const list = (items: PolicyFinding[]) => items.length ? items.map((i) => `- ${i.text}`).join("\n") : "- nenhum";
+  return `## RESULTADO DO MOTOR DE REGRAS (calculado pelo sistema; você não pode contrariar)
+- Política: ${p.version}
+- Teto de decisão permitido: ${p.maxDecision} (a decisão final não pode ser mais favorável que isto)
+- Classe de risco: ${p.riskClass} (score usado: ${p.scoreUsed.value ?? "n/d"} - fonte ${p.scoreUsed.source})
+- Valor a prazo: ${brl(p.financedValue)} em ${p.installments} parcela(s) de ${brl(p.installmentValue)}; entrada ${brl(p.entryValue)}
+- Limite sugerido pelo bureau: ${p.bureauLimit ? brl(p.bureauLimit) : "não identificado"}
+Violações:
+${list(p.violations)}
+Alertas:
+${list(p.alerts)}
+${p.counterProposal ? `Contraproposta permitida: ${p.counterProposal}` : ""}`;
+}

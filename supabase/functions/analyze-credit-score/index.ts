@@ -2,6 +2,7 @@ import { applyEnvSecrets } from "../_shared/secrets.ts";
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { enforceDecision, evaluateCreditPolicy, extractBureauFromText, mergePolicyConfig, policyPromptBlock } from "../_shared/credit-policy.ts";
 import { resolveAiRoute, type AiRouteConfig } from "../_shared/ai-route.ts";
 
 const corsHeaders = {
@@ -690,7 +691,7 @@ Deno.serve(withAuth("user", async (req: Request) => {
     const { data: promptRows, error: promptError } = await supabase
       .from("system_settings")
       .select("key, value")
-      .in("key", ["prompt_credit_analysis", "prompt_credit_payment_rules", "credit_grantor_name", "credit_grantor_cnpj"]);
+      .in("key", ["prompt_credit_analysis", "prompt_credit_payment_rules", "credit_grantor_name", "credit_grantor_cnpj", "credit_policy_config"]);
     if (promptError) console.warn("Failed to fetch credit analysis prompts:", promptError.message);
     const promptMap: Record<string, string> = {};
     (promptRows || []).forEach((r: any) => { promptMap[r.key] = r.value; });
@@ -727,6 +728,22 @@ ${buildMandatoryRules(grantorName)}`;
     const installmentCount = Number(installments) || 1;
     const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
+    // Motor de regras determinístico: define o teto da decisão; a IA só escreve o parecer dentro dele.
+    let policyConfigRaw: unknown = null;
+    try { policyConfigRaw = promptMap.credit_policy_config ? JSON.parse(promptMap.credit_policy_config) : null; } catch { /* usa o padrão */ }
+    const bureau = extractBureauFromText(Array.isArray(document_extracts) ? document_extracts.map((x: unknown) => String(x || "")) : []);
+    const policy = evaluateCreditPolicy({
+      documentType: String(document_type || ""),
+      amount: amountNum,
+      entryPct,
+      installments: installmentCount,
+      systemScore: Number.isFinite(Number(score)) ? Number(score) : null,
+      bureauScore: bureau.score,
+      bureauLimit: bureau.limit,
+      openedAt: (result_data as any)?.data_inicio_atividade || null,
+      capital: Number((result_data as any)?.capital_social) || null,
+    }, mergePolicyConfig(policyConfigRaw));
+
     const cadastral = (() => {
       const r: any = result_data || {};
       const pick: Record<string, unknown> = {};
@@ -755,6 +772,8 @@ ${document_type === "cnpj" ? `
 - Porte: ${result_data?.porte || "N/A"}
 - Natureza Jurídica: ${result_data?.natureza_juridica || "N/A"}
 ` : ""}
+
+${policyPromptBlock(policy)}
 
 ## DADOS DO SISTEMA (cadastro e composição do score do sistema)
 - Cadastro: ${cadastral}
@@ -1064,9 +1083,13 @@ const receivedImageCount = Array.isArray(images) ? images.length : 0;
 
 
     const aiData = await readChatCompletion(response);
-    const analysis = humanizeAnalysis(aiData.choices?.[0]?.message?.content || "") || "Análise não disponível";
+    const rawAnalysis = humanizeAnalysis(aiData.choices?.[0]?.message?.content || "") || "Análise não disponível";
+    const enforced = rawAnalysis === "Análise não disponível"
+      ? { analysis: rawAnalysis, decision: policy.maxDecision, adjusted: false }
+      : enforceDecision(rawAnalysis, policy);
+    const analysis = enforced.analysis;
 
-    return new Response(JSON.stringify({ analysis }), {
+    return new Response(JSON.stringify({ analysis, decision: enforced.decision, decision_adjusted: enforced.adjusted, policy }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (error: unknown) {

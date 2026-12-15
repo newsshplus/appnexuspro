@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import ScoreGauge from "@/components/ScoreGauge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import CreditPolicyPanel from "@/components/score/CreditPolicyPanel";
 import ReactMarkdown from "react-markdown";
 
 import DashboardHeader from "@/components/DashboardHeader";
@@ -1077,7 +1078,7 @@ const ScorePage = () => {
   const [activeTab, setActiveTab] = useState<"summary" | "score" | "portfolio">("summary");
   const [portfolio, setPortfolio] = useState<any[]>([]);
   const [portfolioSearch, setPortfolioSearch] = useState("");
-  const [portfolioVerdict, setPortfolioVerdict] = useState<"all" | "aprovado" | "aprovado_com_ressalvas" | "reprovado">("all");
+  const [portfolioVerdict, setPortfolioVerdict] = useState<"all" | "aprovado" | "aprovado_com_ressalvas" | "em_atencao" | "reprovado">("all");
   const [portfolioDetail, setPortfolioDetail] = useState<any>(null);
   const [docType, setDocType] = useState<"cpf" | "cnpj">("cnpj");
   const [docNumber, setDocNumber] = useState("");
@@ -1087,6 +1088,7 @@ const ScorePage = () => {
   const [analyzing, setAnalyzing] = useState(false);
   const [aiAnalysis, setAiAnalysis] = useState("");
   const [showAiDialog, setShowAiDialog] = useState(false);
+  const [policyResult, setPolicyResult] = useState<any>(null);
   const [deepScanData, setDeepScanData] = useState<any>(null);
   const [includeReclameAqui, setIncludeReclameAqui] = useState(false);
 
@@ -1458,7 +1460,7 @@ const ScorePage = () => {
 
       const uniqueUploadedUrls = Array.from(new Set(uploadedUrls));
 
-      const response = await invokeEdge<{ analysis: string; error?: string; code?: string }>("analyze-credit-score", {
+      const response = await invokeEdge<{ analysis: string; error?: string; code?: string; decision?: string; policy?: any }>("analyze-credit-score", {
         body: {
           document_type: docType,
           document_number: docNumber.replace(/\D/g, ""),
@@ -1487,6 +1489,7 @@ const ScorePage = () => {
       }
       
       setAiAnalysis(currentAnalysis);
+      setPolicyResult(response?.policy ?? null);
       setShowAiDialog(true);
 
       // Save to DB
@@ -1508,7 +1511,10 @@ const ScorePage = () => {
 
       // Persist in Carteira de Risco (credit_analyses)
       try {
-        const verdict = score >= 750 ? "aprovado" : score >= 500 ? "aprovado_com_ressalvas" : "reprovado";
+        // O veredito vem da decisão final (IA limitada pelo motor de regras), nunca só do score do sistema.
+        const decisionMap: Record<string, string> = { "APROVADO": "aprovado", "APROVADO COM RESSALVAS": "aprovado_com_ressalvas", "EM ATENÇÃO": "em_atencao", "REPROVADO": "reprovado" };
+        const verdict = (response?.decision && decisionMap[response.decision])
+          || (score >= 750 ? "aprovado_com_ressalvas" : score >= 500 ? "em_atencao" : "reprovado");
         const raNota = deepScanData?.reclame_aqui?.nota ?? deepScanData?.reclame_aqui?.rating ?? null;
         const raTotal = deepScanData?.reclame_aqui?.total_reclamacoes ?? deepScanData?.reclame_aqui?.total ?? null;
         await supabase.from("credit_analyses" as any).insert({
@@ -1530,6 +1536,8 @@ const ScorePage = () => {
             entry_percentage: parseFloat(entryPercentage) || 0,
             payment_method: paymentMethod,
             installments: parseInt(installments) || 1,
+            policy: response?.policy ?? null,
+            decision: response?.decision ?? null,
           },
         });
         loadPortfolio();
@@ -2046,6 +2054,7 @@ const ScorePage = () => {
                       <SelectItem value="all">Todos os veredictos</SelectItem>
                       <SelectItem value="aprovado">Aprovado</SelectItem>
                       <SelectItem value="aprovado_com_ressalvas">Aprovado com ressalvas</SelectItem>
+                      <SelectItem value="em_atencao">Em atenção</SelectItem>
                       <SelectItem value="reprovado">Reprovado</SelectItem>
                     </SelectContent>
                   </Select>
@@ -2085,10 +2094,12 @@ const ScorePage = () => {
                       const verdictColor =
                         it.verdict === "aprovado" ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20" :
                         it.verdict === "aprovado_com_ressalvas" ? "bg-yellow-500/10 text-yellow-600 border-yellow-500/20" :
+                        it.verdict === "em_atencao" ? "bg-orange-500/10 text-orange-600 border-orange-500/20" :
                         "bg-red-500/10 text-red-500 border-red-500/20";
                       const verdictLabel =
                         it.verdict === "aprovado" ? "Aprovado" :
                         it.verdict === "aprovado_com_ressalvas" ? "Com ressalvas" :
+                        it.verdict === "em_atencao" ? "Em atenção" :
                         "Reprovado";
                       return (
                         <button
@@ -2157,6 +2168,7 @@ const ScorePage = () => {
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2"><Brain className="w-5 h-5" /> Análise de Risco IA</DialogTitle>
             </DialogHeader>
+            {policyResult && <CreditPolicyPanel policy={policyResult} />}
             <div className="prose prose-sm dark:prose-invert max-w-none">
               <ReactMarkdown>{aiAnalysis}</ReactMarkdown>
             </div>
