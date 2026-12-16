@@ -74,8 +74,9 @@ export default {
         sm: "calc(var(--radius) - 4px)",
       },
       boxShadow: {
-        'sm': '0px 2px 4px rgba(0, 0, 0, 0.1)',
-        'md': '0px 4px 8px rgba(0, 0, 0, 0.2)',
+        'sm': 'var(--shadow-sm)',
+        'md': 'var(--shadow-md)',
+        'lg': 'var(--shadow-lg)',
       },
       transitionProperty: {
         'all': 'all',

@@ -1,4 +1,7 @@
 # Roadmap
+- [x] Magento no Atualizar Tudo: exibir diagnóstico real, rejeitar sucesso falso e solicitar um lote por chamada, também no War Room.
+- [ ] Magento: confirmar pedidos na loja real — bloqueado: sem sessão autenticada e sem acesso aos logs do servidor próprio.
+- [x] Tema claro: compartilhar dourado dos botões e efeitos do dark, com sombras e superfícies ajustadas para leitura.
 - [x] Magento: corrigir diagnóstico dos testes e impedir sucesso falso (testes passaram).
 - [ ] Magento: confirmar conexão autenticada — bloqueado: acesso ao servidor externo para verificar DNS e sessão administrativa indisponível.
 - [x] E-commerce: rejeitar testes simulados e avisos como sucesso confirmado.

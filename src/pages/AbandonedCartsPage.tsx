@@ -1,3 +1,4 @@
+import { magentoResultFailure } from "@/lib/magento-result";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -223,11 +224,13 @@ const AbandonedCartsPage = () => {
       });
       if (error) throw new Error(await edgeErrorMessage(error));
       
-      if (data.skipped) {
+      if (data?.skipped) {
         setSyncConfig(data.config_present || null);
         setIsSyncModalOpen(true);
         toast.warning(data.message || "Sincronização ignorada", { id: toastId });
       } else {
+        const failure = magentoResultFailure(data);
+        if (failure) throw new Error(await edgeErrorMessage({ message: failure }));
         toast.success(`Sincronização concluída: ${data.ordersCount || 0} pedidos e ${data.quotesCount || 0} carrinhos.`, { id: toastId });
       }
 

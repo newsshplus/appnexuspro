@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
+import { magentoResultFailure } from "@/lib/magento-result";
 import { edgeErrorMessage } from "@/lib/edgeError";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -181,10 +182,8 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
       });
 
       if (error) throw new Error(await edgeErrorMessage(error));
-      // `magento-sync` sinaliza ausência de credencial com success:false.
-      if (data?.success === false) {
-        throw new Error(data?.error || data?.message || "Integração Magento não configurada.");
-      }
+      const failure = magentoResultFailure(data);
+      if (failure) throw new Error(await edgeErrorMessage({ message: failure }));
       totalSynced = data.ordersCount || 0;
 
       toast({ 

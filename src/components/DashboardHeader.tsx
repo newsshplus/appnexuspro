@@ -1,4 +1,6 @@
 import { Moon, Sun, RefreshCw, CheckCircle2, XCircle, Loader2 } from "lucide-react";
+import { edgeErrorMessage } from "@/lib/edgeError";
+import { magentoResultFailure } from "@/lib/magento-result";
 import { syncSalesSheet } from "@/services/salesSheetSync";
 import { useState } from "react";
 import { useTheme } from "@/hooks/useTheme";
@@ -19,8 +21,6 @@ type SyncJob = {
   body?: Record<string, unknown>;
   paginate?: (data: any, prevBody: Record<string, unknown>) => Record<string, unknown> | null;
   summarize?: (data: any) => string | undefined;
-  // When true, any error (including non-2xx) is treated as a soft warning, not a blocking error.
-  softError?: boolean;
   // Tarefa executada no navegador (sem Edge Function), ex.: planilha de vendas.
   run?: () => Promise<string>;
 };
@@ -47,7 +47,7 @@ const SYNC_JOBS: SyncJob[] = [
   {
     label: "Magento — pedidos (mês anterior até hoje)",
     fn: "magento-sync-orders",
-    body: { startDate: "@FROM", endDate: "@TO", currentPage: 1 },
+    body: { startDate: "@FROM", endDate: "@TO", currentPage: 1, maxPages: 1 },
     paginate: (data, prev) => (data?.hasMore && data?.nextPage ? { ...prev, currentPage: data.nextPage } : null),
     summarize: (data) => (data?.skipped ? data?.message : data?.count != null ? `${data.count} pedidos no último lote${data.hasMore ? " — continuando" : ""}` : undefined),
   },
@@ -55,22 +55,18 @@ const SYNC_JOBS: SyncJob[] = [
     label: "Magento — pedidos, cotações e carrinhos",
     fn: "magento-sync",
     body: { startDate: "@FROM", endDate: "@TO", syncOrders: true, syncQuotes: true },
-    softError: true,
     summarize: (data) => (data?.success === false ? data?.error || data?.message : `${data?.ordersCount ?? 0} pedidos, ${data?.quotesCount ?? 0} carrinhos`),
   },
   {
     label: "Magento — catálogo e estoque",
     fn: "magento-products",
     body: { fetchAll: true, pageSize: 1000 },
-    softError: true,
   },
   {
     label: "Sistema (atualização completa em lotes seguros)",
     fn: "system-auto-sync",
     // Executa o ciclo completo usando apenas o orquestrador do backend.
-    // Erros são tratados como avisos (softError) pois o sync ocorre em background.
     body: { force: true, syncAll: true, source: "atualizar-tudo" },
-    softError: true,
     paginate: (data, prev) => data?.success !== false && data?.hasMore ? prev : null,
     summarize: (data) => {
       if (data?.started || data?.background) return "processamento iniciado em background";
@@ -84,7 +80,7 @@ const SYNC_JOBS: SyncJob[] = [
   },
 ];
 
-const runJob = async (job: SyncJob, onUpdate: (patch: Partial<JobLog>) => void) => {
+export const runJob = async (job: SyncJob, onUpdate: (patch: Partial<JobLog>) => void) => {
   const started = Date.now();
   let body = withDates(job.body ?? {});
   let lastData: any = null;
@@ -101,36 +97,11 @@ const runJob = async (job: SyncJob, onUpdate: (patch: Partial<JobLog>) => void) 
     for (let i = 0; i < MAX_ITERATIONS; i++) {
       console.log(`[Sync] Invoking function: ${job.fn}`, { body });
       const { data, error } = await supabase.functions.invoke(job.fn, { body });
-      if (error) {
-        // Handle 404/403 gracefully - function might not be deployed
-        if (error.message?.includes("404") || error.message?.includes("NOT_FOUND")) {
-          onUpdate({
-            status: "ok",
-            message: `${job.fn}: função não disponível (skip)`,
-            ms: Date.now() - started,
-          });
-          break;
-        }
-        if (error.message?.includes("403") || error.message?.includes("401")) {
-          onUpdate({
-            status: "ok",
-            message: `${job.fn}: sem permissão (skip)`,
-            ms: Date.now() - started,
-          });
-          break;
-        }
-        if (job.softError) {
-          console.warn(`[Sync] ${job.fn} soft-error (non-blocking):`, error);
-          onUpdate({
-            status: "ok",
-            message: `${job.fn}: aviso — ${error.message || "erro transitório, sync continua em background"}`,
-            ms: Date.now() - started,
-          });
-          break;
-        }
-        console.error(`[Sync] Error invoking ${job.fn}:`, error);
-        throw error;
-      }
+      if (error) throw new Error(await edgeErrorMessage(error));
+      const failure = job.fn.startsWith("magento-")
+        ? magentoResultFailure(data)
+        : data?.error || (data?.success === false ? data?.message || "O servidor não concluiu a atualização." : null);
+      if (failure) throw new Error(await edgeErrorMessage({ message: failure }));
       lastData = data;
       onUpdate({
         status: "running",
@@ -141,21 +112,20 @@ const runJob = async (job: SyncJob, onUpdate: (patch: Partial<JobLog>) => void) 
       if (!job.paginate) break;
       const nextBody = job.paginate(data, body);
       if (!nextBody) break;
+      if (i === MAX_ITERATIONS - 1) throw new Error("A atualização atingiu o limite de lotes sem terminar. Execute novamente para continuar; a conclusão ainda não foi confirmada.");
       body = nextBody;
     }
 
     onUpdate({
       status: "ok",
-      message: job.summarize?.(lastData) || "ciclo disparado/processado sem timeout",
+      message: job.summarize?.(lastData) || "processamento confirmado pelo servidor",
       ms: Date.now() - started,
     });
   } catch (err: any) {
     const message = err?.message || String(err);
-    // Timeouts do gateway não significam falha real. Marcamos como "ok" com aviso.
-    const isTimeout = /timeout|abort|504|gateway/i.test(message);
     onUpdate({
-      status: (isTimeout || job.softError) ? "ok" : "error",
-      message: isTimeout ? "backend continua processando (timeout)" : (job.softError ? `aviso — ${message}` : message),
+      status: "error",
+      message,
       ms: Date.now() - started,
     });
   }
@@ -313,8 +283,8 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
           <DialogHeader>
             <DialogTitle>Log de Sincronização</DialogTitle>
             <DialogDescription>
-              A atualização roda em background no servidor — não precisa manter o sistema aberto.
-              O botão dispara o fluxo completo sem chamar módulos pesados direto pelo navegador.
+              Os pedidos são atualizados em pequenos lotes. Mantenha esta janela aberta até os lotes terminarem.
+              A etapa Sistema pode continuar em segundo plano quando o servidor confirmar o início.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 max-h-[60vh] overflow-y-auto">

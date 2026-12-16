@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { edgeErrorMessage } from "@/lib/edgeError";
+import { runJob } from "@/components/DashboardHeader";
 import { supabase } from "@/integrations/supabase/client";
 import { AnimatedPage } from "@/components/AnimatedComponents";
 import {
@@ -370,13 +370,18 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
   const handleSync = async () => {
     setSyncing(true);
     try {
-      await supabase.functions.invoke("magento-sync-orders", {
-        body: { startDate: format(date.from, "yyyy-MM-dd"), endDate: format(date.to, "yyyy-MM-dd") },
-      });
+      let failure: string | undefined;
+      await runJob({
+        label: "Pedidos Magento",
+        fn: "magento-sync-orders",
+        body: { startDate: format(date.from, "yyyy-MM-dd"), endDate: format(date.to, "yyyy-MM-dd"), currentPage: 1, maxPages: 1 },
+        paginate: (data, prev) => data?.hasMore && data?.nextPage ? { ...prev, currentPage: data.nextPage } : null,
+      }, (patch) => { if (patch.status === "error") failure = patch.message; });
+      if (failure) throw new Error(failure);
       toast.success("Sincronização concluída");
-      fetchData();
-    } catch {
-      toast.error("Falha na sincronização");
+      await fetchData();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Falha na sincronização");
     } finally {
       setSyncing(false);
     }
