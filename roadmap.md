@@ -10,3 +10,6 @@
 - [x] Corrigir todos os erros de compilação atuais — pré-visualização build OK; 127 testes passaram.
 - [x] Vendas Google Sheets: botão Atualizar dos relatórios agora lê a planilha configurada e aguarda recarga; importação vazia não retorna sucesso (4 testes).
 - [ ] Vendas Google Sheets: confirmar atualização real e chave de pedidos com vários SKUs — bloqueado: sem sessão autenticada do servidor próprio e sem conexão Google Sheets acessível.
+- [x] Menu personalizado: organização mantida por usuário neste navegador quando a tabela remota não existe; menu móvel e desktop usam a mesma correção (testes passaram).
+- [x] Chamadas: leitura não depende mais da Edge Function, erro genérico repetido removido e ações de telefonia na Caixa de Entrada passaram a expor o motivo real (testes passaram).
+- [ ] Servidor próprio: instalar as migrações do menu e das três etapas de telefonia — bloqueado: o servidor confirmou PGRST205 para essas tabelas e não há acesso administrativo ao banco para aplicar DDL; necessário para sincronizar o menu entre dispositivos e ativar chamadas/gravações.

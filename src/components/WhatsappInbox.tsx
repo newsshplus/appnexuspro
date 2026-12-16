@@ -431,7 +431,7 @@ export default function WhatsappInbox() {
       setLinkDialogOpen(false);
       await loadPrivateCalls(selectedConversation.id);
     } catch (error: any) {
-      toast.error("Não foi possível associar a chamada: " + (error?.message || "erro desconhecido"));
+      toast.error("Não foi possível associar a chamada: " + await edgeErrorMessage(error));
     } finally {
       setPrivateCallsLoading(false);
     }
@@ -454,7 +454,7 @@ export default function WhatsappInbox() {
       setNoticeReadConfirmed(false);
       if (selectedConversation) await loadPrivateCalls(selectedConversation.id);
     } catch (error: any) {
-      toast.error("Não foi possível registar o aviso: " + (error?.message || "erro desconhecido"));
+      toast.error("Não foi possível registar o aviso: " + await edgeErrorMessage(error));
     }
   };
 
@@ -483,7 +483,7 @@ export default function WhatsappInbox() {
       setConsentConfirmed(false);
       if (selectedConversation) await loadPrivateCalls(selectedConversation.id);
     } catch (error: any) {
-      toast.error("Não foi possível actualizar o consentimento: " + (error?.message || "erro desconhecido"));
+      toast.error("Não foi possível actualizar o consentimento: " + await edgeErrorMessage(error));
     }
   };
 
@@ -496,7 +496,7 @@ export default function WhatsappInbox() {
       if (!data?.signed_url) throw new Error("O acesso temporário não foi emitido.");
       setPrivateAudioUrls((current) => ({ ...current, [recording.id]: data.signed_url }));
     } catch (error: any) {
-      toast.error("Não foi possível abrir a gravação: " + (error?.message || "erro desconhecido"));
+      toast.error("Não foi possível abrir a gravação: " + await edgeErrorMessage(error));
     }
   };
 
@@ -513,7 +513,7 @@ export default function WhatsappInbox() {
       setSummaryTranscript("");
       await loadPrivateCalls(selectedConversation.id);
     } catch (error: any) {
-      toast.error("Não foi possível gerar o resumo: " + (error?.message || "erro desconhecido"));
+      toast.error("Não foi possível gerar o resumo: " + await edgeErrorMessage(error));
     } finally {
       setPrivateCallsLoading(false);
     }
