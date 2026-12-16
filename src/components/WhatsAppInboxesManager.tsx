@@ -11,6 +11,7 @@ import {
   Plus, Trash2, RefreshCw, MessageSquare,
   ExternalLink, Key, Globe, Layout, X
 } from "lucide-react";
+import ChatwootIntegrationDialog from "@/components/whatsapp/ChatwootIntegrationDialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface Inbox {
@@ -45,8 +46,7 @@ export default function WhatsAppInboxesManager() {
   const [newMetaApiVersion, setNewMetaApiVersion] = useState("");
   const [metaAppSecrets, setMetaAppSecrets] = useState<Record<string, string>>({});
   const [metaWabaIds, setMetaWabaIds] = useState<Record<string, string>>({});
-  const [chcallConfigs, setChcallConfigs] = useState<Record<string, { account_id: string; inbox_id: string; access_token: string; inbox_identifier: string; enabled: boolean; webhook_url: string | null }>>({});
-  const [chcallWebhooks, setChcallWebhooks] = useState<Record<string, string>>({});
+  const [chatwootInbox, setChatwootInbox] = useState<string | null>(null);
   const [providerConfigs, setProviderConfigs] = useState<Record<string, { server_url: string; instance_name: string; api_key: string }>>({});
   const [goPairingCodes, setGoPairingCodes] = useState<Record<string, string>>({});
 
@@ -193,30 +193,6 @@ export default function WhatsAppInboxesManager() {
     } finally {
       setHooking(null);
     }
-  };
-
-  const loadChcallConfig = async (id: string) => {
-    setHooking(id);
-    try {
-      const { data, error } = await (supabase as any).rpc("get_or_create_whatsapp_chcall_config", { _inbox_id: id });
-      if (error) throw error;
-      setChcallConfigs((current) => ({ ...current, [id]: data }));
-      setChcallWebhooks((current) => ({ ...current, [id]: data.webhook_url || "" }));
-      toast.success("Credenciais CHCall geradas e guardadas. Copie os dados para o CHCall.");
-    } catch (e: any) { toast.error("Não foi possível gerar a configuração CHCall: " + e.message); }
-    finally { setHooking(null); }
-  };
-
-  const saveChcallWebhook = async (id: string, enabled: boolean) => {
-    setHooking(id);
-    try {
-      const webhook = chcallWebhooks[id] || "";
-      const { error } = await (supabase as any).rpc("set_whatsapp_chcall_webhook", { _inbox_id: id, _webhook_url: webhook, _enabled: enabled });
-      if (error) throw error;
-      setChcallConfigs((current) => current[id] ? { ...current, [id]: { ...current[id], enabled, webhook_url: webhook || null } } : current);
-      toast.success(enabled ? "Integração CHCall activada." : "Integração CHCall desactivada.");
-    } catch (e: any) { toast.error("Não foi possível guardar o webhook CHCall: " + e.message); }
-    finally { setHooking(null); }
   };
 
   const runAstraAction = async (id: string, action: "status" | "configure" | "pair") => {
@@ -372,8 +348,7 @@ export default function WhatsAppInboxesManager() {
                 <SelectContent>
                   <SelectItem value="evolution_api">Evolution API</SelectItem>
                   <SelectItem value="go_evolution_api">GoEvolution</SelectItem>
-                  <SelectItem value="astracall_api">AstraCall</SelectItem>
-                  <SelectItem value="chcall_api">CHCall</SelectItem>
+                  <SelectItem value="astracall_api">AstraCalls / CHCall</SelectItem>
                   <SelectItem value="meta_cloud_api">Meta WhatsApp Cloud API (oficial)</SelectItem>
                 </SelectContent>
               </Select>
@@ -447,7 +422,7 @@ export default function WhatsAppInboxesManager() {
                 <div className="text-[10px] space-y-1">
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <Layout className="w-3 h-3" />
-                    <span>Provider: <strong className="text-foreground">{({ evolution_api: "Evolution API", go_evolution_api: "GoEvolution", astracall_api: "AstraCall", chcall_api: "CHCall", meta_cloud_api: "Meta Cloud API" } as Record<string, string>)[inbox.provider] || inbox.provider}</strong></span>
+                    <span>Provider: <strong className="text-foreground">{({ evolution_api: "Evolution API", go_evolution_api: "GoEvolution", astracall_api: "AstraCalls", chcall_api: "AstraCalls (CHCall)", meta_cloud_api: "Meta Cloud API" } as Record<string, string>)[inbox.provider] || inbox.provider}</strong></span>
                   </div>
                   {inbox.provider !== "meta_cloud_api" && <div className="flex items-center gap-2 text-muted-foreground"><Globe className="w-3 h-3" /><span className="truncate">URL: {inbox.evolution_api_url}</span></div>}
                   <div className="rounded border bg-secondary/50 p-2 space-y-2">
@@ -512,31 +487,9 @@ export default function WhatsAppInboxesManager() {
                       </Button>
                       <p className="text-[9px] text-muted-foreground">As mensagens só são aceites com assinatura X-Hub-Signature-256 válida. O App Secret fica no servidor. Depois de guardar o WABA ID, subscreva a conta e confirme no Meta Developers que o callback está verificado e o campo messages activo.</p>
                     </div>
-                  ) : inbox.provider === "chcall_api" ? (                    <div className="bg-secondary/50 p-2 rounded mt-2 space-y-2">
-                      <p className="font-semibold text-foreground">Integração CHCall / Chatwoot</p>
-                      <p className="text-[9px] text-muted-foreground">O NexusPro gera os IDs e o token, tal como a integração de referência BeBrave. A configuração começa desligada.</p>
-                      <Button type="button" variant="outline" size="sm" className="w-full" disabled={hooking === inbox.id} onClick={() => loadChcallConfig(inbox.id)}>
-                        {hooking === inbox.id ? <RefreshCw className="w-3 h-3 mr-1 animate-spin" /> : <Key className="w-3 h-3 mr-1" />}
-                        Gerar / consultar credenciais CHCall
-                      </Button>
-                      {chcallConfigs[inbox.id] && (
-                        <div className="space-y-1 rounded border bg-background p-2">
-                          <p className="text-[9px] font-semibold">Copie estes dados para a aba Integração CriaHubApi do CHCall:</p>
-                          <p className="text-[9px] break-all">Account ID: <code>{chcallConfigs[inbox.id].account_id}</code></p>
-                          <p className="text-[9px] break-all">Inbox ID: <code>{chcallConfigs[inbox.id].inbox_id}</code></p>
-                          <p className="text-[9px] break-all">Access Token: <code>{chcallConfigs[inbox.id].access_token}</code></p>
-                          <p className="text-[9px] break-all">Inbox Identifier: <code>{chcallConfigs[inbox.id].inbox_identifier}</code></p>
-                          <p className="text-[9px] break-all">API URL: <code>{SUPABASE_URL}/functions/v1/chcall-chatwoot/api/chatwoot</code></p>
-                        </div>
-                      )}
-                      <Input placeholder="Cole aqui o webhook da sessão fornecido pelo CHCall" value={chcallWebhooks[inbox.id] || ""} onChange={(e) => setChcallWebhooks((current) => ({ ...current, [inbox.id]: e.target.value }))} />
-                      <Button type="button" variant="outline" size="sm" className="w-full" disabled={hooking === inbox.id || !chcallConfigs[inbox.id]} onClick={() => saveChcallWebhook(inbox.id, false)}>Guardar webhook, manter desligado</Button>
-                      <Button type="button" size="sm" className="w-full" disabled={hooking === inbox.id || !chcallConfigs[inbox.id] || !(chcallWebhooks[inbox.id] || "").trim()} onClick={() => saveChcallWebhook(inbox.id, true)}>Activar integração CHCall</Button>
-                      <p className="text-[9px] text-muted-foreground">A URL pública usa /public/api/v1/inboxes/{"{Inbox Identifier}"}. A API de aplicação usa /api/v1/accounts/{"{Account ID}"} e o Access Token. Teste com um número de homologação antes de activar utilizadores.</p>
-                    </div>
-                  ) : inbox.provider === "astracall_api" ? (
+                  ) : inbox.provider === "astracall_api" || inbox.provider === "chcall_api" ? (
                     <div className="bg-secondary/50 p-2 rounded mt-2 space-y-2">
-                      <p className="font-semibold text-foreground">Credenciais e ligação AstraCall</p>
+                      <p className="font-semibold text-foreground">Credenciais e ligação AstraCalls{inbox.provider === "chcall_api" ? " (CHCall)" : ""}</p>
                       <p className="text-[9px] text-muted-foreground">Utiliza a instalação e a sessão que já existem no servidor. Não cria nem reinstala sessões.</p>
                       <Input placeholder="URL do servidor existente" value={providerConfigs[inbox.id]?.server_url ?? inbox.evolution_api_url ?? ""} onChange={(e) => setProviderConfigs((current) => ({ ...current, [inbox.id]: { server_url: e.target.value, instance_name: current[inbox.id]?.instance_name ?? inbox.instance_name ?? "", api_key: current[inbox.id]?.api_key ?? "" } }))} />
                       <Input placeholder="Nome / ID da sessão existente" value={providerConfigs[inbox.id]?.instance_name ?? inbox.instance_name ?? ""} onChange={(e) => setProviderConfigs((current) => ({ ...current, [inbox.id]: { server_url: current[inbox.id]?.server_url ?? inbox.evolution_api_url ?? "", instance_name: e.target.value, api_key: current[inbox.id]?.api_key ?? "" } }))} />
@@ -547,6 +500,7 @@ export default function WhatsAppInboxesManager() {
                         <Button type="button" variant="outline" size="sm" disabled={hooking === inbox.id} onClick={() => runAstraAction(inbox.id, "configure")}>Registar webhook</Button>
                       </div>
                       <Button type="button" size="sm" className="w-full" disabled={hooking === inbox.id} onClick={() => runAstraAction(inbox.id, "pair")}>Solicitar QR de pareamento</Button>
+                      <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => setChatwootInbox(inbox.id)}>Integração com Chatwoot</Button>
                       {inbox.qr_code && <div className="rounded border bg-background p-2 text-center"><p className="text-[10px] font-semibold mb-2">QR recebido do AstraCall</p><img src={inbox.qr_code.startsWith("data:image/") ? inbox.qr_code : `data:image/png;base64,${inbox.qr_code}`} alt="QR de pareamento WhatsApp" className="mx-auto max-h-48 w-auto" /><p className="text-[9px] text-muted-foreground mt-1">Leia com o WhatsApp para concluir o pareamento.</p></div>}
                       <p className="text-[9px] text-muted-foreground">O teste consulta a sessão existente. O QR só aparece depois de o AstraCall enviar o evento de código QR para o webhook.</p>
                     </div>
@@ -643,6 +597,7 @@ export default function WhatsAppInboxesManager() {
           </Card>
         ))}
       </div>
+      {chatwootInbox && <ChatwootIntegrationDialog inboxId={chatwootInbox} open onOpenChange={(open) => { if (!open) setChatwootInbox(null); }} />}
     </div>
   );
 }

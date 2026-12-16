@@ -77,7 +77,7 @@ async function evo(method: string, url: string, key: string, body?: unknown) {
 serve(withAuth("admin", async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
-    const { inbox_id, action = "configure" } = await req.json().catch(() => ({}));
+    const { inbox_id, action = "configure", chatwoot: cfg } = await req.json().catch(() => ({}));
     if (!inbox_id) return json({ error: "inbox_id é obrigatório" }, 400);
 
     const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -86,10 +86,11 @@ serve(withAuth("admin", async (req) => {
 
     const secrets = await getInboxSecrets(sb, inbox);
 
-    if (inbox.provider === "astracall_api") {
+    // AstraCalls e CHCall são a mesma API (mesmo servidor, mesmas rotas /api/sessions/{sid}/...).
+    if (inbox.provider === "astracall_api" || inbox.provider === "chcall_api") {
       if (!secrets.evolutionApiKey) return json({ ok: false, error: "API Key AstraCall não configurada nesta caixa." }, 400);
       if (!inbox.evolution_api_url || !inbox.instance_name) return json({ ok: false, error: "URL do servidor e sessão existente são obrigatórias." }, 400);
-      if (!secrets.webhookSecret) return json({ ok: false, error: "Segredo do webhook não encontrado nesta caixa." }, 400);
+      if (action === "configure" && !secrets.webhookSecret) return json({ ok: false, error: "Segredo do webhook não encontrado nesta caixa." }, 400);
       const base = astraApiBase(String(inbox.evolution_api_url));
       const clientId = `bebrave-${inbox.id}`;
       const listed = await astraRequest("GET", base + "/sessions", secrets.evolutionApiKey, clientId);
@@ -116,6 +117,44 @@ serve(withAuth("admin", async (req) => {
         const configured = await astraRequest("POST", base + `/sessions/${encodeURIComponent(sid)}/webhook`, secrets.evolutionApiKey, clientId, { url });
         if (!configured.ok) return json({ ok: false, error: `AstraCall respondeu HTTP ${configured.status} ao registar o webhook.`, detail: configured.data }, 502);
         return json({ ok: true, provider: "astracall_api", configured: true, url: url.replace(secrets.webhookSecret, "***"), message: "Webhook registado na sessão existente." });
+      }
+      // Integração nativa AstraCalls ⇄ Chatwoot (POST/GET/DELETE /api/sessions/{sid}/chatwoot).
+      // O Access Token do Chatwoot só passa por aqui rumo ao AstraCalls: não é guardado nem devolvido.
+      if (action === "chatwoot_get" || action === "chatwoot_save" || action === "chatwoot_disconnect") {
+        const chatwootUrl = base + `/sessions/${encodeURIComponent(sid)}/chatwoot`;
+        const webhookUrl = chatwootUrl + "/webhook";
+        if (action === "chatwoot_get") {
+          const got = await astraRequest("GET", chatwootUrl, secrets.evolutionApiKey, clientId);
+          if (!got.ok) return json({ ok: false, error: `AstraCalls respondeu HTTP ${got.status} ao consultar a integração Chatwoot.`, detail: got.data }, 502);
+          const cw = got.data?.chatwoot || {};
+          return json({ ok: true, enabled: got.data?.enabled === true, webhook_url: webhookUrl, session_id: sid,
+            chatwoot: { url: cw.url || "", account_id: cw.account_id ?? "", inbox_id: cw.inbox_id ?? "", inbox_identifier: cw.inbox_identifier || "",
+              has_token: Boolean(cw.account_token), mirror_api: cw.mirror_api === true, import_history: cw.import_history === true, import_history_days: cw.import_history_days ?? 30,
+              groups: cw.groups === true, sign_msg: cw.sign_msg === true, always_online: cw.always_online === true, read_messages: cw.read_messages === true } });
+        }
+        if (action === "chatwoot_disconnect") {
+          const gone = await astraRequest("DELETE", chatwootUrl, secrets.evolutionApiKey, clientId);
+          if (!gone.ok) return json({ ok: false, error: `AstraCalls respondeu HTTP ${gone.status} ao desconectar o Chatwoot.`, detail: gone.data }, 502);
+          return json({ ok: true, disconnected: true });
+        }
+        const input = (cfg && typeof cfg === "object" ? cfg : {}) as Record<string, any>;
+        const cwUrl = String(input.url || "").trim().replace(/\/+$/, "");
+        try { if (new URL(cwUrl).protocol !== "https:" && new URL(cwUrl).protocol !== "http:") throw new Error("protocolo"); } catch { return json({ ok: false, error: "URL do Chatwoot inválida (ex.: https://chat.seudominio.com)." }, 400); }
+        const accountId = Number(input.account_id), inboxId = Number(input.inbox_id);
+        if (!Number.isInteger(accountId) || accountId <= 0) return json({ ok: false, error: "Account ID inválido." }, 400);
+        if (!Number.isInteger(inboxId) || inboxId <= 0) return json({ ok: false, error: "Inbox ID inválido." }, 400);
+        const identifier = String(input.inbox_identifier || "").trim();
+        if (!identifier) return json({ ok: false, error: "Inbox Identifier é obrigatório." }, 400);
+        const days = Math.min(3650, Math.max(1, Number(input.import_history_days) || 30));
+        const payload: Record<string, unknown> = {
+          url: cwUrl, account_id: accountId, inbox_id: inboxId, inbox_identifier: identifier,
+          mirror_api: input.mirror_api === true, import_history: input.import_history === true, import_history_days: days,
+        };
+        const token = String(input.account_token || "").trim();
+        if (token) payload.account_token = token; // ausente = o AstraCalls mantém o token actual
+        const saved = await astraRequest("POST", chatwootUrl, secrets.evolutionApiKey, clientId, payload);
+        if (!saved.ok) return json({ ok: false, error: `AstraCalls respondeu HTTP ${saved.status} ao guardar a integração Chatwoot.`, detail: saved.data }, saved.status === 400 ? 400 : 502);
+        return json({ ok: true, saved: true, webhook_url: webhookUrl });
       }
       return json({ ok: false, error: "Acção AstraCall não suportada." }, 400);
     }
