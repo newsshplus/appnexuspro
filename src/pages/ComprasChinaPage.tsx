@@ -95,7 +95,7 @@ function SortLabel({ label, k, sort, onSort }: { label: string; k: string; sort:
     </button>
   );
 }
-const dateKey = (v: unknown): string => { const t = toText(v); const m = t.match(/(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/); return m ? `${m[3].length === 2 ? "20" + m[3] : m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : t; };
+const dateKey = (v: unknown): string => { const t = toText(v); const m = t.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/); return m ? `${m[3].length === 2 ? "20" + m[3] : m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : t; };
 
 function ProductPhoto({ sources, size = "w-9 h-9" }: { sources: string[]; size?: string }) {
   const candidates = Array.from(new Set(sources.map((value) => toText(value)).filter((value) => /^https?:\/\//i.test(value))));
