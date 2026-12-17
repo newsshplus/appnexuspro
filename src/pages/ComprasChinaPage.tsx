@@ -2232,7 +2232,7 @@ export default function ComprasChinaPage() {
                   <div className="overflow-auto border rounded-md max-h-[420px]">
                     <table className="w-full text-[11px] min-w-[900px] table-fixed">
                       <colgroup>{comparisonWidths.map((width, index) => <col key={index} style={{ width }} />)}</colgroup>
-                      <thead className="bg-muted/40 sticky top-0"><tr>
+                      <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr>
                         {["Produto / SKU","Fornecedores","Qtd total","Menor preço","Maior preço","Variação","Vendas 90d (sistema)"].map((h, index) => <th key={h} style={{ width: comparisonWidths[index] }} className="relative px-3 py-2 text-left font-mono text-muted-foreground whitespace-normal break-words">
                           {h}<div role="separator" aria-orientation="vertical" aria-label={"Ajustar largura de " + h} onPointerDown={event => startComparisonResize(event, index)} onPointerMove={moveComparisonResize} onPointerUp={stopComparisonResize} onPointerCancel={stopComparisonResize} className="absolute right-0 top-0 z-10 h-full w-2 cursor-col-resize touch-none hover:bg-primary/30" />
                         </th>)}
@@ -2332,7 +2332,7 @@ export default function ComprasChinaPage() {
               <CardContent>
                 <div className="overflow-auto max-h-[520px]">
                   <table className="w-full text-[11px] min-w-[920px]">
-                    <thead className="bg-muted/40 sticky top-0">
+                    <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]">
                       <tr>
                         {["Produto", "SKU", "Estoque", "Cobertura (dias)", "Vendas 90d", "Vendas 365d", "Comprado (USD)", "Última compra", "Sinal"].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
                       </tr>
@@ -2427,7 +2427,7 @@ export default function ComprasChinaPage() {
                 </div>
                 <div className="overflow-auto border rounded-md max-h-[360px]">
                   <table className="w-full text-xs min-w-[850px]">
-                    <thead className="bg-muted/40 sticky top-0"><tr>
+                    <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr>
                       {["Produto do sistema","SKU","Preço catálogo","Vendas 90d","Vendas 365d","Stock","NCM","Estado do cruzamento"].map(h => <th key={h} className="px-2 py-2 text-left font-mono text-muted-foreground">{h}</th>)}
                     </tr></thead>
                     <tbody>
@@ -2502,7 +2502,7 @@ export default function ComprasChinaPage() {
                   <table className="w-full text-[11px] min-w-[1300px]">
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]">
                       <tr className="text-left">
-                        {["Produto","SKU / Código fabricante","Fornecedor / Quote","Qtd compra","Valor unit.","Custo c/ imposto","Total USD","Importações","Data embarque","Stock Magento","Preço venda (catálogo)","Vendas 90d","Vendas 365d","Última venda","Sinal"].map(h => <th key={h} className="px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
+                        {["Produto","SKU / Código fabricante","Fornecedor / Quote","Qtd compra","Valor unit.","Custo c/ imposto","Total USD","Importações","Data embarque","Stock Magento","Preço venda (catálogo)","Vendas 90d","Vendas 365d","Última venda","Sinal"].map(h => <th key={h} className="bg-card px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
                       </tr>
                     </thead>
                     <tbody>
@@ -2677,7 +2677,7 @@ export default function ComprasChinaPage() {
                 </div>
                 <SyncedCronogramaScroller>
                   <table className={`w-full text-xs table-auto ${scheduleView === "financeiro" ? "min-w-[1180px]" : "min-w-[1300px]"}`}>
-                    <thead className="bg-muted/40 sticky top-0"><tr className="text-left">
+                    <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr className="text-left">
                       {scheduleColumns.map((h) => (
                         <th key={h} className={`px-3 py-2 font-mono font-semibold text-muted-foreground whitespace-nowrap ${h === "#" ? "sticky left-0 z-30 w-[56px] min-w-[56px] bg-muted text-center" : h === "Fornecedor" ? "sticky left-[56px] z-30 w-[190px] min-w-[190px] bg-muted" : ""}`}>{h}</th>
                       ))}
@@ -2742,7 +2742,7 @@ export default function ComprasChinaPage() {
                 </div>
                 <div className="overflow-auto border rounded-md max-h-[560px]">
                   <table className="w-full text-xs min-w-[900px]">
-                    <thead className="bg-muted/40 sticky top-0"><tr>
+                    <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr>
                       {["Severidade","Tipo","Fornecedor","Detalhe","Referência"].map(h => <th key={h} className="px-3 py-2 text-left font-mono text-muted-foreground">{h}</th>)}
                     </tr></thead>
                     <tbody>
@@ -2857,7 +2857,7 @@ export default function ComprasChinaPage() {
                   <CardContent>
                     <div className="overflow-auto border rounded-md max-h-[420px]">
                       <table className="w-full text-[11px] min-w-[700px]">
-                        <thead className="bg-muted/40 sticky top-0"><tr>{sheet.headers.slice(0, 16).map((h) => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}</tr></thead>
+                        <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr>{sheet.headers.slice(0, 16).map((h) => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}</tr></thead>
                         <tbody>
                           {sheet.rows.slice(0, 200).map((r, i) => (
                             <tr key={i} className="border-t">{sheet.headers.slice(0, 16).map((h) => <td key={h} className="px-2 py-1.5 whitespace-nowrap max-w-[260px] truncate" title={toText(r[h])}>{toText(r[h]) || "—"}</td>)}</tr>
