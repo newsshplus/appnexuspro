@@ -207,4 +207,4 @@ Deno.serve(withAuth("user", withSyncGuard(adminClient, { key: "freight_sheet", t
   }
 
   return json({ success: true, started: true, background: true, message: "Sync de transportadoras iniciado em background." });
-}})));
+})));
