@@ -181,7 +181,7 @@ const RelatorioPagamentoPage = () => {
     let from = 0;
     let bc = 0;
     while (true) {
-      const { data, error } = await supabase.from("sales_orders").select("*").range(from, from + 999);
+      const { data, error } = await supabase.from("sales_orders").select("*").order("id", { ascending: true }).range(from, from + 999);
       if (error) throw error;
       if (!data || data.length === 0) break;
       rows.push(...(data as SalesOrder[]));

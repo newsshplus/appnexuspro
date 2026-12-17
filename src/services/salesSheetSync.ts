@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
-  sheetUrlToCsv, fetchSheetData, detectAmbiguousDateFormat, parseSheetDate, dedupeSalesOrderUpserts, normalizeSheetIdentifier,
+  sheetUrlToCsv, fetchSheetData, detectAmbiguousDateFormat, parseSheetDate, dedupeSalesOrderUpserts, ensureUniqueOrderIds, normalizeSheetIdentifier,
 } from "@/lib/google-sheets";
 
 const SHEETS_URL_KEY = "relatorios_sheets_url";
@@ -10,7 +10,7 @@ const SHEETS_GID_KEY = "relatorios_sheets_gid";
  * Sincroniza a planilha de vendas (Google Sheets) com sales_orders. Independe de qual tela está aberta:
  * é chamada pelo botão "Atualizar Tudo". Lê URL/aba do navegador ou, na falta, de system_settings.
  */
-export async function syncSalesSheet(onProgress?: (pct: number) => void): Promise<{ ok: boolean; count: number; message: string }> {
+export async function loadSheetOrders(): Promise<{ ok: boolean; mapped: any[]; message: string }> {
   let url = localStorage.getItem(SHEETS_URL_KEY) || "";
   let gid = localStorage.getItem(SHEETS_GID_KEY) || "0";
   if (!url) {
@@ -20,12 +20,12 @@ export async function syncSalesSheet(onProgress?: (pct: number) => void): Promis
       if (s.key === "sheets_gid" && s.value) { gid = s.value; localStorage.setItem(SHEETS_GID_KEY, s.value); }
     });
   }
-  if (!url) return { ok: false, count: 0, message: "Planilha de vendas não configurada. Informe o link nas configurações." };
+  if (!url) return { ok: false, mapped: [], message: "Planilha de vendas não configurada. Informe o link nas configurações." };
   const csvUrl = sheetUrlToCsv(url, gid);
-  if (!csvUrl) return { ok: false, count: 0, message: "URL da planilha inválida" };
+  if (!csvUrl) return { ok: false, mapped: [], message: "URL da planilha inválida" };
 
   const rows = await fetchSheetData(csvUrl);
-  if (rows.length === 0) return { ok: false, count: 0, message: "planilha vazia" };
+  if (rows.length === 0) return { ok: false, mapped: [], message: "planilha vazia" };
 
   const fmt = detectAmbiguousDateFormat(rows);
   const raw = rows.map((r) => {
@@ -36,8 +36,8 @@ export async function syncSalesSheet(onProgress?: (pct: number) => void): Promis
     return {
       numero_pedido: numeroPedido, data_pedido: parsedDate,
       vendedora: r.representante || "", cliente: r.cliente || "", sku: r.sku || "", descricao: r.descricao || "",
-      quantidade: r.quantidade || 1, valor_unitario: r.valorUnitario || r.valorSemFrete || r.valorItens || 0,
-      valor_total: r.valorSemFrete || r.valorItens || 0, valor_sem_frete: r.valorSemFrete || r.valorItens || 0,
+      quantidade: r.quantidade || 1, valor_unitario: r.valorUnitario || r.valorSemFrete || 0,
+      valor_total: r.valorSemFrete || 0, valor_sem_frete: r.valorSemFrete || 0,
       status: r.status || "Faturada", empresa: r.empresa || "", canal: r.canal || "",
       cidade: r.cidade || "", estado: r.estado || "", tipo_cliente: r.tipoCliente || "",
       valor_frete: r.valorFrete || 0, icms_uf_destino: r.icmsUfDestino || 0,
@@ -48,7 +48,7 @@ export async function syncSalesSheet(onProgress?: (pct: number) => void): Promis
     };
   }).filter((r): r is NonNullable<typeof r> => !!r).filter((r) => r.numero_pedido);
 
-  const unique = dedupeSalesOrderUpserts(raw);
+  const unique = ensureUniqueOrderIds(dedupeSalesOrderUpserts(raw));
   const freight = new Map<string, { valor_frete: number; tipo_frete: string }>();
   for (const r of unique) {
     const cur = freight.get(r.numero_pedido);
@@ -60,8 +60,15 @@ export async function syncSalesSheet(onProgress?: (pct: number) => void): Promis
   }
   const mapped = unique.map((r) => { const a = freight.get(r.numero_pedido); return a ? { ...r, valor_frete: a.valor_frete, tipo_frete: a.tipo_frete } : r; });
 
-  if (mapped.length === 0) return { ok: false, count: 0, message: "Nenhuma venda válida foi encontrada. Confira as colunas de data, pedido e SKU da planilha." };
 
+  if (mapped.length === 0) return { ok: false, mapped: [], message: "Nenhuma venda válida foi encontrada. Confira as colunas de data, pedido e SKU da planilha." };
+  return { ok: true, mapped, message: "ok" };
+}
+
+export async function syncSalesSheet(onProgress?: (pct: number) => void): Promise<{ ok: boolean; count: number; message: string }> {
+  const loaded = await loadSheetOrders();
+  if (!loaded.ok) return { ok: false, count: 0, message: loaded.message };
+  const mapped = loaded.mapped;
   const batch = 200;
   for (let i = 0; i < mapped.length; i += batch) {
     const { error } = await supabase.from("sales_orders").upsert(mapped.slice(i, i + batch), { onConflict: "numero_pedido" });

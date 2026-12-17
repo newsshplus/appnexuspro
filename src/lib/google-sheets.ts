@@ -77,7 +77,11 @@ export function dedupeSalesOrderUpserts<T extends { numero_pedido: string; sku?:
     if (!numeroPedido) continue;
 
     const normalizedRow = { ...row, numero_pedido: numeroPedido, sku };
-    const key = `${numeroPedido}| ${sku}`.toLowerCase();
+    // Número de nota repetido em empresas diferentes (HF x M Horus) ou com status diferentes
+    // (Faturada x Cancelada) são linhas distintas: fundi-las misturava vendedor, status e empresa.
+    const empresa = normalizeSheetIdentifier((row as any).empresa).toLowerCase();
+    const status = normalizeSheetIdentifier((row as any).status).toLowerCase();
+    const key = `${numeroPedido}| ${sku}| ${empresa}| ${status}`.toLowerCase();
     const existing = byOrderLine.get(key);
     if (!existing) {
       byOrderLine.set(key, normalizedRow);
@@ -96,6 +100,27 @@ export function dedupeSalesOrderUpserts<T extends { numero_pedido: string; sku?:
   }
 
   return [...byOrderLine.values()];
+}
+
+/**
+ * A tabela sales_orders tem índice único em numero_pedido. Se a planilha traz o mesmo número em linhas
+ * distintas (empresas/status/SKUs diferentes), o upsert sobrescrevia uma pela outra e o valor sumia.
+ * Mantém o número original na primeira ocorrência e dá sufixo estável nas demais (ex.: 1234-M HORUS).
+ */
+export function ensureUniqueOrderIds<T extends { numero_pedido: string; empresa?: string | null; status?: string | null; sku?: string | null }>(rows: T[]): T[] {
+  const seen = new Map<string, number>();
+  return rows.map((row) => {
+    const base = String(row.numero_pedido);
+    const baseKey = base.toLowerCase();
+    const n = seen.get(baseKey) ?? 0;
+    seen.set(baseKey, n + 1);
+    if (n === 0) return row;
+    const tag = [row.empresa, row.sku, row.status].map((v) => String(v ?? "").trim()).find(Boolean) || String(n + 1);
+    let candidate = `${base}-${tag}`;
+    while (seen.has(candidate.toLowerCase())) candidate = `${candidate}~`;
+    seen.set(candidate.toLowerCase(), 1);
+    return { ...row, numero_pedido: candidate };
+  });
 }
 
 /**
@@ -362,7 +387,9 @@ function parseCsv(csv: string, overrides: Record<string, number> = {}): SalesRow
       quantidade: getNum("quantidade") || 1,
       valorUnitario: valorUnitario || valorItens,
       valorFrete: getNum("valorFrete"),
-      valorSemFrete: valorSemFrete || valorItens,
+      // Igual ao Power BI: se a coluna "Valor S/Frete" existe, o valor é exatamente o dela (célula vazia = 0).
+      // Só usa o valor dos itens quando a planilha não tem essa coluna.
+      valorSemFrete: colMap["valorSemFrete"] !== undefined ? valorSemFrete : valorItens,
       icmsUfDestino: getNum("icmsUfDestino"),
       canal: get("canal") || undefined,
       cidade: get("cidade") || undefined,
@@ -412,6 +439,11 @@ function parseNumericValue(value: string | number | null): number | null {
 
   if (lastDot === -1 && lastComma === -1) {
     return parseFloat(cleaned) || null;
+  }
+
+  // "1.500" / "12.345.678" (milhar BR sem casas decimais) não pode virar 1,5 — era subcontagem silenciosa.
+  if (lastComma === -1 && /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(cleaned)) {
+    return parseFloat(cleaned.replace(/\./g, "")) || null;
   }
 
   if (lastDot > lastComma) {

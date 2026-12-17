@@ -20,6 +20,7 @@ import { isCountableSale, isReturnSale, saleValue, statusClass } from "@/lib/sal
 import { crossMatchData, getManualValidationSkus, CrossMatchOptions } from "@/lib/data-crosslayer";
 import { toText, norm, parseNumber } from "@/pages/ComprasChinaPage";
 import { supabase } from "@/integrations/supabase/client";
+import { SalesBreakdowns } from "@/components/SalesBreakdowns";
 
 const COLORS = [
   "hsl(var(--primary))",
@@ -964,6 +965,8 @@ const SalesDashboard = ({
         </p>
       </AnimatedCard>
       
+      <SalesBreakdowns data={filteredData} />
+
       {/* Consistency Check */}
       {showGlobalFilters && (
         <AnimatedCard className="rounded-lg border border-border bg-card p-5">

@@ -9,6 +9,7 @@ import { format, startOfMonth, endOfMonth } from "date-fns";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import SalesDashboard from "@/components/SalesDashboard";
+import { SalesReconciliation } from "@/components/SalesReconciliation";
 import { supabase } from "@/integrations/supabase/client";
 
 import { useSalesFilter } from "@/hooks/useSalesFilter";
@@ -34,6 +35,7 @@ import {
   parseSheetDate,
   AmbiguousDateFormat,
   dedupeSalesOrderUpserts,
+  ensureUniqueOrderIds,
   normalizeSheetIdentifier,
 } from "@/lib/google-sheets";
 import { cn } from "@/lib/utils";
@@ -215,7 +217,7 @@ const RelatoriosPage = () => {
     const batchSize = 1000;
     let batchCount = 0;
     while (true) {
-      const { data, error } = await supabase.from("sales_orders").select(REL_SALES_SELECT).range(from, from + batchSize - 1);
+      const { data, error } = await supabase.from("sales_orders").select(REL_SALES_SELECT).order("id", { ascending: true }).range(from, from + batchSize - 1);
       if (error) throw error;
       if (!data || data.length === 0) break;
       allRows.push(...(data as SalesOrder[]));
@@ -260,7 +262,7 @@ const RelatoriosPage = () => {
       let from = 0;
       let batchCount = 0;
       while (true) {
-        const { data, error } = await supabase.from("sales_orders").select(REL_SALES_SELECT).range(from, from + 999);
+        const { data, error } = await supabase.from("sales_orders").select(REL_SALES_SELECT).order("id", { ascending: true }).range(from, from + 999);
         if (error) throw error;
         if (!data || data.length === 0) break;
         allRows.push(...(data as SalesOrder[]));
@@ -355,8 +357,8 @@ const RelatoriosPage = () => {
           numero_pedido: numeroPedido,
           data_pedido: parsedDate,
           vendedora: r.representante || "", cliente: r.cliente || "", sku: r.sku || "", descricao: r.descricao || "",
-          quantidade: r.quantidade || 1, valor_unitario: r.valorUnitario || r.valorSemFrete || r.valorItens || 0,
-          valor_total: r.valorSemFrete || r.valorItens || 0, valor_sem_frete: r.valorSemFrete || r.valorItens || 0,
+          quantidade: r.quantidade || 1, valor_unitario: r.valorUnitario || r.valorSemFrete || 0,
+          valor_total: r.valorSemFrete || 0, valor_sem_frete: r.valorSemFrete || 0,
           status: r.status || "Faturada", empresa: r.empresa || "", canal: r.canal || "",
           cidade: r.cidade || "", estado: r.estado || "", tipo_cliente: r.tipoCliente || "",
           valor_frete: r.valorFrete || 0, icms_uf_destino: r.icmsUfDestino || 0,
@@ -368,7 +370,7 @@ const RelatoriosPage = () => {
         };
       }).filter((r): r is NonNullable<typeof r> => !!r).filter(r => r.numero_pedido);
 
-      const uniqueMapped = dedupeSalesOrderUpserts(rawMapped);
+      const uniqueMapped = ensureUniqueOrderIds(dedupeSalesOrderUpserts(rawMapped));
 
       const freightByNf = new Map<string, { valor_frete: number; tipo_frete: string }>();
       for (const r of uniqueMapped) {
@@ -693,6 +695,12 @@ const RelatoriosPage = () => {
           <div className="mb-8">
             <SalesDashboard data={filtered} comparisonData={comparisonFiltered} hideFilters={true} goals={sellerGoals} dateFrom={dateFromStr} dateTo={dateToStr} />
           </div>
+
+          {canAudit && (
+            <div className="mb-8">
+              <SalesReconciliation dateFrom={dateFromStr} dateTo={dateToStr} />
+            </div>
+          )}
 
           <div className="mt-8">
             <div className="flex items-center justify-between mb-4">

@@ -52,6 +52,7 @@ import {
   detectAmbiguousDateFormat, 
   parseSheetDate,
   dedupeSalesOrderUpserts,
+  ensureUniqueOrderIds,
   normalizeSheetIdentifier,
 } from "@/lib/google-sheets";
 import { openExternalProductUrl } from "@/lib/external-links";
@@ -207,7 +208,7 @@ const WarRoomPage = () => {
     const batchSize = 1000;
     let batchCount = 0;
     while (true) {
-      const { data, error } = await supabase.from("sales_orders").select(SALES_SELECT_FIELDS).range(from, from + batchSize - 1);
+      const { data, error } = await supabase.from("sales_orders").select(SALES_SELECT_FIELDS).order("id", { ascending: true }).range(from, from + batchSize - 1);
       if (error) throw error;
       if (!data || data.length === 0) break;
       allRows.push(...(data as SalesOrder[]));
@@ -248,7 +249,7 @@ const WarRoomPage = () => {
       const batchSize = 1000;
       let batchCount = 0;
       while (true) {
-        const { data, error } = await supabase.from("sales_orders").select(SALES_SELECT_FIELDS).range(from, from + batchSize - 1);
+        const { data, error } = await supabase.from("sales_orders").select(SALES_SELECT_FIELDS).order("id", { ascending: true }).range(from, from + batchSize - 1);
         if (error) throw error;
         if (!data || data.length === 0) break;
         allRows.push(...(data as SalesOrder[]));
@@ -278,7 +279,7 @@ const WarRoomPage = () => {
       const batchSize = 1000;
       let batchCount = 0;
       while (true) {
-        const { data, error } = await supabase.from("sales_orders").select(SALES_SELECT_FIELDS).range(from, from + batchSize - 1);
+        const { data, error } = await supabase.from("sales_orders").select(SALES_SELECT_FIELDS).order("id", { ascending: true }).range(from, from + batchSize - 1);
         if (error) throw error;
         if (!data || data.length === 0) break;
         allRows.push(...(data as SalesOrder[]));
@@ -339,9 +340,9 @@ const WarRoomPage = () => {
           sku: r.sku || "",
           descricao: r.descricao || "",
           quantidade: Number(r.quantidade) > 0 ? Number(r.quantidade) : 1,
-          valor_unitario: Number(r.valorUnitario || r.valorSemFrete || r.valorItens) || 0,
-          valor_total: Number(r.valorSemFrete || r.valorItens) || 0,
-          valor_sem_frete: Number(r.valorSemFrete || r.valorItens) || 0,
+          valor_unitario: Number(r.valorUnitario || r.valorSemFrete) || 0,
+          valor_total: Number(r.valorSemFrete) || 0,
+          valor_sem_frete: Number(r.valorSemFrete) || 0,
           status: r.status || "Faturada",
           empresa: r.empresa || "",
           canal: r.canal || "",
@@ -356,7 +357,7 @@ const WarRoomPage = () => {
         };
       }).filter((r): r is NonNullable<typeof r> => !!r);
 
-      const mapped = dedupeSalesOrderUpserts(rawMapped);
+      const mapped = ensureUniqueOrderIds(dedupeSalesOrderUpserts(rawMapped));
 
       if (mapped.length === 0) throw new Error("Nenhuma venda válida foi encontrada. Confira as colunas de data, pedido e SKU da planilha.");
 
