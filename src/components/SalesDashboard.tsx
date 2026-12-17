@@ -4,7 +4,7 @@ import { AnimatedCard } from "./AnimatedComponents";
 import { SellerPerformanceCards } from "./SellerPerformanceCards";
 import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
-  ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid
+  ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid, Legend
 } from "recharts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { startOfDay, endOfDay, subDays, startOfMonth, endOfMonth, subMonths, addMonths, format, parseISO, startOfQuarter, endOfQuarter, startOfYear, endOfYear, subYears } from "date-fns";
@@ -373,6 +373,21 @@ const SalesDashboard = ({
   const countableRows = useMemo(() => filteredData.filter((row: any) => isCountableSale(row)), [filteredData]);
   const magentoSplit = useMagentoSalesSplit(countableRows, saleValue);
   
+  // Mesmo dia/mês do ano anterior, vindo do histórico completo (comparisonData). Só para comparação visual.
+  const { prevYearDaily, prevYearMonthly } = useMemo(() => {
+    const daily: Record<string, number> = {};
+    const monthly: Record<string, number> = {};
+    (comparisonData ?? effectiveData).forEach((row: any) => {
+      if (!isCountableSale(row)) return;
+      const day = String(row.data || row.data_pedido || "").slice(0, 10);
+      if (day.length < 10) return;
+      const v = saleValue(row);
+      daily[day] = (daily[day] || 0) + v;
+      monthly[day.slice(0, 7)] = (monthly[day.slice(0, 7)] || 0) + v;
+    });
+    return { prevYearDaily: daily, prevYearMonthly: monthly };
+  }, [comparisonData, effectiveData]);
+
   // Dados para gráficos diários (após deduplicata)
   const dailySales = useMemo(() => {
     const byDay: Record<string, number> = {};
@@ -385,8 +400,8 @@ const SalesDashboard = ({
     return Object.entries(byDay)
       .sort(([a], [b]) => a.localeCompare(b))
       .slice(-30)
-      .map(([day, value]) => ({ day, dayLabel: day.slice(5), value }));
-  }, [filteredData]);
+      .map(([day, value]) => ({ day, dayLabel: day.slice(5), value, prev: prevYearDaily[`${Number(day.slice(0, 4)) - 1}${day.slice(4)}`] ?? 0 }));
+  }, [filteredData, prevYearDaily]);
 
   // Vendas por mês (para tendência)
   const { monthlySales, totalRevenue, validSalesCount } = useMemo(() => {
@@ -407,10 +422,10 @@ const SalesDashboard = ({
     
     const monthlySales = Object.entries(byMonth)
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([month, value]) => ({ month, value }));
+      .map(([month, value]) => ({ month, value, prev: prevYearMonthly[`${Number(month.slice(0, 4)) - 1}${month.slice(4)}`] ?? 0 }));
     
     return { monthlySales, totalRevenue: total, validSalesCount: count };
-  }, [filteredData]);
+  }, [filteredData, prevYearMonthly]);
 
   // Vendas por canal/origem
   const byOrigin = useMemo(() => {
@@ -792,8 +807,10 @@ const SalesDashboard = ({
               <CartesianGrid strokeDasharray="4 5" stroke="hsl(var(--border))" vertical={false} />
               <XAxis dataKey="dayLabel" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
               <YAxis tickFormatter={(v) => formatBrl(v)} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [formatBrl(value), "Faturado"]} />
+              <Tooltip contentStyle={tooltipStyle} formatter={(value: number, name: string) => [formatBrl(value), name === "prev" || name === "Mesmo dia do ano anterior" ? "Ano anterior" : "Faturado"]} />
               <Area type="monotone" dataKey="value" stroke="hsl(var(--primary))" fill="url(#dailyGrad)" strokeWidth={3} name="Faturamento válido" />
+              <Area type="monotone" dataKey="prev" stroke="hsl(var(--muted-foreground))" fill="none" strokeWidth={2} strokeDasharray="5 4" name="Mesmo dia do ano anterior" />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
             </AreaChart>
           </ResponsiveContainer>
         </AnimatedCard>
@@ -806,8 +823,10 @@ const SalesDashboard = ({
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
               <XAxis dataKey="month" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
               <YAxis tickFormatter={(v) => formatBrl(v)} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10, fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [formatBrl(value), "Faturamento"]} />
-              <Bar dataKey="value" fill="hsl(var(--primary))" radius={[7, 7, 0, 0]} />
+              <Tooltip contentStyle={tooltipStyle} formatter={(value: number, name: string) => [formatBrl(value), name]} />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
+              <Bar dataKey="value" name="Faturamento" fill="hsl(var(--primary))" radius={[7, 7, 0, 0]} />
+              <Bar dataKey="prev" name="Mesmo mês do ano anterior" fill="hsl(var(--muted-foreground))" fillOpacity={0.55} radius={[7, 7, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </AnimatedCard>
