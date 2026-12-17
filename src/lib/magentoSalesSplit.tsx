@@ -15,6 +15,8 @@ export interface MagentoSplit {
   sellersViaMagento: SplitBucket;
   /** Vendas sem ligação com o Magento (planilha/PDV/outros). */
   outside: SplitBucket;
+  /** A venda (nota do Google Sheets) está ligada a um pedido do Magento, seja qual for a data em que o pedido foi criado lá. */
+  isLinked: (row: Row) => boolean;
 }
 
 const empty: SplitBucket = { orders: 0, value: 0 };
@@ -55,17 +57,18 @@ export function useMagentoSalesSplit(rows: Row[], valueOf: (row: Row) => number)
     const total = { ...empty }, magento = { ...empty }, sellers = { ...empty }, outside = { ...empty };
     const seen = { t: new Set<string>(), m: new Set<string>(), s: new Set<string>(), o: new Set<string>() };
     const add = (b: SplitBucket, set: Set<string>, key: string, v: number) => { b.value += v; if (!set.has(key)) { set.add(key); b.orders += 1; } };
+    const isLinked = (r: Row) => !!ref(r.magento_order_id) || [r.requisicao_parceiro, r.numero_pedido].some(x => linkedRefs.has(ref(x)));
     rows.forEach((r, idx) => {
       const v = valueOf(r);
       const key = ref(r.numero_pedido) || `row:${idx}`;
-      const linked = !!ref(r.magento_order_id) || [r.requisicao_parceiro, r.numero_pedido].some(x => linkedRefs.has(ref(x)));
+      const linked = isLinked(r);
       add(total, seen.t, key, v);
       if (linked) {
         add(magento, seen.m, key, v);
         if (!GENERIC_SELLERS.test(ref(r.vendedora))) add(sellers, seen.s, key, v);
       } else add(outside, seen.o, key, v);
     });
-    return { loading, total, magento, sellersViaMagento: sellers, outside };
+    return { loading, total, magento, sellersViaMagento: sellers, outside, isLinked };
   }, [rows, linkedRefs, loading, valueOf]);
 }
 

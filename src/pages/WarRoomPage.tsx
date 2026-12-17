@@ -1633,7 +1633,7 @@ const WarRoomPage = () => {
               <span>{pedidosHoje} pedidos faturados</span>
               <Eye className="w-3 h-3 ml-auto opacity-0 group-hover:opacity-100 transition-opacity" />
             </div>
-            <div className="text-xs text-foreground/80 font-medium mt-1">Magento: {splitHoje.magento.orders} pedidos puxados ({formatCurrency(splitHoje.magento.value)}) · Fora: {splitHoje.outside.orders}</div>
+            <div className="text-xs text-foreground/80 font-medium mt-1">Notas ligadas ao Magento: {splitHoje.magento.orders} de {splitHoje.total.orders} pedidos ({formatCurrency(splitHoje.magento.value)}) · Fora: {splitHoje.outside.orders}</div>
           </AnimatedCard>
 
           <AnimatedCard delay={0.2} className="rounded-xl border border-border bg-card p-4 relative overflow-hidden group">
@@ -1977,12 +1977,22 @@ const WarRoomPage = () => {
               <div className="text-center text-muted-foreground py-8">Nenhuma venda faturada neste dia.</div>
             ) : (
               <div className="space-y-4">
+                <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm text-foreground">
+                  <div className="font-semibold">Notas do dia ligadas ao Magento: {splitHoje.magento.orders} de {splitHoje.total.orders} pedidos ({formatCurrency(splitHoje.magento.value)})</div>
+                  <div className="text-foreground/80">Fora do Magento: {splitHoje.outside.orders} pedidos ({formatCurrency(splitHoje.outside.value)}). A ligação é pelo número do pedido da nota, mesmo que o pedido tenha sido criado no Magento em outro dia.</div>
+                </div>
                 {todayBreakdown.rows.map((row) => (
                   <div key={row.vendedor} className="border border-border rounded-lg p-4 bg-secondary/20">
                     <div className="flex items-center justify-between mb-3 border-b border-border/50 pb-2">
                       <span className="font-bold text-foreground">{row.vendedor}</span>
                       <span className="font-mono font-bold text-primary">{formatCurrency(row.total)}</span>
                     </div>
+                    {(() => {
+                      const mine = rowsHoje.filter(d => (d.vendedora || "N/A") === row.vendedor);
+                      const linked = mine.filter(d => splitHoje.isLinked(d));
+                      const lv = linked.reduce((sum, d) => sum + getValor(d), 0);
+                      return <div className="mb-2 text-xs font-medium text-foreground/80">Magento: {new Set(linked.map(d => d.numero_pedido)).size} de {new Set(mine.map(d => d.numero_pedido)).size} pedidos ({formatCurrency(lv)})</div>;
+                    })()}
                     <div className="space-y-2">
                       {Object.entries(row.setores).map(([setor, valor]) => (
                         <div key={setor} className="flex items-center justify-between text-sm">
