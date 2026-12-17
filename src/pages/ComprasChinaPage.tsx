@@ -73,6 +73,30 @@ function SyncedCronogramaScroller({ children }: { children: ReactNode }) {
 
 type AnyRow = Record<string, any>;
 
+type SortState = { key: string; dir: "asc" | "desc" } | null;
+const nextSort = (prev: SortState, key: string): SortState =>
+  prev?.key === key ? (prev.dir === "desc" ? { key, dir: "asc" } : null) : { key, dir: "desc" };
+function sortRows<T>(rows: T[], sort: SortState, acc: Record<string, (row: T) => number | string | null | undefined>): T[] {
+  const fn = sort ? acc[sort.key] : undefined;
+  if (!sort || !fn) return rows;
+  const dir = sort.dir === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const x = fn(a) ?? null, y = fn(b) ?? null;
+    if (x === null && y === null) return 0;
+    if (x === null) return 1;
+    if (y === null) return -1;
+    return (typeof x === "string" || typeof y === "string" ? String(x).localeCompare(String(y), "pt", { numeric: true }) : (x as number) - (y as number)) * dir;
+  });
+}
+function SortLabel({ label, k, sort, onSort }: { label: string; k: string; sort: SortState; onSort: (k: string) => void }) {
+  return (
+    <button type="button" className="inline-flex items-center gap-1 whitespace-nowrap hover:text-foreground" onClick={() => onSort(k)} title="Clique: maior→menor, de novo: menor→maior, de novo: limpa">
+      {label}{sort?.key === k ? (sort.dir === "desc" ? " ▼" : " ▲") : " ⇅"}
+    </button>
+  );
+}
+const dateKey = (v: unknown): string => { const t = toText(v); const m = t.match(/(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/); return m ? `${m[3].length === 2 ? "20" + m[3] : m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : t; };
+
 function ProductPhoto({ sources, size = "w-9 h-9" }: { sources: string[]; size?: string }) {
   const candidates = Array.from(new Set(sources.map((value) => toText(value)).filter((value) => /^https?:\/\//i.test(value))));
   const [failed, setFailed] = useState<string[]>([]);
@@ -163,6 +187,9 @@ export interface CatalogProduct {
 
 export interface SalesAgg {
   sku: string;
+  qty30?: number;
+  qty60?: number;
+  qty180?: number;
   qty90: number;
   qty365: number;
   valor90: number;
@@ -193,12 +220,16 @@ export function aggregateSalesRows(
     const date = toText(row.data_pedido);
     const timestamp = date ? new Date(date).getTime() : 0;
     if (!map[sku]) {
-      map[sku] = { sku, qty90: 0, qty365: 0, valor90: 0, valor365: 0, pedidos: 0, ultimaVenda: "" };
+      map[sku] = { sku, qty30: 0, qty60: 0, qty180: 0, qty90: 0, qty365: 0, valor90: 0, valor365: 0, pedidos: 0, ultimaVenda: "" };
     }
     const current = map[sku];
     current.qty365 += qty;
     current.valor365 += value;
     current.pedidos += 1;
+    const nowTs = cutoff90 + 90 * 86400000;
+    if (timestamp >= nowTs - 30 * 86400000) current.qty30 = (current.qty30 || 0) + qty;
+    if (timestamp >= nowTs - 60 * 86400000) current.qty60 = (current.qty60 || 0) + qty;
+    if (timestamp >= nowTs - 180 * 86400000) current.qty180 = (current.qty180 || 0) + qty;
     if (timestamp >= cutoff90) {
       current.qty90 += qty;
       current.valor90 += value;
@@ -1536,6 +1567,11 @@ export default function ComprasChinaPage() {
   const [productSupplierFilter, setProductSupplierFilter] = useState("all");
   const [productMatchFilter, setProductMatchFilter] = useState<"all" | "catalogo" | "sem_catalogo" | "com_sku" | "sem_sku" | "divergencia">("all");
   const [productFilter, setProductFilter] = useState<"all" | "giro" | "sem_giro" | "sem_catalogo" | "sem_sku" | "com_foto" | "sem_foto" | "sem_estoque_vendeu" | "margem_negativa">("all");
+  const [compSort, setCompSort] = useState<SortState>(null);
+  const [recSort, setRecSort] = useState<SortState>(null);
+  const [catSort, setCatSort] = useState<SortState>(null);
+  const [issueSort, setIssueSort] = useState<SortState>(null);
+  const [cronoSort, setCronoSort] = useState<SortState>(null);
   const [colSort, setColSort] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
   const [productSort, setProductSort] = useState<"giro90" | "valor_compra" | "valor_venda" | "ultima_venda">("giro90");
   const [usdBrl, setUsdBrl] = useState<number | null>(usdBrlCache?.rate ?? null);
@@ -1941,8 +1977,12 @@ export default function ComprasChinaPage() {
           case "stock": return it.inventory?.qty ?? null;
           case "venda": return it.catalog?.priceVista ?? it.catalog?.price ?? null;
           case "margem": return marginOf(it);
+          case "v30": return it.sales?.qty30 ?? 0;
+          case "v60": return it.sales?.qty60 ?? 0;
           case "v90": return it.sales?.qty90 ?? 0;
+          case "v180": return it.sales?.qty180 ?? 0;
           case "v365": return it.sales?.qty365 ?? 0;
+          case "vxc": { const c = allItems.filter(o => o.skuNorm && o.skuNorm === it.skuNorm).reduce((sum, o) => sum + (o.qty || 0), 0); return c > 0 ? (it.sales?.qty365 || 0) / c : null; }
           case "ultima": return it.sales?.ultimaVenda || "";
           default: return null;
         }
@@ -2275,12 +2315,15 @@ export default function ComprasChinaPage() {
                       <colgroup>{comparisonWidths.map((width, index) => <col key={index} style={{ width }} />)}</colgroup>
                       <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr>
                         {["Produto / SKU","Fornecedores","Qtd total","Menor preço","Maior preço","Variação","Vendas 90d (sistema)"].map((h, index) => <th key={h} style={{ width: comparisonWidths[index] }} className="relative px-3 py-2 text-left font-mono text-muted-foreground whitespace-normal break-words">
-                          {h}<div role="separator" aria-orientation="vertical" aria-label={"Ajustar largura de " + h} onPointerDown={event => startComparisonResize(event, index)} onPointerMove={moveComparisonResize} onPointerUp={stopComparisonResize} onPointerCancel={stopComparisonResize} className="absolute right-0 top-0 z-10 h-full w-2 cursor-col-resize touch-none hover:bg-primary/30" />
+                          <SortLabel label={h} k={h} sort={compSort} onSort={(k) => setCompSort(prev => nextSort(prev, k))} /><div role="separator" aria-orientation="vertical" aria-label={"Ajustar largura de " + h} onPointerDown={event => startComparisonResize(event, index)} onPointerMove={moveComparisonResize} onPointerUp={stopComparisonResize} onPointerCancel={stopComparisonResize} className="absolute right-0 top-0 z-10 h-full w-2 cursor-col-resize touch-none hover:bg-primary/30" />
                         </th>)}
                       </tr></thead>
                       <tbody>
                         {similarGroups.length === 0 ? <tr><td colSpan={7} className="px-2 py-6 text-center text-muted-foreground">Nenhuma similaridade relevante encontrada.</td></tr> :
-                          similarGroups.slice(0, 30).map((g) => {
+                          sortRows(similarGroups, compSort, {
+                            "Produto / SKU": (g: any) => norm(g.sample.nome), "Fornecedores": (g: any) => g.suppliers.length, "Qtd total": (g: any) => g.totalQty,
+                            "Menor preço": (g: any) => g.min, "Maior preço": (g: any) => g.max, "Variação": (g: any) => g.variationPct, "Vendas 90d (sistema)": (g: any) => g.sample.sales?.qty90 ?? 0,
+                          }).slice(0, 30).map((g) => {
                             const cat = g.sample.catalog;
                             const sales = g.sample.sales;
                             const expanded = expandedComparisonKey === g.key;
@@ -2375,12 +2418,18 @@ export default function ComprasChinaPage() {
                   <table className="w-full text-[11px] min-w-[920px]">
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]">
                       <tr>
-                        {["Produto", "SKU", "Estoque", "Cobertura (dias)", "Vendas 90d", "Vendas 365d", "Comprado (USD)", "Última compra", "Sinal"].map(h => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>)}
+                        {["Produto", "SKU", "Estoque", "Cobertura (dias)", "Vendas 90d", "Vendas 365d", "Comprado (USD)", "Última compra", "Sinal"].map(h => <th key={h} className="bg-card px-2 py-1.5 text-left font-mono text-muted-foreground"><SortLabel label={h} k={h} sort={recSort} onSort={(k) => setRecSort(prev => nextSort(prev, k))} /></th>)}
                       </tr>
                     </thead>
                     <tbody>
                       {recompras.length === 0 ? <tr><td colSpan={9} className="px-2 py-6 text-center text-muted-foreground">Sem dados suficientes para sugestão (precisa de match por SKU entre compras e vendas).</td></tr> :
-                        recompras.map((r) => {
+                        sortRows(recompras, recSort, {
+                          "Produto": (r: any) => norm(r.nome), "SKU": (r: any) => norm(r.sku),
+                          "Estoque": (r: any) => data?.inventoryBySku?.[normalizeInventorySku(r.sku)]?.qty ?? null,
+                          "Cobertura (dias)": (r: any) => { const q = data?.inventoryBySku?.[normalizeInventorySku(r.sku)]?.qty ?? null; return q !== null && r.qty90 > 0 ? q / (r.qty90 / 90) : null; },
+                          "Vendas 90d": (r: any) => r.qty90, "Vendas 365d": (r: any) => r.qty365, "Comprado (USD)": (r: any) => r.compradoUsd,
+                          "Última compra": (r: any) => dateKey(r.ultimaCompra), "Sinal": (r: any) => { const q = data?.inventoryBySku?.[normalizeInventorySku(r.sku)]?.qty ?? null; return q === null ? 3 : q <= 0 && r.qty90 > 0 ? 0 : 1; },
+                        }).map((r: any) => {
                           const inv = data?.inventoryBySku?.[normalizeInventorySku(r.sku)];
                           const qt = inv?.qty ?? null;
                           const coberturaDias = qt !== null && r.qty90 > 0 ? Math.round(qt / (r.qty90 / 90)) : null;
@@ -2469,12 +2518,15 @@ export default function ComprasChinaPage() {
                 <div className="overflow-auto border rounded-md max-h-[360px]">
                   <table className="w-full text-xs min-w-[850px]">
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr>
-                      {["Produto do sistema","SKU","Preço catálogo","Vendas 90d","Vendas 365d","Stock","NCM","Estado do cruzamento"].map(h => <th key={h} className="px-2 py-2 text-left font-mono text-muted-foreground">{h}</th>)}
+                      {["Produto do sistema","SKU","Preço catálogo","Vendas 90d","Vendas 365d","Stock","NCM","Estado do cruzamento"].map(h => <th key={h} className="bg-card px-2 py-2 text-left font-mono text-muted-foreground"><SortLabel label={h} k={h} sort={catSort} onSort={(k) => setCatSort(prev => nextSort(prev, k))} /></th>)}
                     </tr></thead>
                     <tbody>
                       {crossMatchSummary.catalogOnly.length === 0 ? (
                         <tr><td colSpan={8} className="px-3 py-6 text-center text-muted-foreground">Todos os SKUs válidos do catálogo também aparecem na planilha, ou não há catálogo carregado.</td></tr>
-                      ) : crossMatchSummary.catalogOnly.slice(0, 40).map(item => (
+                      ) : sortRows(crossMatchSummary.catalogOnly as any[], catSort, {
+                        "Produto do sistema": (i: any) => norm(i.title), "SKU": (i: any) => norm(i.sku), "Preço catálogo": (i: any) => i.price, "Vendas 90d": (i: any) => i.sales?.qty90 ?? null,
+                        "Vendas 365d": (i: any) => i.sales?.qty365 ?? null, "Stock": (i: any) => i.inventory?.qty ?? null, "NCM": (i: any) => i.fiscal?.ncm || "",
+                      }).slice(0, 40).map((item: any) => (
                         <tr key={item.sku} className="border-t align-top hover:bg-muted/20">
                           <td className="px-2 py-2 min-w-[220px]">
                             <div className="flex items-center gap-2">
@@ -2547,7 +2599,7 @@ export default function ComprasChinaPage() {
                   <table className="w-full text-[11px] min-w-[1300px]">
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]">
                       <tr className="text-left">
-                        {([["Produto","produto"],["SKU / Código fabricante","sku"],["Fornecedor / Quote","fornecedor"],["Qtd compra","qtd"],["Valor unit.","unit"],["Custo c/ imposto","custo"],["Total USD","total"],["Importações","importacoes"],["Data embarque","embarque"],["Stock Magento","stock"],["Preço venda (catálogo)","margem"],["Vendas 90d","v90"],["Vendas 365d","v365"],["Última venda","ultima"],["Sinal",""]] as const).map(([h, key]) => (
+                        {([["Produto","produto"],["SKU / Código fabricante","sku"],["Fornecedor / Quote","fornecedor"],["Qtd compra","qtd"],["Valor unit.","unit"],["Custo c/ imposto","custo"],["Total USD","total"],["Importações","importacoes"],["Data embarque","embarque"],["Stock Magento","stock"],["Preço venda (catálogo)","margem"],["Vend. 30d","v30"],["Vend. 60d","v60"],["Vend. 90d","v90"],["Vend. 6 meses","v180"],["Vend. 12 meses","v365"],["Vendas × Compras","vxc"],["Última venda","ultima"],["Sinal",""]] as const).map(([h, key]) => (
                           <th key={h} className="bg-card px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">
                             {key ? <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => setColSort(prev => prev?.key === key ? (prev.dir === "desc" ? { key, dir: "asc" } : null) : { key, dir: "desc" })} title="Clique: maior→menor, de novo: menor→maior, de novo: limpa">{h}{colSort?.key === key ? (colSort.dir === "desc" ? " ▼" : " ▲") : " ⇅"}</button> : h}
                           </th>
@@ -2556,9 +2608,9 @@ export default function ComprasChinaPage() {
                     </thead>
                     <tbody>
                       {loading && !data ? (
-                        <tr><td colSpan={13} className="px-3 py-10 text-center text-muted-foreground">Carregando e cruzando dados...</td></tr>
+                        <tr><td colSpan={19} className="px-3 py-10 text-center text-muted-foreground">Carregando e cruzando dados...</td></tr>
                       ) : productResults.length === 0 ? (
-                        <tr><td colSpan={14} className="px-3 py-10 text-center text-muted-foreground">Nenhum item encontrado.</td></tr>
+                        <tr><td colSpan={19} className="px-3 py-10 text-center text-muted-foreground">Nenhum item encontrado.</td></tr>
                       ) : productResults.slice(0, 250).map((it, idx) => {
                         const cat = it.catalog || findCatalogProduct(it.sku, it.nome);
                         const s = it.sales;
@@ -2595,8 +2647,10 @@ export default function ComprasChinaPage() {
                             <td className="px-2 py-2 whitespace-nowrap">{it.embarque || it.previsao || "—"}</td>
                             <td className="px-2 py-2 font-mono whitespace-nowrap">{it.inventory?.qty ?? "—"}{it.inventory?.isInStock === false ? <div className="text-[10px] text-red-600">Indisponível</div> : it.inventory?.isInStock === true ? <div className="text-[10px] text-emerald-600">Disponível</div> : null}</td>
                             <td className="px-2 py-2 font-mono whitespace-nowrap">{vendaVista ? <><span className="text-[10px] text-muted-foreground">à vista </span>{money(vendaVista, "BRL")}</> : "—"}{margem !== null ? <div className={`text-[10px] ${margem>=0?"text-emerald-600":"text-red-600"}`}>margem {margem.toFixed(1)}%{lucroUn !== null ? ` · lucro ${money(lucroUn, "BRL")}/un` : ""} s/ venda à vista</div> : null}{fiscal?.valorVista ? <div className="text-[10px] text-muted-foreground">custo fisc. {money(fiscal.valorVista, "BRL")}</div> : null}</td>
-                            <td className="px-2 py-2 font-mono whitespace-nowrap">{s ? `${num(s.qty90)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor90, "BRL")}</div> : null}</td>
-                            <td className="px-2 py-2 font-mono whitespace-nowrap">{s ? `${num(s.qty365)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor365, "BRL")}</div> : null}</td>
+                            {([s?.qty30, s?.qty60, s?.qty90, s?.qty180, s?.qty365] as Array<number | undefined>).map((q, qi) => (
+                              <td key={qi} className="px-2 py-2 font-mono whitespace-nowrap">{s && q !== undefined ? `${num(q)} un` : "—"}</td>
+                            ))}
+                            <td className="px-2 py-2 font-mono whitespace-nowrap">{(() => { const comprado = allItems.filter(o => o.skuNorm && o.skuNorm === it.skuNorm).reduce((sum, o) => sum + (o.qty || 0), 0); const vend = s?.qty365 || 0; return <>{num(vend)} / {num(comprado)}<div className="text-[10px] text-muted-foreground">{comprado > 0 ? `${Math.round((vend / comprado) * 100)}% vendido (12m)` : "sem compra"}</div></>; })()}</td>
                             <td className="px-2 py-2 whitespace-nowrap">{s?.ultimaVenda ? s.ultimaVenda.slice(0,10) : "—"}</td>
                             <td className="px-2 py-2"><span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-mono ${sinalClass}`}>{sinal}</span><Button type="button" size="sm" variant="outline" className="mt-1 h-7 px-2 text-[10px] block" onClick={() => { setLinkTarget({ sku: it.sku, nome: it.nome, codigoFabricante: it.codigoFabricante }); setLinkQuery(""); setLinkPick(null); }}>{skuLinks[normalizeCrossMatchSku(it.sku)] ? `Vinculado: ${skuLinks[normalizeCrossMatchSku(it.sku)]}` : "Vincular SKU"}</Button>{it.skuNorm ? <Button type="button" size="sm" variant="ghost" className="mt-1 h-7 px-2 text-[10px]" onClick={() => setExpandedProductSku(expandedProductSku === it.skuNorm ? null : it.skuNorm)}>{expandedProductSku === it.skuNorm ? "Fechar histórico" : "Ver histórico"}</Button> : null}</td>
                           </tr>
@@ -2728,7 +2782,7 @@ export default function ComprasChinaPage() {
                   <table className={`w-full text-xs table-auto ${scheduleView === "financeiro" ? "min-w-[1180px]" : "min-w-[1300px]"}`}>
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr className="text-left">
                       {scheduleColumns.map((h) => (
-                        <th key={h} className={`px-3 py-2 font-mono font-semibold text-muted-foreground whitespace-nowrap ${h === "#" ? "sticky left-0 z-30 w-[56px] min-w-[56px] bg-muted text-center" : h === "Fornecedor" ? "sticky left-[56px] z-30 w-[190px] min-w-[190px] bg-muted" : ""}`}>{h}</th>
+                        <th key={h} className={`px-3 py-2 font-mono font-semibold text-muted-foreground whitespace-nowrap ${h === "#" ? "sticky left-0 z-30 w-[56px] min-w-[56px] bg-muted text-center" : h === "Fornecedor" ? "sticky left-[56px] z-30 w-[190px] min-w-[190px] bg-muted" : ""}`}><SortLabel label={h} k={h} sort={cronoSort} onSort={(k) => setCronoSort(prev => nextSort(prev, k))} /></th>
                       ))}
                     </tr></thead>
                     <tbody>
@@ -2736,7 +2790,14 @@ export default function ComprasChinaPage() {
                         <tr><td colSpan={scheduleColumns.length} className="px-3 py-10 text-center text-muted-foreground">Lendo planilha e normalizando dados...</td></tr>
                       ) : filtered.length === 0 ? (
                         <tr><td colSpan={scheduleColumns.length} className="px-3 py-10 text-center text-muted-foreground">Nenhum registro encontrado.</td></tr>
-                      ) : filtered.map((r, idx) => {
+                      ) : sortRows(filtered as any[], cronoSort, {
+                        "#": (r: any) => Number(r.numero) || 0, "Fornecedor": (r: any) => norm(r.fornecedor), "Status": (r: any) => norm(r.status), "Valor USD": (r: any) => r.valorTotalUsd,
+                        "30% (data/valor)": (r: any) => r.pag30Valor, "70% (data/valor)": (r: any) => r.pag70Valor, "Frete USD": (r: any) => r.freteUsd, "Impostos": (r: any) => parseNumber(r.impostos) ?? norm(r.impostos),
+                        "Saldo HF": (r: any) => r.saldoHf, "Saldo Hórus": (r: any) => r.saldoHorus, "Peso": (r: any) => r.peso, "CBM": (r: any) => r.cbm, "QTY": (r: any) => parseNumber(r.qty),
+                        "Invoice": (r: any) => norm(r.invoice), "Trade": (r: any) => norm(r.trade), "Embarque": (r: any) => dateKey(r.embarqueChina), "Prev. Navio": (r: any) => dateKey(r.previsaoNavio),
+                        "Chegada Galpão": (r: any) => dateKey(r.chegadaGalpao), "Empresa": (r: any) => norm(r.empresa),
+                        "Alerta": (r: any) => (dateToTs(r.previsaoNavio) > 0 && dateToTs(r.previsaoNavio) < Date.now() - 7 * 86400000 && !r.chegadaGalpao ? 0 : !r.invoice ? 1 : 2),
+                      }).map((r: any, idx: number) => {
                         const atrasado = dateToTs(r.previsaoNavio) > 0 && dateToTs(r.previsaoNavio) < Date.now() - 7*86400000 && !r.chegadaGalpao;
                         const pend70 = /a pagar|pend|aguard/i.test(r.pag70Status || "") && (r.pag70Valor || 0) > 0;
                         const alerta = atrasado ? "Atraso" : pend70 ? "70% pendente" : (!r.invoice ? "Sem invoice" : "");
@@ -2792,11 +2853,14 @@ export default function ComprasChinaPage() {
                 <div className="overflow-auto border rounded-md max-h-[560px]">
                   <table className="w-full text-xs min-w-[900px]">
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr>
-                      {["Severidade","Tipo","Fornecedor","Detalhe","Referência"].map(h => <th key={h} className="px-3 py-2 text-left font-mono text-muted-foreground">{h}</th>)}
+                      {["Severidade","Tipo","Fornecedor","Detalhe","Referência"].map(h => <th key={h} className="bg-card px-3 py-2 text-left font-mono text-muted-foreground"><SortLabel label={h} k={h} sort={issueSort} onSort={(k) => setIssueSort(prev => nextSort(prev, k))} /></th>)}
                     </tr></thead>
                     <tbody>
                       {issues.length === 0 ? <tr><td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">Nenhum alerta encontrado.</td></tr> :
-                        issues.map((i, idx) => (
+                        sortRows(issues as any[], issueSort, {
+                          "Severidade": (i: any) => (i.severidade === "alta" ? 3 : i.severidade === "media" ? 2 : 1), "Tipo": (i: any) => norm(i.tipo),
+                          "Fornecedor": (i: any) => norm(i.fornecedor), "Detalhe": (i: any) => norm(i.detalhe), "Referência": (i: any) => norm(i.ref),
+                        }).map((i: any, idx: number) => (
                           <tr key={idx} className="border-t align-top">
                             <td className="px-3 py-2"><Badge variant={i.severidade==='alta'?'destructive':i.severidade==='media'?'outline':'secondary'}>{i.severidade}</Badge></td>
                             <td className="px-3 py-2 font-medium">{i.tipo}</td>
