@@ -28,7 +28,7 @@ import {
 } from "lucide-react";
 import {
   Bar, BarChart, PieChart, Pie, Cell,
-  ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid, Area, AreaChart, Line, LineChart
+  ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid, Area, AreaChart, Line, LineChart, Legend
 } from "recharts";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -982,9 +982,23 @@ const WarRoomPage = () => {
       else if (d.status === "Dev. Parc.") map[day].devParc += val;
       else if (statusClass(d) === "faturada") map[day].faturada += val;
     });
-    return Object.entries(map)
-      .sort((a, b) => Number(a[0]) - Number(b[0]))
-      .map(([day, v]) => ({ day: `${day}`, ...v, total: v.faturada - v.cancelada - v.devInteg - v.devParc }));
+    // Mesmo período do ano anterior (mesmas datas, -1 ano), só faturado, mesmo vendedor.
+    const shift = (iso: string) => `${Number(iso.slice(0, 4)) - 1}${iso.slice(4)}`;
+    const prevFrom = shift(dateFromStr), prevTo = shift(dateToStr);
+    const prev: Record<number, number> = {};
+    allData.forEach(d => {
+      const date = d.data_pedido?.substring(0, 10);
+      if (!date || date < prevFrom || date > prevTo || d.categoria === "Interna") return;
+      if (selectedSeller !== "__all__" && d.vendedora !== selectedSeller) return;
+      if (statusClass(d) !== "faturada") return;
+      const day = parseInt(date.substring(8, 10));
+      prev[day] = (prev[day] || 0) + getValor(d);
+    });
+    const days = new Set<number>([...Object.keys(map).map(Number), ...Object.keys(prev).map(Number)]);
+    return [...days].sort((a, b) => a - b).map((day) => {
+      const v = map[day] || { faturada: 0, cancelada: 0, devInteg: 0, devParc: 0 };
+      return { day: `${day}`, ...v, total: v.faturada - v.cancelada - v.devInteg - v.devParc, anoAnterior: prev[day] || 0 };
+    });
   })();
 
   const byTipoCliente = Object.entries(
@@ -1740,6 +1754,8 @@ const WarRoomPage = () => {
                       <YAxis tickFormatter={(val) => `R$${val/1000}k`} tick={{ fontSize: 12 }} />
                       <Tooltip contentStyle={tooltipStyle} formatter={(val: number) => formatCurrency(val)} />
                       <Bar dataKey="faturada" name="Faturado" fill="hsl(var(--primary))" radius={[4,4,0,0]} />
+                      <Bar dataKey="anoAnterior" name="Mesmo período do ano anterior" fill="hsl(var(--muted-foreground))" fillOpacity={0.55} radius={[4,4,0,0]} />
+                      <Legend wrapperStyle={{ fontSize: 12 }} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
