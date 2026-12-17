@@ -1,5 +1,6 @@
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
+import { withSyncGuard } from "../_shared/sync-guard.ts";
 // Sync transportadora/magento-nr from Google Sheets → freight_records.
 // Reads sheets_url + sheets_gid + column_mapping from system_settings and updates
 // existing freight_records rows so o botão "Atualizar Tudo" e o cron horário
@@ -54,7 +55,8 @@ function sheetUrlToCsv(url: string, gid: string): string | null {
   return `https://docs.google.com/spreadsheets/d/${m[1]}/gviz/tq?tqx=out:csv&gid=${gid || "0"}`;
 }
 
-Deno.serve(withAuth("user", async (req) => {
+const adminClient = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+Deno.serve(withAuth("user", withSyncGuard(adminClient, { key: "freight_sheet", ttlMs: 5 * 60 * 1000, lockMs: 5 * 60 * 1000 }, async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const supabase = createClient(
@@ -205,4 +207,4 @@ Deno.serve(withAuth("user", async (req) => {
   }
 
   return json({ success: true, started: true, background: true, message: "Sync de transportadoras iniciado em background." });
-}));
+}})));
