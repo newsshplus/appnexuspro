@@ -100,7 +100,8 @@ export default function AiProvidersManager() {
     const buffer = doc.output("arraybuffer");
 
     const pdfjs = await import("pdfjs-dist");
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
+    const { default: pdfWorkerUrl } = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
+    pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
     const pdf = await pdfjs.getDocument({ data: new Uint8Array(buffer) }).promise;
     const page = await pdf.getPage(1);
     const viewport = page.getViewport({ scale: 1.5 });
