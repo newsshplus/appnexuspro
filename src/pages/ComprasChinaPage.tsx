@@ -10,6 +10,8 @@ import { AnimatedCard, AnimatedPage } from "@/components/AnimatedComponents";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableHeader, TableBody, TableRow, TableHead as TableHeaderCell, TableCell } from "@/components/ui/table";
@@ -1585,8 +1587,29 @@ export default function ComprasChinaPage() {
     [data?.catalog],
   );
 
+  // Vínculos manuais SKU fornecedor -> SKU do catálogo (validados por pessoa).
+  const [skuLinks, setSkuLinks] = useState<Record<string, string>>({});
+  const [linkTarget, setLinkTarget] = useState<{ sku: string; nome: string; codigoFabricante: string } | null>(null);
+  const [linkQuery, setLinkQuery] = useState("");
+  const [linkPick, setLinkPick] = useState<CatalogProduct | null>(null);
+  const [linkSaving, setLinkSaving] = useState(false);
+  useEffect(() => {
+    (supabase as any).from("compras_china_sku_links").select("supplier_sku,catalog_sku").limit(5000)
+      .then(({ data: rows, error }: any) => {
+        if (error || !rows) return;
+        const m: Record<string, string> = {};
+        for (const r of rows) m[r.supplier_sku] = r.catalog_sku;
+        setSkuLinks(m);
+      });
+  }, []);
+
   const findCatalogProduct = useCallback((sku: unknown, name: unknown) => {
     const exactSku = normalizeCrossMatchSku(sku);
+    const linked = exactSku ? skuLinks[exactSku] : undefined;
+    if (linked) {
+      const hit = findCatalogProductByUniqueSku(catalogByExactSku, normalizeCrossMatchSku(linked), normalizeCrossMatchSku);
+      if (hit) return hit;
+    }
     if (exactSku) {
       const exact = findCatalogProductByUniqueSku(catalogByExactSku, exactSku, normalizeCrossMatchSku);
       if (exact) return exact;
@@ -1599,7 +1622,7 @@ export default function ComprasChinaPage() {
     const exactName = findCatalogProductByUniqueName(catalogByName, name);
     if (exactName) return exactName;
     return undefined;
-  }, [catalogByExactSku, catalogBySku, catalogByName]);
+  }, [catalogByExactSku, catalogBySku, catalogByName, skuLinks]);
 
   const filtered = useMemo(() => {
     const q = norm(search);
@@ -1756,7 +1779,7 @@ export default function ComprasChinaPage() {
     // Um único carregador abastece tanto o cruzamento como a aba Por fornecedor.
     // Evita duas consultas Magento para os mesmos SKUs.
     const skuList = Array.from(new Set(
-      allItems.map(item => normalizeCrossMatchSku(item.sku)).filter(Boolean)
+      [...allItems.map(item => normalizeCrossMatchSku(item.sku)), ...Object.values(skuLinks).map(normalizeCrossMatchSku)].filter(Boolean)
     ));
     if (!skuList.length) {
       setMagentoImages({});
@@ -1818,7 +1841,7 @@ export default function ComprasChinaPage() {
 
     void loadMagentoImages();
     return () => { cancelled = true; };
-  }, [allItems]);
+  }, [allItems, skuLinks]);
   // Alerts / issues
   const issues = useMemo(() => {
     const list: Array<{ tipo: string; severidade: "alta" | "media" | "baixa"; fornecedor: string; detalhe: string; ref: string }> = [];
@@ -2502,7 +2525,7 @@ export default function ComprasChinaPage() {
                           <tr key={`${it.fornecedor}-${it.skuNorm}-${idx}`} className="border-t align-top hover:bg-muted/20">
                             <td className="px-2 py-2 min-w-[280px]">
                               <div className="flex items-center gap-2">
-                                <ProductPhoto sources={[getItemPhoto(it), cat?.image || "", it.photo, magentoImages[normalizeCrossMatchSku(it.sku)] || ""]} size="w-10 h-10" />
+                                <ProductPhoto sources={[getItemPhoto(it), cat?.image || "", it.photo, magentoImages[normalizeCrossMatchSku(it.sku)] || "", magentoImages[normalizeCrossMatchSku(skuLinks[normalizeCrossMatchSku(it.sku)] || "")] || ""]} size="w-10 h-10" />
                                 <div className="min-w-0">
                                   <div className="font-medium line-clamp-2">{cat?.title || it.nome || "—"}</div>
                                   <div className="text-muted-foreground truncate">{cat?.brand || ""}{cat?.availability ? ` · ${cat.availability}` : ""}</div>
@@ -2524,13 +2547,70 @@ export default function ComprasChinaPage() {
                             <td className="px-2 py-2 font-mono">{s ? `${num(s.qty90)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor90, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 font-mono">{s ? `${num(s.qty365)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor365, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 whitespace-nowrap">{s?.ultimaVenda ? s.ultimaVenda.slice(0,10) : "—"}</td>
-                            <td className="px-2 py-2"><span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-mono ${sinalClass}`}>{sinal}</span>{it.skuNorm ? <Button type="button" size="sm" variant="ghost" className="mt-1 h-7 px-2 text-[10px]" onClick={() => setExpandedProductSku(expandedProductSku === it.skuNorm ? null : it.skuNorm)}>{expandedProductSku === it.skuNorm ? "Fechar histórico" : "Ver histórico"}</Button> : null}</td>
+                            <td className="px-2 py-2"><span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-mono ${sinalClass}`}>{sinal}</span><Button type="button" size="sm" variant="outline" className="mt-1 h-7 px-2 text-[10px] block" onClick={() => { setLinkTarget({ sku: it.sku, nome: it.nome, codigoFabricante: it.codigoFabricante }); setLinkQuery(""); setLinkPick(null); }}>{skuLinks[normalizeCrossMatchSku(it.sku)] ? `Vinculado: ${skuLinks[normalizeCrossMatchSku(it.sku)]}` : "Vincular SKU"}</Button>{it.skuNorm ? <Button type="button" size="sm" variant="ghost" className="mt-1 h-7 px-2 text-[10px]" onClick={() => setExpandedProductSku(expandedProductSku === it.skuNorm ? null : it.skuNorm)}>{expandedProductSku === it.skuNorm ? "Fechar histórico" : "Ver histórico"}</Button> : null}</td>
                           </tr>
                         );
                       })}
                     </tbody>
                   </table>
                 </div>
+                <Dialog open={!!linkTarget} onOpenChange={(open) => { if (!open) { setLinkTarget(null); setLinkPick(null); } }}>
+                  <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+                    <DialogHeader><DialogTitle>Vincular SKU do fornecedor ao catálogo</DialogTitle></DialogHeader>
+                    {linkTarget ? (() => {
+                      const tokens = (v: string) => new Set(norm(v).split(" ").filter(t => t.length > 1));
+                      const src = tokens(`${linkTarget.nome} ${linkTarget.codigoFabricante} ${linkTarget.sku}`);
+                      const q = norm(linkQuery);
+                      const scored = (data?.catalog || [])
+                        .map(c => {
+                          const t = tokens(`${c.title} ${c.sku}`);
+                          let inter = 0; src.forEach(x => { if (t.has(x)) inter++; });
+                          const score = inter / Math.max(1, Math.min(src.size, t.size));
+                          return { c, score };
+                        })
+                        .filter(x => q ? norm(`${x.c.title} ${x.c.sku}`).includes(q) : x.score > 0)
+                        .sort((a, b) => b.score - a.score)
+                        .slice(0, 8);
+                      const keyNorm = normalizeCrossMatchSku(linkTarget.sku);
+                      const save = async (catalogSku: string | null) => {
+                        if (!keyNorm) { toast.error("Este item não tem SKU/código para vincular."); return; }
+                        setLinkSaving(true);
+                        try {
+                          const tbl = (supabase as any).from("compras_china_sku_links");
+                          const { error } = catalogSku
+                            ? await tbl.upsert({ supplier_sku: keyNorm, catalog_sku: catalogSku }, { onConflict: "supplier_sku" })
+                            : await tbl.delete().eq("supplier_sku", keyNorm);
+                          if (error) throw error;
+                          setSkuLinks(prev => { const n = { ...prev }; if (catalogSku) n[keyNorm] = catalogSku; else delete n[keyNorm]; return n; });
+                          toast.success(catalogSku ? "SKU vinculado." : "Vínculo removido.");
+                          setLinkTarget(null); setLinkPick(null);
+                        } catch (e: any) {
+                          toast.error(e?.message || "Não foi possível salvar o vínculo (a tabela compras_china_sku_links existe?).");
+                        } finally { setLinkSaving(false); }
+                      };
+                      return (
+                        <div className="space-y-3 text-sm">
+                          <div className="rounded border p-2 bg-muted/30"><div className="text-[10px] text-muted-foreground">Item da planilha</div><div className="font-medium">{linkTarget.nome || "—"}</div><div className="font-mono text-xs">{linkTarget.sku || "sem SKU"}{linkTarget.codigoFabricante ? ` · Fab.: ${linkTarget.codigoFabricante}` : ""}</div></div>
+                          <Input placeholder="Buscar no catálogo por nome ou SKU (vazio = sugestões por descrição parecida)" value={linkQuery} onChange={(e) => setLinkQuery(e.target.value)} />
+                          <div className="space-y-1">
+                            {scored.length === 0 ? <div className="text-xs text-muted-foreground">Nenhuma sugestão. Busque pelo nome ou SKU.</div> : scored.map(({ c, score }) => (
+                              <button key={c.sku} type="button" onClick={() => setLinkPick(c)} className={`w-full flex items-center gap-2 rounded border p-2 text-left hover:bg-muted/40 ${linkPick?.sku === c.sku ? "border-primary bg-primary/5" : ""}`}>
+                                <ProductPhoto sources={[c.image, magentoImages[normalizeCrossMatchSku(c.sku)] || ""]} size="w-10 h-10" />
+                                <div className="min-w-0 flex-1"><div className="line-clamp-2">{c.title}</div><div className="font-mono text-[10px] text-muted-foreground">{c.sku}{c.priceVista ? ` · à vista ${money(c.priceVista, "BRL")}` : ""}</div></div>
+                                {!q ? <span className="text-[10px] font-mono text-muted-foreground">{Math.round(score * 100)}%</span> : null}
+                              </button>
+                            ))}
+                          </div>
+                          {linkPick ? <div className="rounded border border-primary/40 p-2 text-xs">Unir <b>{linkTarget.sku || linkTarget.nome}</b> com <b>{linkPick.sku}</b> ({linkPick.title})? Confira antes de confirmar: o vínculo vale para todas as planilhas.</div> : null}
+                          <div className="flex justify-between gap-2">
+                            <Button type="button" variant="ghost" size="sm" disabled={linkSaving || !skuLinks[keyNorm]} onClick={() => save(null)}>Remover vínculo</Button>
+                            <Button type="button" size="sm" disabled={!linkPick || linkSaving} onClick={() => linkPick && save(linkPick.sku)}>Confirmar vínculo</Button>
+                          </div>
+                        </div>
+                      );
+                    })() : null}
+                  </DialogContent>
+                </Dialog>
                 {expandedProductSku ? (() => {
                   const current = allItems.filter(item => item.skuNorm === expandedProductSku);
                   const past = (data?.purchases || []).filter(item => normalizeInventorySku(item.sku) === expandedProductSku);
