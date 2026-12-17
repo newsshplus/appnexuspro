@@ -215,7 +215,8 @@ serve(withAuth("user", async (req) => {
 
     const lockedUntilRaw = await getSetting(supabase, "system_auto_sync_locked_until");
     const lockedUntil = lockedUntilRaw ? Date.parse(lockedUntilRaw) : 0;
-    if (!force && lockedUntil > startedAt) {
+    // O lock vale também para "force": vários usuários clicando juntos não disparam várias sincronizações.
+    if (lockedUntil > startedAt) {
       return json({ success: true, skipped: true, reason: "sync_in_progress", lockedUntil: lockedUntilRaw });
     }
 
@@ -223,6 +224,10 @@ serve(withAuth("user", async (req) => {
     const lastCompleted = lastCompletedRaw ? Date.parse(lastCompletedRaw) : 0;
     
     const cooldown = isCron ? THREE_HOURS_MS : 5 * 60 * 1000;
+    // "force" pula o cooldown de 5 min, mas nunca atualiza de novo em menos de 1 min (anti-spam de cliques).
+    if (force && !isCron && lastCompleted && startedAt - lastCompleted < 60 * 1000) {
+      return json({ success: true, skipped: true, cached: true, reason: "just_updated", lastCompletedAt: lastCompletedRaw });
+    }
     if (!force && lastCompleted && startedAt - lastCompleted < cooldown) {
       return json({ success: true, skipped: true, reason: cooldown === THREE_HOURS_MS ? "fresh" : "recent_manual", lastCompletedAt: lastCompletedRaw });
     }

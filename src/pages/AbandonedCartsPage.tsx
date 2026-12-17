@@ -223,7 +223,9 @@ const AbandonedCartsPage = () => {
       });
       if (error) throw new Error(await edgeErrorMessage(error));
       
-      if (data.skipped) {
+      if (data.cached) {
+        toast.info(data.message || "Dados já atualizados por outro usuário.", { id: toastId });
+      } else if (data.skipped) {
         setSyncConfig(data.config_present || null);
         setIsSyncModalOpen(true);
         toast.warning(data.message || "Sincronização ignorada", { id: toastId });

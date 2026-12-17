@@ -39,9 +39,22 @@ const SYNC_JOBS: SyncJob[] = [
     label: "Planilha de vendas (Google Sheets)",
     fn: "(navegador)",
     run: async () => {
-      const r = await syncSalesSheet();
-      if (!r.ok) throw new Error(r.message);
-      return r.message;
+      // Só um usuário por vez consulta o Google Sheets; os demais reaproveitam o resultado já gravado.
+      const { data: gate } = await supabase.functions.invoke("sync-coordinator", { body: { key: "sales_sheet", action: "begin", ttl_seconds: 300 } });
+      if (gate && gate.run === false) {
+        return gate.reason === "fresh"
+          ? "já atualizada há poucos minutos por outro usuário (sem nova consulta ao Google)"
+          : "outro usuário está atualizando agora; os dados aparecem para todos ao terminar";
+      }
+      let ok = false;
+      try {
+        const r = await syncSalesSheet();
+        if (!r.ok) throw new Error(r.message);
+        ok = true;
+        return r.message;
+      } finally {
+        await supabase.functions.invoke("sync-coordinator", { body: { key: "sales_sheet", action: "end", ok } }).catch(() => undefined);
+      }
     },
   },
   {
@@ -49,14 +62,14 @@ const SYNC_JOBS: SyncJob[] = [
     fn: "magento-sync-orders",
     body: { startDate: "@FROM", endDate: "@TO", currentPage: 1 },
     paginate: (data, prev) => (data?.hasMore && data?.nextPage ? { ...prev, currentPage: data.nextPage } : null),
-    summarize: (data) => (data?.skipped ? data?.message : data?.count != null ? `${data.count} pedidos no último lote${data.hasMore ? " — continuando" : ""}` : undefined),
+    summarize: (data) => (data?.skipped || data?.cached ? data?.message : data?.count != null ? `${data.count} pedidos no último lote${data.hasMore ? " — continuando" : ""}` : undefined),
   },
   {
     label: "Magento — pedidos, cotações e carrinhos",
     fn: "magento-sync",
     body: { startDate: "@FROM", endDate: "@TO", syncOrders: true, syncQuotes: true },
     softError: true,
-    summarize: (data) => (data?.success === false ? data?.error || data?.message : `${data?.ordersCount ?? 0} pedidos, ${data?.quotesCount ?? 0} carrinhos`),
+    summarize: (data) => (data?.cached ? data?.message : data?.success === false ? data?.error || data?.message : `${data?.ordersCount ?? 0} pedidos, ${data?.quotesCount ?? 0} carrinhos`),
   },
   {
     label: "Magento — catálogo e estoque",

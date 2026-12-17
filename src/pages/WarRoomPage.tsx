@@ -401,6 +401,11 @@ const WarRoomPage = () => {
         if (error) throw new Error(await edgeErrorMessage(error));
         if (data?.error || data?.success === false) throw new Error(await edgeErrorMessage({ message: data.error || data.message || "O Magento não confirmou a sincronização." }));
         if (data?.skipped) throw new Error(data.message || "Integração Magento não configurada.");
+        if (data?.cached) {
+          toast({ title: "Dados já atualizados", description: data.message });
+          await loadData(true);
+          return;
+        }
         total += Number(data?.count || 0);
         if (typeof updateProgress === "function") updateProgress(Math.min(90, guard * 10));
         if (!data?.hasMore || !data?.nextPage) break;

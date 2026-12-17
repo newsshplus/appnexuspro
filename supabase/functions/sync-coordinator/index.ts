@@ -1,0 +1,31 @@
+// Coordena sincronizações feitas NO NAVEGADOR (ex.: planilha de vendas no Google Sheets):
+// só um usuário por vez, e sem repetir enquanto os dados estão frescos para todos.
+//   begin -> { run: true } ou { run: false, reason: "fresh" | "in_progress", last_at }
+//   end   -> libera o lock e (ok=true) marca a hora da última atualização
+import { withAuth } from "../_shared/guard.ts";
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { beginSync, endSync } from "../_shared/sync-guard.ts";
+
+const KEYS = new Set(["sales_sheet"]);
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
+
+serve(withAuth("user", async (req) => {
+  if (req.method === "OPTIONS") return new Response(null);
+  try {
+    const { key, action, ttl_seconds, ok } = await req.json();
+    if (!KEYS.has(String(key))) return json({ error: "Chave de sincronização desconhecida." }, 400);
+    const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    if (action === "begin") {
+      const ttl = Math.min(3600, Math.max(30, Number(ttl_seconds) || 300)) * 1000;
+      return json(await beginSync(sb, String(key), { ttlMs: ttl, lockMs: 10 * 60 * 1000 }));
+    }
+    if (action === "end") {
+      await endSync(sb, String(key), ok === true);
+      return json({ ok: true });
+    }
+    return json({ error: "Ação inválida." }, 400);
+  } catch (e) {
+    return json({ error: String((e as Error)?.message || e) }, 500);
+  }
+}));

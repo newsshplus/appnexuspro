@@ -1,6 +1,7 @@
 import { applyEnvSecrets } from "../_shared/secrets.ts";
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
+import { withSyncGuard } from "../_shared/sync-guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -9,7 +10,12 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-serve(withAuth("user", async (req) => {
+const adminClient = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+serve(withAuth("user", withSyncGuard(adminClient, {
+  key: "magento_orders", ttlMs: 3 * 60 * 1000, lockMs: 8 * 60 * 1000,
+  scope: (b) => `${b.startDate || ""}:${b.endDate || ""}`,
+  applies: (b) => !b.currentPage || Number(b.currentPage) <= 1,
+}, async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
@@ -310,4 +316,4 @@ serve(withAuth("user", async (req) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
-}));
+})));

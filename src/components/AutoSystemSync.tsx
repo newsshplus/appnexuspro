@@ -161,6 +161,51 @@ export default function AutoSystemSync() {
   }, [queryClient]);
 
   // ──────────────────────────────────────────────────────────────────────────
+  // DADOS COMPARTILHADOS (estilo Power BI): quando QUALQUER usuário atualiza, todos os outros
+  // recebem os valores novos sem clicar em nada. Lê só uma "assinatura" leve (horas da última
+  // atualização no servidor) e, se mudou, recarrega os caches a partir do banco (sem tocar no Magento).
+  // ──────────────────────────────────────────────────────────────────────────
+  const SHARED_SIG_KEY = "nexus_shared_sync_sig";
+  const sharedBusyRef = useRef(false);
+  const checkSharedFreshness = useCallback(async () => {
+    if (!user || !accessReady || !filterReady || sharedBusyRef.current || document.hidden) return;
+    sharedBusyRef.current = true;
+    try {
+      const { data } = await (supabase as any)
+        .from("system_settings").select("key,value")
+        .or("key.eq.system_auto_sync_last_completed_at,key.like.sync_guard_%_last_at");
+      const sig = (data || []).map((r: any) => `${r.key}=${r.value}`).sort().join("|");
+      if (!sig) return;
+      const previous = getCacheStringSync(SHARED_SIG_KEY);
+      setCacheString(SHARED_SIG_KEY, sig);
+      if (previous && previous !== sig) {
+        // Atraso aleatório: evita que todos os usuários recarreguem o banco no mesmo segundo.
+        await new Promise((resolve) => setTimeout(resolve, Math.random() * 15_000));
+        invalidateAuxCaches();
+        await refreshSalesCaches();
+      }
+    } catch (err) {
+      console.warn("[shared-sync] verificação ignorada:", err);
+    } finally {
+      sharedBusyRef.current = false;
+    }
+  }, [user, accessReady, filterReady, invalidateAuxCaches, refreshSalesCaches]);
+
+  useEffect(() => {
+    if (!user || !accessReady || !filterReady) return;
+    void checkSharedFreshness();
+    const timer = setInterval(() => void checkSharedFreshness(), 60_000);
+    const onVisible = () => { if (!document.hidden) void checkSharedFreshness(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [user, accessReady, filterReady, checkSharedFreshness]);
+
+  // ──────────────────────────────────────────────────────────────────────────
   // MAIN AUTO-SYNC CYCLE
   // ──────────────────────────────────────────────────────────────────────────
   const runAutoSync = useCallback(async () => {

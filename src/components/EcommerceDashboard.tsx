@@ -185,6 +185,11 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
       if (data?.success === false) {
         throw new Error(data?.error || data?.message || "Integração Magento não configurada.");
       }
+      if (data?.cached) {
+        toast({ title: "Dados já atualizados", description: data.message });
+        fetchDashboardData();
+        return;
+      }
       totalSynced = data.ordersCount || 0;
 
       toast({ 
