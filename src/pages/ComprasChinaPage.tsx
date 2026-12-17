@@ -1594,13 +1594,15 @@ export default function ComprasChinaPage() {
   const [linkPick, setLinkPick] = useState<CatalogProduct | null>(null);
   const [linkSaving, setLinkSaving] = useState(false);
   useEffect(() => {
-    (supabase as any).from("compras_china_sku_links").select("supplier_sku,catalog_sku").limit(5000)
-      .then(({ data: rows, error }: any) => {
+    try {
+      const q = (supabase as any).from("compras_china_sku_links").select("supplier_sku,catalog_sku").limit(5000);
+      Promise.resolve(q).then(({ data: rows, error }: any) => {
         if (error || !rows) return;
         const m: Record<string, string> = {};
         for (const r of rows) m[r.supplier_sku] = r.catalog_sku;
         setSkuLinks(m);
-      });
+      }).catch(() => {});
+    } catch { /* tabela/cliente indisponível: segue sem vínculos */ }
   }, []);
 
   const findCatalogProduct = useCallback((sku: unknown, name: unknown) => {
