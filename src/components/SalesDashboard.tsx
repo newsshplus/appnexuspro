@@ -78,6 +78,9 @@ const PERIODS: PeriodOption[] = [
   { value: "custom", label: "Personalizado" },
 ];
 
+// Referência estável: um array literal como valor padrão mudava a cada render e disparava efeitos em loop.
+const DEFAULT_DATA_SOURCES: ("all" | "magento" | "pdv" | "sheets")[] = ["all"];
+
 const DATA_SOURCES = [
   { value: "all", label: "Todas as Fontes" },
   { value: "magento", label: "Magento" },
@@ -203,7 +206,7 @@ const SalesDashboard = ({
   goals,
   dateFrom,
   dateTo,
-  dataSources = ["all"],
+  dataSources = DEFAULT_DATA_SOURCES,
   showGlobalFilters = true,
 }: SalesDashboardProps) => {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
@@ -295,16 +298,20 @@ const SalesDashboard = ({
 
   // Produtos e quantidades vêm exclusivamente dos itens reais dos pedidos no Magento.
   // A planilha de vendas não é usada como fonte de SKU/nome/quantidade de produto.
+  const productRefsKey = useMemo(() => {
+    const countableSales = filteredData.filter((row: any) => isCountableSale(row));
+    return Array.from(new Set(countableSales.flatMap((row: any) => [
+      row.requisicao_parceiro,
+      row.numero_pedido,
+      row.magento_order_id,
+    ]).map((value: any) => String(value || "").trim()).filter(Boolean))).sort().join("|");
+  }, [filteredData]);
+
   useEffect(() => {
     let cancelled = false;
     const loadMagentoProducts = async () => {
       // Só considera pedidos válidos e tenta as três referências disponíveis no registo comercial.
-      const countableSales = filteredData.filter((row: any) => isCountableSale(row));
-      const orderRefs = Array.from(new Set(countableSales.flatMap((row: any) => [
-        row.requisicao_parceiro,
-        row.numero_pedido,
-        row.magento_order_id,
-      ]).map((value: any) => String(value || "").trim()).filter(Boolean)));
+      const orderRefs = productRefsKey ? productRefsKey.split("|") : [];
       if (!orderRefs.length) {
         setMagentoProductRows([]);
         setMagentoProductsLoading(false);
@@ -359,7 +366,7 @@ const SalesDashboard = ({
     };
     void loadMagentoProducts();
     return () => { cancelled = true; };
-  }, [filteredData]);
+  }, [productRefsKey]);
 
   // KPIs consistentes (considerando deduplicata e devoluções/cancelamentos)
   const kpis = useMemo(() => calculateConsistentTotals(filteredData), [filteredData]);
