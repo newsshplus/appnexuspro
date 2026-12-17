@@ -397,6 +397,29 @@ const SimuladorIpi = () => {
                     <p className="text-lg font-mono font-bold text-foreground">{ipiEfetivo}%</p>
                   </div>
                 </div>
+                <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {([["À Vista", precoVistaFinal, "vista"], ["À Prazo", precoPrazoFinal, "prazo"]] as const).map(([label, venda, c]) => {
+                    const final = (venda > 0 ? venda : 0) * (_md > 0 && _md < 100 ? 1 - _md / 100 : 1);
+                    const base = final / (1 + ipiEfetivo / 100);
+                    return (
+                      <div key={c} className={`p-3 rounded-lg border space-y-1 ${condicao === c ? "bg-primary/10 border-primary/40" : "bg-primary/5 border-primary/20"}`}>
+                        <p className="text-[10px] font-mono text-primary font-bold uppercase">Engenharia Reversa — {label}</p>
+                        <div className="flex justify-between text-xs font-mono">
+                          <span className="text-muted-foreground">Valor Base (sem IPI)</span>
+                          <span className="text-foreground font-bold">{fmt(base)}</span>
+                        </div>
+                        <div className="flex justify-between text-xs font-mono">
+                          <span className="text-muted-foreground">IPI ({ipiEfetivo}%)</span>
+                          <span className="text-foreground font-bold">{fmt(final - base)}</span>
+                        </div>
+                        <div className="flex justify-between text-xs font-mono border-t border-primary/20 pt-1">
+                          <span className="text-muted-foreground">Valor Final</span>
+                          <span className="text-primary font-bold">{fmt(final)}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </motion.div>
             )}
             {simulating && (
