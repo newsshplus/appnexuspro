@@ -56,7 +56,7 @@ function SyncedCronogramaScroller({ children }: { children: ReactNode }) {
   return (
     <div className="space-y-1">
       <div className="sticky top-0 z-30 -mx-1 bg-background/95 px-1 pb-2 pt-1 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-        <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        <div className="mb-1 flex items-center justify-between gap-2 text-[13px] text-muted-foreground">
           <span className="font-medium">Navegação horizontal da tabela</span>
           <span>Arraste aqui para ver as colunas seguintes</span>
         </div>
@@ -2161,7 +2161,7 @@ export default function ComprasChinaPage() {
         <DashboardHeader title="Compras China" subtitle="Inteligência de compras: planilha (somente leitura) + catálogo + vendas do sistema, tudo cruzado em uma visão executiva" />
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <Badge variant="outline" className="font-mono">Fonte: Google Sheets (somente leitura)</Badge>
             {data?.source && <Badge variant="secondary" className="font-mono">modo {data.source.toUpperCase()}</Badge>}
             {data?.catalog?.length ? <Badge variant="secondary" className="font-mono">{data.catalog.length} produtos catálogo</Badge> : null}
@@ -2179,22 +2179,22 @@ export default function ComprasChinaPage() {
         </div>
 
         {error && (
-          <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+          <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-base text-destructive">
             <AlertCircle className="w-4 h-4 mt-0.5" />
-            <div><p className="font-medium">Não foi possível ler a planilha.</p><p className="text-xs opacity-90">{error.message}</p></div>
+            <div><p className="font-medium">Não foi possível ler a planilha.</p><p className="text-sm opacity-90">{error.message}</p></div>
           </div>
         )}
         {data?.warnings?.length ? (
-          <div className="rounded-lg border border-amber-300/40 bg-amber-50/60 p-3 text-xs text-amber-900 space-y-1">{data.warnings.map((w, i) => <p key={i}>• {w}</p>)}</div>
+          <div className="rounded-lg border border-amber-300/40 bg-amber-50/60 p-3 text-sm text-amber-900 space-y-1">{data.warnings.map((w, i) => <p key={i}>• {w}</p>)}</div>
         ) : null}
 
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
-          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Pedidos importação</p><p className="text-2xl font-bold mt-1">{totals.count}</p><p className="text-[10px] text-muted-foreground mt-1">{ceo.emTransito} em trânsito · {ceo.emProducao} produção</p></AnimatedCard>
-          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Valor total (USD)</p><p className="text-xl font-bold mt-1">{money(totals.valor)}</p><p className="text-[10px] text-muted-foreground mt-1">Frete {money(totals.frete)}</p></AnimatedCard>
-          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Pago 30% / 70%</p><p className="text-base font-bold mt-1">{money(totals.pago30)}</p><p className="text-[11px] text-muted-foreground">{money(totals.pago70)}</p></AnimatedCard>
-          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">70% pendente</p><p className="text-xl font-bold mt-1 text-amber-600">{money(ceo.pend70)}</p><p className="text-[10px] text-muted-foreground mt-1">atenção ao caixa</p></AnimatedCard>
-          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Saldo HF</p><p className="text-xl font-bold mt-1">{money(totals.saldoHf)}</p></AnimatedCard>
-          <AnimatedCard className="p-4"><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">Saldo Hórus</p><p className="text-xl font-bold mt-1">{money(totals.saldoHorus)}</p><p className="text-[10px] text-red-500 mt-1">{ceo.alertasAltos} alertas altos</p></AnimatedCard>
+          <AnimatedCard className="p-4"><p className="text-[12px] uppercase tracking-wider text-muted-foreground font-mono">Pedidos importação</p><p className="text-2xl font-bold mt-1">{totals.count}</p><p className="text-[12px] text-muted-foreground mt-1">{ceo.emTransito} em trânsito · {ceo.emProducao} produção</p></AnimatedCard>
+          <AnimatedCard className="p-4"><p className="text-[12px] uppercase tracking-wider text-muted-foreground font-mono">Valor total (USD)</p><p className="text-xl font-bold mt-1">{money(totals.valor)}</p><p className="text-[12px] text-muted-foreground mt-1">Frete {money(totals.frete)}</p></AnimatedCard>
+          <AnimatedCard className="p-4"><p className="text-[12px] uppercase tracking-wider text-muted-foreground font-mono">Pago 30% / 70%</p><p className="text-base font-bold mt-1">{money(totals.pago30)}</p><p className="text-[13px] text-muted-foreground">{money(totals.pago70)}</p></AnimatedCard>
+          <AnimatedCard className="p-4"><p className="text-[12px] uppercase tracking-wider text-muted-foreground font-mono">70% pendente</p><p className="text-xl font-bold mt-1 text-amber-600">{money(ceo.pend70)}</p><p className="text-[12px] text-muted-foreground mt-1">atenção ao caixa</p></AnimatedCard>
+          <AnimatedCard className="p-4"><p className="text-[12px] uppercase tracking-wider text-muted-foreground font-mono">Saldo HF</p><p className="text-xl font-bold mt-1">{money(totals.saldoHf)}</p></AnimatedCard>
+          <AnimatedCard className="p-4"><p className="text-[12px] uppercase tracking-wider text-muted-foreground font-mono">Saldo Hórus</p><p className="text-xl font-bold mt-1">{money(totals.saldoHorus)}</p><p className="text-[12px] text-red-500 mt-1">{ceo.alertasAltos} alertas altos</p></AnimatedCard>
         </div>
 
 
@@ -2213,48 +2213,48 @@ export default function ComprasChinaPage() {
 
           <TabsContent value="painel" className="space-y-4">
             <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-              <Card><CardContent className="p-4"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Compras na planilha</p><p className="mt-1 text-2xl font-bold">{data?.suppliers?.reduce((sum, supplier) => sum + supplier.itemCount, 0) || 0}</p><p className="text-[10px] text-muted-foreground">Itens reconhecidos por fornecedor</p></CardContent></Card>
-              <Card><CardContent className="p-4"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Fornecedores</p><p className="mt-1 text-2xl font-bold">{data?.suppliers?.length || 0}</p><p className="text-[10px] text-muted-foreground">Abas com dados carregados</p></CardContent></Card>
-              <Card><CardContent className="p-4"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Comparações de preço</p><p className="mt-1 text-2xl font-bold">{priceComparisons.length}</p><p className="text-[10px] text-muted-foreground">Mesmo SKU e mesma moeda</p></CardContent></Card>
-              <Card><CardContent className="p-4"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Alertas prioritários</p><p className="mt-1 text-2xl font-bold">{issues.filter(issue => issue.severidade === "alta").length}</p><p className="text-[10px] text-muted-foreground">Verificar pagamentos e logística</p></CardContent></Card>
+              <Card><CardContent className="p-4"><p className="text-[12px] uppercase tracking-wide text-muted-foreground">Compras na planilha</p><p className="mt-1 text-2xl font-bold">{data?.suppliers?.reduce((sum, supplier) => sum + supplier.itemCount, 0) || 0}</p><p className="text-[12px] text-muted-foreground">Itens reconhecidos por fornecedor</p></CardContent></Card>
+              <Card><CardContent className="p-4"><p className="text-[12px] uppercase tracking-wide text-muted-foreground">Fornecedores</p><p className="mt-1 text-2xl font-bold">{data?.suppliers?.length || 0}</p><p className="text-[12px] text-muted-foreground">Abas com dados carregados</p></CardContent></Card>
+              <Card><CardContent className="p-4"><p className="text-[12px] uppercase tracking-wide text-muted-foreground">Comparações de preço</p><p className="mt-1 text-2xl font-bold">{priceComparisons.length}</p><p className="text-[12px] text-muted-foreground">Mesmo SKU e mesma moeda</p></CardContent></Card>
+              <Card><CardContent className="p-4"><p className="text-[12px] uppercase tracking-wide text-muted-foreground">Alertas prioritários</p><p className="mt-1 text-2xl font-bold">{issues.filter(issue => issue.severidade === "alta").length}</p><p className="text-[12px] text-muted-foreground">Verificar pagamentos e logística</p></CardContent></Card>
             </div>
 
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><AlertTriangle className="w-4 h-4" />O que precisa de atenção</CardTitle></CardHeader>
+                <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><AlertTriangle className="w-4 h-4" />O que precisa de atenção</CardTitle></CardHeader>
                 <CardContent className="space-y-2">
-                  {ceo.pend70 > 0 && <div className="flex items-center justify-between rounded border p-2 text-sm"><span>Pagamentos 70% pendentes</span><strong>{money(ceo.pend70)}</strong></div>}
-                  {ceo.alertasAltos > 0 && <div className="flex items-center justify-between rounded border p-2 text-sm"><span>Alertas de prioridade alta</span><strong>{ceo.alertasAltos}</strong></div>}
-                  {isPurchaseHistoryLimited(data?.warnings || []) && <div className="rounded border border-amber-300/60 bg-amber-50/60 p-2 text-xs text-amber-900">O histórico de compras está limitado aos 2.000 registos mais recentes. As análises históricas podem estar incompletas.</div>}
-                  {issues.length === 0 && ceo.pend70 <= 0 && !isPurchaseHistoryLimited(data?.warnings || []) && <p className="text-sm text-muted-foreground">Não existem alertas prioritários identificados nos dados carregados.</p>}
+                  {ceo.pend70 > 0 && <div className="flex items-center justify-between rounded border p-2 text-base"><span>Pagamentos 70% pendentes</span><strong>{money(ceo.pend70)}</strong></div>}
+                  {ceo.alertasAltos > 0 && <div className="flex items-center justify-between rounded border p-2 text-base"><span>Alertas de prioridade alta</span><strong>{ceo.alertasAltos}</strong></div>}
+                  {isPurchaseHistoryLimited(data?.warnings || []) && <div className="rounded border border-amber-300/60 bg-amber-50/60 p-2 text-sm text-amber-900">O histórico de compras está limitado aos 2.000 registos mais recentes. As análises históricas podem estar incompletas.</div>}
+                  {issues.length === 0 && ceo.pend70 <= 0 && !isPurchaseHistoryLimited(data?.warnings || []) && <p className="text-base text-muted-foreground">Não existem alertas prioritários identificados nos dados carregados.</p>}
                   <Button size="sm" variant="outline" onClick={() => setActiveTab("erros")}>Abrir alertas e erros</Button>
                 </CardContent>
               </Card>
               <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Factory className="w-4 h-4" />Fornecedores com maior volume</CardTitle></CardHeader>
+                <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><Factory className="w-4 h-4" />Fornecedores com maior volume</CardTitle></CardHeader>
                 <CardContent className="space-y-2">
                   {topSupplierSpend.length ? topSupplierSpend.map((supplier, index) => (
                     <div key={supplier.name} className="flex items-center justify-between gap-3 border-b pb-2 last:border-0">
-                      <div className="min-w-0"><p className="truncate text-sm font-medium">{index + 1}. {supplier.name}</p><p className="text-[10px] text-muted-foreground">{supplier.itemCount} itens</p></div>
-                      <strong className="shrink-0 text-sm">{money(supplier.totalUsd)}</strong>
+                      <div className="min-w-0"><p className="truncate text-base font-medium">{index + 1}. {supplier.name}</p><p className="text-[12px] text-muted-foreground">{supplier.itemCount} itens</p></div>
+                      <strong className="shrink-0 text-base">{money(supplier.totalUsd)}</strong>
                     </div>
-                  )) : <p className="text-sm text-muted-foreground">Sem dados de fornecedores carregados.</p>}
+                  )) : <p className="text-base text-muted-foreground">Sem dados de fornecedores carregados.</p>}
                   <Button size="sm" variant="outline" onClick={() => setActiveTab("fornecedores")}>Ver todos os fornecedores</Button>
                 </CardContent>
               </Card>
             </div>
 
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingUp className="w-4 h-4" />Oportunidades de negociação</CardTitle></CardHeader>
+              <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><TrendingUp className="w-4 h-4" />Oportunidades de negociação</CardTitle></CardHeader>
               <CardContent className="space-y-3">
                 {priceComparisons.length ? (
                   <div className="overflow-auto rounded-md border">
                     <Table>
                       <TableHeader><TableRow><TableHeaderCell>Produto / SKU</TableHeaderCell><TableHeaderCell>Moeda</TableHeaderCell><TableHeaderCell className="text-right">Menor preço</TableHeaderCell><TableHeaderCell className="text-right">Maior preço</TableHeaderCell><TableHeaderCell className="text-right">Variação</TableHeaderCell><TableHeaderCell>Fornecedores</TableHeaderCell></TableRow></TableHeader>
-                      <TableBody>{priceComparisons.slice(0, 8).map(item => <TableRow key={item.sku + item.currency}><TableCell><div className="font-medium">{item.productName}</div><div className="text-[10px] text-muted-foreground">{item.sku}</div></TableCell><TableCell>{item.currency}</TableCell><TableCell className="text-right font-mono">{money(item.min, item.currency)}</TableCell><TableCell className="text-right font-mono">{money(item.max, item.currency)}</TableCell><TableCell className="text-right font-semibold">{num(item.variationPct)}%</TableCell><TableCell className="text-xs">{item.suppliers.map(supplier => supplier.name).join(", ")}</TableCell></TableRow>)}</TableBody>
+                      <TableBody>{priceComparisons.slice(0, 8).map(item => <TableRow key={item.sku + item.currency}><TableCell><div className="font-medium">{item.productName}</div><div className="text-[12px] text-muted-foreground">{item.sku}</div></TableCell><TableCell>{item.currency}</TableCell><TableCell className="text-right font-mono">{money(item.min, item.currency)}</TableCell><TableCell className="text-right font-mono">{money(item.max, item.currency)}</TableCell><TableCell className="text-right font-semibold">{num(item.variationPct)}%</TableCell><TableCell className="text-sm">{item.suppliers.map(supplier => supplier.name).join(", ")}</TableCell></TableRow>)}</TableBody>
                     </Table>
                   </div>
-                ) : <p className="text-sm text-muted-foreground">Ainda não há dois fornecedores com preços válidos para o mesmo SKU e moeda. Não são feitas conversões cambiais automáticas.</p>}
+                ) : <p className="text-base text-muted-foreground">Ainda não há dois fornecedores com preços válidos para o mesmo SKU e moeda. Não são feitas conversões cambiais automáticas.</p>}
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" onClick={() => setActiveTab("custos")}>Abrir histórico e evolução de preços</Button>
                   <Button size="sm" variant="outline" onClick={() => setActiveTab("produtos")}>Abrir produtos e cruzamentos</Button>
@@ -2267,19 +2267,19 @@ export default function ComprasChinaPage() {
           <TabsContent value="ceo" className="space-y-4">
             <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
               <Card className="xl:col-span-2">
-                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><CalendarDays className="w-4 h-4" />Evolução de compras (USD por mês)</CardTitle></CardHeader>
+                <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><CalendarDays className="w-4 h-4" />Evolução de compras (USD por mês)</CardTitle></CardHeader>
                 <CardContent>
-                  {ceo.monthly.length === 0 ? <p className="text-sm text-muted-foreground">Sem datas suficientes para montar evolução mensal.</p> : (
+                  {ceo.monthly.length === 0 ? <p className="text-base text-muted-foreground">Sem datas suficientes para montar evolução mensal.</p> : (
                     <div className="space-y-2">
                       {ceo.monthly.map(([m, v]) => (
                         <div key={m} className="flex items-center gap-3">
-                          <div className="w-20 text-xs font-mono text-muted-foreground">{m}</div>
+                          <div className="w-20 text-sm font-mono text-muted-foreground">{m}</div>
                           <div className="flex-1 h-7 bg-muted/40 rounded overflow-hidden">
-                            <div className="h-full bg-primary/70 rounded flex items-center justify-end pr-2 text-[10px] text-primary-foreground font-mono" style={{ width: `${Math.max(4, (v / maxMonthly) * 100)}%` }}>
+                            <div className="h-full bg-primary/70 rounded flex items-center justify-end pr-2 text-[12px] text-primary-foreground font-mono" style={{ width: `${Math.max(4, (v / maxMonthly) * 100)}%` }}>
                               {v > maxMonthly * 0.18 ? money(v) : ""}
                             </div>
                           </div>
-                          <div className="w-28 text-right text-xs font-mono">{money(v)}</div>
+                          <div className="w-28 text-right text-sm font-mono">{money(v)}</div>
                         </div>
                       ))}
                     </div>
@@ -2288,10 +2288,10 @@ export default function ComprasChinaPage() {
               </Card>
 
               <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Factory className="w-4 h-4" />Top fornecedores (USD)</CardTitle></CardHeader>
+                <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><Factory className="w-4 h-4" />Top fornecedores (USD)</CardTitle></CardHeader>
                 <CardContent className="space-y-2">
                   {ceo.topSuppliers.map((s, i) => (
-                    <div key={s.name} className="flex items-center gap-2 text-xs">
+                    <div key={s.name} className="flex items-center gap-2 text-sm">
                       <span className="w-5 text-muted-foreground font-mono">{i + 1}</span>
                       <div className="flex-1 min-w-0">
                         <div className="truncate font-medium">{s.name}</div>
@@ -2300,18 +2300,18 @@ export default function ComprasChinaPage() {
                       <div className="font-mono text-right">{money(s.valor)}</div>
                     </div>
                   ))}
-                  {ceo.topSuppliers.length === 0 && <p className="text-sm text-muted-foreground">Sem dados.</p>}
+                  {ceo.topSuppliers.length === 0 && <p className="text-base text-muted-foreground">Sem dados.</p>}
                 </CardContent>
               </Card>
             </div>
 
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingUp className="w-4 h-4" />Produtos similares / comparação entre fornecedores</CardTitle></CardHeader>
+                <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><TrendingUp className="w-4 h-4" />Produtos similares / comparação entre fornecedores</CardTitle></CardHeader>
                 <CardContent>
-                  <p className="text-[11px] text-muted-foreground mb-3">Mesmo SKU/código (ou nome parecido) comprado em fornecedores diferentes. Mostra variação de preço para negociação.</p>
+                  <p className="text-[13px] text-muted-foreground mb-3">Mesmo SKU/código (ou nome parecido) comprado em fornecedores diferentes. Mostra variação de preço para negociação.</p>
                   <div className="overflow-auto border rounded-md max-h-[420px]">
-                    <table className="w-full text-[11px] min-w-[900px] table-fixed">
+                    <table className="w-full text-[13px] min-w-[900px] table-fixed">
                       <colgroup>{comparisonWidths.map((width, index) => <col key={index} style={{ width }} />)}</colgroup>
                       <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr>
                         {["Produto / SKU","Fornecedores","Qtd total","Menor preço","Maior preço","Variação","Vendas 90d (sistema)"].map((h, index) => <th key={h} style={{ width: comparisonWidths[index] }} className="relative px-3 py-2 text-left font-mono text-muted-foreground whitespace-normal break-words">
@@ -2335,11 +2335,11 @@ export default function ComprasChinaPage() {
                                       <ProductPhoto sources={g.items.flatMap(item => [item.photo, item.catalog?.image || "", magentoImages[normalizeCrossMatchSku(item.sku)] || ""])} size="w-12 h-12 shrink-0" />
                                       <div className="min-w-0">
                                         <div className="font-medium leading-snug line-clamp-2">{cat?.title || g.sample.nome || "—"}</div>
-                                        <div className="text-muted-foreground font-mono text-[10px] whitespace-nowrap">{g.sample.sku || g.key}</div>
+                                        <div className="text-muted-foreground font-mono text-[12px] whitespace-nowrap">{g.sample.sku || g.key}</div>
                                         <div className="mt-1 flex flex-wrap gap-1">
-                                          {g.matchTypes.map((reason: string) => <Badge key={reason} variant="outline" className="text-[9px]">{reason}</Badge>)}
+                                          {g.matchTypes.map((reason: string) => <Badge key={reason} variant="outline" className="text-[11px]">{reason}</Badge>)}
                                         </div>
-                                        <button type="button" className="mt-1 text-[10px] font-medium text-primary underline-offset-2 hover:underline" onClick={() => setExpandedComparisonKey(expanded ? null : g.key)}>
+                                        <button type="button" className="mt-1 text-[12px] font-medium text-primary underline-offset-2 hover:underline" onClick={() => setExpandedComparisonKey(expanded ? null : g.key)}>
                                           {expanded ? "Fechar detalhes" : "Ver preços e dados por fornecedor"}
                                         </button>
                                       </div>
@@ -2349,15 +2349,15 @@ export default function ComprasChinaPage() {
                                   <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap">{num(g.totalQty)}</td>
                                   <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{g.mixedCurrencies ? g.currencyComparisons.map((price: any) => <div key={price.currency}>{price.currency}: {money(price.min, price.currency)}</div>) : money(g.min, g.currency)}</td>
                                   <td className="px-2 py-2 font-mono text-right tabular-nums whitespace-nowrap min-w-[100px]">{g.mixedCurrencies ? g.currencyComparisons.map((price: any) => <div key={price.currency}>{price.currency}: {money(price.max, price.currency)}</div>) : money(g.max, g.currency)}</td>
-                                  <td className="px-2 py-2 whitespace-nowrap min-w-[92px]">{g.mixedCurrencies ? <span className="text-amber-700 font-medium">Sem câmbio para comparar</span> : g.variationPct !== null && g.variationPct > 0 ? <span className="inline-flex min-w-[76px] items-center justify-center rounded-md border border-border bg-muted/50 px-2.5 py-1 text-xs font-semibold tabular-nums text-foreground whitespace-nowrap">{g.variationPct.toFixed(1)}%</span> : "—"}</td>
+                                  <td className="px-2 py-2 whitespace-nowrap min-w-[92px]">{g.mixedCurrencies ? <span className="text-amber-700 font-medium">Sem câmbio para comparar</span> : g.variationPct !== null && g.variationPct > 0 ? <span className="inline-flex min-w-[76px] items-center justify-center rounded-md border border-border bg-muted/50 px-2.5 py-1 text-sm font-semibold tabular-nums text-foreground whitespace-nowrap">{g.variationPct.toFixed(1)}%</span> : "—"}</td>
                                   <td className="px-2 py-2 font-mono tabular-nums whitespace-nowrap min-w-[150px]">{sales ? num(sales.qty90) + " un / " + money(sales.valor90, "BRL") : "—"}</td>
                                 </tr>
                                 {expanded && (
                                   <tr key={g.key + "-details"} className="border-t bg-muted/20">
                                     <td colSpan={7} className="px-3 py-3">
-                                      <div className="mb-2 text-[11px] font-medium">Comparação detalhada por fornecedor</div>
+                                      <div className="mb-2 text-[13px] font-medium">Comparação detalhada por fornecedor</div>
                                       <div className="overflow-x-auto">
-                                        <table className="w-full min-w-[850px] text-[10px]">
+                                        <table className="w-full min-w-[850px] text-[12px]">
                                           <thead><tr className="text-muted-foreground">
                                             {["Fornecedor","Produto informado","SKU","Código fabricante","EAN/GTIN","Quantidade","Preço unitário","Total"].map(label => <th key={label} className="px-2 py-1.5 text-left font-mono">{label}</th>)}
                                           </tr></thead>
@@ -2390,20 +2390,20 @@ export default function ComprasChinaPage() {
               </Card>
 
               <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-amber-500" />Alertas prioritários (o que precisa de ação)</CardTitle></CardHeader>
+                <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-amber-500" />Alertas prioritários (o que precisa de ação)</CardTitle></CardHeader>
                 <CardContent>
                   <div className="space-y-2 max-h-[420px] overflow-auto">
                     {issues.filter(i=>i.severidade!=="baixa").slice(0,20).map((i, idx) => (
-                      <div key={idx} className={`p-2 rounded border text-xs ${i.severidade==="alta"?"bg-red-50/60 border-red-200":"bg-amber-50/60 border-amber-200"}`}>
+                      <div key={idx} className={`p-2 rounded border text-sm ${i.severidade==="alta"?"bg-red-50/60 border-red-200":"bg-amber-50/60 border-amber-200"}`}>
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-medium">{i.tipo}</span>
                           <Badge variant={i.severidade==="alta"?"destructive":"outline"}>{i.severidade}</Badge>
                         </div>
                         <div className="text-muted-foreground mt-0.5">{i.detalhe}</div>
-                        <div className="font-mono text-[10px] mt-1">{i.ref} · {i.fornecedor}</div>
+                        <div className="font-mono text-[12px] mt-1">{i.ref} · {i.fornecedor}</div>
                       </div>
                     ))}
-                    {issues.filter(i=>i.severidade!=="baixa").length === 0 && <p className="text-sm text-muted-foreground">Nenhum alerta crítico encontrado.</p>}
+                    {issues.filter(i=>i.severidade!=="baixa").length === 0 && <p className="text-base text-muted-foreground">Nenhum alerta crítico encontrado.</p>}
                   </div>
                 </CardContent>
               </Card>
@@ -2411,11 +2411,11 @@ export default function ComprasChinaPage() {
 
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm flex items-center gap-2"><ShoppingCart className="w-4 h-4" />Sugestão de recompra</CardTitle>
+                <CardTitle className="text-base flex items-center gap-2"><ShoppingCart className="w-4 h-4" />Sugestão de recompra</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="overflow-auto max-h-[520px]">
-                  <table className="w-full text-[11px] min-w-[920px]">
+                  <table className="w-full text-[13px] min-w-[920px]">
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]">
                       <tr>
                         {["Produto", "SKU", "Estoque", "Cobertura (dias)", "Vendas 90d", "Vendas 365d", "Comprado (USD)", "Última compra", "Sinal"].map(h => <th key={h} className="bg-card px-2 py-1.5 text-left font-mono text-muted-foreground"><SortLabel label={h} k={h} sort={recSort} onSort={(k) => setRecSort(prev => nextSort(prev, k))} /></th>)}
@@ -2450,7 +2450,7 @@ export default function ComprasChinaPage() {
                               <td className="px-2 py-2 font-mono">{num(r.qty365)}</td>
                               <td className="px-2 py-2 font-mono">{money(r.compradoUsd)}</td>
                               <td className="px-2 py-2 whitespace-nowrap">{r.ultimaCompra || "—"}</td>
-                              <td className="px-2 py-2 font-mono"><span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-semibold ${sugClass}`}>{sugere}</span></td>
+                              <td className="px-2 py-2 font-mono"><span className={`inline-flex px-2 py-0.5 rounded text-[12px] font-semibold ${sugClass}`}>{sugere}</span></td>
                             </tr>
                           );
                         })}
@@ -2460,19 +2460,19 @@ export default function ComprasChinaPage() {
               </CardContent>
             </Card>
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm">Painel de decisão executiva</CardTitle></CardHeader>
+              <CardHeader className="pb-2"><CardTitle className="text-base">Painel de decisão executiva</CardTitle></CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Itens ligados ao catálogo</p><p className="text-2xl font-semibold">{allItems.filter(item => item.catalog).length} / {allItems.length}</p><p className="text-xs text-muted-foreground">Correspondência por SKU ou nome exacto.</p></div>
-                  <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Itens sem venda identificada em 365 dias</p><p className="text-2xl font-semibold">{allItems.filter(item => !item.sales || item.sales.qty365 === 0).length}</p><p className="text-xs text-muted-foreground">Podem ser novos, sazonais ou estar sem correspondência.</p></div>
-                  <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Maior fornecedor por valor</p><p className="text-lg font-semibold">{ceo.topSuppliers[0]?.name || "Sem dados"}</p><p className="text-xs text-muted-foreground">{ceo.topSuppliers[0] ? money(ceo.topSuppliers[0].valor) : "Não há valor de fornecedor disponível."}</p></div>
+                  <div className="rounded-lg border p-3"><p className="text-sm text-muted-foreground">Itens ligados ao catálogo</p><p className="text-2xl font-semibold">{allItems.filter(item => item.catalog).length} / {allItems.length}</p><p className="text-sm text-muted-foreground">Correspondência por SKU ou nome exacto.</p></div>
+                  <div className="rounded-lg border p-3"><p className="text-sm text-muted-foreground">Itens sem venda identificada em 365 dias</p><p className="text-2xl font-semibold">{allItems.filter(item => !item.sales || item.sales.qty365 === 0).length}</p><p className="text-sm text-muted-foreground">Podem ser novos, sazonais ou estar sem correspondência.</p></div>
+                  <div className="rounded-lg border p-3"><p className="text-sm text-muted-foreground">Maior fornecedor por valor</p><p className="text-lg font-semibold">{ceo.topSuppliers[0]?.name || "Sem dados"}</p><p className="text-sm text-muted-foreground">{ceo.topSuppliers[0] ? money(ceo.topSuppliers[0].valor) : "Não há valor de fornecedor disponível."}</p></div>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 border-t pt-3">
-                  <div><p className="text-xs font-medium">Compromissos de pagamento 70%</p><p className="text-xl font-semibold">{money(ceo.pend70)}</p><p className="text-xs text-muted-foreground">Marcados como pendentes, aguardando ou a pagar. Confirmar vencimentos na planilha.</p></div>
-                  <div><p className="text-xs font-medium">Situação logística</p><p className="text-xl font-semibold">{ceo.emTransito} em trânsito · {ceo.emProducao} em produção · {ceo.concluidos} concluídos</p><p className="text-xs text-muted-foreground">Contagem baseada nos estados identificados no cronograma.</p></div>
+                  <div><p className="text-sm font-medium">Compromissos de pagamento 70%</p><p className="text-xl font-semibold">{money(ceo.pend70)}</p><p className="text-sm text-muted-foreground">Marcados como pendentes, aguardando ou a pagar. Confirmar vencimentos na planilha.</p></div>
+                  <div><p className="text-sm font-medium">Situação logística</p><p className="text-xl font-semibold">{ceo.emTransito} em trânsito · {ceo.emProducao} em produção · {ceo.concluidos} concluídos</p><p className="text-sm text-muted-foreground">Contagem baseada nos estados identificados no cronograma.</p></div>
                 </div>
-                <div className="border-t pt-3"><p className="mb-2 text-xs font-semibold">Prioridades que exigem decisão</p>
-                  {issues.filter(issue => issue.severidade === "alta").length ? issues.filter(issue => issue.severidade === "alta").slice(0, 6).map((issue, index) => <div key={index} className="mb-2 rounded-lg border border-destructive/20 bg-destructive/5 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{issue.tipo} · {issue.fornecedor}</p><Badge variant="destructive">Prioridade alta</Badge></div><p className="text-xs text-muted-foreground">{issue.detalhe}</p></div>) : <p className="text-sm text-muted-foreground">Não há alertas de prioridade alta nos dados carregados.</p>}
+                <div className="border-t pt-3"><p className="mb-2 text-sm font-semibold">Prioridades que exigem decisão</p>
+                  {issues.filter(issue => issue.severidade === "alta").length ? issues.filter(issue => issue.severidade === "alta").slice(0, 6).map((issue, index) => <div key={index} className="mb-2 rounded-lg border border-destructive/20 bg-destructive/5 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-base font-medium">{issue.tipo} · {issue.fornecedor}</p><Badge variant="destructive">Prioridade alta</Badge></div><p className="text-sm text-muted-foreground">{issue.detalhe}</p></div>) : <p className="text-base text-muted-foreground">Não há alertas de prioridade alta nos dados carregados.</p>}
                 </div>
               </CardContent>
             </Card>
@@ -2480,43 +2480,43 @@ export default function ComprasChinaPage() {
 
 
           <TabsContent value="produtos" className="space-y-4">
-            {currencyConflictCount > 0 && <div className="rounded-md border border-amber-300/70 bg-amber-50/60 p-3 text-xs text-amber-900">{currencyConflictCount} linha(s) com moeda diferente entre preço unitário e total foram excluídas das comparações. Corrija a moeda na planilha para voltar a incluir esses registos.</div>}
+            {currencyConflictCount > 0 && <div className="rounded-md border border-amber-300/70 bg-amber-50/60 p-3 text-sm text-amber-900">{currencyConflictCount} linha(s) com moeda diferente entre preço unitário e total foram excluídas das comparações. Corrija a moeda na planilha para voltar a incluir esses registos.</div>}
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-              <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">SKUs no catálogo</p><p className="text-2xl font-semibold">{crossMatchSummary.catalogCount}</p></CardContent></Card>
-              <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">SKUs em compras</p><p className="text-2xl font-semibold">{crossMatchSummary.supplierCount}</p></CardContent></Card>
-              <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Correspondência exacta</p><p className="text-2xl font-semibold text-emerald-600">{crossMatchSummary.matchedCount}</p></CardContent></Card>
-              <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Compras sem catálogo</p><p className="text-2xl font-semibold">{crossMatchSummary.purchaseOnlyCount}</p></CardContent></Card>
-              <Card><CardContent className="p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground">Produtos com stock Magento</p><p className="text-2xl font-semibold">{crossMatchSummary.purchaseStockCount}</p><p className="text-[10px] text-muted-foreground">{num(crossMatchSummary.purchaseStockQty)} unidades actuais</p></CardContent></Card>
+              <Card><CardContent className="p-3"><p className="text-[12px] uppercase tracking-wide text-muted-foreground">SKUs no catálogo</p><p className="text-2xl font-semibold">{crossMatchSummary.catalogCount}</p></CardContent></Card>
+              <Card><CardContent className="p-3"><p className="text-[12px] uppercase tracking-wide text-muted-foreground">SKUs em compras</p><p className="text-2xl font-semibold">{crossMatchSummary.supplierCount}</p></CardContent></Card>
+              <Card><CardContent className="p-3"><p className="text-[12px] uppercase tracking-wide text-muted-foreground">Correspondência exacta</p><p className="text-2xl font-semibold text-emerald-600">{crossMatchSummary.matchedCount}</p></CardContent></Card>
+              <Card><CardContent className="p-3"><p className="text-[12px] uppercase tracking-wide text-muted-foreground">Compras sem catálogo</p><p className="text-2xl font-semibold">{crossMatchSummary.purchaseOnlyCount}</p></CardContent></Card>
+              <Card><CardContent className="p-3"><p className="text-[12px] uppercase tracking-wide text-muted-foreground">Produtos com stock Magento</p><p className="text-2xl font-semibold">{crossMatchSummary.purchaseStockCount}</p><p className="text-[12px] text-muted-foreground">{num(crossMatchSummary.purchaseStockQty)} unidades actuais</p></CardContent></Card>
             </div>
 
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm">Qualidade do cruzamento por SKU</CardTitle>
-                <p className="text-xs text-muted-foreground">Contagem por SKU único. Códigos de fabricante e EAN não são tratados como SKU. Correspondências ambíguas ficam separadas para evitar ligar a compra ao produto errado.</p>
+                <CardTitle className="text-base">Qualidade do cruzamento por SKU</CardTitle>
+                <p className="text-sm text-muted-foreground">Contagem por SKU único. Códigos de fabricante e EAN não são tratados como SKU. Correspondências ambíguas ficam separadas para evitar ligar a compra ao produto errado.</p>
               </CardHeader>
               <CardContent className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">SKUs encontrados</span><p className="text-xl font-semibold text-emerald-600">{crossMatchSummary.matchedCount}</p></div>
-                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">SKUs sem catálogo</span><p className="text-xl font-semibold">{crossMatchSummary.missingSkuCount}</p></div>
-                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">SKUs ambíguos</span><p className="text-xl font-semibold text-amber-600">{crossMatchSummary.ambiguousSkuCount}</p></div>
-                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">Itens sem SKU</span><p className="text-xl font-semibold">{crossMatchSummary.withoutSkuCount}</p></div>
-                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">Encontrados sem stock</span><p className="text-xl font-semibold">{crossMatchSummary.matchedWithoutStockCount}</p></div>
-                <div className="rounded-md border p-2"><span className="text-xs text-muted-foreground">Sem stock / stock zero</span><p className="text-xl font-semibold">{crossMatchSummary.matchedOutOfStockCount}</p></div>
+                <div className="rounded-md border p-2"><span className="text-sm text-muted-foreground">SKUs encontrados</span><p className="text-xl font-semibold text-emerald-600">{crossMatchSummary.matchedCount}</p></div>
+                <div className="rounded-md border p-2"><span className="text-sm text-muted-foreground">SKUs sem catálogo</span><p className="text-xl font-semibold">{crossMatchSummary.missingSkuCount}</p></div>
+                <div className="rounded-md border p-2"><span className="text-sm text-muted-foreground">SKUs ambíguos</span><p className="text-xl font-semibold text-amber-600">{crossMatchSummary.ambiguousSkuCount}</p></div>
+                <div className="rounded-md border p-2"><span className="text-sm text-muted-foreground">Itens sem SKU</span><p className="text-xl font-semibold">{crossMatchSummary.withoutSkuCount}</p></div>
+                <div className="rounded-md border p-2"><span className="text-sm text-muted-foreground">Encontrados sem stock</span><p className="text-xl font-semibold">{crossMatchSummary.matchedWithoutStockCount}</p></div>
+                <div className="rounded-md border p-2"><span className="text-sm text-muted-foreground">Sem stock / stock zero</span><p className="text-xl font-semibold">{crossMatchSummary.matchedOutOfStockCount}</p></div>
               </CardContent>
             </Card>
 
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm">Produtos existentes no sistema que não aparecem nas compras</CardTitle>
-                <p className="text-xs text-muted-foreground">Cruza o catálogo do sistema com a planilha por SKU exacto. Mostra vendas, stock e dados fiscais quando existem. Estes produtos não são descartados só porque não aparecem na planilha.</p>
+                <CardTitle className="text-base">Produtos existentes no sistema que não aparecem nas compras</CardTitle>
+                <p className="text-sm text-muted-foreground">Cruza o catálogo do sistema com a planilha por SKU exacto. Mostra vendas, stock e dados fiscais quando existem. Estes produtos não são descartados só porque não aparecem na planilha.</p>
               </CardHeader>
               <CardContent className="space-y-3">
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-2 text-xs">
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-2 text-sm">
                   <div className="rounded-md border p-2"><span className="text-muted-foreground">Com vendas ligadas</span><p className="text-lg font-semibold">{crossMatchSummary.salesMatchedCount}</p></div>
                   <div className="rounded-md border p-2"><span className="text-muted-foreground">Com dados fiscais</span><p className="text-lg font-semibold">{crossMatchSummary.fiscalMatchedCount}</p></div>
                   <div className="rounded-md border p-2"><span className="text-muted-foreground">Com registo de stock</span><p className="text-lg font-semibold">{crossMatchSummary.inventoryMatchedCount}</p></div>
                 </div>
                 <div className="overflow-auto border rounded-md max-h-[360px]">
-                  <table className="w-full text-xs min-w-[850px]">
+                  <table className="w-full text-sm min-w-[850px]">
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr>
                       {["Produto do sistema","SKU","Preço catálogo","Vendas 90d","Vendas 365d","Stock","NCM","Estado do cruzamento"].map(h => <th key={h} className="bg-card px-2 py-2 text-left font-mono text-muted-foreground"><SortLabel label={h} k={h} sort={catSort} onSort={(k) => setCatSort(prev => nextSort(prev, k))} /></th>)}
                     </tr></thead>
@@ -2546,14 +2546,14 @@ export default function ComprasChinaPage() {
                     </tbody>
                   </table>
                 </div>
-                {crossMatchSummary.catalogOnly.length > 40 ? <p className="text-[10px] text-muted-foreground">A mostrar 40 de {crossMatchSummary.catalogOnly.length} produtos. Use a pesquisa abaixo para consultar os itens da planilha.</p> : null}
+                {crossMatchSummary.catalogOnly.length > 40 ? <p className="text-[12px] text-muted-foreground">A mostrar 40 de {crossMatchSummary.catalogOnly.length} produtos. Use a pesquisa abaixo para consultar os itens da planilha.</p> : null}
               </CardContent>
             </Card>
 
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2"><Boxes className="w-4 h-4" />Inteligência de produtos (compras x catálogo x stock Magento x vendas x fiscal)</CardTitle>
-                <p className="text-xs text-muted-foreground">Cruza os itens das abas de fornecedores com o catálogo, consulta o stock actual do Magento pelo SKU e apresenta vendas e dados fiscais quando disponíveis. O cruzamento não depende de saídas ou movimentos de stock.</p>
+                <p className="text-sm text-muted-foreground">Cruza os itens das abas de fornecedores com o catálogo, consulta o stock actual do Magento pelo SKU e apresenta vendas e dados fiscais quando disponíveis. O cruzamento não depende de saídas ou movimentos de stock.</p>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
@@ -2561,7 +2561,7 @@ export default function ComprasChinaPage() {
                     <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                     <Input value={productSearch} onChange={(e) => setProductSearch(e.target.value)} placeholder="Buscar SKU, produto, fornecedor, invoice, marca..." className="pl-9" />
                   </div>
-                  <select value={productFilter} onChange={(e) => setProductFilter(e.target.value as any)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
+                  <select value={productFilter} onChange={(e) => setProductFilter(e.target.value as any)} className="h-10 rounded-md border border-input bg-background px-3 text-base">
                     <option value="all">Todos os itens</option>
                     <option value="giro">Giro alto (90d)</option>
                     <option value="sem_giro">Sem giro 365d</option>
@@ -2572,17 +2572,17 @@ export default function ComprasChinaPage() {
                     <option value="sem_estoque_vendeu">Sem estoque e vendeu muito (365d ≥ 10)</option>
                     <option value="margem_negativa">Margem negativa</option>
                   </select>
-                  <select value={productSort} onChange={(e) => setProductSort(e.target.value as any)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
+                  <select value={productSort} onChange={(e) => setProductSort(e.target.value as any)} className="h-10 rounded-md border border-input bg-background px-3 text-base">
                     <option value="giro90">Ordenar: giro 90d</option>
                     <option value="valor_venda">Ordenar: venda 90d (R$)</option>
                     <option value="valor_compra">Ordenar: valor compra USD</option>
                     <option value="ultima_venda">Ordenar: última venda</option>
                   </select>
-                  <select value={productSupplierFilter} onChange={(e) => setProductSupplierFilter(e.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
+                  <select value={productSupplierFilter} onChange={(e) => setProductSupplierFilter(e.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-base">
                     <option value="all">Todos os fornecedores</option>
                     {Array.from(new Set(allItems.map(item => item.fornecedor).filter(Boolean))).sort((a, b) => a.localeCompare(b)).map(name => <option key={name} value={name}>{name}</option>)}
                   </select>
-                  <select value={productMatchFilter} onChange={(e) => setProductMatchFilter(e.target.value as any)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
+                  <select value={productMatchFilter} onChange={(e) => setProductMatchFilter(e.target.value as any)} className="h-10 rounded-md border border-input bg-background px-3 text-base">
                     <option value="all">Todos os vínculos</option>
                     <option value="catalogo">Com produto no catálogo</option>
                     <option value="sem_catalogo">Sem produto no catálogo</option>
@@ -2590,13 +2590,13 @@ export default function ComprasChinaPage() {
                     <option value="sem_sku">Sem SKU</option>
                     <option value="divergencia">Possível divergência de código</option>
                   </select>
-                  <div className="text-xs text-muted-foreground flex flex-col justify-center">
+                  <div className="text-sm text-muted-foreground flex flex-col justify-center">
                     <span>Resultados: {productResults.length} / {allItems.length}</span>
                     <span className="text-emerald-600">{allItems.filter(i=>i.catalog).length} com match catálogo</span>
                   </div>
                 </div>
                 <div className="overflow-auto border rounded-lg max-h-[78vh]">
-                  <table className="w-full text-[11px] min-w-[1300px]">
+                  <table className="w-full text-[13px] min-w-[1300px]">
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]">
                       <tr className="text-left">
                         {([["Produto","produto"],["SKU / Código fabricante","sku"],["Fornecedor / Quote","fornecedor"],["Qtd compra","qtd"],["Valor unit.","unit"],["Custo c/ imposto","custo"],["Total USD","total"],["Importações","importacoes"],["Data embarque","embarque"],["Stock Magento","stock"],["Preço venda (catálogo)","margem"],["Vend. 30d","v30"],["Vend. 60d","v60"],["Vend. 90d","v90"],["Vend. 6 meses","v180"],["Vend. 12 meses","v365"],["Vendas × Compras","vxc"],["Última venda","ultima"],["Sinal",""]] as const).map(([h, key]) => (
@@ -2632,27 +2632,27 @@ export default function ComprasChinaPage() {
                                 <div className="min-w-0">
                                   <div className="font-medium line-clamp-2">{cat?.title || it.nome || "—"}</div>
                                   <div className="text-muted-foreground truncate">{cat?.brand || ""}{cat?.availability ? ` · ${cat.availability}` : ""}</div>
-                                  {fiscal?.ncm ? <div className="text-[10px] text-muted-foreground font-mono">NCM {fiscal.ncm}{fiscal.ipi ? ` · IPI ${fiscal.ipi}%` : ""}</div> : null}
-                                  {cat?.link ? <a href={cat.link} target="_blank" rel="noreferrer" className="text-[10px] text-primary hover:underline">ver no site</a> : null}
+                                  {fiscal?.ncm ? <div className="text-[12px] text-muted-foreground font-mono">NCM {fiscal.ncm}{fiscal.ipi ? ` · IPI ${fiscal.ipi}%` : ""}</div> : null}
+                                  {cat?.link ? <a href={cat.link} target="_blank" rel="noreferrer" className="text-[12px] text-primary hover:underline">ver no site</a> : null}
                                 </div>
                               </div>
                             </td>
-                            <td className="px-2 py-2 font-mono max-w-[190px] break-words whitespace-normal">{it.sku || <span className="text-amber-600">sem SKU identificado</span>}{it.codigoFabricante ? <div className="text-[10px] text-muted-foreground">Fab.: {it.codigoFabricante}</div> : null}{it.ean ? <div className="text-[10px] text-muted-foreground">EAN: {it.ean}</div> : null}</td>
+                            <td className="px-2 py-2 font-mono max-w-[190px] break-words whitespace-normal">{it.sku || <span className="text-amber-600">sem SKU identificado</span>}{it.codigoFabricante ? <div className="text-[12px] text-muted-foreground">Fab.: {it.codigoFabricante}</div> : null}{it.ean ? <div className="text-[12px] text-muted-foreground">EAN: {it.ean}</div> : null}</td>
                             <td className="px-2 py-2 min-w-[180px]"><div className="font-medium">{it.fornecedor}</div><div className="text-muted-foreground">Q:{it.quote || "—"} · Inv:{it.invoice || "—"}</div></td>
                             <td className="px-2 py-2 font-mono whitespace-nowrap">{num(it.qty)}</td>
                             <td className="px-2 py-2 font-mono whitespace-nowrap">{money(it.unit)}</td>
-                            <td className="px-2 py-2 font-mono whitespace-nowrap">{it.costTaxUsd ? <>{money(it.costTaxUsd, "USD")}{custoBrl ? <div className="text-[10px] text-muted-foreground">{money(custoBrl, "BRL")} @ {usdBrl?.toFixed(2)}</div> : null}</> : "—"}</td>
+                            <td className="px-2 py-2 font-mono whitespace-nowrap">{it.costTaxUsd ? <>{money(it.costTaxUsd, "USD")}{custoBrl ? <div className="text-[12px] text-muted-foreground">{money(custoBrl, "BRL")} @ {usdBrl?.toFixed(2)}</div> : null}</> : "—"}</td>
                             <td className="px-2 py-2 font-mono whitespace-nowrap">{money(it.total)}</td>
-                            <td className="px-2 py-2 text-[10px] min-w-[150px]"><div className="font-medium">{allItems.filter(other => other.skuNorm && other.skuNorm === it.skuNorm).length} importações do mesmo SKU</div><div className="text-muted-foreground">{num(allItems.filter(other => other.skuNorm && other.skuNorm === it.skuNorm).reduce((sum, other) => sum + (other.qty || 0), 0))} un. compradas no total (não é estoque)</div></td>
+                            <td className="px-2 py-2 text-[12px] min-w-[150px]"><div className="font-medium">{allItems.filter(other => other.skuNorm && other.skuNorm === it.skuNorm).length} importações do mesmo SKU</div><div className="text-muted-foreground">{num(allItems.filter(other => other.skuNorm && other.skuNorm === it.skuNorm).reduce((sum, other) => sum + (other.qty || 0), 0))} un. compradas no total (não é estoque)</div></td>
                             <td className="px-2 py-2 whitespace-nowrap">{it.embarque || it.previsao || "—"}</td>
-                            <td className="px-2 py-2 font-mono whitespace-nowrap">{it.inventory?.qty ?? "—"}{it.inventory?.isInStock === false ? <div className="text-[10px] text-red-600">Indisponível</div> : it.inventory?.isInStock === true ? <div className="text-[10px] text-emerald-600">Disponível</div> : null}</td>
-                            <td className="px-2 py-2 font-mono whitespace-nowrap">{vendaVista ? <><span className="text-[10px] text-muted-foreground">à vista </span>{money(vendaVista, "BRL")}</> : "—"}{margem !== null ? <div className={`text-[10px] ${margem>=0?"text-emerald-600":"text-red-600"}`}>margem {margem.toFixed(1)}%{lucroUn !== null ? ` · lucro ${money(lucroUn, "BRL")}/un` : ""} s/ venda à vista</div> : null}{fiscal?.valorVista ? <div className="text-[10px] text-muted-foreground">custo fisc. {money(fiscal.valorVista, "BRL")}</div> : null}</td>
+                            <td className="px-2 py-2 font-mono whitespace-nowrap">{it.inventory?.qty ?? "—"}{it.inventory?.isInStock === false ? <div className="text-[12px] text-red-600">Indisponível</div> : it.inventory?.isInStock === true ? <div className="text-[12px] text-emerald-600">Disponível</div> : null}</td>
+                            <td className="px-2 py-2 font-mono whitespace-nowrap">{vendaVista ? <><span className="text-[12px] text-muted-foreground">à vista </span>{money(vendaVista, "BRL")}</> : "—"}{margem !== null ? <div className={`text-[12px] ${margem>=0?"text-emerald-600":"text-red-600"}`}>margem {margem.toFixed(1)}%{lucroUn !== null ? ` · lucro ${money(lucroUn, "BRL")}/un` : ""} s/ venda à vista</div> : null}{fiscal?.valorVista ? <div className="text-[12px] text-muted-foreground">custo fisc. {money(fiscal.valorVista, "BRL")}</div> : null}</td>
                             {([s?.qty30, s?.qty60, s?.qty90, s?.qty180, s?.qty365] as Array<number | undefined>).map((q, qi) => (
                               <td key={qi} className="px-2 py-2 font-mono whitespace-nowrap">{s && q !== undefined ? `${num(q)} un` : "—"}</td>
                             ))}
-                            <td className="px-2 py-2 font-mono whitespace-nowrap">{(() => { const comprado = allItems.filter(o => o.skuNorm && o.skuNorm === it.skuNorm).reduce((sum, o) => sum + (o.qty || 0), 0); const vend = s?.qty365 || 0; return <>{num(vend)} / {num(comprado)}<div className="text-[10px] text-muted-foreground">{comprado > 0 ? `${Math.round((vend / comprado) * 100)}% vendido (12m)` : "sem compra"}</div></>; })()}</td>
+                            <td className="px-2 py-2 font-mono whitespace-nowrap">{(() => { const comprado = allItems.filter(o => o.skuNorm && o.skuNorm === it.skuNorm).reduce((sum, o) => sum + (o.qty || 0), 0); const vend = s?.qty365 || 0; return <>{num(vend)} / {num(comprado)}<div className="text-[12px] text-muted-foreground">{comprado > 0 ? `${Math.round((vend / comprado) * 100)}% vendido (12m)` : "sem compra"}</div></>; })()}</td>
                             <td className="px-2 py-2 whitespace-nowrap">{s?.ultimaVenda ? s.ultimaVenda.slice(0,10) : "—"}</td>
-                            <td className="px-2 py-2"><span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-mono ${sinalClass}`}>{sinal}</span><Button type="button" size="sm" variant="outline" className="mt-1 h-7 px-2 text-[10px] block" onClick={() => { setLinkTarget({ sku: it.sku, nome: it.nome, codigoFabricante: it.codigoFabricante }); setLinkQuery(""); setLinkPick(null); }}>{skuLinks[normalizeCrossMatchSku(it.sku)] ? `Vinculado: ${skuLinks[normalizeCrossMatchSku(it.sku)]}` : "Vincular SKU"}</Button>{it.skuNorm ? <Button type="button" size="sm" variant="ghost" className="mt-1 h-7 px-2 text-[10px]" onClick={() => setExpandedProductSku(expandedProductSku === it.skuNorm ? null : it.skuNorm)}>{expandedProductSku === it.skuNorm ? "Fechar histórico" : "Ver histórico"}</Button> : null}</td>
+                            <td className="px-2 py-2"><span className={`inline-flex px-2 py-0.5 rounded text-[12px] font-mono ${sinalClass}`}>{sinal}</span><Button type="button" size="sm" variant="outline" className="mt-1 h-7 px-2 text-[12px] block" onClick={() => { setLinkTarget({ sku: it.sku, nome: it.nome, codigoFabricante: it.codigoFabricante }); setLinkQuery(""); setLinkPick(null); }}>{skuLinks[normalizeCrossMatchSku(it.sku)] ? `Vinculado: ${skuLinks[normalizeCrossMatchSku(it.sku)]}` : "Vincular SKU"}</Button>{it.skuNorm ? <Button type="button" size="sm" variant="ghost" className="mt-1 h-7 px-2 text-[12px]" onClick={() => setExpandedProductSku(expandedProductSku === it.skuNorm ? null : it.skuNorm)}>{expandedProductSku === it.skuNorm ? "Fechar histórico" : "Ver histórico"}</Button> : null}</td>
                           </tr>
                         );
                       })}
@@ -2694,19 +2694,19 @@ export default function ComprasChinaPage() {
                         } finally { setLinkSaving(false); }
                       };
                       return (
-                        <div className="space-y-3 text-sm">
-                          <div className="rounded border p-2 bg-muted/30"><div className="text-[10px] text-muted-foreground">Item da planilha</div><div className="font-medium">{linkTarget.nome || "—"}</div><div className="font-mono text-xs">{linkTarget.sku || "sem SKU"}{linkTarget.codigoFabricante ? ` · Fab.: ${linkTarget.codigoFabricante}` : ""}</div></div>
+                        <div className="space-y-3 text-base">
+                          <div className="rounded border p-2 bg-muted/30"><div className="text-[12px] text-muted-foreground">Item da planilha</div><div className="font-medium">{linkTarget.nome || "—"}</div><div className="font-mono text-sm">{linkTarget.sku || "sem SKU"}{linkTarget.codigoFabricante ? ` · Fab.: ${linkTarget.codigoFabricante}` : ""}</div></div>
                           <Input placeholder="Buscar no catálogo por nome ou SKU (vazio = sugestões por descrição parecida)" value={linkQuery} onChange={(e) => setLinkQuery(e.target.value)} />
                           <div className="space-y-1">
-                            {scored.length === 0 ? <div className="text-xs text-muted-foreground">Nenhuma sugestão. Busque pelo nome ou SKU.</div> : scored.map(({ c, score }) => (
+                            {scored.length === 0 ? <div className="text-sm text-muted-foreground">Nenhuma sugestão. Busque pelo nome ou SKU.</div> : scored.map(({ c, score }) => (
                               <button key={c.sku} type="button" onClick={() => setLinkPick(c)} className={`w-full flex items-center gap-2 rounded border p-2 text-left hover:bg-muted/40 ${linkPick?.sku === c.sku ? "border-primary bg-primary/5" : ""}`}>
                                 <ProductPhoto sources={[c.image, magentoImages[normalizeCrossMatchSku(c.sku)] || ""]} size="w-10 h-10" />
-                                <div className="min-w-0 flex-1"><div className="line-clamp-2">{c.title}</div><div className="font-mono text-[10px] text-muted-foreground">{c.sku}{c.priceVista ? ` · à vista ${money(c.priceVista, "BRL")}` : ""}</div></div>
-                                {!q ? <span className="text-[10px] font-mono text-muted-foreground">{Math.round(score * 100)}%</span> : null}
+                                <div className="min-w-0 flex-1"><div className="line-clamp-2">{c.title}</div><div className="font-mono text-[12px] text-muted-foreground">{c.sku}{c.priceVista ? ` · à vista ${money(c.priceVista, "BRL")}` : ""}</div></div>
+                                {!q ? <span className="text-[12px] font-mono text-muted-foreground">{Math.round(score * 100)}%</span> : null}
                               </button>
                             ))}
                           </div>
-                          {linkPick ? <div className="rounded border border-primary/40 p-2 text-xs">Unir <b>{linkTarget.sku || linkTarget.nome}</b> com <b>{linkPick.sku}</b> ({linkPick.title})? Confira antes de confirmar: o vínculo vale para todas as planilhas.</div> : null}
+                          {linkPick ? <div className="rounded border border-primary/40 p-2 text-sm">Unir <b>{linkTarget.sku || linkTarget.nome}</b> com <b>{linkPick.sku}</b> ({linkPick.title})? Confira antes de confirmar: o vínculo vale para todas as planilhas.</div> : null}
                           <div className="flex justify-between gap-2">
                             <Button type="button" variant="ghost" size="sm" disabled={linkSaving || !skuLinks[keyNorm]} onClick={() => save(null)}>Remover vínculo</Button>
                             <Button type="button" size="sm" disabled={!linkPick || linkSaving} onClick={() => linkPick && save(linkPick.sku)}>Confirmar vínculo</Button>
@@ -2724,28 +2724,28 @@ export default function ComprasChinaPage() {
                   const total = current.reduce((sum, item) => sum + (item.total || 0), 0);
                   return (
                     <Card className="mt-3">
-                      <CardHeader className="pb-2"><div className="flex items-center justify-between gap-2"><CardTitle className="text-sm">Histórico de compras · {expandedProductSku}</CardTitle><Button size="sm" variant="ghost" onClick={() => setExpandedProductSku(null)}>Fechar</Button></div></CardHeader>
+                      <CardHeader className="pb-2"><div className="flex items-center justify-between gap-2"><CardTitle className="text-base">Histórico de compras · {expandedProductSku}</CardTitle><Button size="sm" variant="ghost" onClick={() => setExpandedProductSku(null)}>Fechar</Button></div></CardHeader>
                       <CardContent className="space-y-3">
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                          <div className="rounded border p-2"><div className="text-[10px] text-muted-foreground">Registos actuais</div><div className="font-semibold">{current.length}</div></div>
-                          <div className="rounded border p-2"><div className="text-[10px] text-muted-foreground">Quantidade actual</div><div className="font-semibold">{num(qty)} un.</div></div>
-                          <div className="rounded border p-2"><div className="text-[10px] text-muted-foreground">Total actual USD</div><div className="font-semibold">{money(total)}</div></div>
-                          <div className="rounded border p-2"><div className="text-[10px] text-muted-foreground">Compras anteriores</div><div className="font-semibold">{past.length}</div></div>
+                          <div className="rounded border p-2"><div className="text-[12px] text-muted-foreground">Registos actuais</div><div className="font-semibold">{current.length}</div></div>
+                          <div className="rounded border p-2"><div className="text-[12px] text-muted-foreground">Quantidade actual</div><div className="font-semibold">{num(qty)} un.</div></div>
+                          <div className="rounded border p-2"><div className="text-[12px] text-muted-foreground">Total actual USD</div><div className="font-semibold">{money(total)}</div></div>
+                          <div className="rounded border p-2"><div className="text-[12px] text-muted-foreground">Compras anteriores</div><div className="font-semibold">{past.length}</div></div>
                         </div>
                         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-                          <div className="rounded border p-2"><div className="mb-2 text-xs font-semibold">Importações actuais</div>
-                            {current.length ? <div className="overflow-x-auto"><table className="w-full text-[11px]"><thead><tr className="border-b text-left"><th className="p-2">Fornecedor</th><th className="p-2">Quote / Invoice</th><th className="p-2">Qtd.</th><th className="p-2">Unit. USD</th><th className="p-2">Total USD</th><th className="p-2">Embarque</th></tr></thead><tbody>{current.map((item, index) => <tr key={index} className="border-b"><td className="p-2">{item.fornecedor}</td><td className="p-2">{item.quote || "—"} / {item.invoice || "—"}</td><td className="p-2">{num(item.qty)}</td><td className="p-2">{money(item.unit, item.currency || getItemCurrency(item))}</td><td className="p-2">{money(item.total, item.currency || getItemCurrency(item))}</td><td className="p-2">{item.embarque || item.previsao || "—"}</td></tr>)}</tbody></table></div> : <p className="text-xs text-muted-foreground">Sem registos actuais.</p>}
+                          <div className="rounded border p-2"><div className="mb-2 text-sm font-semibold">Importações actuais</div>
+                            {current.length ? <div className="overflow-x-auto"><table className="w-full text-[13px]"><thead><tr className="border-b text-left"><th className="p-2">Fornecedor</th><th className="p-2">Quote / Invoice</th><th className="p-2">Qtd.</th><th className="p-2">Unit. USD</th><th className="p-2">Total USD</th><th className="p-2">Embarque</th></tr></thead><tbody>{current.map((item, index) => <tr key={index} className="border-b"><td className="p-2">{item.fornecedor}</td><td className="p-2">{item.quote || "—"} / {item.invoice || "—"}</td><td className="p-2">{num(item.qty)}</td><td className="p-2">{money(item.unit, item.currency || getItemCurrency(item))}</td><td className="p-2">{money(item.total, item.currency || getItemCurrency(item))}</td><td className="p-2">{item.embarque || item.previsao || "—"}</td></tr>)}</tbody></table></div> : <p className="text-sm text-muted-foreground">Sem registos actuais.</p>}
                           </div>
-                          <div className="rounded border p-2"><div className="mb-2 text-xs font-semibold">Histórico anterior no sistema</div>
-                            {past.length ? <div className="space-y-2"><div className="overflow-x-auto"><table className="w-full text-[11px]"><thead><tr className="border-b text-left"><th className="p-2">Data</th><th className="p-2">Fornecedor</th><th className="p-2">Qtd.</th><th className="p-2">Total USD</th><th className="p-2">Unit. BRL</th></tr></thead><tbody>{past.map((item, index) => <tr key={index} className="border-b"><td className="p-2">{item.purchaseDate || "—"}</td><td className="p-2">{item.supplier || "—"}</td><td className="p-2">{num(item.qty)}</td><td className="p-2">{money(item.totalUsd)}</td><td className="p-2">{money(item.unitBrl, "BRL")}</td></tr>)}</tbody></table></div>{purchaseHistoryLimited ? <p className="text-[10px] text-amber-700">Atenção: o sistema carregou apenas os 2.000 registos mais recentes. Podem existir compras mais antigas deste SKU que não aparecem aqui.</p> : null}</div> : <p className="text-xs text-muted-foreground">{purchaseHistoryLimited ? "Este SKU não aparece nos 2.000 registos mais recentes. Podem existir compras anteriores fora do limite carregado." : "Não há compras anteriores deste SKU na tabela de histórico."}</p>}
+                          <div className="rounded border p-2"><div className="mb-2 text-sm font-semibold">Histórico anterior no sistema</div>
+                            {past.length ? <div className="space-y-2"><div className="overflow-x-auto"><table className="w-full text-[13px]"><thead><tr className="border-b text-left"><th className="p-2">Data</th><th className="p-2">Fornecedor</th><th className="p-2">Qtd.</th><th className="p-2">Total USD</th><th className="p-2">Unit. BRL</th></tr></thead><tbody>{past.map((item, index) => <tr key={index} className="border-b"><td className="p-2">{item.purchaseDate || "—"}</td><td className="p-2">{item.supplier || "—"}</td><td className="p-2">{num(item.qty)}</td><td className="p-2">{money(item.totalUsd)}</td><td className="p-2">{money(item.unitBrl, "BRL")}</td></tr>)}</tbody></table></div>{purchaseHistoryLimited ? <p className="text-[12px] text-amber-700">Atenção: o sistema carregou apenas os 2.000 registos mais recentes. Podem existir compras mais antigas deste SKU que não aparecem aqui.</p> : null}</div> : <p className="text-sm text-muted-foreground">{purchaseHistoryLimited ? "Este SKU não aparece nos 2.000 registos mais recentes. Podem existir compras anteriores fora do limite carregado." : "Não há compras anteriores deste SKU na tabela de histórico."}</p>}
                           </div>
                         </div>
-                        <p className="text-[10px] text-muted-foreground">Correspondência por código exacto normalizado. Os valores actuais em USD e os custos históricos em BRL ficam separados para evitar comparar moedas diferentes.</p>
+                        <p className="text-[12px] text-muted-foreground">Correspondência por código exacto normalizado. Os valores actuais em USD e os custos históricos em BRL ficam separados para evitar comparar moedas diferentes.</p>
                       </CardContent>
                     </Card>
                   );
                 })() : null}
-                <p className="text-[11px] text-muted-foreground">A tabela mostra até 250 resultados por vez. Use a pesquisa e os filtros de fornecedor e vínculo para reduzir a lista. Itens com "Giro alto" merecem análise de recompra; "Sem giro 365d" podem indicar stock parado, mas confirme se o SKU está correctamente associado.</p>
+                <p className="text-[13px] text-muted-foreground">A tabela mostra até 250 resultados por vez. Use a pesquisa e os filtros de fornecedor e vínculo para reduzir a lista. Itens com "Giro alto" merecem análise de recompra; "Sem giro 365d" podem indicar stock parado, mas confirme se o SKU está correctamente associado.</p>
               </CardContent>
             </Card>
           </TabsContent>
@@ -2760,11 +2760,11 @@ export default function ComprasChinaPage() {
                     <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                     <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar fornecedor, invoice, trade, status..." className="pl-9" />
                   </div>
-                  <select value={supplierFilter} onChange={(e) => setSupplierFilter(e.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
+                  <select value={supplierFilter} onChange={(e) => setSupplierFilter(e.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-base">
                     <option value="all">Todos fornecedores</option>
                     {fornecedores.map((f) => <option key={f} value={f}>{f}</option>)}
                   </select>
-                  <select value={empresaFilter} onChange={(e) => setEmpresaFilter(e.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
+                  <select value={empresaFilter} onChange={(e) => setEmpresaFilter(e.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-base">
                     <option value="all">HF + Hórus</option>
                     <option value="HF">HF</option>
                     <option value="HORUS">Hórus</option>
@@ -2776,10 +2776,10 @@ export default function ComprasChinaPage() {
                     <Button type="button" size="sm" variant={scheduleView === "financeiro" ? "default" : "ghost"} onClick={() => setScheduleView("financeiro")}>Financeiro</Button>
                     <Button type="button" size="sm" variant={scheduleView === "logistica" ? "default" : "ghost"} onClick={() => setScheduleView("logistica")}>Logística</Button>
                   </div>
-                  <span className="text-xs text-muted-foreground">{scheduleView === "financeiro" ? "Pagamentos, valores e saldos" : "Volumes, documentos e percurso da carga"}</span>
+                  <span className="text-sm text-muted-foreground">{scheduleView === "financeiro" ? "Pagamentos, valores e saldos" : "Volumes, documentos e percurso da carga"}</span>
                 </div>
                 <SyncedCronogramaScroller>
-                  <table className={`w-full text-xs table-auto ${scheduleView === "financeiro" ? "min-w-[1180px]" : "min-w-[1300px]"}`}>
+                  <table className={`w-full text-sm table-auto ${scheduleView === "financeiro" ? "min-w-[1180px]" : "min-w-[1300px]"}`}>
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr className="text-left">
                       {scheduleColumns.map((h) => (
                         <th key={h} className={`px-3 py-2 font-mono font-semibold text-muted-foreground whitespace-nowrap ${h === "#" ? "sticky left-0 z-30 w-[56px] min-w-[56px] bg-muted text-center" : h === "Fornecedor" ? "sticky left-[56px] z-30 w-[190px] min-w-[190px] bg-muted" : ""}`}><SortLabel label={h} k={h} sort={cronoSort} onSort={(k) => setCronoSort(prev => nextSort(prev, k))} /></th>
@@ -2804,7 +2804,7 @@ export default function ComprasChinaPage() {
                         const values: Record<string, ReactNode> = {
                           "#": <span className="whitespace-nowrap tabular-nums">{r.numero}</span>,
                           "Fornecedor": <span className="font-medium">{r.fornecedor}</span>,
-                          "Status": <span className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-mono ${statusColor(r.status)}`}>{r.status || "—"}</span>,
+                          "Status": <span className={`inline-flex px-2 py-0.5 rounded border text-[12px] font-mono ${statusColor(r.status)}`}>{r.status || "—"}</span>,
                           "Valor USD": <span className="font-mono">{money(r.valorTotalUsd)}</span>,
                           "30% (data/valor)": <><div>{r.pag30Status || "—"}</div><div className="text-muted-foreground">{money(r.pag30Valor)} {r.pag30Dolar ? `(USD ${num(r.pag30Dolar)})` : ""}</div></>,
                           "70% (data/valor)": <><div>{r.pag70Status || "—"}</div><div className="text-muted-foreground">{money(r.pag70Valor)} {r.pag70Dolar ? `(USD ${num(r.pag70Dolar)})` : ""}</div></>,
@@ -2834,7 +2834,7 @@ export default function ComprasChinaPage() {
                     </tbody>
                   </table>
                 </SyncedCronogramaScroller>
-                <p className="text-[11px] text-muted-foreground">Mostrando {filtered.length} de {cronograma.length} registros normalizados da aba IMPORTAÇÕES. Dados lidos somente da planilha (sem escrita no Google).</p>
+                <p className="text-[13px] text-muted-foreground">Mostrando {filtered.length} de {cronograma.length} registros normalizados da aba IMPORTAÇÕES. Dados lidos somente da planilha (sem escrita no Google).</p>
               </CardContent>
             </Card>
           </TabsContent>
@@ -2842,7 +2842,7 @@ export default function ComprasChinaPage() {
           <TabsContent value="erros" className="space-y-4">
             <Card>
               <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-amber-500" />Alertas e possíveis erros de informação</CardTitle>
-                <p className="text-xs text-muted-foreground">Validações automáticas para agir rápido: pagamentos pendentes, datas faltando, atraso, invoice duplicada, itens sem SKU, etc.</p>
+                <p className="text-sm text-muted-foreground">Validações automáticas para agir rápido: pagamentos pendentes, datas faltando, atraso, invoice duplicada, itens sem SKU, etc.</p>
               </CardHeader>
               <CardContent>
                 <div className="flex gap-2 mb-3 flex-wrap">
@@ -2851,7 +2851,7 @@ export default function ComprasChinaPage() {
                   <Badge variant="secondary">{issues.filter(i=>i.severidade==='baixa').length} baixos</Badge>
                 </div>
                 <div className="overflow-auto border rounded-md max-h-[560px]">
-                  <table className="w-full text-xs min-w-[900px]">
+                  <table className="w-full text-sm min-w-[900px]">
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr>
                       {["Severidade","Tipo","Fornecedor","Detalhe","Referência"].map(h => <th key={h} className="bg-card px-3 py-2 text-left font-mono text-muted-foreground"><SortLabel label={h} k={h} sort={issueSort} onSort={(k) => setIssueSort(prev => nextSort(prev, k))} /></th>)}
                     </tr></thead>
@@ -2880,26 +2880,26 @@ export default function ComprasChinaPage() {
           <TabsContent value="fornecedores" className="space-y-4">
             <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
               <Card className="lg:col-span-1">
-                <CardHeader className="pb-2"><CardTitle className="text-sm">Fornecedores / abas</CardTitle></CardHeader>
+                <CardHeader className="pb-2"><CardTitle className="text-base">Fornecedores / abas</CardTitle></CardHeader>
                 <CardContent className="p-2">
                   <div className="max-h-[560px] overflow-auto space-y-1">
                     {(data?.suppliers || []).map((s) => (
-                      <button key={s.name} onClick={() => setSelectedSupplier(s.name)} className={`w-full text-left px-3 py-2 rounded-md border text-xs transition-colors ${(activeSupplier?.name === s.name) ? "bg-primary/10 border-primary/30" : "hover:bg-muted border-transparent"}`}>
+                      <button key={s.name} onClick={() => setSelectedSupplier(s.name)} className={`w-full text-left px-3 py-2 rounded-md border text-sm transition-colors ${(activeSupplier?.name === s.name) ? "bg-primary/10 border-primary/30" : "hover:bg-muted border-transparent"}`}>
                         <div className="font-medium truncate">{s.name}</div>
                         <div className="text-muted-foreground font-mono">{s.quotes.length} quotes · {s.itemCount} itens · {money(s.totalUsd || null)}</div>
                       </button>
                     ))}
-                    {!loading && (data?.suppliers?.length || 0) === 0 && <p className="text-xs text-muted-foreground p-2">Nenhuma aba de fornecedor carregada (ou fallback CSV ativo).</p>}
+                    {!loading && (data?.suppliers?.length || 0) === 0 && <p className="text-sm text-muted-foreground p-2">Nenhuma aba de fornecedor carregada (ou fallback CSV ativo).</p>}
                   </div>
                 </CardContent>
               </Card>
               <Card className="lg:col-span-3">
-                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center justify-between gap-2"><span>{activeSupplier?.name || "Selecione um fornecedor"}</span>{activeSupplier && <Badge variant="secondary">{activeSupplier.itemCount} itens normalizados</Badge>}</CardTitle>{activeSupplier && <p className="text-[11px] text-muted-foreground">{magentoImagesLoading ? "A procurar imagens dos SKUs no Magento…" : magentoImagesError || `${Object.keys(magentoImages).length} imagens do Magento carregadas por SKU`}</p>}</CardHeader>
+                <CardHeader className="pb-2"><CardTitle className="text-base flex items-center justify-between gap-2"><span>{activeSupplier?.name || "Selecione um fornecedor"}</span>{activeSupplier && <Badge variant="secondary">{activeSupplier.itemCount} itens normalizados</Badge>}</CardTitle>{activeSupplier && <p className="text-[13px] text-muted-foreground">{magentoImagesLoading ? "A procurar imagens dos SKUs no Magento…" : magentoImagesError || `${Object.keys(magentoImages).length} imagens do Magento carregadas por SKU`}</p>}</CardHeader>
                 <CardContent className="space-y-4">
                   {!activeSupplier ? (
-                    <p className="text-sm text-muted-foreground">Selecione uma aba de fornecedor para ver os dados unificados.</p>
+                    <p className="text-base text-muted-foreground">Selecione uma aba de fornecedor para ver os dados unificados.</p>
                   ) : activeSupplier.quotes.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">Aba sem blocos QUOTE reconhecidos automaticamente. Os dados brutos existem na planilha.</p>
+                    <p className="text-base text-muted-foreground">Aba sem blocos QUOTE reconhecidos automaticamente. Os dados brutos existem na planilha.</p>
                   ) : activeSupplier.quotes.map((q, qi) => (
                     <div key={`${q.quote}-${qi}`} className="border rounded-lg p-3 space-y-3">
                       <div className="flex flex-wrap items-center gap-2 justify-between">
@@ -2909,15 +2909,15 @@ export default function ComprasChinaPage() {
                           {q.invoice && <Badge variant="outline">Invoice: {q.invoice}</Badge>}
                           {q.trade && <Badge variant="outline">Trade: {q.trade}</Badge>}
                         </div>
-                        <div className="text-xs font-mono text-muted-foreground">{money(q.totalUsd)} · Peso {num(q.pesoKg)} kg · CBM {num(q.cbm)} · QTY {q.qty || "—"}</div>
+                        <div className="text-sm font-mono text-muted-foreground">{money(q.totalUsd)} · Peso {num(q.pesoKg)} kg · CBM {num(q.cbm)} · QTY {q.qty || "—"}</div>
                       </div>
-                      <div className="text-[11px] text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
+                      <div className="text-[13px] text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
                         {q.embarqueChina && <span>Embarque: {q.embarqueChina}</span>}
                         {q.previsaoNavio && <span>Prev. navio: {q.previsaoNavio}</span>}
                         {q.pagamentos && <span>Pagamentos: {q.pagamentos}</span>}
                       </div>
                       <div className="overflow-auto border rounded-md">
-                        <table className="w-full text-[11px] min-w-[980px]">
+                        <table className="w-full text-[13px] min-w-[980px]">
                           <thead className="bg-muted/40"><tr>{["Foto","Produto","Característica","QTY","Valor compra","Total","SKU/Código","Peso un.","CBM un.","Match catálogo / vendas"].map(h => (<th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground">{h}</th>))}</tr></thead>
                           <tbody>
                             {q.items.length === 0 ? (
@@ -2943,7 +2943,7 @@ export default function ComprasChinaPage() {
                                   <td className="px-2 py-1.5 font-mono">{unitPrice !== null ? money(unitPrice, displayCurrencies.unitCurrency) : "—"}</td>
                                   <td className="px-2 py-1.5 font-mono">
                                     {totalPrice !== null ? money(totalPrice, displayCurrencies.totalCurrency) : "—"}
-                                    {displayCurrencies.conflict ? <div className="text-[10px] text-amber-700 font-sans" title="A moeda do preço unitário difere da moeda do total da linha.">Moedas divergentes: unitário {displayCurrencies.unitCurrency} · total {displayCurrencies.totalCurrency}</div> : null}
+                                    {displayCurrencies.conflict ? <div className="text-[12px] text-amber-700 font-sans" title="A moeda do preço unitário difere da moeda do total da linha.">Moedas divergentes: unitário {displayCurrencies.unitCurrency} · total {displayCurrencies.totalCurrency}</div> : null}
                                   </td>
                                   <td className="px-2 py-1.5 font-mono">{sku || getItemManufacturerCode(it) || getItemEan(it) || "—"}</td>
                                   <td className="px-2 py-1.5 font-mono">{get("PESO UNITARIO ","PESO UNITARIO","PESO UNITARIO COM EMBALAGEM EM KILO")}</td>
@@ -2966,10 +2966,10 @@ export default function ComprasChinaPage() {
             <div className="grid grid-cols-1 gap-4">
               {(data?.aux || []).map((sheet) => (
                 <Card key={sheet.name}>
-                  <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center justify-between"><span>{sheet.name}</span><Badge variant="outline">{sheet.rows.length} linhas</Badge></CardTitle></CardHeader>
+                  <CardHeader className="pb-2"><CardTitle className="text-base flex items-center justify-between"><span>{sheet.name}</span><Badge variant="outline">{sheet.rows.length} linhas</Badge></CardTitle></CardHeader>
                   <CardContent>
                     <div className="overflow-auto border rounded-md max-h-[420px]">
-                      <table className="w-full text-[11px] min-w-[700px]">
+                      <table className="w-full text-[13px] min-w-[700px]">
                         <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr>{sheet.headers.slice(0, 16).map((h) => <th key={h} className="px-2 py-1.5 text-left font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}</tr></thead>
                         <tbody>
                           {sheet.rows.slice(0, 200).map((r, i) => (
@@ -2982,44 +2982,44 @@ export default function ComprasChinaPage() {
                   </CardContent>
                 </Card>
               ))}
-              {!loading && (data?.aux?.length || 0) === 0 && <Card><CardContent className="py-8 text-sm text-muted-foreground">Abas auxiliares não carregadas (fallback CSV lê apenas IMPORTAÇÕES).</CardContent></Card>}
-              {(data?.ignored?.length || 0) > 0 && <p className="text-[11px] text-muted-foreground">Abas ignoradas (fora do escopo Compras China): {data?.ignored.join(", ")}</p>}
+              {!loading && (data?.aux?.length || 0) === 0 && <Card><CardContent className="py-8 text-base text-muted-foreground">Abas auxiliares não carregadas (fallback CSV lê apenas IMPORTAÇÕES).</CardContent></Card>}
+              {(data?.ignored?.length || 0) > 0 && <p className="text-[13px] text-muted-foreground">Abas ignoradas (fora do escopo Compras China): {data?.ignored.join(", ")}</p>}
             </div>
           </TabsContent>
 
           <TabsContent value="custos" className="space-y-4">
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingUp className="w-4 h-4" />Evolução de preços e comparação por fornecedor</CardTitle></CardHeader>
+              <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><TrendingUp className="w-4 h-4" />Evolução de preços e comparação por fornecedor</CardTitle></CardHeader>
               <CardContent className="space-y-3">
-                <p className="text-[11px] text-muted-foreground">Cada análise mantém SKU e moeda separados. A média ponderada só aparece quando todas as observações têm quantidade válida. O histórico antigo em BRL não é comparado com preços USD, EUR ou CNY. Linhas com moeda diferente entre preço unitário e total ficam fora das análises até serem corrigidas.</p>
+                <p className="text-[13px] text-muted-foreground">Cada análise mantém SKU e moeda separados. A média ponderada só aparece quando todas as observações têm quantidade válida. O histórico antigo em BRL não é comparado com preços USD, EUR ou CNY. Linhas com moeda diferente entre preço unitário e total ficam fora das análises até serem corrigidas.</p>
                 {priceAnalysis.length ? (
                   <div className="overflow-auto rounded-md border">
                     <Table>
                       <TableHeader><TableRow><TableHeaderCell>Produto / SKU</TableHeaderCell><TableHeaderCell>Moeda</TableHeaderCell><TableHeaderCell>Menor</TableHeaderCell><TableHeaderCell>Maior</TableHeaderCell><TableHeaderCell>Média ponderada</TableHeaderCell><TableHeaderCell>Variação</TableHeaderCell><TableHeaderCell>Evolução por data</TableHeaderCell><TableHeaderCell>Fornecedores e registos</TableHeaderCell></TableRow></TableHeader>
                       <TableBody>
                         {priceAnalysis.slice(0, 50).map(item => <TableRow key={item.sku + item.currency}>
-                          <TableCell><div className="font-medium">{item.productName}</div><div className="text-[10px] text-muted-foreground">{item.sku}</div></TableCell>
+                          <TableCell><div className="font-medium">{item.productName}</div><div className="text-[12px] text-muted-foreground">{item.sku}</div></TableCell>
                           <TableCell>{item.currency}</TableCell>
                           <TableCell className="font-mono">{money(item.min, item.currency)}</TableCell>
                           <TableCell className="font-mono">{money(item.max, item.currency)}</TableCell>
                           <TableCell className="font-mono">{item.weightedAverage !== null ? money(item.weightedAverage, item.currency) : <span className="text-muted-foreground">Quantidade em falta</span>}</TableCell>
                           <TableCell className="font-semibold">{num(item.variationPct)}%</TableCell>
-                          <TableCell className="min-w-[180px] text-xs">{item.points.slice(-4).map((point, index) => <div key={point.date + point.supplier + index} className="whitespace-nowrap"><span className="text-muted-foreground">{point.date || "Data não indicada"}</span>: {money(point.price, item.currency)}</div>)}</TableCell>
-                          <TableCell className="min-w-[220px] text-xs">{item.suppliers.map(supplier => <div key={supplier.name}>{supplier.name}: {supplier.weightedAverage !== null ? money(supplier.weightedAverage, item.currency) : "Quantidade em falta"} ({supplier.observations} reg.)</div>)}</TableCell>
+                          <TableCell className="min-w-[180px] text-sm">{item.points.slice(-4).map((point, index) => <div key={point.date + point.supplier + index} className="whitespace-nowrap"><span className="text-muted-foreground">{point.date || "Data não indicada"}</span>: {money(point.price, item.currency)}</div>)}</TableCell>
+                          <TableCell className="min-w-[220px] text-sm">{item.suppliers.map(supplier => <div key={supplier.name}>{supplier.name}: {supplier.weightedAverage !== null ? money(supplier.weightedAverage, item.currency) : "Quantidade em falta"} ({supplier.observations} reg.)</div>)}</TableCell>
                         </TableRow>)}
                       </TableBody>
                     </Table>
                   </div>
-                ) : <p className="text-sm text-muted-foreground">Sem preços unitários válidos para analisar. Verifica se as folhas têm SKU, fornecedor, moeda e preço unitário.</p>}
-                {priceAnalysis.some(item => item.points.length > 1) && <p className="text-[10px] text-muted-foreground">A variação mostra a diferença entre o menor e o maior preço observado no conjunto carregado. Datas disponíveis são preservadas na sequência de observações.</p>}
+                ) : <p className="text-base text-muted-foreground">Sem preços unitários válidos para analisar. Verifica se as folhas têm SKU, fornecedor, moeda e preço unitário.</p>}
+                {priceAnalysis.some(item => item.points.length > 1) && <p className="text-[12px] text-muted-foreground">A variação mostra a diferença entre o menor e o maior preço observado no conjunto carregado. Datas disponíveis são preservadas na sequência de observações.</p>}
               </CardContent>
             </Card>
 
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><FileText className="w-4 h-4" />Análise de Custos</CardTitle></CardHeader>
+                <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><FileText className="w-4 h-4" />Análise de Custos</CardTitle></CardHeader>
                 <CardContent>
-                  <p className="text-[11px] text-muted-foreground mb-3">Breakdown de custos totais por item de despesa</p>
+                  <p className="text-[13px] text-muted-foreground mb-3">Breakdown de custos totais por item de despesa</p>
                   <div className="overflow-auto border rounded-md max-h-[420px]">
                     <Table>
                       <TableHeader>
@@ -3053,14 +3053,14 @@ export default function ComprasChinaPage() {
                       </TableBody>
                     </Table>
                   </div>
-                  <p className="text-[10px] text-muted-foreground mt-2">Quando algum campo não está disponível, o custo total não é calculado automaticamente.</p>
+                  <p className="text-[12px] text-muted-foreground mt-2">Quando algum campo não está disponível, o custo total não é calculado automaticamente.</p>
                 </CardContent>
               </Card>
 
               <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Clock className="w-4 h-4" />Histórico de Compras</CardTitle></CardHeader>
+                <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><Clock className="w-4 h-4" />Histórico de Compras</CardTitle></CardHeader>
                 <CardContent>
-                  <p className="text-[11px] text-muted-foreground mb-3">Últimas compras registradas</p>
+                  <p className="text-[13px] text-muted-foreground mb-3">Últimas compras registradas</p>
                   <div className="overflow-auto border rounded-md max-h-[420px]">
                     <Table>
                       <TableHeader>
@@ -3086,15 +3086,15 @@ export default function ComprasChinaPage() {
                       </TableBody>
                     </Table>
                   </div>
-                  <p className="text-[10px] text-muted-foreground mt-2">Dados da tabela `purchases` no Supabase (até 2000 registros).</p>
+                  <p className="text-[12px] text-muted-foreground mt-2">Dados da tabela `purchases` no Supabase (até 2000 registros).</p>
                 </CardContent>
               </Card>
             </div>
 
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingUp className="w-4 h-4" />Sugestão de Recompra Inteligente</CardTitle></CardHeader>
+              <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><TrendingUp className="w-4 h-4" />Sugestão de Recompra Inteligente</CardTitle></CardHeader>
               <CardContent>
-                <p className="text-[11px] text-muted-foreground mb-3">Cruzar vendas (30/90/180/365d) com estoque e histórico de compras para identificar necessidade de reposição</p>
+                <p className="text-[13px] text-muted-foreground mb-3">Cruzar vendas (30/90/180/365d) com estoque e histórico de compras para identificar necessidade de reposição</p>
                 <div className="space-y-4">
                   {(() => {
                     const salesBySku = data?.salesBySku || {};
@@ -3129,7 +3129,7 @@ export default function ComprasChinaPage() {
                     return (
                       <div>
                         {recompras.length === 0 ? (
-                          <p className="text-sm text-muted-foreground">Nenhum produto com vendas recentes ou stock Magento conhecido abaixo de 20 unidades para análise de recompra.</p>
+                          <p className="text-base text-muted-foreground">Nenhum produto com vendas recentes ou stock Magento conhecido abaixo de 20 unidades para análise de recompra.</p>
                         ) : (
                           <Table>
                             <TableHeader>
@@ -3170,7 +3170,7 @@ export default function ComprasChinaPage() {
                     );
                   })()}
                 </div>
-                <p className="text-[10px] text-muted-foreground mt-2">A reposição estimada procura cobrir 60 dias de vendas médias (vendas 90d ÷ 90 × 60), descontando o stock actual. É uma referência operacional, não uma ordem de compra. Sem dados de stock, a quantidade fica indisponível. O último preço e fornecedor vêm do histórico de compras registado.</p>
+                <p className="text-[12px] text-muted-foreground mt-2">A reposição estimada procura cobrir 60 dias de vendas médias (vendas 90d ÷ 90 × 60), descontando o stock actual. É uma referência operacional, não uma ordem de compra. Sem dados de stock, a quantidade fica indisponível. O último preço e fornecedor vêm do histórico de compras registado.</p>
               </CardContent>
             </Card>
           </TabsContent>
