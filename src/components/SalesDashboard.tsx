@@ -1,3 +1,4 @@
+import { useMagentoSalesSplit, MagentoSplitStrip } from "@/lib/magentoSalesSplit";
 import { useMemo, useState, useCallback, useEffect } from "react";
 import { AnimatedCard } from "./AnimatedComponents";
 import { SellerPerformanceCards } from "./SellerPerformanceCards";
@@ -362,6 +363,8 @@ const SalesDashboard = ({
 
   // KPIs consistentes (considerando deduplicata e devoluções/cancelamentos)
   const kpis = useMemo(() => calculateConsistentTotals(filteredData), [filteredData]);
+  const countableRows = useMemo(() => filteredData.filter((row: any) => isCountableSale(row)), [filteredData]);
+  const magentoSplit = useMagentoSalesSplit(countableRows, saleValue);
   
   // Dados para gráficos diários (após deduplicata)
   const dailySales = useMemo(() => {
@@ -713,6 +716,8 @@ const SalesDashboard = ({
           <p className="text-xs text-muted-foreground mt-1">Pedidos cancelados</p>
         </AnimatedCard>
       </div>
+
+      <MagentoSplitStrip split={magentoSplit} />
       
       {/* Acompanhamento detalhado: metas semanais e mensais por vendedor */}
       <section className="space-y-3">

@@ -1,0 +1,102 @@
+import { useEffect, useMemo, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+
+type Row = Record<string, any>;
+const ref = (v: unknown) => String(v ?? "").trim();
+const GENERIC_SELLERS = /^(|site|magento|loja virtual|e-?commerce|n\/?a|sem vendedor[a]?|-)$/i;
+
+export interface SplitBucket { orders: number; value: number }
+export interface MagentoSplit {
+  loading: boolean;
+  total: SplitBucket;
+  /** Vendas ligadas a um pedido do Magento (por magento_order_id ou número/requisição encontrados em magento_orders). */
+  magento: SplitBucket;
+  /** Dessas, as que têm vendedor(a) atribuído(a): vendas de vendedores puxadas pelo Magento. */
+  sellersViaMagento: SplitBucket;
+  /** Vendas sem ligação com o Magento (planilha/PDV/outros). */
+  outside: SplitBucket;
+}
+
+const empty: SplitBucket = { orders: 0, value: 0 };
+
+/** Classifica as vendas (já filtradas como faturáveis) entre ligadas ao Magento e fora dele. */
+export function useMagentoSalesSplit(rows: Row[], valueOf: (row: Row) => number): MagentoSplit {
+  const [linkedRefs, setLinkedRefs] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(false);
+
+  const refs = useMemo(() => {
+    const s = new Set<string>();
+    for (const r of rows) for (const v of [r.requisicao_parceiro, r.numero_pedido, r.magento_order_id]) { const x = ref(v); if (x) s.add(x); }
+    return Array.from(s).slice(0, 4000);
+  }, [rows]);
+
+  const refsKey = refs.join("|");
+  useEffect(() => {
+    let cancelled = false;
+    if (!refs.length) { setLinkedRefs(new Set()); return; }
+    setLoading(true);
+    (async () => {
+      const found = new Set<string>();
+      try {
+        for (let i = 0; i < refs.length; i += 200) {
+          const chunk = refs.slice(i, i + 200);
+          const { data, error } = await supabase.from("magento_orders").select("increment_id,magento_order_id").in("increment_id", chunk);
+          if (error) break;
+          for (const o of data || []) { if (o.increment_id) found.add(ref(o.increment_id)); if (o.magento_order_id) found.add(ref(o.magento_order_id)); }
+        }
+      } catch { /* sem acesso: usa só magento_order_id das próprias vendas */ }
+      if (!cancelled) { setLinkedRefs(found); setLoading(false); }
+    })();
+    return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refsKey]);
+
+  return useMemo(() => {
+    const total = { ...empty }, magento = { ...empty }, sellers = { ...empty }, outside = { ...empty };
+    const seen = { t: new Set<string>(), m: new Set<string>(), s: new Set<string>(), o: new Set<string>() };
+    const add = (b: SplitBucket, set: Set<string>, key: string, v: number) => { b.value += v; if (!set.has(key)) { set.add(key); b.orders += 1; } };
+    rows.forEach((r, idx) => {
+      const v = valueOf(r);
+      const key = ref(r.numero_pedido) || `row:${idx}`;
+      const linked = !!ref(r.magento_order_id) || [r.requisicao_parceiro, r.numero_pedido].some(x => linkedRefs.has(ref(x)));
+      add(total, seen.t, key, v);
+      if (linked) {
+        add(magento, seen.m, key, v);
+        if (!GENERIC_SELLERS.test(ref(r.vendedora))) add(sellers, seen.s, key, v);
+      } else add(outside, seen.o, key, v);
+    });
+    return { loading, total, magento, sellersViaMagento: sellers, outside };
+  }, [rows, linkedRefs, loading, valueOf]);
+}
+
+const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+export function MagentoSplitStrip({ split, title = "Origem das vendas" }: { split: MagentoSplit; title?: string }) {
+  const pct = split.total.value > 0 ? Math.round((split.magento.value / split.total.value) * 100) : 0;
+  const cell = (label: string, b: SplitBucket, hint?: string) => (
+    <div className="min-w-[150px]">
+      <div className="text-[12px] font-mono uppercase tracking-wider text-muted-foreground">{label}</div>
+      <div className="text-lg font-mono font-bold">{brl(b.value)}</div>
+      <div className="text-[12px] text-muted-foreground">{b.orders} pedidos{hint ? ` · ${hint}` : ""}</div>
+    </div>
+  );
+  return (
+    <div className="rounded-lg border border-border bg-card p-4 mb-6">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-[12px] font-mono uppercase tracking-widest text-muted-foreground">{title}</span>
+        {split.loading ? <span className="text-[12px] text-muted-foreground">conferindo com o Magento…</span> : null}
+      </div>
+      <div className="flex flex-wrap gap-x-8 gap-y-3">
+        {cell("Vendas faturadas (todas)", split.total)}
+        {cell("Vinculadas ao Magento", split.magento, `${pct}% do valor`)}
+        {cell("Vendedores via Magento", split.sellersViaMagento)}
+        {cell("Fora do Magento", split.outside)}
+        <div className="min-w-[150px]">
+          <div className="text-[12px] font-mono uppercase tracking-wider text-muted-foreground">Diferença (total − Magento)</div>
+          <div className="text-lg font-mono font-bold text-amber-600">{brl(split.total.value - split.magento.value)}</div>
+          <div className="text-[12px] text-muted-foreground">{split.total.orders - split.magento.orders} pedidos</div>
+        </div>
+      </div>
+    </div>
+  );
+}

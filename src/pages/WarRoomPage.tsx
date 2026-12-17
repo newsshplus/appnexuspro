@@ -6,6 +6,7 @@ import CancelamentosAuditDialog from "@/components/audit/CancelamentosAuditDialo
 import { magentoResultFailure } from "@/lib/magento-result";
 import { edgeErrorMessage } from "@/lib/edgeError";
 import { saleValue, statusClass, isReturnSale } from "@/lib/salesRules";
+import { useMagentoSalesSplit, MagentoSplitStrip } from "@/lib/magentoSalesSplit";
 import { useCachedData } from "@/hooks/useCachedData";
 import { format, startOfMonth, endOfMonth, getDaysInMonth, getDate, startOfWeek, addDays, parseISO } from "date-fns";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
@@ -127,7 +128,7 @@ type FilterMode = "month" | "custom";
 const CACHE_KEY = "warroom_sales_cache_v2";
 const CACHE_TS_KEY = "warroom_sales_cache_v2_ts";
 const CACHE_MAX_AGE = 12 * 60 * 60 * 1000;
-const SALES_SELECT_FIELDS = "id,numero_pedido,data_pedido,vendedora,cliente,valor_total,valor_sem_frete,valor_frete,status,empresa,canal,estado,cidade,forma_pagto,categoria,matriz_filial,tipo_cliente,icms_uf_destino,requisicao_parceiro";
+const SALES_SELECT_FIELDS = "id,numero_pedido,data_pedido,vendedora,cliente,valor_total,valor_sem_frete,valor_frete,status,empresa,canal,estado,cidade,forma_pagto,categoria,matriz_filial,tipo_cliente,icms_uf_destino,requisicao_parceiro,magento_order_id";
 const SHEETS_URL_KEY = "relatorios_sheets_url";
 const SHEETS_GID_KEY = "relatorios_sheets_gid";
 
@@ -863,6 +864,10 @@ const WarRoomPage = () => {
   const totalGeral = totalFaturada + totalCancelada + totalDevolvida + totalCalculada;
   const totalVendas = totalFaturada;
   const faturadas = filtered.filter(d => statusClass(d) === "faturada");
+  const faturadasValidas = useMemo(() => filtered.filter(d => statusClass(d) === "faturada" && d.categoria !== "Interna"), [filtered]);
+  const splitPeriodo = useMagentoSalesSplit(faturadasValidas, saleValue);
+  const rowsHoje = useMemo(() => allData.filter(d => d.data_pedido?.substring(0, 10) === todayViewDate && statusClass(d) === "faturada" && d.categoria !== "Interna"), [allData, todayViewDate]);
+  const splitHoje = useMagentoSalesSplit(rowsHoje, saleValue);
   const numPedidos = new Set(faturadas.map(d => d.numero_pedido).filter(Boolean)).size;
   const numClientes = new Set(faturadas.map(d => d.cliente).filter(Boolean)).size;
   const ticketMedio = numPedidos > 0 ? totalVendas / numPedidos : 0;
@@ -1628,6 +1633,7 @@ const WarRoomPage = () => {
               <span>{pedidosHoje} pedidos faturados</span>
               <Eye className="w-3 h-3 ml-auto opacity-0 group-hover:opacity-100 transition-opacity" />
             </div>
+            <div className="text-xs text-muted-foreground mt-1">Magento: {splitHoje.magento.orders} pedidos puxados ({formatCurrency(splitHoje.magento.value)}) · Fora: {splitHoje.outside.orders}</div>
           </AnimatedCard>
 
           <AnimatedCard delay={0.2} className="rounded-xl border border-border bg-card p-4 relative overflow-hidden group">
@@ -1648,6 +1654,8 @@ const WarRoomPage = () => {
             <div className="text-xs text-muted-foreground mt-1">Produtos retornados</div>
           </AnimatedCard>
         </div>
+
+        <MagentoSplitStrip split={splitPeriodo} title={`Origem das vendas — ${periodLabel}`} />
 
         <section className="mb-6 space-y-3">
           <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
