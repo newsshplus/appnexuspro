@@ -1535,7 +1535,8 @@ export default function ComprasChinaPage() {
   const [expandedComparisonKey, setExpandedComparisonKey] = useState<string | null>(null);
   const [productSupplierFilter, setProductSupplierFilter] = useState("all");
   const [productMatchFilter, setProductMatchFilter] = useState<"all" | "catalogo" | "sem_catalogo" | "com_sku" | "sem_sku" | "divergencia">("all");
-  const [productFilter, setProductFilter] = useState<"all" | "giro" | "sem_giro" | "sem_catalogo" | "sem_sku">("all");
+  const [productFilter, setProductFilter] = useState<"all" | "giro" | "sem_giro" | "sem_catalogo" | "sem_sku" | "com_foto" | "sem_foto" | "sem_estoque_vendeu" | "margem_negativa">("all");
+  const [colSort, setColSort] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
   const [productSort, setProductSort] = useState<"giro90" | "valor_compra" | "valor_venda" | "ultima_venda">("giro90");
   const [usdBrl, setUsdBrl] = useState<number | null>(usdBrlCache?.rate ?? null);
   useEffect(() => {
@@ -1899,6 +1900,12 @@ export default function ComprasChinaPage() {
     return { total, saldoHf, saldoHorus, pend70, emTransito, emProducao, concluidos, alertasAltos, monthly, topSuppliers, factoryCost, freightUsd, taxes, otherCosts };
   }, [cronograma, issues]);
 
+  const hasPhoto = (it: any) => !!((it.photo ? it.photo : "") || it.catalog?.image || it.photo || magentoImages[normalizeCrossMatchSku(it.sku)] || magentoImages[normalizeCrossMatchSku(skuLinks[normalizeCrossMatchSku(it.sku)] || "")]);
+  const marginOf = (it: any): number | null => {
+    const venda = it.catalog?.priceVista ?? it.catalog?.price ?? null;
+    const custo = it.costTaxUsd && usdBrl ? it.costTaxUsd * usdBrl : null;
+    return venda && custo ? ((venda - custo) / venda) * 100 : null;
+  };
   const productResults = useMemo(() => {
     const q = norm(productSearch);
     let list = allItems.filter(it => {
@@ -1913,8 +1920,42 @@ export default function ComprasChinaPage() {
       if (productFilter === "sem_giro") return !it.sales || (it.sales.qty365 === 0);
       if (productFilter === "sem_catalogo") return !it.catalog;
       if (productFilter === "sem_sku") return !it.skuNorm;
+      if (productFilter === "com_foto") return hasPhoto(it);
+      if (productFilter === "sem_foto") return !hasPhoto(it);
+      if (productFilter === "sem_estoque_vendeu") return (it.inventory?.qty ?? 0) <= 0 && (it.sales?.qty365 || 0) >= 10;
+      if (productFilter === "margem_negativa") { const m = marginOf(it); return m !== null && m < 0; }
       return true;
     });
+    if (colSort) {
+      const val = (it: any): number | string | null => {
+        switch (colSort.key) {
+          case "produto": return norm(it.catalog?.title || it.nome);
+          case "sku": return norm(it.sku);
+          case "fornecedor": return norm(it.fornecedor);
+          case "qtd": return it.qty;
+          case "unit": return it.unit;
+          case "custo": return it.costTaxUsd;
+          case "total": return it.total;
+          case "importacoes": return allItems.filter(o => o.skuNorm && o.skuNorm === it.skuNorm).reduce((sum, o) => sum + (o.qty || 0), 0);
+          case "embarque": return it.embarque || it.previsao || "";
+          case "stock": return it.inventory?.qty ?? null;
+          case "venda": return it.catalog?.priceVista ?? it.catalog?.price ?? null;
+          case "margem": return marginOf(it);
+          case "v90": return it.sales?.qty90 ?? 0;
+          case "v365": return it.sales?.qty365 ?? 0;
+          case "ultima": return it.sales?.ultimaVenda || "";
+          default: return null;
+        }
+      };
+      const dir = colSort.dir === "asc" ? 1 : -1;
+      return [...list].sort((a, b) => {
+        const x = val(a), y = val(b);
+        if (x === null && y === null) return 0;
+        if (x === null) return 1;
+        if (y === null) return -1;
+        return (typeof x === "string" || typeof y === "string" ? String(x).localeCompare(String(y), "pt") : (x as number) - (y as number)) * dir;
+      });
+    }
     list = [...list].sort((a,b) => {
       if (productSort === "valor_compra") return (b.total || 0) - (a.total || 0);
       if (productSort === "valor_venda") return (b.sales?.valor90 || 0) - (a.sales?.valor90 || 0);
@@ -1922,7 +1963,7 @@ export default function ComprasChinaPage() {
       return (b.sales?.qty90 || 0) - (a.sales?.qty90 || 0);
     });
     return list;
-  }, [allItems, productSearch, productFilter, productSort, productSupplierFilter, productMatchFilter]);
+  }, [allItems, productSearch, productFilter, productSort, productSupplierFilter, productMatchFilter, colSort, magentoImages, skuLinks, usdBrl]);
 
   const crossMatchSummary = useMemo(() => {
     const catalog = data?.catalog || [];
@@ -2474,6 +2515,10 @@ export default function ComprasChinaPage() {
                     <option value="sem_giro">Sem giro 365d</option>
                     <option value="sem_catalogo">Sem vínculo catálogo</option>
                     <option value="sem_sku">Sem SKU/código fabricante</option>
+                    <option value="com_foto">Só com foto</option>
+                    <option value="sem_foto">Sem foto (sem imagem vinculada)</option>
+                    <option value="sem_estoque_vendeu">Sem estoque e vendeu muito (365d ≥ 10)</option>
+                    <option value="margem_negativa">Margem negativa</option>
                   </select>
                   <select value={productSort} onChange={(e) => setProductSort(e.target.value as any)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">
                     <option value="giro90">Ordenar: giro 90d</option>
@@ -2502,7 +2547,11 @@ export default function ComprasChinaPage() {
                   <table className="w-full text-[11px] min-w-[1300px]">
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]">
                       <tr className="text-left">
-                        {["Produto","SKU / Código fabricante","Fornecedor / Quote","Qtd compra","Valor unit.","Custo c/ imposto","Total USD","Importações","Data embarque","Stock Magento","Preço venda (catálogo)","Vendas 90d","Vendas 365d","Última venda","Sinal"].map(h => <th key={h} className="bg-card px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
+                        {([["Produto","produto"],["SKU / Código fabricante","sku"],["Fornecedor / Quote","fornecedor"],["Qtd compra","qtd"],["Valor unit.","unit"],["Custo c/ imposto","custo"],["Total USD","total"],["Importações","importacoes"],["Data embarque","embarque"],["Stock Magento","stock"],["Preço venda (catálogo)","margem"],["Vendas 90d","v90"],["Vendas 365d","v365"],["Última venda","ultima"],["Sinal",""]] as const).map(([h, key]) => (
+                          <th key={h} className="bg-card px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">
+                            {key ? <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => setColSort(prev => prev?.key === key ? (prev.dir === "desc" ? { key, dir: "asc" } : null) : { key, dir: "desc" })} title="Clique: maior→menor, de novo: menor→maior, de novo: limpa">{h}{colSort?.key === key ? (colSort.dir === "desc" ? " ▼" : " ▲") : " ⇅"}</button> : h}
+                          </th>
+                        ))}
                       </tr>
                     </thead>
                     <tbody>
