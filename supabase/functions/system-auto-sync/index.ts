@@ -1,3 +1,4 @@
+import { magentoResultFailure } from "../_shared/magento-result.ts";
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -108,6 +109,10 @@ const invokeFunction = async (name: string, body: Record<string, unknown>, timeo
   try { payload = text ? JSON.parse(text) : null; } catch { payload = text; }
 
   if (!response.ok) throw new Error(`${name} retornou ${response.status}: ${text}`);
+  if (name.startsWith("magento-")) {
+    const failure = magentoResultFailure(payload as any);
+    if (failure) throw new Error(failure);
+  }
   return summarizePayload(payload);
 };
 

@@ -3,6 +3,7 @@ import { usePendingNfs } from "@/hooks/usePendingNfs";
 import { useCommissionRates } from "@/hooks/useCommissionRates";
 import { findCommission, tierFor, returnsTotal } from "@/lib/payout";
 import CancelamentosAuditDialog from "@/components/audit/CancelamentosAuditDialog";
+import { magentoResultFailure } from "@/lib/magento-result";
 import { edgeErrorMessage } from "@/lib/edgeError";
 import { saleValue, statusClass, isReturnSale } from "@/lib/salesRules";
 import { useCachedData } from "@/hooks/useCachedData";
@@ -396,11 +397,11 @@ const WarRoomPage = () => {
       let page = 1, total = 0, guard = 0;
       while (guard++ < 60) {
         const { data, error } = await supabase.functions.invoke("magento-sync-orders", {
-          body: { startDate: start, endDate: end, currentPage: page }
+          body: { startDate: start, endDate: end, currentPage: page, maxPages: 1 }
         });
         if (error) throw new Error(await edgeErrorMessage(error));
-        if (data?.error || data?.success === false) throw new Error(await edgeErrorMessage({ message: data.error || data.message || "O Magento não confirmou a sincronização." }));
-        if (data?.skipped) throw new Error(data.message || "Integração Magento não configurada.");
+        const failure = magentoResultFailure(data);
+        if (failure) throw new Error(await edgeErrorMessage({ message: failure }));
         if (data?.cached) {
           toast({ title: "Dados já atualizados", description: data.message });
           await loadData(true);
@@ -409,6 +410,7 @@ const WarRoomPage = () => {
         total += Number(data?.count || 0);
         if (typeof updateProgress === "function") updateProgress(Math.min(90, guard * 10));
         if (!data?.hasMore || !data?.nextPage) break;
+        if (guard >= 60) throw new Error("Limite de lotes atingido; a sincronização ainda não foi concluída.");
         page = data.nextPage;
       }
       toast({
