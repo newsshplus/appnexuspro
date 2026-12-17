@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { enforceDecision, evaluateCreditPolicy, extractBureauFromText, extractDecision } from "../../supabase/functions/_shared/credit-policy";
+import { crossCheckDocuments, enforceDecision, evaluateCreditPolicy, extractBureauFromText, extractDecision } from "../../supabase/functions/_shared/credit-policy";
 
 const now = new Date("2026-12-15T00:00:00Z");
 
@@ -56,5 +56,20 @@ describe("exceções autorizadas", () => {
     expect(r.alerts.some((a) => a.text.includes("Diretor"))).toBe(true);
     const pf = evaluateCreditPolicy({ documentType: "cpf", amount: 9000, entryPct: 30, installments: 3, bureauScore: 488, exceptions: [{ code: "pessoa_fisica", by: "x", reason: "y" }] }, undefined, now);
     expect(pf.maxDecision).toBe("REPROVADO");
+  });
+});
+
+describe("Serasa Concentre e cruzamento de documentos", () => {
+  const serasa = "Serasa Score Empresas\n659 Risco baixo\n0 500 1000\nCNPJ: 46.890.130/0001-48 | DVA AUTO IMPORT LTDA\n17/12/2026 08:56:56\nR$ 36.250,00\nLimite mensal sugerido";
+  const orc = "ORÇAMENTO HF CNPJ: 15.718.511/0001-10 Orc. nº: 12057 Data: 15/12/2026 Cliente: DVA CNPJ: 46.890.130/0001-48 Vl. Unit. Total Geral: 13.576,14 Proposta válida por 3 dias.";
+  it("acha score e limite no layout do Serasa Concentre", () => {
+    expect(extractBureauFromText([serasa])).toEqual({ score: 659, limit: 36250 });
+  });
+  it("não aponta divergência quando CNPJs batem e o orçamento tem até 7 dias", () => {
+    expect(crossCheckDocuments({ systemCnpj: "46890130000148", grantorCnpj: "15718511000110", texts: [serasa, orc], now: new Date("2026-12-17T12:00:00Z") })).toEqual([]);
+  });
+  it("aponta CNPJ divergente e orçamento vencido", () => {
+    const codes = crossCheckDocuments({ systemCnpj: "11222333000181", grantorCnpj: "15718511000110", texts: [serasa, orc], now: new Date("2026-12-30T12:00:00Z") }).map((f) => f.code);
+    expect(codes).toEqual(expect.arrayContaining(["cnpj_serasa_diverge", "cnpj_orcamento_diverge", "orcamento_vencido"]));
   });
 });

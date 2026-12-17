@@ -46,6 +46,8 @@ export interface PolicyInput {
   hasRestrictions?: boolean | null;
   /** Exceções autorizadas por admin para este cliente (códigos de regra). Restrições e pessoa física nunca são liberadas. */
   exceptions?: { code: string; by: string; reason: string }[];
+  /** Resultado do cruzamento de documentos (CNPJ e idade do orçamento). Divergências limitam a decisão a EM ATENÇÃO. */
+  docChecks?: PolicyFinding[];
 }
 
 export const EXCEPTION_CODES = ["abaixo_do_piso", "sem_entrada", "prazo_acima_da_faixa", "acima_do_limite_bureau", "entrada_baixa"] as const;
@@ -123,6 +125,7 @@ export function evaluateCreditPolicy(input: PolicyInput, cfg: PolicyConfig = DEF
   if (bureauScore !== null && systemScore !== null && Math.abs(bureauScore - systemScore) >= 100) {
     alerts.push({ code: "score_divergente", text: `Score do bureau (${bureauScore}) diverge do score estimado do sistema (${systemScore}). O score do documento é a referência.` });
   }
+  for (const f of input.docChecks || []) { violations.push(f); cap("EM ATENÇÃO"); }
   if (bureauScore === null) {
     alerts.push({ code: "sem_bureau", text: "Score de bureau não identificado automaticamente no texto dos documentos (PDFs em imagem são lidos só pela IA). Sem relatório Serasa/SPC válido, o score do sistema é só uma estimativa de menor confiança: conferir ou solicitar relatório atualizado." });
     cap("APROVADO COM RESSALVAS");
@@ -223,16 +226,86 @@ export function extractBureauFromText(texts: string[]): { score: number | null; 
     const text = String(t || "");
     if (!/serasa|spc|boa vista|score/i.test(text)) continue;
     if (score === null) {
-      const m = text.match(/score[^0-9]{0,40}(\d{2,4})(?!\d)/i);
-      const v = m ? Number(m[1]) : NaN;
-      if (Number.isFinite(v) && v >= 0 && v <= 1000) score = v;
+      const cands = [
+        // Serasa Concentre: "659 Risco baixo 0 500 1000" (número antes da classe de risco)
+        /(?<!\d)(\d{2,4})\s+(?:risco\s+)?(?:muito\s+)?(?:baix[oí]ssimo|baixo|m[eé]dio|alto|altíssimo)\s*(?:risco)?\s+0\s+\d{3}\s+1000/i,
+        /(?<!\d)(\d{2,4})\s+risco\s+(?:muito\s+)?(?:baixo|m[eé]dio|alto)/i,
+        /score[^0-9]{0,40}(\d{2,4})(?!\d)/i,
+      ];
+      for (const re of cands) {
+        const m = text.match(re);
+        const v = m ? Number(m[1]) : NaN;
+        if (Number.isFinite(v) && v >= 0 && v <= 1000) { score = v; break; }
+      }
     }
     if (limit === null) {
-      const m = text.match(/limite[^\n]{0,60}?R\$\s*([\d.]+,\d{2})/i);
+      const m = text.match(/limite[^\n]{0,60}?R\$\s*([\d.]+,\d{2})/i)
+        || text.match(/R\$\s*([\d.]+,\d{2})\s*\n?\s*Limite\s+(?:mensal\s+)?sugerido/i);
       if (m) { const v = Number(m[1].replace(/\./g, "").replace(",", ".")); if (Number.isFinite(v) && v > 0) limit = v; }
     }
   }
   return { score, limit };
+}
+
+const CNPJ_RE = /\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}/g;
+const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+const parseBrDate = (d: string, m: string, y: string) => new Date(Date.UTC(Number(y.length === 2 ? "20" + y : y), Number(m) - 1, Number(d)));
+
+/** Dados do relatório Serasa/bureau úteis para o cruzamento: CNPJ consultado e data de emissão. */
+export function extractBureauDetails(texts: string[]): { cnpj: string | null; reportDate: Date | null } {
+  for (const raw of texts) {
+    const t = String(raw || "");
+    if (!/serasa|experian|spc|boa vista/i.test(t)) continue;
+    const c = t.match(/CNPJ:\s*(\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2})/i);
+    const d = t.match(/(\d{2})\/(\d{2})\/(\d{4})\s+\d{2}:\d{2}:\d{2}/);
+    return { cnpj: c ? digits(c[1]) : null, reportDate: d ? parseBrDate(d[1], d[2], d[3]) : null };
+  }
+  return { cnpj: null, reportDate: null };
+}
+
+/** Orçamento/proposta: CNPJ do cliente (não o da concedente), data de emissão, validade declarada e entrada citada. */
+export function extractBudgetDetails(texts: string[], grantorCnpj: string): { found: boolean; clientCnpj: string | null; date: Date | null; validityDays: number | null; entryHint: number | null; total: number | null } {
+  for (const raw of texts) {
+    const t = String(raw || "");
+    if (!/or[cç]amento|orc\.?\s*n/i.test(t) || !/vl\.?\s*unit|total geral|cond\.?\s*pgto/i.test(t)) continue;
+    const grantor = digits(grantorCnpj);
+    const cnpjs = [...t.matchAll(CNPJ_RE)].map((m) => digits(m[0])).filter((c) => c.length === 14 && c !== grantor);
+    // O CNPJ do cliente aparece após "Cliente:"/"CNPJ:" do bloco do cliente; a concedente já foi removida.
+    const dm = t.match(/Data:\s*(\d{2})\/(\d{2})\/(\d{4})/);
+    const vm = t.match(/(?:v[aá]lid[ao]\s+por|validade[^\d]{0,20})\s*(\d{1,3})\s*dias?/i);
+    const em = t.match(/entrada\s+(?:de\s+)?R\$\s*([\d.]+(?:,\d{2})?)/i);
+    const tm = t.match(/Total\s+Geral:?\s*([\d.]+,\d{2})/i);
+    const num = (x?: string) => (x ? Number(x.replace(/\./g, "").replace(",", ".")) : null);
+    return { found: true, clientCnpj: cnpjs[0] || null, date: dm ? parseBrDate(dm[1], dm[2], dm[3]) : null, validityDays: vm ? Number(vm[1]) : null, entryHint: num(em?.[1]), total: num(tm?.[1]) };
+  }
+  return { found: false, clientCnpj: null, date: null, validityDays: null, entryHint: null, total: null };
+}
+
+/** Cruza CNPJ (orçamento x Serasa x sistema) e idade do orçamento (máx. 7 dias). */
+export function crossCheckDocuments(opts: { systemCnpj: string; grantorCnpj: string; texts: string[]; now?: Date; maxBudgetAgeDays?: number }): PolicyFinding[] {
+  const out: PolicyFinding[] = [];
+  const now = opts.now ?? new Date();
+  const maxAge = opts.maxBudgetAgeDays ?? 7;
+  const sys = digits(opts.systemCnpj);
+  const bureau = extractBureauDetails(opts.texts);
+  const budget = extractBudgetDetails(opts.texts, opts.grantorCnpj);
+  const fmt = (c: string) => c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+  if (sys.length === 14) {
+    if (bureau.cnpj && bureau.cnpj !== sys) out.push({ code: "cnpj_serasa_diverge", text: `CNPJ do relatório Serasa (${fmt(bureau.cnpj)}) não confere com o CNPJ lançado no sistema (${fmt(sys)}).` });
+    if (budget.found && budget.clientCnpj && budget.clientCnpj !== sys) out.push({ code: "cnpj_orcamento_diverge", text: `CNPJ do cliente no orçamento (${fmt(budget.clientCnpj)}) não confere com o CNPJ lançado no sistema (${fmt(sys)}).` });
+    if (budget.found && !budget.clientCnpj) out.push({ code: "cnpj_orcamento_ausente", text: "Não foi possível localizar o CNPJ do cliente no orçamento." });
+  }
+  if (bureau.cnpj && budget.found && budget.clientCnpj && bureau.cnpj !== budget.clientCnpj) out.push({ code: "cnpj_serasa_orcamento", text: `CNPJ do Serasa (${fmt(bureau.cnpj)}) difere do CNPJ do orçamento (${fmt(budget.clientCnpj)}).` });
+  if (budget.found) {
+    if (!budget.date) out.push({ code: "orcamento_sem_data", text: "Data do orçamento não identificada; confirmar que foi gerado há no máximo 7 dias." });
+    else {
+      const days = Math.floor((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - budget.date.getTime()) / 86400000);
+      if (days > maxAge) out.push({ code: "orcamento_vencido", text: `Orçamento gerado há ${days} dias (máximo ${maxAge}). Solicitar novo orçamento atualizado.` });
+      else if (days < 0) out.push({ code: "orcamento_data_futura", text: "Data do orçamento está no futuro; conferir o documento." });
+      if (budget.validityDays !== null && days > budget.validityDays) out.push({ code: "orcamento_fora_da_validade", text: `A proposta declara validade de ${budget.validityDays} dias e já passaram ${days}.` });
+    }
+  }
+  return out;
 }
 
 const DECISION_RE = /\*\*\s*(APROVADO COM RESSALVAS|APROVADO|EM ATENÇÃO|EM ATENCAO|REPROVADO)\s*\*\*/gi;

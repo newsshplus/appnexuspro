@@ -2,7 +2,7 @@ import { applyEnvSecrets } from "../_shared/secrets.ts";
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { enforceDecision, evaluateCreditPolicy, extractBureauFromText, mergePolicyConfig, policyPromptBlock } from "../_shared/credit-policy.ts";
+import { crossCheckDocuments, enforceDecision, evaluateCreditPolicy, extractBureauFromText, mergePolicyConfig, policyPromptBlock } from "../_shared/credit-policy.ts";
 import { condenseSniperReport } from "../_shared/sniper-report.ts";
 import { resolveAiRoute, type AiRouteConfig } from "../_shared/ai-route.ts";
 
@@ -745,7 +745,9 @@ ${buildMandatoryRules(grantorName)}`;
       .eq("document_number", String(document_number || "").replace(/\D/g, ""))
       .gt("expires_at", new Date().toISOString());
     const exceptions = (excRows || []).map((e: any) => ({ code: e.rule_code, by: e.authorized_by_email || "administrador", reason: e.reason }));
-    const bureau = extractBureauFromText(Array.isArray(document_extracts) ? document_extracts.map((x: unknown) => String(x || "")) : []);
+    const extractTexts = Array.isArray(document_extracts) ? document_extracts.map((x: unknown) => String(x || "")) : [];
+    const bureau = extractBureauFromText(extractTexts);
+    const docChecks = crossCheckDocuments({ systemCnpj: String(document_number || ""), grantorCnpj, texts: extractTexts });
     const policy = evaluateCreditPolicy({
       documentType: String(document_type || ""),
       amount: amountNum,
@@ -754,6 +756,7 @@ ${buildMandatoryRules(grantorName)}`;
       systemScore: Number.isFinite(Number(score)) ? Number(score) : null,
       bureauScore: bureau.score,
       bureauLimit: bureau.limit,
+      docChecks,
       openedAt: (result_data as any)?.data_inicio_atividade || null,
       capital: Number((result_data as any)?.capital_social) || null,
       exceptions,
