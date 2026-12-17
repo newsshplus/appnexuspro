@@ -7,7 +7,7 @@ import { magentoResultFailure } from "@/lib/magento-result";
 import { edgeErrorMessage } from "@/lib/edgeError";
 import { saleValue, statusClass, isReturnSale } from "@/lib/salesRules";
 import { useMagentoSalesSplit, MagentoSplitStrip } from "@/lib/magentoSalesSplit";
-import { SalesBreakdowns } from "@/components/SalesBreakdowns";
+import { SalesBreakdownsMain, SalesBreakdownsMore } from "@/components/SalesBreakdowns";
 import { useCachedData } from "@/hooks/useCachedData";
 import { format, startOfMonth, endOfMonth, getDaysInMonth, getDate, startOfWeek, addDays, parseISO } from "date-fns";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
@@ -1673,10 +1673,6 @@ const WarRoomPage = () => {
 
         <MagentoSplitStrip split={splitPeriodo} title={`Origem das vendas — ${periodLabel}`} />
 
-        <section className="mb-6">
-          <SalesBreakdowns data={filtered} />
-        </section>
-
         <section className="mb-6 space-y-3">
           <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
             <div>
@@ -1858,6 +1854,7 @@ const WarRoomPage = () => {
             {canAudit && (
               <CancelamentosAuditDialog open={!!auditVendedor} onOpenChange={(v) => { if (!v) setAuditVendedor(null); }} vendedor={auditVendedor} from={dateFromStr} to={dateToStr} />
             )}
+            <SalesBreakdownsMain data={filtered} />
           </TabsContent>
 
           <TabsContent value="vendedores" className="space-y-6">
@@ -1984,6 +1981,10 @@ const WarRoomPage = () => {
             </div>
           </TabsContent>
         </Tabs>
+
+        <div className="mt-6">
+          <SalesBreakdownsMore data={filtered} />
+        </div>
       </AnimatedPage>
 
       <Dialog open={isTodayModalOpen} onOpenChange={setIsTodayModalOpen}>
