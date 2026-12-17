@@ -19,6 +19,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
 
 // Cache em memória (30 min) dos lotes de imagens do Magento: evita repetir chamadas ao trocar de tela.
+let usdBrlCache: { at: number; rate: number } | null = null;
 const magentoBatchCache = new Map<string, { at: number; result: any }>();
 
 const SHEET_URL = "https://docs.google.com/spreadsheets/d/1_3-HqgglVEQw37jICmjvFT_XX6z9bccyjOgoML2SSg4";
@@ -252,7 +253,7 @@ export function parseNumber(v: unknown): number | null {
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
   let s = String(v).trim();
   if (!s) return null;
-  s = s.replace(/[%\s]/g, "").replace(/USD|US\$|BRL|EUR|CNY|RMB|R\$|€|¥/gi, "").replace(/\.(?=\d{3}(\D|$))/g, "");
+  s = s.replace(/[%\s]/g, "").replace(/USD|US\$|BRL|EUR|CNY|RMB|R\$|\$|€|¥/gi, "").replace(/\.(?=\d{3}(\D|$))/g, "");
   if (/,\d{1,2}$/.test(s) && !/\.\d{1,2}$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
   else s = s.replace(/,/g, "");
   const n = Number(s);
@@ -978,6 +979,16 @@ export function getItemName(it: AnyRow): string {
   return getCellByHeader(it, ["NOME DO PRODUTO", "PRODUCT NAME", "DESCRICAO DO PRODUTO", "DESCRICAO", "DESCRIPTION", "PRODUTO", "PRODUCT", "NOME", "ITEM"]);
 }
 export function getItemQty(it: AnyRow): number | null { return parseNumber(getCellByHeader(it, ["QTY", "QTD", "QUANTIDADE", "QUANTITY", "ORDER QTY"])); }
+/** Custo unitário em USD "da mercadoria com imposto" (a coluna muda de lugar entre planilhas: é achada pelo cabeçalho). */
+export function getItemCostWithTaxUsd(it: AnyRow): number | null {
+  const entry = Object.entries(it || {}).find(([key, value]) => {
+    const header = norm(key);
+    return !!toText(value) && /(mercadoria.*imposto|com imposto|valor.*c\/?\s*imposto|landed|custo.*imposto)/.test(header) && !/total/.test(header);
+  });
+  const v = entry ? parseNumber(entry[1]) : null;
+  return v !== null && v > 0 ? v : null;
+}
+
 export function getItemUnit(it: AnyRow): number | null {
   return parseNumber(getCellByHeaderIncludes(it, ["VALOR UNITARIO", "PRECO UNITARIO", "UNIT PRICE", "PURCHASE PRICE", "VALOR DE COMPRA"], [/total|qty|qtd|quantity|frete|freight|shipping|amount|price.*(total|list|retail)|valor.*(total|compra.*total)/]));
 }
@@ -1521,6 +1532,14 @@ export default function ComprasChinaPage() {
   const [productMatchFilter, setProductMatchFilter] = useState<"all" | "catalogo" | "sem_catalogo" | "com_sku" | "sem_sku" | "divergencia">("all");
   const [productFilter, setProductFilter] = useState<"all" | "giro" | "sem_giro" | "sem_catalogo" | "sem_sku">("all");
   const [productSort, setProductSort] = useState<"giro90" | "valor_compra" | "valor_venda" | "ultima_venda">("giro90");
+  const [usdBrl, setUsdBrl] = useState<number | null>(usdBrlCache?.rate ?? null);
+  useEffect(() => {
+    if (usdBrlCache && Date.now() - usdBrlCache.at < 30 * 60 * 1000) return;
+    fetch("https://economia.awesomeapi.com.br/json/last/USD-BRL")
+      .then(r => r.json())
+      .then(j => { const r = parseFloat(j?.USDBRL?.bid); if (Number.isFinite(r) && r > 0) { usdBrlCache = { at: Date.now(), rate: r }; setUsdBrl(r); } })
+      .catch(() => {});
+  }, []);
   const [magentoImages, setMagentoImages] = useState<Record<string, string>>({});
   const [magentoImagesLoading, setMagentoImagesLoading] = useState(false);
   const [magentoImagesError, setMagentoImagesError] = useState<string | null>(null);
@@ -1602,7 +1621,7 @@ export default function ComprasChinaPage() {
   const allItems = useMemo(() => {
     const out: Array<{
       fornecedor: string; quote: string; invoice: string; trade: string; embarque: string; previsao: string;
-      sku: string; skuNorm: string; codigoFabricante: string; ean: string; nome: string; qty: number | null; unit: number | null; currency: "USD" | "BRL" | "EUR" | "CNY"; total: number | null; currencyConflict: boolean;
+      sku: string; skuNorm: string; codigoFabricante: string; ean: string; nome: string; qty: number | null; unit: number | null; costTaxUsd: number | null; currency: "USD" | "BRL" | "EUR" | "CNY"; total: number | null; currencyConflict: boolean;
       photo: string; catalog?: CatalogProduct; sales?: SalesAgg; inventory?: InventoryInfo;
     }> = [];
     for (const s of data?.suppliers || []) {
@@ -1618,7 +1637,7 @@ export default function ComprasChinaPage() {
           out.push({
             fornecedor: s.name, quote: q.quote, invoice: q.invoice, trade: q.trade,
             embarque: q.embarqueChina, previsao: q.previsaoNavio,
-            sku, skuNorm, codigoFabricante, ean, nome, qty: getItemQty(it), unit: getItemUnit(it), currency: getItemCurrency(it), total: getItemTotal(it), currencyConflict: hasItemCurrencyConflict(it),
+            sku, skuNorm, codigoFabricante, ean, nome, qty: getItemQty(it), unit: getItemUnit(it), costTaxUsd: getItemCostWithTaxUsd(it), currency: getItemCurrency(it), total: getItemTotal(it), currencyConflict: hasItemCurrencyConflict(it),
             photo: getItemPhoto(it) || cat?.image || "",
             catalog: cat, sales, inventory: sku ? data?.inventoryBySku?.[normalizeInventorySku(sku)] : undefined,
           });
@@ -2455,7 +2474,7 @@ export default function ComprasChinaPage() {
                   <table className="w-full text-[11px] min-w-[1300px]">
                     <thead className="bg-muted/40 sticky top-0 z-10">
                       <tr className="text-left">
-                        {["Produto","SKU / Código fabricante","Fornecedor / Quote","Qtd compra","Valor unit.","Total USD","Importações","Data embarque","Stock Magento","Preço venda (catálogo)","Vendas 90d","Vendas 365d","Última venda","Sinal"].map(h => <th key={h} className="px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
+                        {["Produto","SKU / Código fabricante","Fornecedor / Quote","Qtd compra","Valor unit.","Custo c/ imposto","Total USD","Importações","Data embarque","Stock Magento","Preço venda (catálogo)","Vendas 90d","Vendas 365d","Última venda","Sinal"].map(h => <th key={h} className="px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
                       </tr>
                     </thead>
                     <tbody>
@@ -2467,7 +2486,8 @@ export default function ComprasChinaPage() {
                         const cat = it.catalog || findCatalogProduct(it.sku, it.nome);
                         const s = it.sales;
                         const fiscal = data?.fiscalBySku?.[it.skuNorm];
-                        const margem = (cat?.price && it.unit) ? ((cat.price - it.unit) / it.unit) * 100 : null;
+                        const custoBrl = it.costTaxUsd && usdBrl ? it.costTaxUsd * usdBrl : null;
+                        const margem = (cat?.price && custoBrl) ? ((cat.price - custoBrl) / cat.price) * 100 : null;
                         const giroAlto = (s?.qty90 || 0) >= 10;
                         const semVenda = !s || (s.qty365 === 0);
                         const codigoDivergente = !!(cat && normalizeCrossMatchSku(it.sku) && normalizeCrossMatchSku(it.sku) !== normalizeCrossMatchSku(cat.sku));
@@ -2490,11 +2510,12 @@ export default function ComprasChinaPage() {
                             <td className="px-2 py-2 min-w-[180px]"><div className="font-medium">{it.fornecedor}</div><div className="text-muted-foreground">Q:{it.quote || "—"} · Inv:{it.invoice || "—"}</div></td>
                             <td className="px-2 py-2 font-mono">{num(it.qty)}</td>
                             <td className="px-2 py-2 font-mono">{money(it.unit)}</td>
+                            <td className="px-2 py-2 font-mono">{it.costTaxUsd ? <>{money(it.costTaxUsd, "USD")}{custoBrl ? <div className="text-[10px] text-muted-foreground">{money(custoBrl, "BRL")} @ {usdBrl?.toFixed(2)}</div> : null}</> : "—"}</td>
                             <td className="px-2 py-2 font-mono">{money(it.total)}</td>
                             <td className="px-2 py-2 text-[10px] min-w-[150px]"><div className="font-medium">{allItems.filter(other => other.skuNorm && other.skuNorm === it.skuNorm).length} registos</div><div className="text-muted-foreground">{num(allItems.filter(other => other.skuNorm && other.skuNorm === it.skuNorm).reduce((sum, other) => sum + (other.qty || 0), 0))} un. acumuladas</div></td>
                             <td className="px-2 py-2 whitespace-nowrap">{it.embarque || it.previsao || "—"}</td>
                             <td className="px-2 py-2 font-mono">{it.inventory?.qty ?? "—"}{it.inventory?.isInStock === false ? <div className="text-[10px] text-red-600">Indisponível</div> : it.inventory?.isInStock === true ? <div className="text-[10px] text-emerald-600">Disponível</div> : null}</td>
-                            <td className="px-2 py-2 font-mono">{cat?.price ? money(cat.price, "BRL") : "—"}{margem !== null ? <div className={`text-[10px] ${margem>=0?"text-emerald-600":"text-red-600"}`}>margem ref. {margem.toFixed(0)}%</div> : null}{fiscal?.valorVista ? <div className="text-[10px] text-muted-foreground">custo fisc. {money(fiscal.valorVista, "BRL")}</div> : null}</td>
+                            <td className="px-2 py-2 font-mono">{cat?.price ? money(cat.price, "BRL") : "—"}{margem !== null ? <div className={`text-[10px] ${margem>=0?"text-emerald-600":"text-red-600"}`}>margem {margem.toFixed(1)}% (venda à vista − custo c/ imposto)</div> : null}{fiscal?.valorVista ? <div className="text-[10px] text-muted-foreground">custo fisc. {money(fiscal.valorVista, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 font-mono">{s ? `${num(s.qty90)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor90, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 font-mono">{s ? `${num(s.qty365)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor365, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 whitespace-nowrap">{s?.ultimaVenda ? s.ultimaVenda.slice(0,10) : "—"}</td>
