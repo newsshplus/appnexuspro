@@ -115,13 +115,8 @@ export function MagentoSplitStrip({ split, title = "Origem das vendas" }: { spli
         {cell("Vendas faturadas (todas)", split.total)}
         {month ? cell("Magento no mês (todos os pedidos)", month, "sem cancelados") : null}
         {cell("Vinculadas ao Magento", split.magento, `${pct}% do valor`)}
-        {cell("Vendedores via Magento", split.sellersViaMagento)}
-        {cell("Fora do Magento", split.outside)}
-        <div className="min-w-[150px]">
-          <div className="text-[12px] font-mono uppercase tracking-wider text-muted-foreground">Diferença (total − Magento)</div>
-          <div className="text-lg font-mono font-bold text-amber-600">{brl(split.total.value - split.magento.value)}</div>
-          <div className="text-[12px] text-muted-foreground">{split.total.orders - split.magento.orders} pedidos</div>
-        </div>
+        {split.sellersViaMagento.orders !== split.magento.orders || Math.abs(split.sellersViaMagento.value - split.magento.value) > 0.01 ? cell("Vendedores via Magento", split.sellersViaMagento) : null}
+        {cell("Fora do Magento (diferença)", split.outside)}
       </div>
     </div>
   );
