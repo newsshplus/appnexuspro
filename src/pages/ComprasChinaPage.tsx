@@ -18,6 +18,9 @@ import { sheetUrlToCsv } from "@/lib/google-sheets";
 import { supabase } from "@/integrations/supabase/client";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
 
+// Cache em memória (30 min) dos lotes de imagens do Magento: evita repetir chamadas ao trocar de tela.
+const magentoBatchCache = new Map<string, { at: number; result: any }>();
+
 const SHEET_URL = "https://docs.google.com/spreadsheets/d/1_3-HqgglVEQw37jICmjvFT_XX6z9bccyjOgoML2SSg4";
 const IGNORED_TABS = new Set(["Planner - Datas Comemorativas", "Clif"]);
 const AUX_TABS = new Set(["DI", "FRETES", "Fabrica ou Representante", "HC POR ANO", "ListaSKU"]);
@@ -1757,9 +1760,20 @@ export default function ComprasChinaPage() {
           const batchIndex = nextBatch++;
           if (batchIndex >= batches.length) return;
           try {
-            const { data: result, error: invokeError } = await supabase.functions.invoke("magento-products", {
-              body: { sku_list: batches[batchIndex], page: 1, pageSize: 50 },
-            });
+            const cacheKey = batches[batchIndex].join(",");
+            const cached = magentoBatchCache.get(cacheKey);
+            let result: any; let invokeError: any = null;
+            if (cached && Date.now() - cached.at < 30 * 60 * 1000) {
+              result = cached.result;
+            } else {
+              const resp = await supabase.functions.invoke("magento-products", {
+                body: { sku_list: batches[batchIndex], page: 1, pageSize: 50 },
+              });
+              result = resp.data; invokeError = resp.error;
+              if (!invokeError && result && result.success !== false && !result.error && Array.isArray(result.products)) {
+                magentoBatchCache.set(cacheKey, { at: Date.now(), result });
+              }
+            }
             if (invokeError || !result || result.success === false || result.error || !Array.isArray(result.products)) {
               failedBatches += 1;
               continue;

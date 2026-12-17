@@ -81,9 +81,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   useEffect(() => {
     let mounted = true;
+    let currentUserId: string | null = null;
 
     const applySession = (nextSession: Session | null) => {
       if (!mounted) return;
+      // Mesmo usuário (ex.: ao voltar para a aba o Supabase reemite SIGNED_IN/TOKEN_REFRESHED):
+      // só atualiza o token, sem zerar permissões nem desmontar a tela atual.
+      if (nextSession?.user && nextSession.user.id === currentUserId) {
+        setSession(nextSession);
+        return;
+      }
+      currentUserId = nextSession?.user?.id ?? null;
       setSession(nextSession);
       setUser(nextSession?.user ?? null);
       setLoading(false);
