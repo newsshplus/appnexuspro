@@ -7,6 +7,7 @@ import { magentoResultFailure } from "@/lib/magento-result";
 import { edgeErrorMessage } from "@/lib/edgeError";
 import { saleValue, statusClass, isReturnSale } from "@/lib/salesRules";
 import { useMagentoSalesSplit, MagentoSplitStrip } from "@/lib/magentoSalesSplit";
+import { SalesBreakdowns } from "@/components/SalesBreakdowns";
 import { useCachedData } from "@/hooks/useCachedData";
 import { format, startOfMonth, endOfMonth, getDaysInMonth, getDate, startOfWeek, addDays, parseISO } from "date-fns";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
@@ -1671,6 +1672,10 @@ const WarRoomPage = () => {
         </div>
 
         <MagentoSplitStrip split={splitPeriodo} title={`Origem das vendas — ${periodLabel}`} />
+
+        <section className="mb-6">
+          <SalesBreakdowns data={filtered} />
+        </section>
 
         <section className="mb-6 space-y-3">
           <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
