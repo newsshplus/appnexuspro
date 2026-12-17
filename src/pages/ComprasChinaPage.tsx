@@ -152,6 +152,8 @@ export interface CatalogProduct {
   title: string;
   image: string;
   price: number | null;
+  /** Preço à vista: sale_price do feed; sem ele, preço do Magento − 10%. */
+  priceVista?: number | null;
   brand: string;
   availability: string;
   link: string;
@@ -749,6 +751,7 @@ async function loadCatalog(warnings: string[] = []): Promise<CatalogProduct[]> {
           title: toText(r.title),
           image: toText(r.image_link),
           price: parseNumber(r.sale_price) ?? parseNumber(r.price),
+          priceVista: parseNumber(r.sale_price) ?? (parseNumber(r.price) !== null ? Math.round(parseNumber(r.price)! * 0.9 * 100) / 100 : null),
           brand: toText(r.brand),
           availability: toText(r.availability),
           link: toText(r.link),
@@ -2487,7 +2490,9 @@ export default function ComprasChinaPage() {
                         const s = it.sales;
                         const fiscal = data?.fiscalBySku?.[it.skuNorm];
                         const custoBrl = it.costTaxUsd && usdBrl ? it.costTaxUsd * usdBrl : null;
-                        const margem = (cat?.price && custoBrl) ? ((cat.price - custoBrl) / cat.price) * 100 : null;
+                        const vendaVista = cat?.priceVista ?? cat?.price ?? null;
+                        const margem = (vendaVista && custoBrl) ? ((vendaVista - custoBrl) / vendaVista) * 100 : null;
+                        const lucroUn = (vendaVista && custoBrl) ? vendaVista - custoBrl : null;
                         const giroAlto = (s?.qty90 || 0) >= 10;
                         const semVenda = !s || (s.qty365 === 0);
                         const codigoDivergente = !!(cat && normalizeCrossMatchSku(it.sku) && normalizeCrossMatchSku(it.sku) !== normalizeCrossMatchSku(cat.sku));
@@ -2515,7 +2520,7 @@ export default function ComprasChinaPage() {
                             <td className="px-2 py-2 text-[10px] min-w-[150px]"><div className="font-medium">{allItems.filter(other => other.skuNorm && other.skuNorm === it.skuNorm).length} registos</div><div className="text-muted-foreground">{num(allItems.filter(other => other.skuNorm && other.skuNorm === it.skuNorm).reduce((sum, other) => sum + (other.qty || 0), 0))} un. acumuladas</div></td>
                             <td className="px-2 py-2 whitespace-nowrap">{it.embarque || it.previsao || "—"}</td>
                             <td className="px-2 py-2 font-mono">{it.inventory?.qty ?? "—"}{it.inventory?.isInStock === false ? <div className="text-[10px] text-red-600">Indisponível</div> : it.inventory?.isInStock === true ? <div className="text-[10px] text-emerald-600">Disponível</div> : null}</td>
-                            <td className="px-2 py-2 font-mono">{cat?.price ? money(cat.price, "BRL") : "—"}{margem !== null ? <div className={`text-[10px] ${margem>=0?"text-emerald-600":"text-red-600"}`}>margem {margem.toFixed(1)}% (venda à vista − custo c/ imposto)</div> : null}{fiscal?.valorVista ? <div className="text-[10px] text-muted-foreground">custo fisc. {money(fiscal.valorVista, "BRL")}</div> : null}</td>
+                            <td className="px-2 py-2 font-mono">{vendaVista ? <><span className="text-[10px] text-muted-foreground">à vista </span>{money(vendaVista, "BRL")}</> : "—"}{margem !== null ? <div className={`text-[10px] ${margem>=0?"text-emerald-600":"text-red-600"}`}>margem {margem.toFixed(1)}%{lucroUn !== null ? ` · lucro ${money(lucroUn, "BRL")}/un` : ""} s/ venda à vista</div> : null}{fiscal?.valorVista ? <div className="text-[10px] text-muted-foreground">custo fisc. {money(fiscal.valorVista, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 font-mono">{s ? `${num(s.qty90)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor90, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 font-mono">{s ? `${num(s.qty365)} un` : "—"}{s ? <div className="text-muted-foreground">{money(s.valor365, "BRL")}</div> : null}</td>
                             <td className="px-2 py-2 whitespace-nowrap">{s?.ultimaVenda ? s.ultimaVenda.slice(0,10) : "—"}</td>
