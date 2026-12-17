@@ -2498,9 +2498,9 @@ export default function ComprasChinaPage() {
                     <span className="text-emerald-600">{allItems.filter(i=>i.catalog).length} com match catálogo</span>
                   </div>
                 </div>
-                <div className="overflow-auto border rounded-lg max-h-[620px]">
+                <div className="overflow-auto border rounded-lg max-h-[78vh]">
                   <table className="w-full text-[11px] min-w-[1300px]">
-                    <thead className="bg-muted/40 sticky top-0 z-10">
+                    <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]">
                       <tr className="text-left">
                         {["Produto","SKU / Código fabricante","Fornecedor / Quote","Qtd compra","Valor unit.","Custo c/ imposto","Total USD","Importações","Data embarque","Stock Magento","Preço venda (catálogo)","Vendas 90d","Vendas 365d","Última venda","Sinal"].map(h => <th key={h} className="px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">{h}</th>)}
                       </tr>
@@ -2525,7 +2525,7 @@ export default function ComprasChinaPage() {
                         const sinalClass = codigoDivergente ? "bg-red-100 text-red-800" : !cat ? "bg-slate-100 text-slate-700" : semVenda ? "bg-amber-100 text-amber-800" : giroAlto ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800";
                         return (
                           <tr key={`${it.fornecedor}-${it.skuNorm}-${idx}`} className="border-t align-top hover:bg-muted/20">
-                            <td className="px-2 py-2 min-w-[280px]">
+                            <td className="px-2 py-2 min-w-[200px] max-w-[240px]">
                               <div className="flex items-center gap-2">
                                 <ProductPhoto sources={[getItemPhoto(it), cat?.image || "", it.photo, magentoImages[normalizeCrossMatchSku(it.sku)] || "", magentoImages[normalizeCrossMatchSku(skuLinks[normalizeCrossMatchSku(it.sku)] || "")] || ""]} size="w-10 h-10" />
                                 <div className="min-w-0">
@@ -2536,7 +2536,7 @@ export default function ComprasChinaPage() {
                                 </div>
                               </div>
                             </td>
-                            <td className="px-2 py-2 font-mono whitespace-nowrap">{it.sku || <span className="text-amber-600">sem SKU identificado</span>}{it.codigoFabricante ? <div className="text-[10px] text-muted-foreground">Fab.: {it.codigoFabricante}</div> : null}{it.ean ? <div className="text-[10px] text-muted-foreground">EAN: {it.ean}</div> : null}</td>
+                            <td className="px-2 py-2 font-mono max-w-[190px] break-words whitespace-normal">{it.sku || <span className="text-amber-600">sem SKU identificado</span>}{it.codigoFabricante ? <div className="text-[10px] text-muted-foreground">Fab.: {it.codigoFabricante}</div> : null}{it.ean ? <div className="text-[10px] text-muted-foreground">EAN: {it.ean}</div> : null}</td>
                             <td className="px-2 py-2 min-w-[180px]"><div className="font-medium">{it.fornecedor}</div><div className="text-muted-foreground">Q:{it.quote || "—"} · Inv:{it.invoice || "—"}</div></td>
                             <td className="px-2 py-2 font-mono">{num(it.qty)}</td>
                             <td className="px-2 py-2 font-mono">{money(it.unit)}</td>
