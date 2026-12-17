@@ -69,9 +69,34 @@ export function useMagentoSalesSplit(rows: Row[], valueOf: (row: Row) => number)
   }, [rows, linkedRefs, loading, valueOf]);
 }
 
+/** Total do mês corrente no Magento (todos os pedidos, exceto cancelados/fechados). */
+function useMagentoMonth() {
+  const [m, setM] = useState<{ orders: number; value: number } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const now = new Date();
+        const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+        let orders = 0, value = 0;
+        for (let from = 0; from < 10000; from += 1000) {
+          const { data, error } = await supabase.from("magento_orders").select("total_amount,status").gte("order_date", start).order("order_date", { ascending: true }).range(from, from + 999);
+          if (error) return;
+          for (const o of data || []) { if (/cancel|closed|fechad/i.test(String(o.status || ""))) continue; orders += 1; value += Number(o.total_amount) || 0; }
+          if ((data || []).length < 1000) break;
+        }
+        if (!cancelled) setM({ orders, value });
+      } catch { /* sem dados do Magento */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+  return m;
+}
+
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 export function MagentoSplitStrip({ split, title = "Origem das vendas" }: { split: MagentoSplit; title?: string }) {
+  const month = useMagentoMonth();
   const pct = split.total.value > 0 ? Math.round((split.magento.value / split.total.value) * 100) : 0;
   const cell = (label: string, b: SplitBucket, hint?: string) => (
     <div className="min-w-[150px]">
@@ -88,6 +113,7 @@ export function MagentoSplitStrip({ split, title = "Origem das vendas" }: { spli
       </div>
       <div className="flex flex-wrap gap-x-8 gap-y-3">
         {cell("Vendas faturadas (todas)", split.total)}
+        {month ? cell("Magento no mês (todos os pedidos)", month, "sem cancelados") : null}
         {cell("Vinculadas ao Magento", split.magento, `${pct}% do valor`)}
         {cell("Vendedores via Magento", split.sellersViaMagento)}
         {cell("Fora do Magento", split.outside)}

@@ -1624,16 +1624,16 @@ const WarRoomPage = () => {
                   </PopoverContent>
                 </Popover>
               </div>
-              <div className="p-1.5 rounded-lg bg-accent/10 text-accent group-hover:scale-110 transition-transform">
+              <div className="p-1.5 rounded-lg bg-primary/10 text-primary group-hover:scale-110 transition-transform">
                 <ShoppingCart className="w-4 h-4" />
               </div>
             </div>
-            <div className="text-2xl font-mono font-bold text-accent">{formatCurrency(vendaHoje)}</div>
-            <div className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
+            <div className="text-2xl font-mono font-bold text-primary">{formatCurrency(vendaHoje)}</div>
+            <div className="text-xs text-foreground/80 font-medium mt-1 flex items-center gap-1">
               <span>{pedidosHoje} pedidos faturados</span>
               <Eye className="w-3 h-3 ml-auto opacity-0 group-hover:opacity-100 transition-opacity" />
             </div>
-            <div className="text-xs text-muted-foreground mt-1">Magento: {splitHoje.magento.orders} pedidos puxados ({formatCurrency(splitHoje.magento.value)}) · Fora: {splitHoje.outside.orders}</div>
+            <div className="text-xs text-foreground/80 font-medium mt-1">Magento: {splitHoje.magento.orders} pedidos puxados ({formatCurrency(splitHoje.magento.value)}) · Fora: {splitHoje.outside.orders}</div>
           </AnimatedCard>
 
           <AnimatedCard delay={0.2} className="rounded-xl border border-border bg-card p-4 relative overflow-hidden group">
@@ -1940,7 +1940,7 @@ const WarRoomPage = () => {
               <AnimatedCard className="rounded-xl border border-border bg-card p-5">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-sm font-bold flex items-center gap-2">
-                    <Target className="w-5 h-5 text-accent" />
+                    <Target className="w-5 h-5 text-primary" />
                     Coach de Vendas (Ritmo)
                   </h3>
                   <Button onClick={handleCoachAnalysis} disabled={coachLoading} size="sm" className="gap-2 bg-accent hover:bg-accent/90 text-accent-foreground">
@@ -1968,7 +1968,7 @@ const WarRoomPage = () => {
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-hidden flex flex-col">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <ShoppingCart className="w-5 h-5 text-accent" />
+              <ShoppingCart className="w-5 h-5 text-primary" />
               Vendas do Dia: {format(parseISO(todayViewDate), "dd/MM/yyyy")}
             </DialogTitle>
           </DialogHeader>
