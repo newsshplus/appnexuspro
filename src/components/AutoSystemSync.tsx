@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { edgeErrorMessage } from "@/lib/edgeError";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useSalesFilter } from "@/hooks/useSalesFilter";
@@ -185,9 +186,11 @@ export default function AutoSystemSync() {
         const previousTimestamp = backendLastSync;
 
         try {
-          const { data } = await supabase.functions.invoke("system-auto-sync", {
+          const { data, error } = await supabase.functions.invoke("system-auto-sync", {
             body: { source: "client" },
           });
+          if (error) throw new Error(await edgeErrorMessage(error));
+          if (data?.error || data?.success === false) throw new Error(data?.error || data?.message || "Atualização automática não confirmada.");
           const completedAt = (data as any)?.completedAt;
           if (completedAt) setCacheString(AUTO_SYNC_LAST_COMPLETED_KEY, completedAt);
         } catch (err: any) {
@@ -200,9 +203,11 @@ export default function AutoSystemSync() {
             if (finished) {
               const newTs = await readBackendLastSync();
               if (newTs) setCacheString(AUTO_SYNC_LAST_COMPLETED_KEY, newTs);
+            } else {
+              throw err;
             }
           } else {
-            console.warn("[auto-sync] backend invocation failed:", msg);
+            throw err;
           }
         }
 

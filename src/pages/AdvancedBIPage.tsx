@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { runJob } from "@/components/DashboardHeader";
+import { edgeErrorMessage } from "@/lib/edgeError";
 import { supabase } from "@/integrations/supabase/client";
 import { AnimatedPage } from "@/components/AnimatedComponents";
 import {

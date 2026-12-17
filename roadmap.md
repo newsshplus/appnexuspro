@@ -1,4 +1,6 @@
 # Roadmap
+- [x] Revisar demais caminhos Magento: BI, War Room, Carrinhos e E-commerce rejeitam atualização não confirmada; processo automático compartilha a validação.
+- [ ] Publicar a validação do processo automático no servidor próprio — bloqueado: sem acesso de implantação ao servidor externo.
 - [x] Magento no Atualizar Tudo: exibir diagnóstico real, rejeitar sucesso falso e solicitar um lote por chamada, também no War Room.
 - [ ] Magento: confirmar pedidos na loja real — bloqueado: sem sessão autenticada e sem acesso aos logs do servidor próprio.
 - [x] Tema claro: compartilhar dourado dos botões e efeitos do dark, com sombras e superfícies ajustadas para leitura.
