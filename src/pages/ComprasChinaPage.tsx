@@ -1982,7 +1982,7 @@ export default function ComprasChinaPage() {
           case "v90": return it.sales?.qty90 ?? 0;
           case "v180": return it.sales?.qty180 ?? 0;
           case "v365": return it.sales?.qty365 ?? 0;
-          case "vxc": { const c = allItems.filter(o => o.skuNorm && o.skuNorm === it.skuNorm).reduce((sum, o) => sum + (o.qty || 0), 0); return c > 0 ? (it.sales?.qty365 || 0) / c : null; }
+          case "vxc": { const c = allItems.filter(o => o.skuNorm && o.skuNorm === it.skuNorm).reduce((sum, o) => sum + (o.qty || 0), 0); const e = it.inventory?.qty ?? null; return c > 0 && e !== null ? Math.max(0, c - e) / c : null; }
           case "ultima": return it.sales?.ultimaVenda || "";
           default: return null;
         }
@@ -2599,7 +2599,7 @@ export default function ComprasChinaPage() {
                   <table className="w-full text-[13px] min-w-[1300px]">
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]">
                       <tr className="text-left">
-                        {([["Produto","produto"],["SKU / Código fabricante","sku"],["Fornecedor / Quote","fornecedor"],["Qtd compra","qtd"],["Valor unit.","unit"],["Custo c/ imposto","custo"],["Total USD","total"],["Importações","importacoes"],["Data embarque","embarque"],["Stock Magento","stock"],["Preço venda (catálogo)","margem"],["Vend. 30d","v30"],["Vend. 60d","v60"],["Vend. 90d","v90"],["Vend. 6 meses","v180"],["Vend. 12 meses","v365"],["Vendas × Compras","vxc"],["Última venda","ultima"],["Sinal",""]] as const).map(([h, key]) => (
+                        {([["Produto","produto"],["SKU / Código fabricante","sku"],["Fornecedor / Quote","fornecedor"],["Qtd compra","qtd"],["Valor unit.","unit"],["Custo c/ imposto","custo"],["Total USD","total"],["Importações","importacoes"],["Data embarque","embarque"],["Stock Magento","stock"],["Preço venda (catálogo)","margem"],["Vend. 30d","v30"],["Vend. 60d","v60"],["Vend. 90d","v90"],["Vend. 6 meses","v180"],["Vend. 12 meses","v365"],["Compras × Estoque × Vendas","vxc"],["Última venda","ultima"],["Sinal",""]] as const).map(([h, key]) => (
                           <th key={h} className="bg-card px-2 py-2 font-mono text-muted-foreground whitespace-nowrap">
                             {key ? <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => setColSort(prev => prev?.key === key ? (prev.dir === "desc" ? { key, dir: "asc" } : null) : { key, dir: "desc" })} title="Clique: maior→menor, de novo: menor→maior, de novo: limpa">{h}{colSort?.key === key ? (colSort.dir === "desc" ? " ▼" : " ▲") : " ⇅"}</button> : h}
                           </th>
@@ -2650,7 +2650,7 @@ export default function ComprasChinaPage() {
                             {([s?.qty30, s?.qty60, s?.qty90, s?.qty180, s?.qty365] as Array<number | undefined>).map((q, qi) => (
                               <td key={qi} className="px-2 py-2 font-mono whitespace-nowrap">{s && q !== undefined ? `${num(q)} un` : "—"}</td>
                             ))}
-                            <td className="px-2 py-2 font-mono whitespace-nowrap">{(() => { const comprado = allItems.filter(o => o.skuNorm && o.skuNorm === it.skuNorm).reduce((sum, o) => sum + (o.qty || 0), 0); const vend = s?.qty365 || 0; return <>{num(vend)} / {num(comprado)}<div className="text-[12px] text-muted-foreground">{comprado > 0 ? `${Math.round((vend / comprado) * 100)}% vendido (12m)` : "sem compra"}</div></>; })()}</td>
+                            <td className="px-2 py-2 font-mono whitespace-nowrap">{(() => { const comprado = allItems.filter(o => o.skuNorm && o.skuNorm === it.skuNorm).reduce((sum, o) => sum + (o.qty || 0), 0); const vend = s?.qty365 || 0; const est = it.inventory?.qty ?? null; const saida = est !== null && comprado > 0 ? Math.max(0, comprado - est) : null; return <>Comprado: {num(comprado)}<div className="text-[12px] text-muted-foreground">Estoque atual: {est !== null ? num(est) : "—"}</div><div className="text-[12px]">Saída estimada: {saida !== null ? `${num(saida)} (${Math.round((saida / comprado) * 100)}%)` : "—"}</div><div className="text-[12px] text-muted-foreground">Vendido no sistema (12m): {num(vend)}</div></>; })()}</td>
                             <td className="px-2 py-2 whitespace-nowrap">{s?.ultimaVenda ? s.ultimaVenda.slice(0,10) : "—"}</td>
                             <td className="px-2 py-2"><span className={`inline-flex px-2 py-0.5 rounded text-[12px] font-mono ${sinalClass}`}>{sinal}</span><Button type="button" size="sm" variant="outline" className="mt-1 h-7 px-2 text-[12px] block" onClick={() => { setLinkTarget({ sku: it.sku, nome: it.nome, codigoFabricante: it.codigoFabricante }); setLinkQuery(""); setLinkPick(null); }}>{skuLinks[normalizeCrossMatchSku(it.sku)] ? `Vinculado: ${skuLinks[normalizeCrossMatchSku(it.sku)]}` : "Vincular SKU"}</Button>{it.skuNorm ? <Button type="button" size="sm" variant="ghost" className="mt-1 h-7 px-2 text-[12px]" onClick={() => setExpandedProductSku(expandedProductSku === it.skuNorm ? null : it.skuNorm)}>{expandedProductSku === it.skuNorm ? "Fechar histórico" : "Ver histórico"}</Button> : null}</td>
                           </tr>
