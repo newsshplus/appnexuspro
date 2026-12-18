@@ -142,6 +142,14 @@ export function parseAdReferral(text: string): { title: string; description: str
   return { title, description, product, code, query };
 }
 
+/** Consultas de catálogo em ordem de precisão: primeiro o código (SKU/código do fabricante), depois o nome do produto. */
+export function adReferralQueries(text: string): string[] {
+  const ad = parseAdReferral(text);
+  if (!ad) return [];
+  const name = ad.code ? ad.product.replace(ad.code, "").replace(/\s*[-–]\s*$/, "").trim() : ad.product;
+  return [ad.code, name].filter((q, i, a) => q && a.indexOf(q) === i);
+}
+
 /** Texto de busca de catálogo para uma mensagem de anúncio ("" se não for anúncio ou sem produto). */
 export function adReferralProduct(text: string): string {
   return parseAdReferral(text)?.query || "";

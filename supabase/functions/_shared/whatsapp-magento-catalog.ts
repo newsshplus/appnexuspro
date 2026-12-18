@@ -137,6 +137,11 @@ export async function searchMagentoCatalog(sb: any, query: string): Promise<Mage
         skuAttempt[`searchCriteria[filterGroups][0][filters][${i * 2 + 1}][field]`] = "sku";
         skuAttempt[`searchCriteria[filterGroups][0][filters][${i * 2 + 1}][value]`] = `%${c}%`;
         skuAttempt[`searchCriteria[filterGroups][0][filters][${i * 2 + 1}][conditionType]`] = "like";
+        // O código do fabricante (ex.: LD-M01102) muitas vezes está só no nome do produto, não no SKU.
+        const nameIdx = Math.min(codes.length, 3) * 2 + i;
+        skuAttempt[`searchCriteria[filterGroups][0][filters][${nameIdx}][field]`] = "name";
+        skuAttempt[`searchCriteria[filterGroups][0][filters][${nameIdx}][value]`] = `%${c}%`;
+        skuAttempt[`searchCriteria[filterGroups][0][filters][${nameIdx}][conditionType]`] = "like";
       });
       attempts.unshift(skuAttempt);
     }

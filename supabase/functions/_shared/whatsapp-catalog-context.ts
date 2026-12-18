@@ -1,4 +1,4 @@
-import { adReferralProduct } from "./whatsapp-chatbot.ts";
+import { adReferralProduct, adReferralQueries } from "./whatsapp-chatbot.ts";
 import { extractCatalogSearchTerm, isCatalogQuestion, searchMagentoCatalog, searchTokens, stemWord, type MagentoCatalogProduct, type MagentoCatalogSearch } from "./whatsapp-magento-catalog.ts";
 
 // Contexto de catálogo compartilhado pelo chatbot real (whatsapp-chatbot) e pelo simulador (whatsapp-chatbot-test),
@@ -129,20 +129,27 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
   if (!intent && !loose) return { asked: false, magento: empty, feed: [], context: "" };
 
   // Conversa que começou por um anúncio: perguntas sobre "este produto" continuam sobre o produto do anúncio.
-  const adPrev = adProduct ? "" : [...rawHistory].reverse().map((m) => adReferralProduct(m)).find(Boolean) || "";
-  const refersToAd = !!adPrev && !/\b[A-Za-z]{1,4}-?[A-Za-z]?\d{3,}\b/.test(message) && (/\b(este|esse|desse|deste|ele|ela|dele|dela|produto|prodtuo|item|isso|dessa|desta)\b/i.test(message) || message.trim().split(/\s+/).length <= 8);
-  let magento = await searchMagentoCatalog(sb, refersToAd ? adPrev : message);
+  const adSource = adProduct ? rawMessage : [...rawHistory].reverse().find((m) => adReferralProduct(m)) || "";
+  const adPrev = adProduct ? "" : (adSource ? adReferralProduct(adSource) : "");
+  const adQueries = adSource ? adReferralQueries(adSource) : [];
+  const refersToAd = !!adPrev && !/\b[A-Za-z]{1,4}-?[A-Za-z]?\d{3,}\b/.test(message) && (/\b(este|esse|desse|deste|ele|ela|dele|dela|produto|prodtuo|item|isso|dessa|desta)\b/i.test(message) || (!isCatalogQuestion(message) && message.trim().split(/\s+/).length <= 8));
+  const searchBest = async (queries: string[]) => {
+    let last = await searchMagentoCatalog(sb, queries[0]);
+    for (const q of queries.slice(1)) { if (last.products.length || !last.configured || !last.available) break; last = await searchMagentoCatalog(sb, q); }
+    return last;
+  };
+  let magento = (adProduct || refersToAd) && adQueries.length ? await searchBest(adQueries) : await searchMagentoCatalog(sb, message);
   // Mensagem curta de continuação ("e que aceita 800 kg?"): inclui também o produto da conversa anterior.
   const shortFollowUp = String(message).trim().split(/\s+/).length <= 8;
   const prev = [...history].reverse().find((m) => m && m.trim() !== message.trim() && (isCatalogQuestion(m) || isLooseProductMessage(m)));
   if (shortFollowUp && prev && magento.configured && magento.available) {
-    const before = await searchMagentoCatalog(sb, prev);
+    const before = adQueries.length && prev.startsWith("quanto custa ") && adSource && prev === `quanto custa ${adReferralProduct(adSource)}` ? await searchBest(adQueries) : await searchMagentoCatalog(sb, prev);
     const seen = new Set<string>();
     const merged = [...before.products, ...magento.products].filter((p) => !seen.has(p.sku) && seen.add(p.sku));
     if (merged.length) magento = { ...magento, products: merged.slice(0, 6) };
   }
-  const codes = searchTokens(extractCatalogSearchTerm(refersToAd ? adPrev : message)).filter((t) => /\d/.test(t));
-  let feed = await searchFeedProducts(sb, [...magento.products.map((p) => p.sku), ...codes], refersToAd ? adPrev : message);
+  const codes = searchTokens(extractCatalogSearchTerm((adProduct || refersToAd) && adQueries.length ? adQueries[0] : message)).filter((t) => /\d/.test(t));
+  let feed = await searchFeedProducts(sb, [...magento.products.map((p) => p.sku), ...codes], (adProduct || refersToAd) && adQueries.length ? adQueries[adQueries.length - 1] : message);
   if (magento.configured && magento.available && magento.products.length === 0 && feed.length) {
     // O Magento não achou pelo texto: tenta pelos SKUs que o feed encontrou (nome com acento, termo diferente, etc.).
     const seen = new Set<string>();
