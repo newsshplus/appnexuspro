@@ -130,8 +130,8 @@ export function parseAdReferral(text: string): { title: string; description: str
   const input = String(text || "");
   if (!AD_MARK.test(input)) return null;
   const block = (input.match(AD_BLOCK) || [input])[0];
-  const title = (block.match(/[•\-\*]\s*T[ií]tulo\s*:\s*([^\n]*)/i) || [])[1]?.trim() || "";
-  const descRaw = (block.match(/[•\-\*]\s*Descri[cç][aã]o\s*:\s*([\s\S]*?)(?=\n\s*[•\-\*]\s*(?:Link do an|ID do an|Click ID)|$)/i) || [])[1] || "";
+  const title = (block.match(/[•*-]\s*T[ií]tulo\s*:\s*([^\n]*)/i) || [])[1]?.trim() || "";
+  const descRaw = (block.match(/[•*-]\s*Descri[cç][aã]o\s*:\s*([\s\S]*?)(?=\n\s*[•*-]\s*(?:Link do an|ID do an|Click ID)|$)/i) || [])[1] || "";
   const description = descRaw.replace(/https?:\/\/\S+/g, "").replace(/#\S+/g, "").replace(/[ \t]+/g, " ").split("\n").filter((l) => !/R\$|\bdesconto\b|\bs\/\s*juros\b/i.test(l)).join("\n").replace(/\n{2,}/g, "\n").trim();
   const code = (description.match(/\b[A-Z]{1,4}-[A-Z]?\d{3,}[A-Z0-9-]*\b/) || [])[0] || "";
   let product = "";
