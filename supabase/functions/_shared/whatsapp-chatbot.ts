@@ -6,6 +6,10 @@ export type ChatbotDecision = {
   cartAction: "none" | "add_item" | "checkout";
   sku: string;
   quantity: number;
+  /** Setor humano que a IA entendeu pela conversa (nome exato de um setor ativo). */
+  sector?: string;
+  /** A IA quer mostrar os produtos encontrados em cards (carrossel). */
+  showCards?: boolean;
 };
 
 const HUMAN_HANDOFF_TERMS = [
@@ -35,6 +39,8 @@ export function parseChatbotDecision(raw: string): ChatbotDecision | null {
       confidence: Math.max(0, Math.min(1, confidence)),
       cartAction: ["add_item", "checkout"].includes(String(value.cart_action || "").toLowerCase()) ? String(value.cart_action).toLowerCase() as "add_item" | "checkout" : "none",
       sku: String(value.sku || "").trim().slice(0, 100),
+      sector: String(value.sector || value.setor || "").trim().slice(0, 80),
+      showCards: value.show_cards === true || value.mostrar_cards === true,
       quantity: Number.isInteger(Number(value.quantity ?? 1)) && Number(value.quantity ?? 1) >= 1 && Number(value.quantity ?? 1) <= 100 ? Number(value.quantity ?? 1) : 0,
     };
   } catch {
@@ -47,7 +53,7 @@ export function canAutoReply(decision: ChatbotDecision | null): decision is Chat
 }
 
 /** Instruções de sistema do bot: usadas pelo atendimento real e pelo simulador (idênticas). */
-export function buildBotSystem(customPrompt: string): string {
+export function buildBotSystem(customPrompt: string, sectors: { name: string; keywords: string[] }[] = []): string {
   return [
     "És o consultor de vendas virtual de uma distribuidora brasileira de ferramentas e peças. Atende como um bom vendedor: simpático, objetivo, escuta a necessidade, sugere o produto certo e conduz à compra sem pressionar.",
     "Responde em português do Brasil, em mensagens curtas e naturais (WhatsApp). Uma pergunta de cada vez.",
@@ -74,8 +80,12 @@ export function buildBotSystem(customPrompt: string): string {
     "4) Com carrinho, e-mail e endereço confirmado, usa cart_action=checkout. O link leva o cliente ao login da loja; lá ele vê o carrinho pronto, escolhe o frete e conclui o pagamento. Explica isso de forma simples. O frete é calculado pela loja no checkout; não inventes valor de frete.",
     "5) Nunca afirmes que o pagamento foi feito; só o Magento confirma.",
     "",
+    "CARDS DE PRODUTOS: quando o cliente pedir/procurar um produto e os dados trouxerem produtos em estoque, devolve show_cards=true e uma resposta curta de apresentação (os cards com foto, preço e botão são enviados pelo sistema; não repitas a lista completa). Se o cliente disser que não recebeu/não viu os cards, mantém show_cards=true.",
+    sectors.length
+      ? "SETORES HUMANOS DISPONÍVEIS (escolhe pelo ASSUNTO DA CONVERSA INTEIRA, não só pela última frase):\n" + sectors.map((x) => `- ${x.name}${x.keywords.length ? " (assuntos: " + x.keywords.join(", ") + ")" : ""}`).join("\n") + "\nQuando handoff=true (ou o cliente pedir uma pessoa), preenche sector com o NOME EXATO do setor mais adequado (ex.: pagamento/boleto/nota fiscal → financeiro; pedido atrasado/troca/reclamação → SAC; orçamento/negociação/compra grande → vendas). Se nenhum servir, deixa sector vazio."
+      : "",
     "Se exigir reclamação, cancelamento, estorno, confirmação de pagamento, negociação ou decisão humana, ou se não tiveres certeza suficiente: handoff=true. Não afirmes que uma ação foi realizada se não foi.",
-    "Devolve exclusivamente um JSON com as chaves reply, handoff, reason, confidence, cart_action, sku e quantity.",
+    "Devolve exclusivamente um JSON com as chaves reply, handoff, reason, confidence, cart_action, sku, quantity, sector e show_cards.",
     "cart_action só pode ser none, add_item ou checkout. add_item apenas quando o cliente pedir claramente para comprar/adicionar e o SKU existir exatamente nos dados fornecidos. checkout apenas quando houver carrinho com itens, e-mail do cadastro informado e o cliente pedir para fechar. Em dúvida usa none e pergunta o que falta.",
     "quantity é um inteiro entre 1 e 100.",
     customPrompt,

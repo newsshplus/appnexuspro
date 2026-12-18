@@ -7,10 +7,10 @@ import { extractCatalogSearchTerm, isCatalogQuestion, searchMagentoCatalog, sear
 
 export type FeedProduct = {
   product_id: string; title: string; brand: string | null; description: string | null;
-  product_type: string | null; gtin: string | null; link: string | null; availability: string | null;
+  product_type: string | null; gtin: string | null; link: string | null; availability: string | null; image_link?: string | null;
 };
 
-const FEED_COLUMNS = "product_id, title, brand, description, product_type, gtin, link, availability";
+const FEED_COLUMNS = "product_id, title, brand, description, product_type, gtin, link, availability, image_link";
 
 const cleanTerm = (value: string) => value.replace(/[%,()*\\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 
