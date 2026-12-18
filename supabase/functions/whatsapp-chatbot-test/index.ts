@@ -4,7 +4,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
-import { buildBotSystem, buildBotUserPrompt, normalizeAdReferral, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
+import { extractCustomerContact, buildBotSystem, buildBotUserPrompt, normalizeAdReferral, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -57,8 +57,32 @@ const guardedHandler = withAuth("admin", async (req) => {
       });
     }
     const transcript = history.map((item: TestMessage) => `${item.role === "assistant" ? "ATENDIMENTO" : "CLIENTE"}: ${item.content}`).join("\n") || "Sem histórico.";
+    // Mesma consulta de cadastro do atendimento real (somente leitura no Magento).
+    let customerContext = "";
+    const contact = extractCustomerContact([...history.filter((h: TestMessage) => h.role !== "assistant").map((h: TestMessage) => h.content), message]);
+    if (contact.email) {
+      try {
+        const lk = await fetch(`${supabaseUrl}/functions/v1/magento-pdv`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "whatsapp_customer_lookup", email: contact.email }),
+          signal: AbortSignal.timeout(15000),
+        });
+        const info = await lk.json().catch(() => ({}));
+        if (info?.ok && info.registered) {
+          const a = info.address;
+          customerContext = `CADASTRO ENCONTRADO. Primeiro nome: ${info.first_name || "não informado"}. ` + (a
+            ? `Endereço de entrega cadastrado (resumido): ${[a.street, a.city, a.state].filter(Boolean).join(", ")}${a.postcode_last3 ? ` (CEP final ${a.postcode_last3})` : ""}. Peça ao cliente para confirmar se é este.`
+            : "Sem endereço cadastrado: oriente que ele informe no checkout.");
+        } else if (info?.ok) {
+          customerContext = "E-MAIL SEM CADASTRO NA LOJA: explique que no link ele poderá criar o cadastro e informar o endereço; confirme se o e-mail está correto.";
+        } else {
+          customerContext = "Cadastro não pôde ser consultado agora: peça para o cliente conferir o endereço no link.";
+        }
+      } catch (_) { customerContext = "Cadastro não pôde ser consultado agora: peça para o cliente conferir o endereço no link."; }
+    }
     const userPrompt = buildBotUserPrompt({
-      contactName: "cliente de teste", message, transcript, catalogContext: catalog.context, cartItems: [], cartStatus: "vazio",
+      contactName: "cliente de teste", message, transcript, catalogContext: catalog.context, cartItems: [], cartStatus: "vazio", customerContext,
     });
     const messages = [
       { role: "system", content: system },
