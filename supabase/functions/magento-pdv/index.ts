@@ -120,23 +120,64 @@ async function createCheckoutLink(body: any) {
   const cfg = await getConfig();
   const { url, headers } = await getMagentoAuth(cfg);
 
-  // 1. Criar carrinho guest (funciona com token admin/integração)
-  const cartResp = await fetch(`${url}/V1/guest-carts`, {
-    method: "POST",
-    headers,
-  });
-  if (!cartResp.ok) {
-    const cartErr = await cartResp.text();
-    throw new Error(`Falha ao criar carrinho no Magento: ${cartErr.slice(0, 200)}`);
-  }
-  const maskedId = await cartResp.json(); // string (masked cart id)
-
+  // 1. Carrinho. Com e-mail: carrinho da CONTA do cliente (o firewall da loja costuma barrar o de convidado
+  // ao adicionar itens — 403 do nginx); sem conta/e-mail ou em falha, usa o de convidado como reserva.
   const warnings: string[] = [];
+  let maskedId = "";
+  let mode: "customer" | "guest" = "guest";
+  let customerId: number | null = customer.customer_id ? Number(customer.customer_id) : null;
+  const email = String(customer.email || "").trim();
+  if (email) {
+    try {
+      if (!customerId) {
+        const q = `searchCriteria[filterGroups][0][filters][0][field]=email&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(email)}&searchCriteria[filterGroups][0][filters][0][conditionType]=eq&searchCriteria[pageSize]=1`;
+        const sr = await fetch(`${url}/V1/customers/search?${q}`, { headers });
+        if (sr.ok) { const j = await sr.json(); customerId = j?.items?.[0]?.id ?? null; } else await sr.text();
+      }
+      if (!customerId) {
+        const parts = String(customer.name || "Cliente").trim().split(/\s+/);
+        const cr = await fetch(`${url}/V1/customers`, {
+          method: "POST", headers,
+          body: JSON.stringify({ customer: { email, firstname: parts[0] || "Cliente", lastname: parts.slice(1).join(" ") || parts[0] || "Cliente" } }),
+        });
+        if (cr.ok) {
+          customerId = (await cr.json())?.id ?? null;
+          // Cliente novo: e-mail "definir senha" da própria loja para ele entrar e ver o carrinho.
+          fetch(`${url}/V1/customers/password`, { method: "PUT", headers, body: JSON.stringify({ email, template: "email_reset" }) }).catch(() => {});
+        } else warnings.push(`Conta do cliente: ${(await cr.text()).slice(0, 120)}`);
+      }
+      if (customerId) {
+        const cc = await fetch(`${url}/V1/customers/${customerId}/carts`, { method: "POST", headers });
+        if (cc.ok) { maskedId = String(await cc.json()); mode = "customer"; }
+        else warnings.push(`Carrinho do cliente: ${(await cc.text()).slice(0, 120)}`);
+      }
+    } catch (e) { warnings.push(`Carrinho do cliente: ${e instanceof Error ? e.message : e}`); }
+  }
+  if (!maskedId) {
+    const cartResp = await fetch(`${url}/V1/guest-carts`, { method: "POST", headers });
+    if (!cartResp.ok) {
+      const cartErr = await cartResp.text();
+      throw new Error(`Falha ao criar carrinho no Magento: ${cartErr.slice(0, 200)}${warnings.length ? ` | ${warnings.join(" | ")}` : ""}`);
+    }
+    maskedId = await cartResp.json();
+  }
+  const cartBase = mode === "customer" ? `${url}/V1/carts/${maskedId}` : `${url}/V1/guest-carts/${maskedId}`;
 
-  // 2. Adicionar itens ao carrinho guest (falha de um item não derruba a proposta)
+  // 2. Adiciona os itens (falha de um item não derruba a proposta). Carrinho de cliente é persistente: esvazia antes
+  // para o reenvio não somar quantidades.
+  if (mode === "customer") {
+    try {
+      const cur = await fetch(`${cartBase}/items`, { headers });
+      if (cur.ok) {
+        for (const l of (await cur.json()) || []) {
+          if (l?.item_id) await fetch(`${cartBase}/items/${l.item_id}`, { method: "DELETE", headers }).then((x) => x.text());
+        }
+      } else await cur.text();
+    } catch (_) { /* melhor esforço */ }
+  }
   let addedCount = 0;
   for (const item of items) {
-    const addResp = await fetch(`${url}/V1/guest-carts/${maskedId}/items`, {
+    const addResp = await fetch(`${cartBase}/items`, {
       method: "POST",
       headers,
       body: JSON.stringify({ cartItem: { sku: item.sku, qty: item.quantity, quote_id: maskedId } }),
@@ -144,14 +185,14 @@ async function createCheckoutLink(body: any) {
     if (addResp.ok) addedCount++;
     else warnings.push(`Item ${item.sku}: ${(await addResp.text()).slice(0, 150)}`);
   }
-  if (addedCount === 0) throw new Error(`Nenhum item pôde ser adicionado ao carrinho. ${warnings[0] || ""}`);
+  if (addedCount === 0) throw new Error(`Nenhum item pôde ser adicionado ao carrinho. ${warnings.join(" | ").slice(0, 400)}`);
   if (body.require_all_items && addedCount !== items.length) throw new Error(`Não foi possível validar todos os itens no Magento. ${warnings.join(" | ")}`);
 
   // 3. Cupom do consultor/vendedor
   const sellerCoupon = body.seller_coupon ? String(body.seller_coupon).trim() : "";
   let couponApplied = false;
   if (sellerCoupon) {
-    const cRes = await fetch(`${url}/V1/guest-carts/${maskedId}/coupons/${encodeURIComponent(sellerCoupon)}`, { method: "PUT", headers });
+    const cRes = await fetch(`${cartBase}/coupons/${encodeURIComponent(sellerCoupon)}`, { method: "PUT", headers });
     couponApplied = cRes.ok;
     if (!cRes.ok) warnings.push(`Cupom ${sellerCoupon}: ${(await cRes.text()).slice(0, 150)}`);
   }
@@ -174,7 +215,7 @@ async function createCheckoutLink(body: any) {
       country_id: ad.country_id || "BR",
     };
     if (customer.email || billing.postcode) {
-      const bRes = await fetch(`${url}/V1/guest-carts/${maskedId}/billing-address`, {
+      const bRes = await fetch(`${cartBase}/billing-address`, {
         method: "POST", headers, body: JSON.stringify({ address: billing, useForShipping: true }),
       });
       if (!bRes.ok) warnings.push(`Endereço no carrinho: ${(await bRes.text()).slice(0, 120)}`);
@@ -182,13 +223,13 @@ async function createCheckoutLink(body: any) {
   } catch (e) { warnings.push(`Endereço no carrinho: ${e instanceof Error ? e.message : e}`); }
 
   // 4. Totais
-  const totalsResp = await fetch(`${url}/V1/guest-carts/${maskedId}/totals`, { headers });
+  const totalsResp = await fetch(`${cartBase}/totals`, { headers });
   if (body.require_live_totals && !totalsResp.ok) throw new Error("O Magento não confirmou os totais do carrinho.");
   const totals = totalsResp.ok ? await totalsResp.json() : { grand_total: body?.totals?.grand_total || 0 };
   if (body.require_live_totals && (!Number.isFinite(Number(totals?.grand_total)) || Number(totals.grand_total) <= 0)) throw new Error("O Magento devolveu um total inválido para o carrinho.");
 
   // 5. Cliente existente (apenas registro; o link usa o carrinho guest)
-  const linkedCustomerId: number | null = customer.customer_id ?? null;
+  const linkedCustomerId: number | null = customerId ?? customer.customer_id ?? null;
 
   // 6. Comentário com identificação do vendedor + cupom (módulos de order comment)
   const comment = [
@@ -197,7 +238,7 @@ async function createCheckoutLink(body: any) {
     body.payment_mode ? `Pagamento: ${body.payment_mode === "vista" ? "à vista (-10%)" : "a prazo"}` : "",
     body.notes ? `Obs: ${body.notes}` : "",
   ].filter(Boolean).join(" | ");
-  for (const path of [`/V1/guest-carts/${maskedId}/comments`, `/V1/guest-carts/${maskedId}/set-order-comment`]) {
+  for (const path of [`${mode === "customer" ? `/V1/carts/${maskedId}` : `/V1/guest-carts/${maskedId}`}/comments`, `${mode === "customer" ? `/V1/carts/${maskedId}` : `/V1/guest-carts/${maskedId}`}/set-order-comment`]) {
     try {
       const r = await fetch(`${url}${path}`, { method: path.endsWith("comments") ? "POST" : "PUT", headers, body: JSON.stringify({ comment, orderComment: { comment } }) });
       if (r.ok) break;
@@ -205,7 +246,10 @@ async function createCheckoutLink(body: any) {
   }
 
   const baseUrl = cfg.magento_url.trim().replace(/\/+$/, "").replace(/\/rest$/, "");
-  const checkoutUrl = `${baseUrl}/checkout/cart/?guestQuoteId=${maskedId}${sellerCoupon ? `&coupon=${encodeURIComponent(sellerCoupon)}` : ""}`;
+  // Carrinho de cliente: ele entra na conta e o carrinho já está montado. Convidado: link com o quote.
+  const checkoutUrl = mode === "customer"
+    ? `${baseUrl}/customer/account/login/`
+    : `${baseUrl}/checkout/cart/?guestQuoteId=${maskedId}${sellerCoupon ? `&coupon=${encodeURIComponent(sellerCoupon)}` : ""}`;
 
   // 7. Persiste a proposta (base dos relatórios de funil do PDV). O supabase-js não lança
   // exceção em erro de banco, então o resultado precisa ser checado explicitamente.
