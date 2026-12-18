@@ -14,6 +14,7 @@ import {
 import ChatwootIntegrationDialog from "@/components/whatsapp/ChatwootIntegrationDialog";
 import FollowupSettings from "@/components/whatsapp/FollowupSettings";
 import InboxHealth from "@/components/whatsapp/InboxHealth";
+import BroadcastPanel from "@/components/whatsapp/BroadcastPanel";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface Inbox {
@@ -602,6 +603,7 @@ export default function WhatsAppInboxesManager() {
         ))}
       </div>
       {chatwootInbox && <ChatwootIntegrationDialog inboxId={chatwootInbox} open onOpenChange={(open) => { if (!open) setChatwootInbox(null); }} />}
+      <BroadcastPanel inboxes={inboxes.map((i) => ({ id: i.id, name: i.name }))} />
     </div>
   );
 }
