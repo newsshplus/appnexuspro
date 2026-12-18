@@ -147,13 +147,20 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
   const srcCodes = adSource && !adReferralProduct(adSource) ? codeQueries(adSource) : [];
   const adPrev = adProduct ? "" : (adSource ? (adReferralProduct(adSource) || srcCodes[0] || "") : "");
   const adQueries = adSource ? (srcCodes.length ? srcCodes : adReferralQueries(adSource)) : [];
-  const refersToAd = !!adPrev && !/\b[A-Za-z]{1,4}-?[A-Za-z]?\d{3,}\b/.test(message) && (/\b(este|esse|desse|deste|ele|ela|dele|dela|produto|prodtuo|item|isso|dessa|desta)\b/i.test(message) || (!isCatalogQuestion(message) && message.trim().split(/\s+/).length <= 8));
+  const hasCode = /\b[A-Za-z]{1,4}-?[A-Za-z]?\d{3,}\b/.test(message);
+  const pronounRef = /\b(este|esse|desse|deste|ele|ela|dele|dela|produto|prodtuo|item|isso|dessa|desta)\b/i.test(message);
+  const shortLoose = !isCatalogQuestion(message) && message.trim().split(/\s+/).length <= 8;
+  // Referência por pronome usa o produto da conversa; mensagem curta só o usa se a busca pela própria mensagem não achar nada.
+  const refersToAd = !!adPrev && !hasCode && pronounRef;
+  const maybeAd = !!adPrev && !hasCode && !pronounRef && shortLoose;
   const searchBest = async (queries: string[]) => {
     let last = await searchMagentoCatalog(sb, queries[0]);
     for (const q of queries.slice(1)) { if (last.products.length || !last.configured || !last.available) break; last = await searchMagentoCatalog(sb, q); }
     return last;
   };
   let magento = (adProduct || refersToAd) && adQueries.length ? await searchBest(adQueries) : await searchMagentoCatalog(sb, message);
+  let usedAd = !!((adProduct || refersToAd) && adQueries.length);
+  if (!usedAd && maybeAd && adQueries.length && magento.configured && magento.available && magento.products.length === 0) { magento = await searchBest(adQueries); usedAd = true; }
   // Mensagem curta de continuação ("e que aceita 800 kg?"): inclui também o produto da conversa anterior.
   const shortFollowUp = String(message).trim().split(/\s+/).length <= 8;
   const prev = [...history].reverse().find((m) => m && m.trim() !== message.trim() && (isCatalogQuestion(m) || isLooseProductMessage(m)));
@@ -163,8 +170,8 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
     const merged = [...before.products, ...magento.products].filter((p) => !seen.has(p.sku) && seen.add(p.sku));
     if (merged.length) magento = { ...magento, products: merged.slice(0, 6) };
   }
-  const codes = searchTokens(extractCatalogSearchTerm((adProduct || refersToAd) && adQueries.length ? adQueries[0] : message)).filter(isModelCode);
-  let feed = await searchFeedProducts(sb, [...magento.products.map((p) => p.sku), ...codes], (adProduct || refersToAd) && adQueries.length ? adQueries[adQueries.length - 1] : message);
+  const codes = searchTokens(extractCatalogSearchTerm(usedAd ? adQueries[0] : message)).filter(isModelCode);
+  let feed = await searchFeedProducts(sb, [...magento.products.map((p) => p.sku), ...codes], usedAd ? adQueries[adQueries.length - 1] : message);
   if (magento.configured && magento.available && magento.products.length === 0 && feed.length) {
     // O Magento não achou pelo texto: tenta pelos SKUs que o feed encontrou (nome com acento, termo diferente, etc.).
     const seen = new Set<string>();

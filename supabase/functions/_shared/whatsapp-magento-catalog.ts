@@ -55,7 +55,8 @@ export function extractCatalogSearchTerm(message: string): string {
   value = value.replace(/\s+(?:ao|no) carrinho$/i, "");
   value = value.replace(/^(?:o|a|os|as|um|uma|do|da|dos|das)\s+/i, "");
   // Unidades escritas por extenso: "30 litros" -> "30L", "110 volts" -> "110V" (como aparecem nos nomes do catálogo).
-  value = value.replace(/\b(\d+(?:[.,]\d+)?)\s*(?:litros?|lts?|lt|l)\b/gi, "$1L").replace(/\b(\d+)\s*(?:volts?|v)\b/gi, "$1V");
+  value = value.replace(/\b(\d+(?:[.,]\d+)?)\s*(?:litros?|lts?|lt|l)\b/gi, "$1L").replace(/\b(\d+)\s*(?:volts?|v)\b/gi, "$1V")
+    .replace(/\b(\d+(?:[.,]\d+)?)\s*(?:quilos?|kilos?|kgs?)\b/gi, "$1kg");
   return value.trim().slice(0, 100);
 }
 
@@ -66,7 +67,7 @@ const SYNONYMS: Record<string, string> = { troller: "carrinho", trolley: "carrin
 /** Raiz da palavra: tolera plural, gênero e erro de digitação no final (posicionados ~ posicionador). */
 export function stemWord(w: string): string {
   const x = (SYNONYMS[w] ?? w).toLowerCase();
-  return x.length >= 9 ? x.slice(0, 6) : x.length >= 7 ? x.slice(0, 5) : x.length >= 5 ? x.slice(0, 4) : x;
+  return x.length >= 9 ? x.slice(0, 6) : x.length >= 7 ? x.slice(0, 4) : x.length >= 5 ? x.slice(0, 4) : x;
 }
 
 /** Palavras de busca: sem pontuação, sem palavras de pergunta e sem artigos. */
