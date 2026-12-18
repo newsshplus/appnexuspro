@@ -1,6 +1,7 @@
 import { useState, useEffect, createContext, useContext, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { User, Session } from "@supabase/supabase-js";
+import { isMenuPathAllowed } from "@/lib/menu-access";
 
 interface SellerAssignment {
   seller_name: string;
@@ -14,6 +15,11 @@ interface AuthContextType {
   accessReady: boolean;
   isAdmin: boolean;
   isFinanceiro: boolean;
+  isGerente: boolean;
+  isMarketing: boolean;
+  /** Admin e gerente enxergam o sistema todo (admin ainda tem as áreas exclusivas de administração). */
+  hasFullAccess: boolean;
+  canAccessPath: (path: string) => boolean;
   sellerAssignment: SellerAssignment | null;
   menuPermissions: Record<string, boolean>;
   canUpload: boolean;
@@ -22,7 +28,7 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType>({
-  user: null, session: null, loading: true, accessReady: false, isAdmin: false, isFinanceiro: false, sellerAssignment: null, menuPermissions: {}, canUpload: false, canAudit: false, signOut: async () => {},
+  user: null, session: null, loading: true, accessReady: false, isAdmin: false, isFinanceiro: false, isGerente: false, isMarketing: false, hasFullAccess: false, canAccessPath: () => false, sellerAssignment: null, menuPermissions: {}, canUpload: false, canAudit: false, signOut: async () => {},
 });
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
@@ -32,6 +38,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [accessReady, setAccessReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [isFinanceiro, setIsFinanceiro] = useState(false);
+  const [isGerente, setIsGerente] = useState(false);
+  const [isMarketing, setIsMarketing] = useState(false);
   const [sellerAssignment, setSellerAssignment] = useState<SellerAssignment | null>(null);
   const [menuPermissions, setMenuPermissions] = useState<Record<string, boolean>>({});
 
@@ -39,7 +47,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     // Limpa qualquer autorização anterior antes de carregar a sessão actual.
     // Se alguma consulta falhar, o utilizador fica sem privilégios até nova validação.
     setIsAdmin(false);
-    setIsFinanceiro(false);
+    setIsFinanceiro(false); setIsGerente(false); setIsMarketing(false);
     setSellerAssignment(null);
     setMenuPermissions({});
 
@@ -56,7 +64,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (permissionsResult.error) throw permissionsResult.error;
 
       const admin = rolesResult.data?.some(r => r.role === "admin") || false;
-      const financeiro = rolesResult.data?.some(r => r.role === "financeiro") || false;
+      const financeiro = rolesResult.data?.some(r => (r.role as string) === "financeiro") || false;
+      const gerente = rolesResult.data?.some(r => (r.role as string) === "gerente") || false;
+      const marketing = rolesResult.data?.some(r => (r.role as string) === "marketing") || false;
       const assignments = assignmentsResult.data || [];
       const permissions: Record<string, boolean> = {};
       permissionsResult.data?.forEach(p => { permissions[p.menu_key] = p.allowed; });
@@ -64,6 +74,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       // Só publica permissões depois de todas as consultas terem sido validadas.
       setIsAdmin(admin);
       setIsFinanceiro(financeiro);
+      setIsGerente(gerente);
+      setIsMarketing(marketing && !admin && !gerente);
       setSellerAssignment(assignments.length > 0 ? {
         seller_name: assignments[0].seller_name,
         category_ids: assignments.map(a => a.category_id).filter(Boolean) as string[],
@@ -74,6 +86,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       // Falha de leitura nunca concede acesso administrativo ou permissões por defeito.
       setIsAdmin(false);
       setIsFinanceiro(false);
+      setIsGerente(false);
+      setIsMarketing(false);
       setSellerAssignment(null);
       setMenuPermissions({});
     }
@@ -99,7 +113,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (nextSession?.user) {
         setAccessReady(false);
         setIsAdmin(false);
-        setIsFinanceiro(false);
+        setIsFinanceiro(false); setIsGerente(false); setIsMarketing(false);
         setSellerAssignment(null);
         setMenuPermissions({});
         void loadUserData(nextSession.user).finally(() => {
@@ -107,7 +121,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         });
       } else {
         setIsAdmin(false);
-        setIsFinanceiro(false);
+        setIsFinanceiro(false); setIsGerente(false); setIsMarketing(false);
         setSellerAssignment(null);
         setMenuPermissions({});
         setAccessReady(true);
@@ -147,13 +161,20 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setSession(null);
     setIsAdmin(false);
     setIsFinanceiro(false);
+    setIsGerente(false);
+    setIsMarketing(false);
     setSellerAssignment(null);
     setMenuPermissions({});
     setAccessReady(true);
   };
 
+  const hasFullAccess = isAdmin || isGerente;
+  const canUpload = hasFullAccess || menuPermissions["can_upload"] === true;
+  const canAudit = hasFullAccess || menuPermissions["can_audit_orders"] === true;
+  const canAccessPath = (path: string) => hasFullAccess || isMenuPathAllowed(path, menuPermissions, canUpload, isMarketing);
+
   return (
-    <AuthContext.Provider value={{ user, session, loading, accessReady, isAdmin, isFinanceiro, sellerAssignment, menuPermissions, canUpload: isAdmin || (menuPermissions["can_upload"] === true), canAudit: isAdmin || (menuPermissions["can_audit_orders"] === true), signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, accessReady, isAdmin, isFinanceiro, isGerente, isMarketing, hasFullAccess, canAccessPath, sellerAssignment, menuPermissions, canUpload, canAudit, signOut }}>
       {children}
     </AuthContext.Provider>
   );

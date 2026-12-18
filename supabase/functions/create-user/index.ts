@@ -38,6 +38,9 @@ serve(withAuth("admin", async (req) => {
     // segunda chamada lançaria "Body has already been consumed".
     const payload = await req.json();
     const { email, password, full_name, role, menu_permissions, seller_name } = payload;
+    if (role && !["admin", "user", "financeiro", "gerente", "marketing", "seller"].includes(String(role))) {
+      throw new Error("Perfil inválido");
+    }
 
     // O Admin envia `category_ids` (array), mas `seller_assignments.category_id`
     // é um único uuid. Ler apenas `category_id` descartava todas as categorias

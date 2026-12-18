@@ -1,5 +1,6 @@
 import { ReactNode, Suspense, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
+import { useAuth } from "@/hooks/useAuth";
 import { Loader2, ChevronDown, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BreadcrumbNav } from "@/components/BreadcrumbNav";
@@ -24,7 +25,14 @@ interface HubTabsProps {
 
 export function HubTabs({ title, description, tabs, defaultTab, className }: HubTabsProps) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const visibleTabs = useMemo(() => tabs.filter(t => !t.hidden), [tabs]);
+  const { pathname } = useLocation();
+  const { hasFullAccess, canAccessPath } = useAuth();
+  // Abas bloqueadas para o utilizador nem aparecem (o acesso direto pela URL também é barrado).
+  const visibleTabs = useMemo(
+    () => tabs.filter(t => !t.hidden && (hasFullAccess || canAccessPath(`${pathname}?tab=${t.value}`))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tabs, pathname, hasFullAccess, canAccessPath],
+  );
   const first = visibleTabs[0]?.value ?? "";
   const requested = searchParams.get("tab") ?? defaultTab ?? first;
   const current = visibleTabs.find(t => t.value === requested)?.value ?? first;

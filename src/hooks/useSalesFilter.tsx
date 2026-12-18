@@ -10,7 +10,7 @@ import { startOfDay, endOfDay, subDays, startOfMonth } from "date-fns";
  * - No assignment: see nothing
  */
 export function useSalesFilter() {
-  const { isAdmin, isFinanceiro, sellerAssignment, accessReady } = useAuth();
+  const { isAdmin, isFinanceiro, isGerente, sellerAssignment, accessReady } = useAuth();
   const [categorySellers, setCategorySellers] = useState<string[]>([]);
 
   const [period, setPeriod] = useState<"hoje" | "7d" | "30d" | "custom">("30d");
@@ -39,7 +39,7 @@ export function useSalesFilter() {
   }, [period]);
 
   useEffect(() => {
-    if (isAdmin || isFinanceiro || !sellerAssignment?.category_ids?.length) return;
+    if (isAdmin || isFinanceiro || isGerente || !sellerAssignment?.category_ids?.length) return;
     
     let isMounted = true;
 
@@ -63,9 +63,9 @@ export function useSalesFilter() {
     void fetchSellers();
 
     return () => { isMounted = false; };
-  }, [isAdmin, isFinanceiro, sellerAssignment]);
+  }, [isAdmin, isFinanceiro, isGerente, sellerAssignment]);
 
-  const canSeeAll = isAdmin || isFinanceiro;
+  const canSeeAll = isAdmin || isFinanceiro || isGerente;
   const filterReady = accessReady && (canSeeAll || !sellerAssignment || sellerAssignment.category_ids.length === 0 || categorySellers.length > 0);
 
   const allowedSellers = useMemo(() => {

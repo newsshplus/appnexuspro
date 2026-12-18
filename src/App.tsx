@@ -19,7 +19,7 @@ import NotFound from "./pages/NotFound";
 import { Loader2 } from "lucide-react";
 import { useActivityLog } from "@/hooks/useActivityLog";
 import ProtectedLayout from "@/components/LayoutWithSidebar";
-import { isMenuPathAllowed } from "@/lib/menu-access";
+import { firstAllowedPath } from "@/lib/menu-registry";
 import { WebViewManager } from "@/components/WebViewManager";
 import { HelpFab } from "@/components/help/HelpFab";
 import { ChunkErrorBoundary } from "@/components/ChunkErrorBoundary";
@@ -84,7 +84,7 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
 };
 
 const RoutePermissionGate = ({ children }: { children: React.ReactNode }) => {
-  const { isAdmin, menuPermissions, canUpload, accessReady } = useAuth();
+  const { isAdmin, hasFullAccess, canAccessPath, accessReady } = useAuth();
   const location = useLocation();
 
   if (!accessReady) return <RouteLoader />;
@@ -94,8 +94,14 @@ const RoutePermissionGate = ({ children }: { children: React.ReactNode }) => {
   const isAdminApproval = location.pathname === "/vendas" && query.get("tab") === "aprovacoes";
   const isAdminTelephonyConfig = location.pathname === "/telefonia" && query.get("mode") === "admin";
 
-  if ((isAdminApproval && !isAdmin) || (isAdminTelephonyConfig && !isAdmin) ||
-      (!isAdmin && !isMenuPathAllowed(currentPath, menuPermissions, canUpload))) {
+  const blocked = (isAdminApproval && !isAdmin) || (isAdminTelephonyConfig && !isAdmin) ||
+      (!hasFullAccess && !canAccessPath(currentPath));
+  if (blocked && (location.pathname === "/" || location.pathname === "/war-room")) {
+    // Dashboard bloqueado: leva o utilizador ao primeiro menu que ele pode abrir.
+    const fallback = firstAllowedPath(canAccessPath);
+    if (fallback) return <Navigate to={fallback} replace />;
+  }
+  if (blocked) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-6">
         <div className="max-w-md text-center space-y-2">

@@ -46,3 +46,27 @@ describe("menu access compatibility", () => {
     expect(getMenuPermissionKeys("/ia?tab=estudio")).toEqual(["/ia?tab=estudio", "/estudio-criativo"]);
   });
 });
+
+describe("perfis e submenus individuais", () => {
+  it("o registo do próprio menu vence a chave histórica", () => {
+    expect(isMenuPathAllowed("/vendas?tab=propostas", { "/relatorios": false, "/vendas?tab=propostas": true })).toBe(true);
+    expect(isMenuPathAllowed("/vendas?tab=propostas", { "/vendas?tab=propostas": false })).toBe(false);
+  });
+
+  it("marketing parte de tudo bloqueado e só abre o que foi liberado", () => {
+    expect(isMenuPathAllowed("/vendas?tab=relatorios", {}, false, true)).toBe(false);
+    expect(isMenuPathAllowed("/ia?tab=estudio", { "/ia?tab=estudio": true }, false, true)).toBe(true);
+    expect(isMenuPathAllowed("/ia?tab=score", { "/ia?tab=estudio": true }, false, true)).toBe(false);
+    expect(isMenuPathAllowed("/", {}, false, true)).toBe(false);
+  });
+
+  it("hub sem aba abre se alguma aba estiver liberada (marketing)", () => {
+    expect(isMenuPathAllowed("/ia", { "/ia?tab=titulos": true }, false, true)).toBe(true);
+    expect(isMenuPathAllowed("/vendas", { "/ia?tab=titulos": true }, false, true)).toBe(false);
+  });
+
+  it("novas abas têm chave própria", () => {
+    expect(isMenuPathAllowed("/ia?tab=reclame", { "/ia?tab=reclame": false })).toBe(false);
+    expect(isMenuPathAllowed("/ia?tab=reclame", {})).toBe(true);
+  });
+});

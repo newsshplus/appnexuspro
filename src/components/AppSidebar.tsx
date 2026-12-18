@@ -45,7 +45,6 @@ const getIconComponent = (iconName: string | null): LucideIcon => {
 };
 
 import { useAuth } from "@/hooks/useAuth";
-import { isMenuPathAllowed } from "@/lib/menu-access";
 import { useTheme } from "@/hooks/useTheme";
 
 import { cn } from "@/lib/utils";
@@ -223,7 +222,7 @@ export const allNavItems = navGroups.flatMap(g => g.items);
 
 const useNavHelpers = () => {
   const location = useLocation();
-  const { isAdmin, menuPermissions, canUpload } = useAuth();
+  const { isAdmin, hasFullAccess, canAccessPath } = useAuth();
   const [customLinks, setCustomLinks] = useState<CustomLink[]>([]);
 
   useEffect(() => {
@@ -247,8 +246,8 @@ const useNavHelpers = () => {
   }, []);
 
   const isAllowed = (path: string) => {
-    if (isAdmin) return true;
-    return isMenuPathAllowed(path, menuPermissions, canUpload);
+    if (hasFullAccess) return true;
+    return canAccessPath(path);
   };
 
   const isActive = (path: string) => {

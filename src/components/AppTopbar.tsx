@@ -11,7 +11,6 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { useAuth } from "@/hooks/useAuth";
-import { isMenuPathAllowed } from "@/lib/menu-access";
 import { navGroups } from "@/components/AppSidebar";
 
 function matchesRoute(path: string, pathname: string, search: string) {
@@ -28,7 +27,7 @@ function matchesRoute(path: string, pathname: string, search: string) {
 export default function AppTopbar() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { isAdmin, menuPermissions, canUpload } = useAuth();
+  const { isAdmin, hasFullAccess, canAccessPath } = useAuth();
   const [searchOpen, setSearchOpen] = useState(false);
 
   const availableGroups = useMemo(
@@ -39,11 +38,12 @@ export default function AppTopbar() {
           items: group.items.filter(
             (item) =>
               (!item.adminOnly || isAdmin) &&
-              (isAdmin || isMenuPathAllowed(item.path, menuPermissions, canUpload)),
+              (hasFullAccess || canAccessPath(item.path)),
           ),
         }))
         .filter((group) => group.items.length > 0),
-    [isAdmin, menuPermissions, canUpload],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isAdmin, hasFullAccess, canAccessPath],
   );
 
   const currentItem = useMemo(() => {

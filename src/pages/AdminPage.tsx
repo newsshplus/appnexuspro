@@ -27,36 +27,14 @@ import MercadoLivreIntegration from "@/components/MercadoLivreIntegration";
 import AiProvidersManager from "@/components/AiProvidersManager";
 import AdminFeatureFlags from "@/components/AdminFeatureFlags";
 import { getJsonCache, setJsonCache } from "@/lib/persistent-cache";
+import { PermissionMatrix } from "@/components/admin/PermissionMatrix";
+import { presetForRole, ROLE_LABELS, type AccessRole } from "@/lib/menu-registry";
 import { DEFAULT_CAMBIO_TARGET_RATE, DEFAULT_CAMBIO_VARIATION_THRESHOLD, DEFAULT_CAMBIO_ALERT_MODE, CambioAlertMode } from "@/lib/cambio-alerts";
 
 const ConfiguracoesPageLazy = lazy(() => import("@/pages/ConfiguracoesPage"));
 const EcommerceIntegracaoPageLazy = lazy(() => import("@/pages/EcommerceIntegracaoPage"));
 const TabFallback = () => <div className="flex items-center justify-center py-16"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>;
 
-const MENU_ITEMS = [
-  { key: "/", label: "Dashboard" },
-  { key: "/relatorios", label: "Vendas" },
-  { key: "/metas", label: "Metas" },
-  { key: "/pagamento", label: "Pagamento" },
-  { key: "/abandoned-carts", label: "Carrinhos Abandonados" },
-  { key: "/clientes", label: "Clientes" },
-  { key: "/fiscal", label: "Fiscal" },
-  { key: "/transportadoras", label: "Transportadoras" },
-  { key: "/ecommerce-health", label: "E-commerce Health" },
-  { key: "/magento-bi", label: "Advanced BI" },
-  { key: "/intranet-busca", label: "Intranet Busca" },
-  { key: "/score", label: "Score Crédito" },
-  { key: "/estudio-criativo", label: "Estúdio Criativo" },
-  { key: "/titulos-virais", label: "Títulos Virais" },
-  { key: "/blog-vendas", label: "Blog & eBook" },
-  { key: "/criativos", label: "Hub de Conteúdo" },
-  { key: "/ai-insights", label: "AI Insights" },
-  { key: "/whatsapp", label: "WhatsApp" },
-  { key: "/audit-tools", label: "Audit Tools" },
-  { key: "/configuracoes", label: "Configurações" },
-  { key: "can_upload", label: "📤 Upload/Importação" },
-  { key: "can_audit_orders", label: "🔎 Auditoria de pedidos (cancelamentos e pedidos do site)" },
-];
 
 
 interface UserRow {
@@ -75,7 +53,7 @@ interface Category {
 }
 
 const AdminPage = () => {
-  const { isAdmin } = useAuth();
+  const { isAdmin, user: currentUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = searchParams.get("tab") || "users";
   const changeTab = (value: string) => setSearchParams({ tab: value }, { replace: true });
@@ -96,21 +74,15 @@ const AdminPage = () => {
     setCustomLinks(data || []);
   }, []);
 
-  const allMenuItems = [
-    ...MENU_ITEMS,
-    ...customLinks.map(link => ({ key: `/link/${link.id}`, label: `🔗 ${link.label}` })),
-  ];
 
   // New user form
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newName, setNewName] = useState("");
-  const [newRole, setNewRole] = useState<"user" | "admin" | "financeiro">("user");
+  const [newRole, setNewRole] = useState<AccessRole>("user");
   const [newSellerName, setNewSellerName] = useState("");
   const [newCategoryIds, setNewCategoryIds] = useState<string[]>([]);
-  const [newPerms, setNewPerms] = useState<Record<string, boolean>>(() =>
-    MENU_ITEMS.reduce((acc, m) => ({ ...acc, [m.key]: true }), {} as Record<string, boolean>)
-  );
+  const [newPerms, setNewPerms] = useState<Record<string, boolean>>(() => presetForRole("user"));
   const [creating, setCreating] = useState(false);
 
   const [newCatName, setNewCatName] = useState("");
@@ -336,8 +308,8 @@ const AdminPage = () => {
         const userAssignments = assignments?.filter(a => a.user_id === p.id) || [];
         const permMap: Record<string, boolean> = {};
         userPerms.forEach(up => { permMap[up.menu_key] = up.allowed; });
-        const role = userRoles.find(r => r.role === "admin") ? "admin"
-          : userRoles.find(r => (r.role as string) === "financeiro") ? "financeiro" : "user";
+        const hasRole = (name: string) => userRoles.some(r => (r.role as string) === name);
+        const role = hasRole("admin") ? "admin" : hasRole("gerente") ? "gerente" : hasRole("marketing") ? "marketing" : hasRole("financeiro") ? "financeiro" : "user";
         return {
           id: p.id,
           email: p.email || "",
@@ -683,24 +655,39 @@ const AdminPage = () => {
       setNewEmail(""); setNewPassword(""); setNewName("");
       setNewRole("user"); setNewSellerName(""); setNewCategoryIds([]);
       setNewAnalysesPerDay(2);
-      setNewPerms(MENU_ITEMS.reduce((acc, m) => ({ ...acc, [m.key]: true }), {} as Record<string, boolean>));
+      setNewPerms(presetForRole("user"));
       loadUsers(); loadAiTokens();
     } catch (err: any) {
       toast({ title: "Erro", description: err.message, variant: "destructive" });
     } finally { setCreating(false); }
   };
 
-  const togglePermission = async (userId: string, menuKey: string, currentVal: boolean) => {
-    const newVal = !currentVal;
-    const { error } = await supabase.from("user_menu_permissions").upsert(
-      { user_id: userId, menu_key: menuKey, allowed: newVal },
-      { onConflict: "user_id,menu_key" }
-    );
+  const setPermissions = async (userId: string, values: Record<string, boolean>) => {
+    const rows = Object.entries(values).map(([menu_key, allowed]) => ({ user_id: userId, menu_key, allowed }));
+    if (rows.length === 0) return;
+    const { error } = await supabase.from("user_menu_permissions").upsert(rows, { onConflict: "user_id,menu_key" });
     if (error) {
       toast({ title: "Erro", description: error.message, variant: "destructive" });
       return;
     }
-    setUsers(prev => prev.map(u => u.id === userId ? { ...u, permissions: { ...u.permissions, [menuKey]: newVal } } : u));
+    setUsers(prev => prev.map(u => u.id === userId ? { ...u, permissions: { ...u.permissions, ...values } } : u));
+  };
+
+  const changeRole = async (userId: string, role: AccessRole) => {
+    const target = users.find(u => u.id === userId);
+    if (!target || target.role === role) return;
+    if (userId === currentUser?.id && role !== "admin") {
+      toast({ title: "Não permitido", description: "Você não pode remover o seu próprio acesso de administrador.", variant: "destructive" });
+      return;
+    }
+    const { error: delErr } = await supabase.from("user_roles").delete().eq("user_id", userId);
+    if (delErr) { toast({ title: "Erro", description: delErr.message, variant: "destructive" }); return; }
+    const { error } = await supabase.from("user_roles").insert({ user_id: userId, role: role as any });
+    if (error) { toast({ title: "Erro ao mudar perfil", description: error.message + " — rode o SQL docs/ACESSOS_GERENTE_MARKETING.sql no banco.", variant: "destructive" }); loadUsers(); return; }
+    // Marketing parte de tudo bloqueado; os demais mantêm o que já estava configurado.
+    if (role === "marketing") await setPermissions(userId, presetForRole("marketing"));
+    toast({ title: "Perfil atualizado", description: `${target.full_name || target.email}: ${ROLE_LABELS[role]}` });
+    loadUsers();
   };
 
   // Edit user state
@@ -914,9 +901,11 @@ const AdminPage = () => {
               </div>
               <div>
                 <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-1.5">Perfil</label>
-                <select value={newRole} onChange={e => setNewRole(e.target.value as "user" | "admin" | "financeiro")}
+                <select value={newRole} onChange={e => { const r = e.target.value as AccessRole; setNewRole(r); setNewPerms({ ...presetForRole(r), ...Object.fromEntries(customLinks.map(l => [`/link/${l.id}`, r !== "marketing"])) }); }}
                   className="w-full h-10 px-3 bg-secondary/50 border border-border rounded-lg text-sm font-mono text-foreground">
-                  <option value="user">Vendedor</option>
+                  <option value="user">Vendedor (vê só as próprias vendas)</option>
+                  <option value="gerente">Gerente (vê todo o sistema)</option>
+                  <option value="marketing">Marketing (acessos escolhidos)</option>
                   <option value="financeiro">Financeiro</option>
                   <option value="admin">Administrador</option>
                 </select>
@@ -986,15 +975,14 @@ const AdminPage = () => {
             )}
 
             <div className="mb-5">
-              <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-3">Permissões de Menu</label>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                {allMenuItems.map(m => (
-                  <label key={m.key} className="flex items-center gap-2 text-xs text-foreground cursor-pointer hover:text-primary transition-colors">
-                    <Switch checked={newPerms[m.key] ?? true} onCheckedChange={v => setNewPerms(p => ({ ...p, [m.key]: v }))} />
-                    {m.label}
-                  </label>
-                ))}
-              </div>
+              <label className="text-[10px] font-mono uppercase text-muted-foreground block mb-3">Permissões de Menu e Submenus</label>
+              <PermissionMatrix
+                role={newRole}
+                value={newPerms}
+                customLinks={customLinks.map(l => ({ key: `/link/${l.id}`, label: `🔗 ${l.label}` }))}
+                onChange={(key, allowed) => setNewPerms(p => ({ ...p, [key]: allowed }))}
+                onBulk={(vals) => setNewPerms(p => ({ ...p, ...vals }))}
+              />
             </div>
 
             <Button onClick={handleCreateUser} disabled={creating || !newEmail || !newPassword} className="gap-2 font-mono bg-gradient-to-r from-primary to-accent">
@@ -1047,6 +1035,16 @@ const AdminPage = () => {
                                   <Shield className="w-3 h-3" /> Admin
                                 </span>
                               )}
+                              {u.role === "gerente" && (
+                                <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-mono flex items-center gap-1">
+                                  <Shield className="w-3 h-3" /> Gerente
+                                </span>
+                              )}
+                              {u.role === "marketing" && (
+                                <span className="px-2 py-0.5 rounded-full bg-accent/15 text-accent text-[10px] font-mono flex items-center gap-1">
+                                  <Zap className="w-3 h-3" /> Marketing
+                                </span>
+                              )}
                               {u.role === "financeiro" && (
                                 <span className="px-2 py-0.5 rounded-full bg-accent/15 text-accent text-[10px] font-mono flex items-center gap-1">
                                   <DollarSign className="w-3 h-3" /> Financeiro
@@ -1075,6 +1073,14 @@ const AdminPage = () => {
                           </Button>
                         )}
                       </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 mb-4 flex-wrap">
+                      <span className="text-[10px] font-mono uppercase text-muted-foreground whitespace-nowrap">Perfil:</span>
+                      <select value={u.role} onChange={(e) => changeRole(u.id, e.target.value as AccessRole)}
+                        className="h-8 px-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono text-foreground">
+                        {(Object.keys(ROLE_LABELS) as AccessRole[]).map(r => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+                      </select>
                     </div>
 
                     {/* Seller Assignment */}
@@ -1108,18 +1114,13 @@ const AdminPage = () => {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-                      {allMenuItems.map(m => (
-                        <label key={m.key} className="flex items-center gap-2 text-[11px] text-foreground/80 cursor-pointer">
-                          <Switch
-                            checked={u.role === "admin" ? true : (u.permissions[m.key] ?? true)}
-                            disabled={u.role === "admin"}
-                            onCheckedChange={() => togglePermission(u.id, m.key, u.permissions[m.key] ?? true)}
-                          />
-                          {m.label}
-                        </label>
-                      ))}
-                    </div>
+                    <PermissionMatrix
+                      role={u.role as AccessRole}
+                      value={u.permissions}
+                      customLinks={customLinks.map(l => ({ key: `/link/${l.id}`, label: `🔗 ${l.label}` }))}
+                      onChange={(key, allowed) => setPermissions(u.id, { [key]: allowed })}
+                      onBulk={(vals) => setPermissions(u.id, vals)}
+                    />
 
                     {/* AI Tokens Management */}
                     <div className="mt-4 p-3 rounded-lg bg-accent/5 border border-accent/20">

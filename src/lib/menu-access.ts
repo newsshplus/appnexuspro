@@ -18,6 +18,7 @@ export const MENU_PERMISSION_ALIASES: Record<string, string[]> = {
   "/vendas?tab=aprovacoes": [],
   "/nexus-intelligence": [],
   "/opportunities": [],
+  "/crm": [],
   "/telefonia": [],
   "/telefonia?mode=workspace": [],
   "/telefonia?mode=admin": [],
@@ -39,6 +40,10 @@ export const MENU_PERMISSION_ALIASES: Record<string, string[]> = {
   "/ia?tab=blog": ["/blog-vendas"],
   "/ia?tab=conteudo": ["/criativos"],
   "/ia?tab=score": ["/score"],
+  "/ia?tab=reclame": [],
+  "/ia?tab=seo": [],
+  "/whatsapp-teams": [],
+  "/whatsapp-chatbot-test": [],
   "/whatsapp-inbox": ["/whatsapp"],
   "/whatsapp-metrics": ["/whatsapp-inbox", "/whatsapp"],
   "/ai-insights": ["/ai-insights"],
@@ -75,12 +80,27 @@ export function getMenuPermissionKeys(path: string): string[] {
   return [matchingEntry?.registeredPath || normalized, ...(matchingEntry?.aliases || [])];
 }
 
+/**
+ * Regras:
+ *  - Registo do próprio menu (liberado/bloqueado) sempre vence as chaves históricas.
+ *  - Sem registo: perfis normais seguem o comportamento legado (só bloqueia negação explícita);
+ *    com defaultDeny (perfil Marketing) fica bloqueado.
+ *  - Hubs sem aba (/vendas, /operacoes, /ia) abrem se pelo menos uma aba estiver liberada.
+ */
 export function isMenuPathAllowed(
   path: string,
   permissions: Record<string, boolean>,
   canUpload = false,
+  defaultDeny = false,
 ): boolean {
   const keys = getMenuPermissionKeys(path);
   if (keys.includes("can_upload")) return canUpload;
-  return !keys.some((key) => permissions[key] === false);
+  const own = permissions[keys[0]];
+  if (own !== undefined) return own;
+  if (defaultDeny) {
+    const [pathname, search = ""] = path.split("?");
+    if (pathname !== "/" && !search) return Object.entries(permissions).some(([k, v]) => v === true && k.startsWith(`${pathname}?`));
+    return false;
+  }
+  return !keys.slice(1).some((key) => permissions[key] === false);
 }
