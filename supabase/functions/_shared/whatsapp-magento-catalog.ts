@@ -54,6 +54,8 @@ export function extractCatalogSearchTerm(message: string): string {
   value = value.replace(/^\d{1,3}\s+(?:unidades?\s+de\s+|peças?\s+de\s+)?/i, "");
   value = value.replace(/\s+(?:ao|no) carrinho$/i, "");
   value = value.replace(/^(?:o|a|os|as|um|uma|do|da|dos|das)\s+/i, "");
+  // Unidades escritas por extenso: "30 litros" -> "30L", "110 volts" -> "110V" (como aparecem nos nomes do catálogo).
+  value = value.replace(/\b(\d+(?:[.,]\d+)?)\s*(?:litros?|lts?|lt|l)\b/gi, "$1L").replace(/\b(\d+)\s*(?:volts?|v)\b/gi, "$1V");
   return value.trim().slice(0, 100);
 }
 

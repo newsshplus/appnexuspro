@@ -59,4 +59,9 @@ describe("Mensagens de anúncio Click to WhatsApp", () => {
     expect(out).not.toContain("1.596,72");
     expect(out).not.toContain("ctwa_clid");
   });
+  it("acha o produto no texto corrido do anúncio quando não há código", () => {
+    const msg = "Título: Converse conosco\n• Descrição: 🔧 FERRUGEM, SUJEIRA OU PEÇAS COM ACABAMENTO DESGASTADO?\n\nChega de perder tempo! 🚀\n\nCom a Cabine de Jateamento de Bancada 30L STROM, você ganha mais praticidade.\n\n✅ Disponível nas versões 110V e 220V\n• Link do anúncio: https://fb.me/x\n• ID do anúncio: 1\n• Click ID (ctwa_clid): Afg";
+    const full = "📢 Contato veio de um anúncio (Click to WhatsApp)\n• " + msg;
+    expect(adReferralProduct(full)).toBe("Cabine de Jateamento de Bancada 30L STROM");
+  });
 });

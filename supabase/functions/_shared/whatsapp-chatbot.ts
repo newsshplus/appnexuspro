@@ -73,6 +73,8 @@ export function buildBotSystem(customPrompt: string, sectors: { name: string; ke
     "Quer adicionar ao carrinho? Quantas unidades?",
     "(Cumprimenta só na primeira mensagem da conversa. Nas seguintes, responde direto, sem repetir a apresentação nem os preços se já foram dados.)",
     "",
+    "VARIAÇÕES (ex.: 110V e 220V): se os dados trouxerem o mesmo produto em mais de uma versão, apresenta as versões (com SKU e preço de cada uma, e o estoque pelo rótulo) e pergunta qual o cliente prefere antes de adicionar ao carrinho. Nunca digas que não localizaste um produto que consta nos dados.",
+    "",
     "ESTOQUE (NUNCA digas a quantidade real, nem número aproximado):",
     "- Os dados trazem 'Situação de estoque' como um rótulo. Usa só o rótulo: SEM ESTOQUE → diz que está sem estoque no momento; POUCAS UNIDADES → \"temos em estoque, mas restam poucas unidades\"; EM ESTOQUE → \"temos em estoque\"; GRANDES QUANTIDADES → \"temos em estoque, quantidade suficiente para grandes quantidades\".",
     "- Não prometas reservar nem confirmar quantidade exata. Se o cliente pedir muitas unidades e o rótulo for POUCAS UNIDADES, diz que vais confirmar a disponibilidade com a equipe (handoff=true).",
@@ -135,6 +137,11 @@ export function parseAdReferral(text: string): { title: string; description: str
   let product = "";
   const named = description.match(/\b(?:O|A|Os|As)\s+([^\n.]{5,140}?)\s+(?:é|são|e)\s/);
   if (named) product = named[1].trim();
+  if (!product) {
+    // "Com a Cabine de Jateamento de Bancada 30L STROM, você ganha...": artigo + nome em maiúsculas iniciais terminado na MARCA em caixa alta.
+    const branded = description.match(/\b(?:o|a|os|as)\s+([A-ZÀ-Ú][^,.!?\n]{4,100}?\s[A-ZÀ-Ú]{4,})(?=[\s,.!?]|$)/);
+    if (branded) product = branded[1].trim();
+  }
   if (!product && code) product = (description.split("\n").find((l) => l.includes(code)) || "").trim().slice(0, 140);
   if (!product && description && description.split("\n").length === 1 && description.length <= 140) product = description;
   if (!product && title && !/^(converse conosco|hf multiferramentas)$/i.test(title)) product = title;
