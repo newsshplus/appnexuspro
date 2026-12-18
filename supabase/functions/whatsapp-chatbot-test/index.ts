@@ -44,7 +44,7 @@ const guardedHandler = withAuth("admin", async (req) => {
     const system = buildBotSystem(systemPrompt);
 
     // Mesmo contexto de catálogo do chatbot real (Magento em tempo real + feed XML), apenas leitura.
-    const catalog = await buildCatalogContext(sb, normalizeAdReferral(message), history.filter((h: TestMessage) => h.role !== "assistant").map((h: TestMessage) => normalizeAdReferral(h.content)));
+    const catalog = await buildCatalogContext(sb, message, history.filter((h: TestMessage) => h.role !== "assistant").map((h: TestMessage) => h.content));
     const handoffReason = catalogHandoffReason(catalog);
     if (handoffReason) {
       // O atendimento real encaminha para uma pessoa sem chamar a IA nesses casos.

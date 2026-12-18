@@ -99,6 +99,16 @@ export function buildBotSystem(customPrompt: string, sectors: { name: string; ke
  * Converte esse bloco numa frase natural com o produto do anúncio e descarta IDs/links, para a IA responder
  * e o catálogo pesquisar pelo produto anunciado.
  */
+/** Produto do anúncio (Descrição; ou Título se não for o genérico "Converse conosco"). Vazio se não for mensagem de anúncio. */
+export function adReferralProduct(text: string): string {
+  const input = String(text || "");
+  if (!/contato veio de um an[uú]ncio/i.test(input)) return "";
+  const field = (name: string) => (input.match(new RegExp("[•\\-\\*]\\s*" + name + "\\s*:\\s*([^\\n]*)", "i")) || [])[1]?.trim() || "";
+  const product = field("Descri[cç][aã]o");
+  const title = field("T[ií]tulo");
+  return product || (title && !/^converse conosco$/i.test(title) ? title : "");
+}
+
 export function normalizeAdReferral(text: string): string {
   const input = String(text || "");
   if (!/contato veio de um an[uú]ncio/i.test(input)) return input;

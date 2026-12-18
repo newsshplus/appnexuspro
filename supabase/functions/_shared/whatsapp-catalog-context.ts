@@ -1,3 +1,4 @@
+import { adReferralProduct } from "./whatsapp-chatbot.ts";
 import { extractCatalogSearchTerm, isCatalogQuestion, searchMagentoCatalog, searchTokens, stemWord, type MagentoCatalogProduct, type MagentoCatalogSearch } from "./whatsapp-magento-catalog.ts";
 
 // Contexto de catálogo compartilhado pelo chatbot real (whatsapp-chatbot) e pelo simulador (whatsapp-chatbot-test),
@@ -107,7 +108,11 @@ export type CatalogContext = {
 };
 
 /** Monta o contexto (Magento + feed) para uma mensagem. Somente leitura. */
-export async function buildCatalogContext(sb: any, message: string, history: string[] = []): Promise<CatalogContext> {
+export async function buildCatalogContext(sb: any, rawMessage: string, rawHistory: string[] = []): Promise<CatalogContext> {
+  // Mensagem de anúncio (Click to WhatsApp): pesquisa pelo nome/código da descrição do anúncio.
+  const adProduct = adReferralProduct(rawMessage);
+  const message = adProduct ? `quanto custa ${adProduct}` : rawMessage;
+  const history = rawHistory.map((m) => { const ad = adReferralProduct(m); return ad ? `quanto custa ${ad}` : m; });
   const empty: MagentoCatalogSearch = { configured: false, available: false, products: [] };
   const intent = isCatalogQuestion(message);
   const loose = !intent && isLooseProductMessage(message);
