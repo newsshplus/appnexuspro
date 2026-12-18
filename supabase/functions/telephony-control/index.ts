@@ -6,6 +6,8 @@ import { pickOrigin } from "../_shared/cors.ts";
 const sb = adminClient();
 const encoder = new TextEncoder();
 const bridgeUrl = () => (Deno.env.get("SIP_BRIDGE_URL") || "").replace(/\/$/, "");
+// Chamadas servidor→ponte podem usar um endereço interno (SIP_BRIDGE_INTERNAL_URL); o navegador usa sempre SIP_BRIDGE_URL (público).
+const bridgeServerUrl = () => (Deno.env.get("SIP_BRIDGE_INTERNAL_URL") || "").replace(/\/$/, "") || bridgeUrl();
 const bridgeKey = () => Deno.env.get("SIP_BRIDGE_API_KEY") || "";
 const webhookSecret = () => Deno.env.get("SIP_BRIDGE_WEBHOOK_SECRET") || bridgeKey();
 const encryptionKey = async () => {
@@ -36,7 +38,7 @@ async function browserToken(callId: string, mode = "falar") {
 }
 async function bridge(path: string, init: RequestInit = {}) {
   if (!bridgeUrl() || !bridgeKey()) throw new Error("Ponte SIP ainda não configurada no servidor.");
-  const response = await fetch(bridgeUrl() + path, { ...init, headers: { "Content-Type": "application/json", "X-API-Key": bridgeKey(), ...(init.headers || {}) }, signal: AbortSignal.timeout(12000) });
+  const response = await fetch(bridgeServerUrl() + path, { ...init, headers: { "Content-Type": "application/json", "X-API-Key": bridgeKey(), ...(init.headers || {}) }, signal: AbortSignal.timeout(12000) });
   const body = await response.text();
   if (!response.ok) throw new Error("Ponte SIP respondeu " + response.status + ": " + body.slice(0,240));
   return body ? JSON.parse(body) : {};
@@ -134,7 +136,7 @@ Deno.serve(withAuth("public", async req => {
       const { data: call } = await sb.from("nexuspro_telephony_call_sessions").select("id,provider_call_id").eq("id",String(body.call_id)).eq("account_id",account.id).single();
       if (!secret || !call) throw new Error("Chamada não encontrada.");
       const token = await browserToken(String(call.provider_call_id));
-      await fetch(bridgeUrl()+"/api/sessions/nexuspro/calls/"+call.provider_call_id,{method:"DELETE",headers:{"X-API-Key":bridgeKey()}});
+      await fetch(bridgeServerUrl()+"/api/sessions/nexuspro/calls/"+call.provider_call_id,{method:"DELETE",headers:{"X-API-Key":bridgeKey()}});
       await sb.from("nexuspro_telephony_call_sessions").update({status:"completed",ended_at:new Date().toISOString()}).eq("id",call.id);
       return json({ok:true});
     }
