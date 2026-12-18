@@ -116,11 +116,14 @@ export function MagentoSplitStrip({ split, title = "Origem das vendas" }: { spli
       </div>
       <div className="flex flex-wrap gap-x-8 gap-y-3">
         {cell("Vendas faturadas (todas)", split.total)}
-        {month ? cell("Magento no mês (todos os pedidos)", month, "sem cancelados") : null}
+        {month ? cell("Magento: mês corrente (1º até hoje)", month, "todos os pedidos, sem cancelados") : null}
         {cell("Vinculadas ao Magento", split.magento, `${pct}% do valor`)}
         {split.sellersViaMagento.orders !== split.magento.orders || Math.abs(split.sellersViaMagento.value - split.magento.value) > 0.01 ? cell("Vendedores via Magento", split.sellersViaMagento) : null}
         {cell("Fora do Magento (diferença)", split.outside)}
       </div>
+      <p className="mt-3 text-[12px] text-muted-foreground leading-snug">
+        Como ler: <b>Vendas faturadas</b> = notas do período escolhido na tela (planilha). <b>Vinculadas</b> = dessas notas, as que têm pedido no Magento. <b>Fora do Magento</b> = faturadas − vinculadas (planilha, PDV, outros canais). O card <b>Magento: mês corrente</b> é outra base: todos os pedidos criados no Magento do dia 1º até hoje, mesmo ainda não faturados, por isso não precisa bater com os demais.
+      </p>
     </div>
   );
 }
