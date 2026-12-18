@@ -4,6 +4,7 @@ import { magentoResultFailure } from "@/lib/magento-result";
 import { syncSalesSheet } from "@/services/salesSheetSync";
 import { useState } from "react";
 import { useTheme } from "@/hooks/useTheme";
+import { useAuth } from "@/hooks/useAuth";
 import NotificationsPanel from "@/components/NotificationsPanel";
 import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
@@ -17,6 +18,8 @@ type JobLog = { label: string; status: JobStatus; message?: string; ms?: number 
 
 type SyncJob = {
   label: string;
+  /** Grava vendas no banco: só admin/gerente/quem tem Upload (os demais apenas leem o que já foi sincronizado). */
+  needsUpload?: boolean;
   fn: string;
   body?: Record<string, unknown>;
   paginate?: (data: any, prevBody: Record<string, unknown>) => Record<string, unknown> | null;
@@ -37,6 +40,7 @@ const withDates = (body: Record<string, unknown>) => {
 const SYNC_JOBS: SyncJob[] = [
   {
     label: "Planilha de vendas (Google Sheets)",
+    needsUpload: true,
     fn: "(navegador)",
     run: async () => {
       // Só um usuário por vez consulta o Google Sheets; os demais reaproveitam o resultado já gravado.
@@ -151,6 +155,7 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
   const [logs, setLogs] = useState<JobLog[]>([]);
   const [logOpen, setLogOpen] = useState(false);
   const { startSync, updateProgress, endSync } = useSync();
+  const { canUpload } = useAuth();
   const queryClient = useQueryClient();
 
   const onRefresh = async () => {
@@ -160,7 +165,8 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
     // 1. Invalidate React Query caches (pages reuse stale data while re-fetching)
     queryClient.invalidateQueries();
 
-    const initial: JobLog[] = SYNC_JOBS.map((j) => ({ label: j.label, status: "pending" }));
+    const jobs = SYNC_JOBS.filter((j) => canUpload || !j.needsUpload);
+    const initial: JobLog[] = jobs.map((j) => ({ label: j.label, status: "pending" }));
     setLogs(initial);
     setLogOpen(true);
 
@@ -178,11 +184,11 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
       });
     };
 
-    const tasks = SYNC_JOBS.map((job, idx) => {
+    const tasks = jobs.map((job, idx) => {
       updateAt(idx, { status: "running" });
       return runJob(job, (patch) => updateAt(idx, patch)).finally(() => {
         completed += 1;
-        updateProgress(Math.max(5, Math.round((completed / SYNC_JOBS.length) * 100)));
+        updateProgress(Math.max(5, Math.round((completed / jobs.length) * 100)));
       });
     });
 

@@ -686,7 +686,7 @@ const RelatoriosPage = () => {
               />
             </div>
             
-            <Button onClick={() => (sheetUrl || localStorage.getItem(SHEETS_URL_KEY)) ? syncFromSheet(false) : loadAllData(true)} disabled={sheetSyncing || syncing} variant="outline" size="sm" className="h-9 gap-2">
+            <Button onClick={() => (canUpload && (sheetUrl || localStorage.getItem(SHEETS_URL_KEY))) ? syncFromSheet(false) : loadAllData(true)} disabled={sheetSyncing || syncing} variant="outline" size="sm" className="h-9 gap-2">
               <RefreshCw className={cn("w-4 h-4", sheetSyncing && "animate-spin")} />
               Atualizar
             </Button>

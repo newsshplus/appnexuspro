@@ -137,7 +137,7 @@ const SHEETS_GID_KEY = "relatorios_sheets_gid";
 const WarRoomPage = () => {
   const { filterSales, canSeeAll, allowedSellers, filterReady } = useSalesFilter();
   const { startSync, updateProgress, endSync } = useSync();
-  const { canAudit } = useAuth();
+  const { canAudit, canUpload } = useAuth();
   const [auditVendedor, setAuditVendedor] = useState<string | null>(null);
   const { sellerAssignment } = useAuth();
   const { logAction } = useActivityLog();
@@ -1598,10 +1598,12 @@ const WarRoomPage = () => {
               <ShoppingCart className={cn("w-4 h-4", magentoSyncing && "animate-spin")} />
               <span className="hidden sm:inline">Magento</span>
             </Button>
-            <Button onClick={() => syncFromSheet(false)} disabled={sheetSyncing} className="h-10 gap-2 bg-[#0f9d58] hover:bg-[#0b8043] text-white">
-              <RefreshCw className={cn("w-4 h-4", sheetSyncing && "animate-spin")} />
-              <span className="hidden sm:inline">Planilha</span>
-            </Button>
+            {canUpload && (
+              <Button onClick={() => syncFromSheet(false)} disabled={sheetSyncing} className="h-10 gap-2 bg-[#0f9d58] hover:bg-[#0b8043] text-white">
+                <RefreshCw className={cn("w-4 h-4", sheetSyncing && "animate-spin")} />
+                <span className="hidden sm:inline">Planilha</span>
+              </Button>
+            )}
           </div>
         </div>
 
