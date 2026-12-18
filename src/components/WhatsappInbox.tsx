@@ -799,14 +799,6 @@ export default function WhatsappInbox() {
 
   return (
     <AnimatedPage className="min-h-[32rem] h-[calc(100dvh-10rem)] md:h-[calc(100dvh-4rem)] flex flex-col">
-      <div className="hidden md:block">
-        <DashboardHeader
-          title="Conversas e ligações"
-          subtitle={selectedConversation
-            ? `Conversando com ${selectedConversation.contact_name || selectedConversation.contact_phone}`
-            : "WhatsApp, Instagram e chamadas no mesmo lugar"}
-        />
-      </div>
 
       {/* Seletor de Caixa de Entrada no Topo */}
       <div className={`px-3 sm:px-6 py-2 bg-card border-b border-border flex flex-wrap items-center justify-between gap-2 ${mode === "chat" && selectedConversation ? "hidden md:flex" : ""}`}>

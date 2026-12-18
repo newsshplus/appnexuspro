@@ -4,7 +4,6 @@ import { useAuth } from "@/hooks/useAuth";
 import { Loader2, ChevronDown, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BreadcrumbNav } from "@/components/BreadcrumbNav";
-import { PageHeader } from "@/components/design-system";
 
 export interface HubTab {
   value: string;
@@ -58,15 +57,12 @@ export function HubTabs({ title, description, tabs, defaultTab, className }: Hub
   return (
     <div className={cn("w-full min-h-full bg-background flex flex-col", className)}>
       <div className="max-w-[1600px] w-full mx-auto px-3 sm:px-4 md:px-8 pt-3 md:pt-6 pb-4">
-        <BreadcrumbNav items={[{ label: title }, ...(active ? [{ label: active.label }] : [])]} className="mb-3" />
-        <PageHeader
-          eyebrow="Área de trabalho"
-          title={title}
-          description={description}
-          className="mb-4 border-b-0 pb-0"
-        />
-
-        <div className="mb-2 flex items-center justify-end">
+        <BreadcrumbNav items={[{ label: title }, ...(active ? [{ label: active.label }] : [])]} className="mb-2" />
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="truncate text-xl font-semibold leading-tight text-foreground md:text-2xl">{title}</h1>
+            {description ? <p className="hidden truncate text-xs text-muted-foreground sm:block">{description}</p> : null}
+          </div>
           <label className="sr-only" htmlFor="hub-module-select">Seleccionar módulo de {title}</label>
           <div className="relative w-full max-w-xs">
             <select
