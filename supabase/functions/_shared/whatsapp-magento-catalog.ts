@@ -59,7 +59,7 @@ export function extractCatalogSearchTerm(message: string): string {
   return value.trim().slice(0, 100);
 }
 
-const SEARCH_STOP = new Set(["de", "da", "do", "das", "dos", "para", "com", "uma", "um", "que", "tem", "têm", "voces", "vocês", "vcs", "vc", "voce", "você", "qual", "quais", "valor", "preço", "preco", "vende", "vendem", "possui", "quanto", "custa", "sku", "produto", "produtos", "estoque", "stock", "disponivel", "disponível", "oi", "olá", "ola", "por", "favor", "mais", "gostaria", "queria", "quero", "preciso", "procuro", "busco"]);
+const SEARCH_STOP = new Set(["de", "da", "do", "das", "dos", "para", "com", "uma", "um", "que", "tem", "têm", "voces", "vocês", "vcs", "vc", "voce", "você", "qual", "quais", "valor", "preço", "preco", "vende", "vendem", "possui", "quanto", "custa", "sku", "produto", "produtos", "estoque", "stock", "disponivel", "disponível", "oi", "olá", "ola", "por", "favor", "mais", "gostaria", "queria", "quero", "preciso", "procuro", "busco", "saber", "sobre", "anuncio", "anúncio", "instagram", "facebook", "ele", "ela", "informações", "informacoes", "detalhes", "características", "caracteristicas", "seu", "sua", "vim", "vi", "gostarei", "gostaria", "queria", "item", "código", "codigo", "ref", "referência", "referencia"]);
 
 const SYNONYMS: Record<string, string> = { troller: "carrinho", trolley: "carrinho", trole: "carrinho", troley: "carrinho", carrinhos: "carrinho" };
 
@@ -78,8 +78,13 @@ export function isModelCode(token: string): boolean {
 }
 
 export function searchTokens(term: string): string[] {
-  return String(term || "").toLowerCase().replace(/[?!.,;:"'()]/g, " ").split(/\s+/)
-    .filter((w) => w.length >= 3 && !SEARCH_STOP.has(w)).slice(0, 5);
+  const all = String(term || "").toLowerCase().replace(/[?!.,;:"'()]/g, " ").split(/\s+/)
+    .filter((w) => w.length >= 3 && !SEARCH_STOP.has(w));
+  const isCode = (w: string) => /^\d{4,7}$/.test(w) || (isModelCode(w) && /[a-z]/.test(w) && /\d{2,}/.test(w));
+  const codes = all.filter(isCode).slice(0, 3);
+  if (!codes.length) return all.slice(0, 5);
+  let room = 5 - codes.length;
+  return all.filter((w) => (isCode(w) && codes.includes(w)) || (!isCode(w) && room-- > 0));
 }
 
 function normalizeBaseUrl(value: string): string {

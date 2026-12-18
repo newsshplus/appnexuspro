@@ -113,6 +113,17 @@ export function isLooseProductMessage(message: string): boolean {
   return wordsOf(plain).some((w) => w.length >= 4);
 }
 
+/** Códigos de produto citados em frases livres ("sobre o produto 00486", "vi seu anúncio … 203623"). */
+export function codeQueries(text: string): string[] {
+  const t = String(text || "");
+  const ctx = /\b(produto|an[úu]ncio|sku|c[óo]digo|item|ref|instagram|facebook|site)\b/i.test(t) || /^\s*\d{4,7}\s*$/.test(t);
+  if (!ctx) return [];
+  const out: string[] = [];
+  for (const m of t.matchAll(/(?<![\d@.\-/])(\d{4,7})(?![\d@.\-/])/g)) out.push(m[1]);
+  for (const m of t.matchAll(/\b[A-Za-z]{1,4}-?[A-Za-z]?\d{3,}[A-Za-z0-9-]*\b/g)) if (isModelCode(m[0])) out.push(m[0]);
+  return [...new Set(out)].slice(0, 2);
+}
+
 export type CatalogContext = {
   asked: boolean;
   magento: MagentoCatalogSearch;
@@ -132,9 +143,10 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
   if (!intent && !loose) return { asked: false, magento: empty, feed: [], context: "" };
 
   // Conversa que começou por um anúncio: perguntas sobre "este produto" continuam sobre o produto do anúncio.
-  const adSource = adProduct ? rawMessage : [...rawHistory].reverse().find((m) => adReferralProduct(m)) || "";
-  const adPrev = adProduct ? "" : (adSource ? adReferralProduct(adSource) : "");
-  const adQueries = adSource ? adReferralQueries(adSource) : [];
+  const adSource = adProduct ? rawMessage : [...rawHistory].reverse().find((m) => adReferralProduct(m) || codeQueries(m).length) || "";
+  const srcCodes = adSource && !adReferralProduct(adSource) ? codeQueries(adSource) : [];
+  const adPrev = adProduct ? "" : (adSource ? (adReferralProduct(adSource) || srcCodes[0] || "") : "");
+  const adQueries = adSource ? (srcCodes.length ? srcCodes : adReferralQueries(adSource)) : [];
   const refersToAd = !!adPrev && !/\b[A-Za-z]{1,4}-?[A-Za-z]?\d{3,}\b/.test(message) && (/\b(este|esse|desse|deste|ele|ela|dele|dela|produto|prodtuo|item|isso|dessa|desta)\b/i.test(message) || (!isCatalogQuestion(message) && message.trim().split(/\s+/).length <= 8));
   const searchBest = async (queries: string[]) => {
     let last = await searchMagentoCatalog(sb, queries[0]);
