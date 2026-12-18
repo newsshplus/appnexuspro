@@ -623,7 +623,14 @@ export function PDVTab({
           },
         },
       });
-      if (error || data?.error) throw new Error(data?.error || error?.message);
+      if (error || data?.error) {
+        let detail: string = data?.error || error?.message || "erro desconhecido";
+        try {
+          const ctx = (error as any)?.context;
+          if (ctx && typeof ctx.json === "function") { const j = await ctx.json(); if (j?.error) detail = String(j.error); }
+        } catch { /* mantém a mensagem genérica */ }
+        throw new Error(detail);
+      }
       setCheckoutResult({ ...data, proposal_text: buildProposalText(data?.checkout_url) } as any);
       toast({
         title: "Proposta gerada!",
@@ -632,7 +639,7 @@ export function PDVTab({
       if (data?.warnings?.length) console.warn("[PDV] avisos:", data.warnings);
     } catch (e: any) {
       // Sem link do Magento: ainda gera a proposta para WhatsApp com links dos produtos e cupom.
-      setCheckoutResult({ checkout_url: "", total_value: totalCartValue, proposal_text: buildProposalText(null) } as any);
+      setCheckoutResult({ checkout_url: "", total_value: totalCartValue, proposal_text: buildProposalText(null), link_error: e.message } as any);
       toast({ title: "Link do Magento indisponível", description: `Proposta gerada sem link de checkout. ${e.message}`, variant: "destructive" });
     } finally {
       setCheckoutLoading(false);
@@ -972,7 +979,8 @@ export function PDVTab({
               {checkoutResult ? (
                 <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl space-y-2 text-center">
                   <CheckCircle className="mx-auto text-emerald-600" size={24} />
-                  <p className="text-xs font-bold text-emerald-700">{checkoutResult.checkout_url ? "Link Gerado!" : "Proposta pronta (sem link do Magento)"}</p>
+                  <p className="text-xs font-bold text-emerald-700">{checkoutResult.checkout_url ? "Link Gerado!" : "Proposta pronta (sem link do carrinho)"}</p>
+                  {!checkoutResult.checkout_url && (checkoutResult as any).link_error && <p className="text-[11px] text-destructive break-words">Motivo: {(checkoutResult as any).link_error}</p>}
                   {checkoutResult.checkout_url && <a href={checkoutResult.checkout_url} target="_blank" rel="noreferrer" className="text-xs text-primary underline block break-all font-mono">{checkoutResult.checkout_url}</a>}
                   {sellerCoupon && <p className="text-[10px] font-mono">Cupom: <b>{sellerCoupon}</b>{(checkoutResult as any).coupon_applied ? " ✓ aplicado" : ""}</p>}
                   <div className="grid grid-cols-1 gap-1">
