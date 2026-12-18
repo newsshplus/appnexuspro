@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   canAutoReply,
   findHumanHandoffRequest,
+  normalizeAdReferral,
   parseChatbotDecision,
 } from "../../supabase/functions/_shared/whatsapp-chatbot";
 
@@ -36,5 +37,17 @@ describe("WhatsApp autonomous chatbot safety", () => {
     expect(canAutoReply({ reply: "Resposta incerta.", handoff: false, reason: "", confidence: 0.4, cartAction: "none", sku: "", quantity: 1 })).toBe(false);
     expect(canAutoReply({ reply: "Não devo responder.", handoff: true, reason: "sensível", confidence: 1, cartAction: "none", sku: "", quantity: 1 })).toBe(false);
     expect(canAutoReply(null)).toBe(false);
+  });
+});
+
+describe("Mensagens de anúncio Click to WhatsApp", () => {
+  it("converte o bloco técnico numa frase com o produto e remove IDs", () => {
+    const out = normalizeAdReferral("📢 Contato veio de um anúncio (Click to WhatsApp)\n• Título: Converse conosco\n• Descrição: Expansor manual de pneus - ZT-108 - STROM\n• Link do anúncio: https://fb.me/x\n• Click ID (ctwa_clid): Afhq");
+    expect(out).toContain("Expansor manual de pneus - ZT-108 - STROM");
+    expect(out).not.toContain("ctwa_clid");
+    expect(out).not.toContain("fb.me");
+  });
+  it("não altera mensagens normais", () => {
+    expect(normalizeAdReferral("Quero um compressor")).toBe("Quero um compressor");
   });
 });

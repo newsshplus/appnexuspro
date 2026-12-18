@@ -4,7 +4,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
-import { buildBotSystem, buildBotUserPrompt, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
+import { buildBotSystem, buildBotUserPrompt, normalizeAdReferral, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -44,7 +44,7 @@ const guardedHandler = withAuth("admin", async (req) => {
     const system = buildBotSystem(systemPrompt);
 
     // Mesmo contexto de catálogo do chatbot real (Magento em tempo real + feed XML), apenas leitura.
-    const catalog = await buildCatalogContext(sb, message, history.filter((h: TestMessage) => h.role !== "assistant").map((h: TestMessage) => h.content));
+    const catalog = await buildCatalogContext(sb, normalizeAdReferral(message), history.filter((h: TestMessage) => h.role !== "assistant").map((h: TestMessage) => normalizeAdReferral(h.content)));
     const handoffReason = catalogHandoffReason(catalog);
     if (handoffReason) {
       // O atendimento real encaminha para uma pessoa sem chamar a IA nesses casos.

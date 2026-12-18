@@ -4,7 +4,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
-import { buildBotSystem, buildBotUserPrompt, canAutoReply, extractCustomerContact, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
+import { buildBotSystem, buildBotUserPrompt, normalizeAdReferral, canAutoReply, extractCustomerContact, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 import { buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
 import { buildProductCards, classifySector, linksText, loadSectors, matchSector } from "../_shared/whatsapp-handoff-routing.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
@@ -158,7 +158,7 @@ serve(withAuth("user", async (req) => {
 
     let catalogProducts: any[] = [];
     let catalogContext = "";
-    const catalog = await buildCatalogContext(sb, String(inbound.content || ""), (messages || []).filter((m: any) => m.direction === "in").map((m: any) => String(m.content || "")).slice(0, -1));
+    const catalog = await buildCatalogContext(sb, normalizeAdReferral(String(inbound.content || "")), (messages || []).filter((m: any) => m.direction === "in").map((m: any) => normalizeAdReferral(String(m.content || ""))).slice(0, -1));
     if (catalog.asked) {
       const reason = catalogHandoffReason(catalog);
       if (reason) {

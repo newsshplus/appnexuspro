@@ -94,12 +94,31 @@ export function buildBotSystem(customPrompt: string, sectors: { name: string; ke
 }
 
 /** Mensagem do utilizador enviada à IA: usada pelo atendimento real e pelo simulador (idêntica). */
+/**
+ * Mensagens "Click to WhatsApp" chegam como um bloco técnico (título, descrição, link, IDs, ctwa_clid).
+ * Converte esse bloco numa frase natural com o produto do anúncio e descarta IDs/links, para a IA responder
+ * e o catálogo pesquisar pelo produto anunciado.
+ */
+export function normalizeAdReferral(text: string): string {
+  const input = String(text || "");
+  if (!/contato veio de um an[uú]ncio/i.test(input)) return input;
+  return input.replace(/(?:📢\s*)?Contato veio de um an[uú]ncio[^\n]*(?:\n[•\-\*]\s*[^\n]*)*/gi, (block) => {
+    const field = (name: string) => (block.match(new RegExp("[•\\-\\*]\\s*" + name + "\\s*:\\s*([^\\n]*)", "i")) || [])[1]?.trim() || "";
+    const product = field("Descri[cç][aã]o");
+    const title = field("T[ií]tulo");
+    const subject = product || (title && !/^converse conosco$/i.test(title) ? title : "");
+    return subject
+      ? `Olá! Vi o anúncio e tenho interesse neste produto: ${subject}. (Mensagem automática de anúncio do Meta: o cliente quer informações e preço deste produto.)`
+      : "Olá! Vim de um anúncio e gostaria de mais informações. (Mensagem automática de anúncio do Meta, sem produto identificado: pergunte qual produto interessa.)";
+  });
+}
+
 export function buildBotUserPrompt(p: { contactName: string; message: string; transcript: string; catalogContext: string; cartItems: unknown; cartStatus: string; customerContext?: string }): string {
   return `Cliente: ${p.contactName}
-Mensagem recebida: ${p.message}
+Mensagem recebida: ${normalizeAdReferral(p.message)}
 
 Histórico recente:
-${p.transcript}
+${normalizeAdReferral(p.transcript)}
 
 CATÁLOGO CONSULTADO EM TEMPO REAL (Magento + feed XML):
 ${p.catalogContext || "Não foi necessária consulta ao catálogo."}
