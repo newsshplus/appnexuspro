@@ -11,6 +11,7 @@ import {
   Plus, Trash2, RefreshCw, MessageSquare,
   ExternalLink, Key, Globe, Layout, X
 } from "lucide-react";
+import ChcallApiDialog from "@/components/whatsapp/ChcallApiDialog";
 import ChatwootIntegrationDialog from "@/components/whatsapp/ChatwootIntegrationDialog";
 import FollowupSettings from "@/components/whatsapp/FollowupSettings";
 import InboxHealth from "@/components/whatsapp/InboxHealth";
@@ -51,6 +52,7 @@ export default function WhatsAppInboxesManager() {
   const [metaAppSecrets, setMetaAppSecrets] = useState<Record<string, string>>({});
   const [metaWabaIds, setMetaWabaIds] = useState<Record<string, string>>({});
   const [chatwootInbox, setChatwootInbox] = useState<string | null>(null);
+  const [chcallApiInbox, setChcallApiInbox] = useState<string | null>(null);
   const [providerConfigs, setProviderConfigs] = useState<Record<string, { server_url: string; instance_name: string; api_key: string }>>({});
   const [goPairingCodes, setGoPairingCodes] = useState<Record<string, string>>({});
 
@@ -508,6 +510,7 @@ export default function WhatsAppInboxesManager() {
                       </div>
                       <Button type="button" size="sm" className="w-full" disabled={hooking === inbox.id} onClick={() => runAstraAction(inbox.id, "pair")}>Solicitar QR de pareamento</Button>
                       <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => setChatwootInbox(inbox.id)}>Integração com Chatwoot</Button>
+                      {inbox.provider === "chcall_api" && <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => setChcallApiInbox(inbox.id)}>Dados para colar no CHCall (NexusPro API)</Button>}
                       {inbox.qr_code && <div className="rounded border bg-background p-2 text-center"><p className="text-[10px] font-semibold mb-2">QR recebido do AstraCall</p><img src={inbox.qr_code.startsWith("data:image/") ? inbox.qr_code : `data:image/png;base64,${inbox.qr_code}`} alt="QR de pareamento WhatsApp" className="mx-auto max-h-48 w-auto" /><p className="text-[9px] text-muted-foreground mt-1">Leia com o WhatsApp para concluir o pareamento.</p></div>}
                       <p className="text-[9px] text-muted-foreground">O teste consulta a sessão existente. O QR só aparece depois de o AstraCall enviar o evento de código QR para o webhook.</p>
                     </div>
@@ -604,6 +607,7 @@ export default function WhatsAppInboxesManager() {
           </Card>
         ))}
       </div>
+      {chcallApiInbox && <ChcallApiDialog inboxId={chcallApiInbox} open onOpenChange={(open) => { if (!open) setChcallApiInbox(null); }} />}
       {chatwootInbox && <ChatwootIntegrationDialog inboxId={chatwootInbox} open onOpenChange={(open) => { if (!open) setChatwootInbox(null); }} />}
       <BroadcastPanel inboxes={inboxes.map((i) => ({ id: i.id, name: i.name }))} />
     </div>
