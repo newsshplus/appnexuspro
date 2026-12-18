@@ -158,20 +158,22 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
     for (const q of queries.slice(1)) { if (last.products.length || !last.configured || !last.available) break; last = await searchMagentoCatalog(sb, q); }
     return last;
   };
-  let magento = (adProduct || refersToAd) && adQueries.length ? await searchBest(adQueries) : await searchMagentoCatalog(sb, message);
-  let usedAd = !!((adProduct || refersToAd) && adQueries.length);
+  const hasImage = !!(image && image.queries.length);
+  let magento = hasImage ? { configured: true, available: true, products: [] } as MagentoCatalogSearch
+    : (adProduct || refersToAd) && adQueries.length ? await searchBest(adQueries) : await searchMagentoCatalog(sb, message);
+  let usedAd = !hasImage && !!((adProduct || refersToAd) && adQueries.length);
   if (!usedAd && maybeAd && adQueries.length && magento.configured && magento.available && magento.products.length === 0) { magento = await searchBest(adQueries); usedAd = true; }
   // Mensagem curta de continuação ("e que aceita 800 kg?"): inclui também o produto da conversa anterior.
   const shortFollowUp = String(message).trim().split(/\s+/).length <= 8;
   const prev = [...history].reverse().find((m) => m && m.trim() !== message.trim() && (isCatalogQuestion(m) || isLooseProductMessage(m)));
-  if (shortFollowUp && prev && magento.configured && magento.available) {
+  if (!hasImage && shortFollowUp && prev && magento.configured && magento.available) {
     const before = adQueries.length && prev.startsWith("quanto custa ") && adSource && prev === `quanto custa ${adReferralProduct(adSource)}` ? await searchBest(adQueries) : await searchMagentoCatalog(sb, prev);
     const seen = new Set<string>();
     const merged = [...before.products, ...magento.products].filter((p) => !seen.has(p.sku) && seen.add(p.sku));
     if (merged.length) magento = { ...magento, products: merged.slice(0, 6) };
   }
   const codes = searchTokens(extractCatalogSearchTerm(usedAd ? adQueries[0] : message)).filter(isModelCode);
-  let feed = await searchFeedProducts(sb, [...magento.products.map((p) => p.sku), ...codes], usedAd ? adQueries[adQueries.length - 1] : message);
+  let feed = await searchFeedProducts(sb, [...magento.products.map((p) => p.sku), ...codes], usedAd ? adQueries[adQueries.length - 1] : hasImage ? image!.queries[0] : message);
   if (magento.configured && magento.available && magento.products.length === 0 && feed.length) {
     // O Magento não achou pelo texto: tenta pelos SKUs que o feed encontrou (nome com acento, termo diferente, etc.).
     const seen = new Set<string>();
@@ -194,7 +196,7 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
     magento = { ...magento, products: merged.slice(0, 6) };
   }
   const parts: string[] = [];
-  if (image?.description) parts.push(`O CLIENTE ENVIOU UMA FOTO. O que a visão identificou: ${image.description}.\n${magento.products.length ? "Os produtos abaixo são os MAIS PARECIDOS encontrados no catálogo: apresenta o(s) mais próximo(s) e pergunta se era isso que ele procurava." : "Não achei nada parecido no catálogo: descreve o que parece ser e pergunta detalhes (capacidade/peso suportado, medidas, voltagem, uso) para procurar algo próximo."}`);
+  if (image?.description) parts.push(`O CLIENTE ENVIOU UMA FOTO. O que a visão identificou: ${image.description}.\n${magento.products.length ? "Os produtos abaixo são os MAIS PARECIDOS encontrados no catálogo: apresenta o(s) mais próximo(s) e pergunta se era isso que ele procurava. ATENÇÃO: se NENHUM deles for realmente do mesmo tipo de produto da foto (ex.: a foto é uma empilhadeira e o resultado é um carrinho de plataforma), NÃO os apresentes como iguais: diz que não encontrou igual e pergunta detalhes (capacidade de carga, altura de elevação, uso)." : "Não achei nada parecido no catálogo: descreve o que parece ser e pergunta detalhes (capacidade/peso suportado, medidas, voltagem, uso) para procurar algo próximo."}`);
   if (magento.products.length) parts.push(`DADOS DO MAGENTO (tempo real: preço, stock, disponibilidade):\n${formatMagentoContext(magento.products)}`);
   if (feed.length) parts.push(`DADOS DO FEED XML (descrição, marca, categoria, GTIN, link; NÃO use preço nem stock do feed):\n${formatFeedContext(feed)}`);
   if (!parts.length && loose) {

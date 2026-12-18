@@ -44,7 +44,12 @@ export function parseChatbotDecision(raw: string): ChatbotDecision | null {
       quantity: Number.isInteger(Number(value.quantity ?? 1)) && Number(value.quantity ?? 1) >= 1 && Number(value.quantity ?? 1) <= 100 ? Number(value.quantity ?? 1) : 0,
     };
   } catch {
-    return null;
+    // JSON cortado/ inválido: salva o texto de "reply" para não mostrar JSON cru ao cliente (confiança baixa → o real encaminha).
+    const m = clean.match(/"(?:reply|resposta)"\s*:\s*"((?:[^"\\]|\\.)*)/);
+    if (!m) return null;
+    let text = m[1];
+    try { text = JSON.parse(`"${m[1]}"`); } catch { text = m[1].replace(/\\n/g, "\n").replace(/\\"/g, '"'); }
+    return { reply: String(text).trim().slice(0, 1200), handoff: false, reason: "Resposta do modelo veio incompleta.", confidence: 0.5, cartAction: "none", sku: "", sector: "", showCards: false, quantity: 0 };
   }
 }
 
