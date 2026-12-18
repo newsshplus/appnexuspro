@@ -24,6 +24,7 @@ interface Product {
   image_link: string | null;
   product_type: string | null;
   gtin: string | null;
+  inactive?: boolean;
 }
 
 interface FiscalItem {
@@ -98,6 +99,8 @@ const adaptMagentoProduct = (raw: any, storeBaseUrl: string, feedImage?: string 
     image_link: imageUrl,
     product_type: null,
     gtin: null,
+    // Magento: status 1 = ativo, 2 = desativado.
+    inactive: raw?.is_disabled === true || (raw?.status != null && Number(raw.status) === 2),
   };
 };
 
@@ -459,7 +462,7 @@ export function PDVTab({
 
       // Leitor de código de barras / SKU digitado exato: adiciona direto ao carrinho.
       const exact = adapted.filter((p: Product) => p.product_id.toLowerCase() === trimmed.toLowerCase());
-      if (exact.length === 1 && adapted.length >= 1) {
+      if (exact.length === 1 && adapted.length >= 1 && !exact[0].inactive) {
         addToCart(exact[0]);
         fetchCost(exact[0].product_id);
         setSearchTerm("");
@@ -480,6 +483,10 @@ export function PDVTab({
   };
 
   const addToCart = (product: Product) => {
+    if (product.inactive) {
+      toast({ title: "Produto inativado", description: `${product.product_id} está desativado e não pode ser vendido.`, variant: "destructive" });
+      return;
+    }
     setCart((prev) => {
       const existing = prev.find((item) => item.product.product_id === product.product_id);
       if (existing) {
@@ -653,7 +660,8 @@ export function PDVTab({
                 {productSearchResults.map((p) => (
                   <Card key={p.product_id} className="p-3 flex flex-col justify-between hover:border-primary/50 transition-colors">
                     <div>
-                      <div className="w-full h-32 bg-muted rounded-md mb-2 flex items-center justify-center text-muted-foreground text-xs overflow-hidden">
+                      <div className={`relative w-full h-32 bg-muted rounded-md mb-2 flex items-center justify-center text-muted-foreground text-xs overflow-hidden ${p.inactive ? "opacity-60" : ""}`}>
+                        {p.inactive && <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/40"><span className="-rotate-12 border-4 border-red-600 text-red-600 bg-white/90 font-black text-xl px-3 py-0.5 rounded uppercase tracking-wider">Inativado</span></div>}
                         {p.image_link ? (
                           <img src={p.image_link} alt={p.title} loading="lazy" onError={(e) => handleImgError(e, p.product_id)} className="w-full h-full object-contain" />
                         ) : "Sem Imagem"}
@@ -666,7 +674,7 @@ export function PDVTab({
                         <p className="text-sm font-black text-destructive">R$ {vistaPrice(p).toFixed(2)} <span className="text-[9px] font-normal text-muted-foreground">à vista</span></p>
                         <p className="text-[10px] text-muted-foreground">R$ {fullPrice(p).toFixed(2)} a prazo</p>
                       </div>
-                      <Button size="sm" onClick={() => { addToCart(p); if (costBySku[p.product_id] === undefined) fetchCost(p.product_id); }} className="h-8 gap-1 shrink-0" disabled={!p.product_id}>
+                      <Button size="sm" onClick={() => { addToCart(p); if (costBySku[p.product_id] === undefined) fetchCost(p.product_id); }} className="h-8 gap-1 shrink-0" disabled={!p.product_id || p.inactive}>
                         <Plus size={14} /> Adicionar
                       </Button>
                     </div>
@@ -681,7 +689,8 @@ export function PDVTab({
               return (
                 <Card key={p.product_id} className="p-3 flex flex-col justify-between hover:border-primary/50 transition-colors">
                   <div>
-                    <div className="w-full h-32 bg-muted rounded-md mb-2 flex items-center justify-center text-muted-foreground text-xs overflow-hidden">
+                    <div className={`relative w-full h-32 bg-muted rounded-md mb-2 flex items-center justify-center text-muted-foreground text-xs overflow-hidden ${p.inactive ? "opacity-60" : ""}`}>
+                        {p.inactive && <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/40"><span className="-rotate-12 border-4 border-red-600 text-red-600 bg-white/90 font-black text-xl px-3 py-0.5 rounded uppercase tracking-wider">Inativado</span></div>}
                       {p.image_link ? (
                         <img src={p.image_link} alt={p.title} loading="lazy" onError={(e) => handleImgError(e, p.product_id)} className="w-full h-full object-contain" />
                       ) : "Sem Imagem"}
@@ -694,7 +703,7 @@ export function PDVTab({
                       <p className="text-sm font-black text-destructive">R$ {vistaPrice(p).toFixed(2)} <span className="text-[9px] font-normal text-muted-foreground">à vista</span></p>
                       <p className="text-[10px] text-muted-foreground">R$ {fullPrice(p).toFixed(2)} a prazo</p>
                     </div>
-                    <Button size="sm" onClick={() => { addToCart(p); if (costBySku[p.product_id] === undefined) fetchCost(p.product_id); }} className="h-8 gap-1 shrink-0"><Plus size={14} /> Adicionar</Button>
+                    <Button size="sm" onClick={() => { addToCart(p); if (costBySku[p.product_id] === undefined) fetchCost(p.product_id); }} className="h-8 gap-1 shrink-0" disabled={p.inactive}><Plus size={14} /> {p.inactive ? "Inativo" : "Adicionar"}</Button>
                   </div>
                 </Card>
               );
