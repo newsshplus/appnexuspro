@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Search, ShoppingCart, Plus, Minus, Trash2, Send, CheckCircle, ShieldAlert, Calculator, TrendingUp, MessageCircle, Barcode, AlertTriangle, Truck, DollarSign, Tag, UserCheck, Loader2, ExternalLink } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -214,6 +214,23 @@ export function PDVTab({
     (supabase as any).rpc("get_pdv_max_discount")
       .then(({ data }: any) => { const n = Number(data); if (data != null && Number.isFinite(n) && n >= 0) setMaxDiscount(n); });
   }, []);
+  // A lista inicial vem do feed (sem status): consulta no Magento quais SKUs exibidos estão desativados.
+  const [inactiveSkus, setInactiveSkus] = useState<Set<string>>(new Set());
+  const checkedSkusRef = useRef<Set<string>>(new Set());
+  const skuKey = products.slice(0, 20).map((x) => x.product_id).join("|");
+  useEffect(() => {
+    const skus = products.slice(0, 20).map((x) => x.product_id.trim()).filter((x) => x && !checkedSkusRef.current.has(x));
+    if (!skus.length) return;
+    skus.forEach((x) => checkedSkusRef.current.add(x));
+    supabase.functions.invoke("magento-products", { body: { sku_list: skus, pageSize: 50, fetchAll: false } })
+      .then(({ data }) => {
+        const off = (Array.isArray(data?.products) ? data.products : []).filter((x: any) => x?.is_disabled === true || Number(x?.status) === 2).map((x: any) => String(x.sku).trim().toLowerCase());
+        if (off.length) setInactiveSkus((prev) => new Set([...prev, ...off]));
+      })
+      .catch(() => { skus.forEach((x) => checkedSkusRef.current.delete(x)); });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [skuKey]);
+  const isInactive = (x: Product) => !!x.inactive || inactiveSkus.has(x.product_id.trim().toLowerCase());
   useEffect(() => { sessionStorage.setItem("pdv_payment_mode", paymentMode); }, [paymentMode]);
   useEffect(() => { localStorage.setItem("pdv_seller_coupon", sellerCoupon); }, [sellerCoupon]);
 
@@ -483,7 +500,7 @@ export function PDVTab({
   };
 
   const addToCart = (product: Product) => {
-    if (product.inactive) {
+    if (isInactive(product)) {
       toast({ title: "Produto inativado", description: `${product.product_id} está desativado e não pode ser vendido.`, variant: "destructive" });
       return;
     }
@@ -660,8 +677,8 @@ export function PDVTab({
                 {productSearchResults.map((p) => (
                   <Card key={p.product_id} className="p-3 flex flex-col justify-between hover:border-primary/50 transition-colors">
                     <div>
-                      <div className={`relative w-full h-32 bg-muted rounded-md mb-2 flex items-center justify-center text-muted-foreground text-xs overflow-hidden ${p.inactive ? "opacity-60" : ""}`}>
-                        {p.inactive && <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/40"><span className="-rotate-12 border-4 border-red-600 text-red-600 bg-white/90 font-black text-xl px-3 py-0.5 rounded uppercase tracking-wider">Inativado</span></div>}
+                      <div className={`relative w-full h-32 bg-muted rounded-md mb-2 flex items-center justify-center text-muted-foreground text-xs overflow-hidden ${isInactive(p) ? "opacity-60" : ""}`}>
+                        {isInactive(p) && <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/40"><span className="-rotate-12 border-4 border-red-600 text-red-600 bg-white/90 font-black text-xl px-3 py-0.5 rounded uppercase tracking-wider">Inativado</span></div>}
                         {p.image_link ? (
                           <img src={p.image_link} alt={p.title} loading="lazy" onError={(e) => handleImgError(e, p.product_id)} className="w-full h-full object-contain" />
                         ) : "Sem Imagem"}
@@ -674,7 +691,7 @@ export function PDVTab({
                         <p className="text-sm font-black text-destructive">R$ {vistaPrice(p).toFixed(2)} <span className="text-[9px] font-normal text-muted-foreground">à vista</span></p>
                         <p className="text-[10px] text-muted-foreground">R$ {fullPrice(p).toFixed(2)} a prazo</p>
                       </div>
-                      <Button size="sm" onClick={() => { addToCart(p); if (costBySku[p.product_id] === undefined) fetchCost(p.product_id); }} className="h-8 gap-1 shrink-0" disabled={!p.product_id || p.inactive}>
+                      <Button size="sm" onClick={() => { addToCart(p); if (costBySku[p.product_id] === undefined) fetchCost(p.product_id); }} className="h-8 gap-1 shrink-0" disabled={!p.product_id || isInactive(p)}>
                         <Plus size={14} /> Adicionar
                       </Button>
                     </div>
@@ -689,8 +706,8 @@ export function PDVTab({
               return (
                 <Card key={p.product_id} className="p-3 flex flex-col justify-between hover:border-primary/50 transition-colors">
                   <div>
-                    <div className={`relative w-full h-32 bg-muted rounded-md mb-2 flex items-center justify-center text-muted-foreground text-xs overflow-hidden ${p.inactive ? "opacity-60" : ""}`}>
-                        {p.inactive && <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/40"><span className="-rotate-12 border-4 border-red-600 text-red-600 bg-white/90 font-black text-xl px-3 py-0.5 rounded uppercase tracking-wider">Inativado</span></div>}
+                    <div className={`relative w-full h-32 bg-muted rounded-md mb-2 flex items-center justify-center text-muted-foreground text-xs overflow-hidden ${isInactive(p) ? "opacity-60" : ""}`}>
+                        {isInactive(p) && <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/40"><span className="-rotate-12 border-4 border-red-600 text-red-600 bg-white/90 font-black text-xl px-3 py-0.5 rounded uppercase tracking-wider">Inativado</span></div>}
                       {p.image_link ? (
                         <img src={p.image_link} alt={p.title} loading="lazy" onError={(e) => handleImgError(e, p.product_id)} className="w-full h-full object-contain" />
                       ) : "Sem Imagem"}
@@ -703,7 +720,7 @@ export function PDVTab({
                       <p className="text-sm font-black text-destructive">R$ {vistaPrice(p).toFixed(2)} <span className="text-[9px] font-normal text-muted-foreground">à vista</span></p>
                       <p className="text-[10px] text-muted-foreground">R$ {fullPrice(p).toFixed(2)} a prazo</p>
                     </div>
-                    <Button size="sm" onClick={() => { addToCart(p); if (costBySku[p.product_id] === undefined) fetchCost(p.product_id); }} className="h-8 gap-1 shrink-0" disabled={p.inactive}><Plus size={14} /> {p.inactive ? "Inativo" : "Adicionar"}</Button>
+                    <Button size="sm" onClick={() => { addToCart(p); if (costBySku[p.product_id] === undefined) fetchCost(p.product_id); }} className="h-8 gap-1 shrink-0" disabled={isInactive(p)}><Plus size={14} /> {isInactive(p) ? "Inativo" : "Adicionar"}</Button>
                   </div>
                 </Card>
               );
