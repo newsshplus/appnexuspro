@@ -1,9 +1,10 @@
+import { loadMeliConfig } from "../_shared/meli-config.ts";
 import { adminClient, json } from "../_shared/telephony-private.ts";
 
 const WORKER_SECRET = Deno.env.get("MELI_WORKER_SECRET") || "";
-const APP_ID = Deno.env.get("MELI_APP_ID") || "";
-const APP_SECRET = Deno.env.get("MELI_APP_SECRET") || "";
-const ENCRYPTION_KEY = Deno.env.get("MELI_TOKEN_ENCRYPTION_KEY") || "";
+let APP_ID = Deno.env.get("MELI_APP_ID") || "";
+let APP_SECRET = Deno.env.get("MELI_APP_SECRET") || "";
+let ENCRYPTION_KEY = Deno.env.get("MELI_TOKEN_ENCRYPTION_KEY") || "";
 const MAX_BATCH = 25;
 
 function base64ToBytes(value: string) {
@@ -92,11 +93,13 @@ Deno.serve(async (req) => {
   if (!WORKER_SECRET || !safeEqual(req.headers.get("x-meli-worker-secret") || "", WORKER_SECRET)) {
     return json({ error: "Não autorizado." }, 401);
   }
+  const sb = adminClient();
+  const cfg = await loadMeliConfig(sb);
+  APP_ID = cfg.appId; APP_SECRET = cfg.appSecret; ENCRYPTION_KEY = cfg.tokenKey;
   if (!APP_ID || !APP_SECRET || !ENCRYPTION_KEY) {
     return json({ error: "Configuração do processador Mercado Livre incompleta." }, 503);
   }
 
-  const sb = adminClient();
   const key = await cryptoKey();
   const body = await req.json().catch(() => ({}));
   const requestedLimit = Number(body?.limit || 20);

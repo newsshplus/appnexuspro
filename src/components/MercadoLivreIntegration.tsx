@@ -3,6 +3,8 @@ import { ExternalLink, Loader2, RefreshCw, ShoppingBag, ShieldCheck, AlertCircle
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { edgeErrorMessage } from "@/lib/edgeError";
@@ -22,6 +24,9 @@ type SellerAccount = {
 type StatusResponse = {
   configured: boolean;
   redirect_uri: string | null;
+  app_id?: string | null;
+  has_secret?: boolean;
+  source?: string;
   accounts: SellerAccount[];
 };
 
@@ -29,6 +34,29 @@ export default function MercadoLivreIntegration() {
   const [status, setStatus] = useState<StatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [connecting, setConnecting] = useState(false);
+  const [appId, setAppId] = useState("");
+  const [appSecret, setAppSecret] = useState("");
+  const [redirectUri, setRedirectUri] = useState("");
+  const [savingCfg, setSavingCfg] = useState(false);
+  const suggestedRedirect = (import.meta.env.VITE_SUPABASE_URL || "") + "/functions/v1/mercadolivre-oauth";
+
+  const saveConfig = async () => {
+    setSavingCfg(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("mercadolivre-oauth", {
+        body: { action: "save_config", app_id: appId, app_secret: appSecret, redirect_uri: redirectUri || suggestedRedirect },
+      });
+      if (error) throw new Error(await edgeErrorMessage(error));
+      if (data?.error) throw new Error(data.error);
+      toast.success("Credenciais guardadas no Supabase.");
+      setAppSecret("");
+      await loadStatus();
+    } catch (error: any) {
+      toast.error("Não foi possível guardar: " + (error?.message || String(error)));
+    } finally {
+      setSavingCfg(false);
+    }
+  };
 
   const loadStatus = useCallback(async () => {
     setLoading(true);
@@ -47,6 +75,9 @@ export default function MercadoLivreIntegration() {
   }, []);
 
   useEffect(() => { void loadStatus(); }, [loadStatus]);
+  useEffect(() => {
+    if (status) { setAppId((v) => v || status.app_id || ""); setRedirectUri((v) => v || status.redirect_uri || ""); }
+  }, [status]);
 
   const connect = async () => {
     setConnecting(true);
@@ -96,9 +127,19 @@ export default function MercadoLivreIntegration() {
                 <p className="text-sm text-muted-foreground">
                   {status?.configured
                     ? "O OAuth está preparado. Pode iniciar a autorização segura da conta."
-                    : "Configure MELI_APP_ID, MELI_APP_SECRET, MELI_REDIRECT_URI e MELI_TOKEN_ENCRYPTION_KEY nos segredos do Supabase. As credenciais não devem ser guardadas nesta página nem numa tabela pública."}
+                    : "Preencha e guarde as credenciais abaixo."}
                 </p>
                 {status?.redirect_uri && <p className="break-all text-xs text-muted-foreground">Redirect URI: {status.redirect_uri}</p>}
+              </div>
+              <div className="rounded-lg border border-border p-4 space-y-3">
+                <p className="font-medium text-sm">Credenciais da aplicação (Mercado Livre Developers)</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1"><Label htmlFor="meli-app-id">App ID</Label><Input id="meli-app-id" inputMode="numeric" value={appId} onChange={(e) => setAppId(e.target.value)} placeholder="Ex.: 1234567890123456" /></div>
+                  <div className="space-y-1"><Label htmlFor="meli-secret">Secret Key</Label><Input id="meli-secret" type="password" autoComplete="new-password" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} placeholder={status?.has_secret ? "•••••••• (deixe vazio para manter)" : "Secret Key"} /></div>
+                </div>
+                <div className="space-y-1"><Label htmlFor="meli-redirect">Redirect URI</Label><Input id="meli-redirect" value={redirectUri} onChange={(e) => setRedirectUri(e.target.value)} placeholder={suggestedRedirect} /><p className="text-xs text-muted-foreground">Cadastre exatamente este endereço no app do Mercado Livre. Sugestão: {suggestedRedirect}</p></div>
+                <Button onClick={saveConfig} disabled={savingCfg || !appId.trim()}>{savingCfg && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Guardar credenciais</Button>
+                <p className="text-xs text-muted-foreground">Guardadas no Supabase numa tabela sem acesso pelo navegador. Para ligar as 2 contas: clique em "Ligar conta", autorize com a 1ª conta; depois saia do Mercado Livre (ou use outra janela anónima) e repita com a 2ª. O mesmo app serve para as duas.</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button onClick={connect} disabled={!status?.configured || connecting}>

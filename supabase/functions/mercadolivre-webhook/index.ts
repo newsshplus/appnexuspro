@@ -1,5 +1,5 @@
+import { loadMeliConfig } from "../_shared/meli-config.ts";
 import { adminClient, json } from "../_shared/telephony-private.ts";
-const EXPECTED_APP_ID = Deno.env.get("MELI_APP_ID") || "";
 const MAX_BODY_BYTES = 64 * 1024;
 async function stableId(value: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
@@ -23,9 +23,10 @@ Deno.serve(async (req) => {
   const applicationId = String(event.application_id || "").trim();
   if (!topic || !resource || !userId || !applicationId) return json({ error: "Campos obrigatórios em falta." }, 400);
   if (!/^\/[a-zA-Z0-9_/-]+$/.test(resource) || resource.includes("..")) return json({ error: "Resource inválido." }, 400);
+  const sb = adminClient();
+  const EXPECTED_APP_ID = (await loadMeliConfig(sb)).appId;
   if (!EXPECTED_APP_ID || applicationId !== EXPECTED_APP_ID) return json({ error: "Aplicação não reconhecida." }, 401);
   const notificationId = String(event._id || await stableId([topic, resource, userId, String(event.sent || "")].join("|")));
-  const sb = adminClient();
   const { error } = await sb.from("meli_webhook_events").upsert({
     notification_id: notificationId, marketplace_user_id: userId, topic, resource, payload: event,
   }, { onConflict: "notification_id", ignoreDuplicates: true });
