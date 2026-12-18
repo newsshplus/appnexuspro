@@ -874,7 +874,7 @@ export default function WhatsappInbox() {
           {isAdmin && <button type="button" title="Equipas e filas" onClick={() => navigate("/atendimento?tab=equipas")} className="mt-auto flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary"><Users className="h-4 w-4" /></button>}
         </nav>
         {/* Lista de Conversas */}
-        <AnimatedCard className={`${selectedConversation ? "hidden md:flex" : "flex"} w-full md:w-96 shrink-0 flex-col border-r border-border bg-card`}>
+        <AnimatedCard className={`${selectedConversation ? "hidden md:flex" : "flex"} w-full md:w-96 shrink-0 min-h-0 flex-col border-r border-border bg-card`}>
           <div className="flex border-b border-border text-sm" role="tablist" aria-label="Lista de conversas">
             {([["recent", "Recentes", conversations.length - resolvedTotal], ["active", "Ativas", activeTotal], ["resolved", "Resolvidas", resolvedTotal]] as const).map(([v, label, n]) => (
               <button key={v} type="button" role="tab" aria-selected={listTab === v} onClick={() => setListTab(v)}
@@ -902,7 +902,7 @@ export default function WhatsappInbox() {
               ))}
             </div>
           </div>
-          <ScrollArea className="flex-1">
+          <ScrollArea className="flex-1 min-h-0">
             <div className="p-2 space-y-1">
               {loadingConversations ? (
                 <div className="flex justify-center py-8"><Loader2 className="animate-spin h-6 w-6 text-muted-foreground" /></div>
@@ -1033,7 +1033,7 @@ export default function WhatsappInbox() {
                 </div>
               )}
 
-              <ScrollArea className="flex-1 p-2 sm:p-4">
+              <ScrollArea className="flex-1 min-h-0 p-2 sm:p-4">
                 <div className="flex flex-col gap-3 max-w-2xl mx-auto w-full">
                   {messages.map((msg) => (
                     <div

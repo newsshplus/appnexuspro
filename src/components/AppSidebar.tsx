@@ -289,7 +289,7 @@ const MobileHeader = () => {
             <Menu className="w-5 h-5" />
           </Button>
         </SheetTrigger>
-        <SheetContent side="left" className="w-[280px] p-0 rounded-r-2xl border-r shadow-2xl">
+        <SheetContent side="left" className="w-[280px] p-0 rounded-r-2xl border-r shadow-2xl flex h-dvh max-h-dvh flex-col overflow-hidden">
           <div className="flex items-center gap-3 px-6 h-16 border-b border-border">
             <div className="w-9 h-9 rounded-xl bg-primary shadow-sm flex items-center justify-center">
               <Zap className="w-5 h-5 text-primary-foreground" />
@@ -312,7 +312,7 @@ const MobileHeader = () => {
           </div>
 
           <div className="flex gap-2 border-b border-border px-3 py-2"><Button size="sm" variant={customizing ? "default" : "outline"} className="flex-1" onClick={() => setCustomizing(value => !value)}>{customizing ? "Concluir" : "Personalizar menu"}</Button>{customizing && <Button size="sm" variant="outline" onClick={() => void restoreMenu()} disabled={saving}><RotateCcw className="mr-1 h-4 w-4" /> Restaurar</Button>}</div>
-          <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <nav className="flex-1 min-h-0 py-3 px-2 space-y-1 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch]">
             {orderedGroups.map(group => {
               const query = menuSearch.trim().toLocaleLowerCase();
               const visibleItems = orderedItems(group.key).filter(i => isAllowed(i.path) && (!i.adminOnly || isAdmin) && (!query || i.label.toLocaleLowerCase().includes(query) || group.label.toLocaleLowerCase().includes(query))).sort((a, b) => (layout.itemOrder[group.key] || group.items.map(item => item.path)).indexOf(a.path) - (layout.itemOrder[group.key] || group.items.map(item => item.path)).indexOf(b.path));
@@ -385,7 +385,7 @@ const MobileHeader = () => {
             )}
           </nav>
 
-          <div className="absolute bottom-0 left-0 right-0 p-3 border-t border-border space-y-2">
+          <div className="shrink-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-border space-y-2 bg-background">
             {user && (
               <div className="flex items-center gap-2 px-2 py-1">
                 <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center">
