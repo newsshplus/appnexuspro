@@ -95,6 +95,22 @@ Deno.serve(withAuth("public", async req => {
       await audit(sb,actor.id,"sip_account_created",{ account_id:account.id, assigned_user_id:assigned });
       return json({ ok:true, account_id:account.id });
     }
+    if (body.action === "reassign_account") {
+      if (!admin) return json({ error:"Apenas administradores podem trocar o utilizador da linha." },403);
+      const account = await accountFor(String(body.account_id),actor.id,true);
+      const target = String(body.assigned_user_id || "");
+      if (!target) throw new Error("Escolha o novo utilizador.");
+      if (target === account.assigned_user_id) return json({ ok:true, unchanged:true });
+      const { data: seller } = await sb.from("user_roles").select("user_id").eq("user_id",target).eq("role","seller").maybeSingle();
+      const { data: assignment } = await sb.from("seller_assignments").select("user_id").eq("user_id",target).limit(1).maybeSingle();
+      if (!seller || !assignment) throw new Error("O utilizador seleccionado não é um vendedor activo.");
+      const { data: live } = await sb.from("nexuspro_telephony_call_sessions").select("id").eq("account_id",account.id).in("status",["created","ringing","answered"]).limit(1);
+      if (live?.length) throw new Error("A linha tem uma chamada em curso. Aguarde terminar para trocar o utilizador.");
+      const { error } = await sb.from("nexuspro_telephony_sip_accounts").update({ assigned_user_id: target, updated_at: new Date().toISOString() }).eq("id",account.id);
+      if (error) throw error;
+      await audit(sb,actor.id,"sip_account_reassigned",{ account_id:account.id, from:account.assigned_user_id, to:target });
+      return json({ ok:true });
+    }
     if (body.action === "delete_account") {
       if (!admin) return json({ error:"Apenas administradores podem remover linhas." },403);
       const account = await accountFor(String(body.account_id),actor.id,true);
