@@ -149,6 +149,30 @@ serve(withAuth("user", async (req) => {
     catalogProducts = catalog.magento.products;
     catalogContext = catalog.context;
 
+    // Cadastro pelo e-mail informado (dados mínimos e seguros; falha aqui não derruba o atendimento).
+    let customerContext = "";
+    if (contact.email) {
+      try {
+        const lk = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/magento-pdv`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "whatsapp_customer_lookup", email: contact.email }),
+          signal: AbortSignal.timeout(15000),
+        });
+        const info = await lk.json().catch(() => ({}));
+        if (info?.ok && info.registered) {
+          const a = info.address;
+          customerContext = `CADASTRO ENCONTRADO. Primeiro nome: ${info.first_name || "não informado"}. ` + (a
+            ? `Endereço de entrega cadastrado (resumido): ${[a.street, a.city, a.state].filter(Boolean).join(", ")}${a.postcode_last3 ? ` (CEP final ${a.postcode_last3})` : ""}. Peça ao cliente para confirmar se é este.`
+            : "Sem endereço cadastrado: oriente que ele informe no checkout.");
+        } else if (info?.ok) {
+          customerContext = "E-MAIL SEM CADASTRO NA LOJA: explique que no link ele poderá criar o cadastro e informar o endereço; confirme se o e-mail está correto.";
+        } else {
+          customerContext = "Cadastro não pôde ser consultado agora: peça para o cliente conferir o endereço no link.";
+        }
+      } catch (_) { customerContext = "Cadastro não pôde ser consultado agora: peça para o cliente conferir o endereço no link."; }
+    }
+
     const route = await resolveAiRoute(sb, "copy", "openai/gpt-oss-120b");
     if (!route.apiKey) throw new Error("Nenhuma chave de IA está configurada na rota de texto.");
     await sb.from("whatsapp_bot_runs").update({ model: route.model }).eq("id", runId);
@@ -161,6 +185,7 @@ serve(withAuth("user", async (req) => {
       catalogContext,
       cartItems,
       cartStatus: shoppingCart?.status || "vazio",
+      customerContext,
     });
 
     const response = await fetch(route.apiUrl, {
@@ -219,6 +244,8 @@ serve(withAuth("user", async (req) => {
     if (decision && !decision.handoff && decision.cartAction === "checkout") {
       if (!cartItems.length) {
         decision.reply = "Ainda não há produtos no seu carrinho. Diga qual produto e quantidade deseja adicionar.";
+      } else if (!contact.email) {
+        decision.reply = "Para montar seu pedido, me informe o e-mail do seu cadastro na loja (o mesmo que você usa no site). Assim deixo o carrinho pronto na sua conta e você só entra, confere o frete e finaliza o pagamento.";
       } else {
         let checkout: any = null;
         if (shoppingCart?.status === "checkout_created" && shoppingCart.checkout_order_id) {
@@ -258,9 +285,11 @@ serve(withAuth("user", async (req) => {
           if (cartUpdateError) throw new Error("Proposta criada, mas não foi possível actualizar o carrinho: " + cartUpdateError.message);
         }
         checkoutOrderId = checkout.pdv_order_id;
-        decision.reply = `A sua proposta foi criada no PDV com os valores confirmados pelo Magento. Total: ${Number(checkout.total_value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}. Para concluir o pagamento, aceda ao link seguro: ${checkout.checkout_url}
+        decision.reply = `Pronto! Deixei seu carrinho montado na loja (produtos: ${cartItems.map((i) => `${i.quantity}x ${i.name}`).join(", ")}). Subtotal: ${Number(checkout.total_value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}, sem o frete.
 
-O pedido só será considerado pago após confirmação do Magento.`;
+É só entrar com o seu login por este link seguro, conferir o endereço, escolher o frete e finalizar o pagamento: ${checkout.checkout_url}
+
+O pedido só é considerado pago após a confirmação da loja.`;
       }
     }
 

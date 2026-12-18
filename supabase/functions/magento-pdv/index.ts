@@ -110,6 +110,31 @@ async function assertDiscountsAllowed(body: any) {
   throw new Error(`Desconto acima do teto de ${cap}% exige liberação do administrador.`);
 }
 
+/** Consulta o cadastro pelo e-mail devolvendo SÓ o que o chatbot pode usar: nunca CPF/CNPJ, telefone ou número da casa. */
+async function safeCustomerLookup(email: string) {
+  const clean = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) return { ok: true, registered: false };
+  const cfg = await getConfig();
+  const { url, headers } = await getMagentoAuth(cfg);
+  const q = `searchCriteria[filterGroups][0][filters][0][field]=email&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(clean)}&searchCriteria[filterGroups][0][filters][0][conditionType]=eq&searchCriteria[pageSize]=1`;
+  const r = await fetch(`${url}/V1/customers/search?${q}`, { headers });
+  if (!r.ok) { await r.text(); return { ok: false, error: `consulta de cadastro HTTP ${r.status}` }; }
+  const c = (await r.json())?.items?.[0];
+  if (!c) return { ok: true, registered: false };
+  const addrs: any[] = Array.isArray(c.addresses) ? c.addresses : [];
+  const a = addrs.find((x) => x.default_shipping) || addrs[0];
+  const street = a ? String((a.street || [])[0] || "").replace(/[,\s]*\d+.*$/, "").trim() : "";
+  return {
+    ok: true,
+    registered: true,
+    first_name: String(c.firstname || "").split(/\s+/)[0] || null,
+    address: a ? {
+      street, city: a.city || null, state: a.region?.region_code || a.region?.region || null,
+      postcode_last3: String(a.postcode || "").replace(/\D/g, "").slice(-3) || null,
+    } : null,
+  };
+}
+
 async function createCheckoutLink(body: any) {
   await assertDiscountsAllowed(body);
   const { items, customer, seller_id } = body;
@@ -888,6 +913,13 @@ serve(withAuth("user", async (req) => {
         body.require_live_totals = true;
         body.require_persisted_order = true;
         return new Response(JSON.stringify(await createCheckoutLink(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      case "whatsapp_customer_lookup": {
+        const internalToken = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+        if (!serviceRoleKey || internalToken !== serviceRoleKey) {
+          return new Response(JSON.stringify({ error: "Apenas chamadas internas são permitidas." }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        }
+        return new Response(JSON.stringify(await safeCustomerLookup(String(body?.email || ""))), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
       case "reconcile_whatsapp_orders":
         return new Response(JSON.stringify(await reconcileWhatsappOrders(body)), { headers: { ...corsHeaders, "Content-Type": "application/json" } });

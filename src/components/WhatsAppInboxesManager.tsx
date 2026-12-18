@@ -15,6 +15,7 @@ import ChatwootIntegrationDialog from "@/components/whatsapp/ChatwootIntegration
 import FollowupSettings from "@/components/whatsapp/FollowupSettings";
 import InboxHealth from "@/components/whatsapp/InboxHealth";
 import BroadcastPanel from "@/components/whatsapp/BroadcastPanel";
+import ChatbotSalesCard from "@/components/whatsapp/ChatbotSalesCard";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface Inbox {
@@ -332,6 +333,7 @@ export default function WhatsAppInboxesManager() {
 
   return (
     <div className="space-y-6">
+      <ChatbotSalesCard />
       <Card>
         <CardHeader>
           <CardTitle className="text-lg flex items-center gap-2">
