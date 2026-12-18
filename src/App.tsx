@@ -84,7 +84,7 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
 };
 
 const RoutePermissionGate = ({ children }: { children: React.ReactNode }) => {
-  const { isAdmin, hasFullAccess, canAccessPath, accessReady } = useAuth();
+  const { isAdmin, canAccessPath, accessReady } = useAuth();
   const location = useLocation();
 
   if (!accessReady) return <RouteLoader />;
@@ -95,7 +95,7 @@ const RoutePermissionGate = ({ children }: { children: React.ReactNode }) => {
   const isAdminTelephonyConfig = location.pathname === "/telefonia" && query.get("mode") === "admin";
 
   const blocked = (isAdminApproval && !isAdmin) || (isAdminTelephonyConfig && !isAdmin) ||
-      (!hasFullAccess && !canAccessPath(currentPath));
+      !canAccessPath(currentPath);
   if (blocked && (location.pathname === "/" || location.pathname === "/war-room")) {
     // Dashboard bloqueado: leva o utilizador ao primeiro menu que ele pode abrir.
     const fallback = firstAllowedPath(canAccessPath);

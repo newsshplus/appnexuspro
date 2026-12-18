@@ -1,7 +1,7 @@
 import { useState, useEffect, createContext, useContext, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { User, Session } from "@supabase/supabase-js";
-import { isMenuPathAllowed } from "@/lib/menu-access";
+import { getMenuPermissionKeys, isMenuPathAllowed } from "@/lib/menu-access";
 
 interface SellerAssignment {
   seller_name: string;
@@ -17,6 +17,8 @@ interface AuthContextType {
   isFinanceiro: boolean;
   isGerente: boolean;
   isMarketing: boolean;
+  /** Dono do sistema: único que gere administradores, chaves/integrações e sincroniza a planilha. */
+  isSuperAdmin: boolean;
   /** Admin e gerente enxergam o sistema todo (admin ainda tem as áreas exclusivas de administração). */
   hasFullAccess: boolean;
   canAccessPath: (path: string) => boolean;
@@ -28,7 +30,7 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType>({
-  user: null, session: null, loading: true, accessReady: false, isAdmin: false, isFinanceiro: false, isGerente: false, isMarketing: false, hasFullAccess: false, canAccessPath: () => false, sellerAssignment: null, menuPermissions: {}, canUpload: false, canAudit: false, signOut: async () => {},
+  user: null, session: null, loading: true, accessReady: false, isAdmin: false, isFinanceiro: false, isGerente: false, isMarketing: false, isSuperAdmin: false, hasFullAccess: false, canAccessPath: () => false, sellerAssignment: null, menuPermissions: {}, canUpload: false, canAudit: false, signOut: async () => {},
 });
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
@@ -40,6 +42,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [isFinanceiro, setIsFinanceiro] = useState(false);
   const [isGerente, setIsGerente] = useState(false);
   const [isMarketing, setIsMarketing] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [sellerAssignment, setSellerAssignment] = useState<SellerAssignment | null>(null);
   const [menuPermissions, setMenuPermissions] = useState<Record<string, boolean>>({});
 
@@ -47,7 +50,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     // Limpa qualquer autorização anterior antes de carregar a sessão actual.
     // Se alguma consulta falhar, o utilizador fica sem privilégios até nova validação.
     setIsAdmin(false);
-    setIsFinanceiro(false); setIsGerente(false); setIsMarketing(false);
+    setIsFinanceiro(false); setIsGerente(false); setIsMarketing(false); setIsSuperAdmin(false);
     setSellerAssignment(null);
     setMenuPermissions({});
 
@@ -63,7 +66,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (assignmentsResult.error) throw assignmentsResult.error;
       if (permissionsResult.error) throw permissionsResult.error;
 
-      const admin = rolesResult.data?.some(r => r.role === "admin") || false;
+      const superAdmin = rolesResult.data?.some(r => (r.role as string) === "superadmin") || false;
+      const admin = superAdmin || rolesResult.data?.some(r => r.role === "admin") || false;
       const financeiro = rolesResult.data?.some(r => (r.role as string) === "financeiro") || false;
       const gerente = rolesResult.data?.some(r => (r.role as string) === "gerente") || false;
       const marketing = rolesResult.data?.some(r => (r.role as string) === "marketing") || false;
@@ -74,6 +78,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       // Só publica permissões depois de todas as consultas terem sido validadas.
       setIsAdmin(admin);
       setIsFinanceiro(financeiro);
+      setIsSuperAdmin(superAdmin);
       setIsGerente(gerente);
       setIsMarketing(marketing && !admin && !gerente);
       setSellerAssignment(assignments.length > 0 ? {
@@ -88,6 +93,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       setIsFinanceiro(false);
       setIsGerente(false);
       setIsMarketing(false);
+      setIsSuperAdmin(false);
       setSellerAssignment(null);
       setMenuPermissions({});
     }
@@ -113,7 +119,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (nextSession?.user) {
         setAccessReady(false);
         setIsAdmin(false);
-        setIsFinanceiro(false); setIsGerente(false); setIsMarketing(false);
+        setIsFinanceiro(false); setIsGerente(false); setIsMarketing(false); setIsSuperAdmin(false);
         setSellerAssignment(null);
         setMenuPermissions({});
         void loadUserData(nextSession.user).finally(() => {
@@ -121,7 +127,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         });
       } else {
         setIsAdmin(false);
-        setIsFinanceiro(false); setIsGerente(false); setIsMarketing(false);
+        setIsFinanceiro(false); setIsGerente(false); setIsMarketing(false); setIsSuperAdmin(false);
         setSellerAssignment(null);
         setMenuPermissions({});
         setAccessReady(true);
@@ -163,18 +169,24 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setIsFinanceiro(false);
     setIsGerente(false);
     setIsMarketing(false);
+    setIsSuperAdmin(false);
     setSellerAssignment(null);
     setMenuPermissions({});
     setAccessReady(true);
   };
 
   const hasFullAccess = isAdmin || isGerente;
-  const canUpload = hasFullAccess || menuPermissions["can_upload"] === true;
+  // Só o super admin (ou quem ele liberar com a permissão Upload) sincroniza/importa planilhas.
+  const canUpload = isSuperAdmin || menuPermissions["can_upload"] === true;
   const canAudit = hasFullAccess || menuPermissions["can_audit_orders"] === true;
-  const canAccessPath = (path: string) => hasFullAccess || isMenuPathAllowed(path, menuPermissions, canUpload, isMarketing);
+  const canAccessPath = (path: string) => {
+    if (!isSuperAdmin && (path.startsWith("/admin?tab=configuracoes") || path.startsWith("/admin?tab=whatsapp"))) return false;
+    if (getMenuPermissionKeys(path).includes("can_upload")) return canUpload;
+    return hasFullAccess || isMenuPathAllowed(path, menuPermissions, canUpload, isMarketing);
+  };
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, accessReady, isAdmin, isFinanceiro, isGerente, isMarketing, hasFullAccess, canAccessPath, sellerAssignment, menuPermissions, canUpload, canAudit, signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, accessReady, isAdmin, isFinanceiro, isGerente, isMarketing, isSuperAdmin, hasFullAccess, canAccessPath, sellerAssignment, menuPermissions, canUpload, canAudit, signOut }}>
       {children}
     </AuthContext.Provider>
   );

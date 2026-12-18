@@ -41,6 +41,11 @@ serve(withAuth("admin", async (req) => {
     if (role && !["admin", "user", "financeiro", "gerente", "marketing", "seller"].includes(String(role))) {
       throw new Error("Perfil inválido");
     }
+    // Somente o super admin cria outros administradores.
+    if (role === "admin") {
+      const { data: sup } = await supabaseAdmin.from("user_roles").select("role").eq("user_id", caller.id).eq("role", "superadmin");
+      if (!sup || sup.length === 0) throw new Error("Somente o super admin pode criar administradores");
+    }
 
     // O Admin envia `category_ids` (array), mas `seller_assignments.category_id`
     // é um único uuid. Ler apenas `category_id` descartava todas as categorias

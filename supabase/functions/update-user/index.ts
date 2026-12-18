@@ -48,6 +48,15 @@ serve(withAuth("admin", async (req) => {
 
     if (!user_id) throw new Error("user_id is required");
 
+    // Administradores só podem ser alterados (e-mail/senha) pelo super admin ou por eles mesmos.
+    if (caller.id !== user_id) {
+      const { data: targetRoles } = await supabaseAdmin.from("user_roles").select("role").eq("user_id", user_id).in("role", ["admin", "superadmin"]);
+      if (targetRoles && targetRoles.length > 0) {
+        const { data: sup } = await supabaseAdmin.from("user_roles").select("role").eq("user_id", caller.id).eq("role", "superadmin");
+        if (!sup || sup.length === 0) throw new Error("Somente o super admin pode alterar um administrador");
+      }
+    }
+
     // Update auth user (email, password)
     const authUpdate: any = {};
     if (email) authUpdate.email = email;

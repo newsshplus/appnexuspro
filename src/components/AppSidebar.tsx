@@ -222,7 +222,7 @@ export const allNavItems = navGroups.flatMap(g => g.items);
 
 const useNavHelpers = () => {
   const location = useLocation();
-  const { isAdmin, hasFullAccess, canAccessPath } = useAuth();
+  const { isAdmin, canAccessPath } = useAuth();
   const [customLinks, setCustomLinks] = useState<CustomLink[]>([]);
 
   useEffect(() => {
@@ -246,7 +246,6 @@ const useNavHelpers = () => {
   }, []);
 
   const isAllowed = (path: string) => {
-    if (hasFullAccess) return true;
     return canAccessPath(path);
   };
 

@@ -26,12 +26,12 @@ interface HubTabsProps {
 export function HubTabs({ title, description, tabs, defaultTab, className }: HubTabsProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { pathname } = useLocation();
-  const { hasFullAccess, canAccessPath } = useAuth();
+  const { canAccessPath } = useAuth();
   // Abas bloqueadas para o utilizador nem aparecem (o acesso direto pela URL também é barrado).
   const visibleTabs = useMemo(
-    () => tabs.filter(t => !t.hidden && (hasFullAccess || canAccessPath(`${pathname}?tab=${t.value}`))),
+    () => tabs.filter(t => !t.hidden && canAccessPath(`${pathname}?tab=${t.value}`)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tabs, pathname, hasFullAccess, canAccessPath],
+    [tabs, pathname, canAccessPath],
   );
   const first = visibleTabs[0]?.value ?? "";
   const requested = searchParams.get("tab") ?? defaultTab ?? first;

@@ -27,7 +27,7 @@ function matchesRoute(path: string, pathname: string, search: string) {
 export default function AppTopbar() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { isAdmin, hasFullAccess, canAccessPath } = useAuth();
+  const { isAdmin, canAccessPath } = useAuth();
   const [searchOpen, setSearchOpen] = useState(false);
 
   const availableGroups = useMemo(
@@ -38,12 +38,12 @@ export default function AppTopbar() {
           items: group.items.filter(
             (item) =>
               (!item.adminOnly || isAdmin) &&
-              (hasFullAccess || canAccessPath(item.path)),
+              canAccessPath(item.path),
           ),
         }))
         .filter((group) => group.items.length > 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isAdmin, hasFullAccess, canAccessPath],
+    [isAdmin, canAccessPath],
   );
 
   const currentItem = useMemo(() => {

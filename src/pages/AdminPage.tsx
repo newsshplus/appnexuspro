@@ -45,6 +45,7 @@ interface UserRow {
   permissions: Record<string, boolean>;
   seller_name: string | null;
   category_ids: string[];
+  is_super?: boolean;
 }
 
 interface Category {
@@ -53,9 +54,12 @@ interface Category {
 }
 
 const AdminPage = () => {
-  const { isAdmin, user: currentUser } = useAuth();
+  const { isAdmin, isSuperAdmin, user: currentUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = searchParams.get("tab") || "users";
+  // Chaves, integrações e mapeamentos são exclusivos do super admin.
+  const SUPER_ONLY_TABS = ["configuracoes", "ia", "ecommerce", "integracao", "mercadolivre", "whatsapp", "colunas"];
+  const requestedTab = searchParams.get("tab") || "users";
+  const activeTab = SUPER_ONLY_TABS.includes(requestedTab) && !isSuperAdmin ? "users" : requestedTab;
   const changeTab = (value: string) => setSearchParams({ tab: value }, { replace: true });
   const [featureFlags, setFeatureFlags] = useState<Record<string, boolean>>({});
   const [users, setUsers] = useState<UserRow[]>([]);
@@ -309,12 +313,13 @@ const AdminPage = () => {
         const permMap: Record<string, boolean> = {};
         userPerms.forEach(up => { permMap[up.menu_key] = up.allowed; });
         const hasRole = (name: string) => userRoles.some(r => (r.role as string) === name);
-        const role = hasRole("admin") ? "admin" : hasRole("gerente") ? "gerente" : hasRole("marketing") ? "marketing" : hasRole("financeiro") ? "financeiro" : "user";
+        const role = hasRole("admin") || hasRole("superadmin") ? "admin" : hasRole("gerente") ? "gerente" : hasRole("marketing") ? "marketing" : hasRole("financeiro") ? "financeiro" : "user";
         return {
           id: p.id,
           email: p.email || "",
           full_name: p.full_name || "",
           role,
+          is_super: hasRole("superadmin"),
           permissions: permMap,
           seller_name: userAssignments[0]?.seller_name || null,
           category_ids: userAssignments.map(a => a.category_id).filter(Boolean) as string[],
@@ -676,6 +681,14 @@ const AdminPage = () => {
   const changeRole = async (userId: string, role: AccessRole) => {
     const target = users.find(u => u.id === userId);
     if (!target || target.role === role) return;
+    if (!isSuperAdmin && (role === "admin" || target.role === "admin")) {
+      toast({ title: "Somente o super admin", description: "Só o super admin cria ou altera administradores.", variant: "destructive" });
+      return;
+    }
+    if (target.is_super) {
+      toast({ title: "Não permitido", description: "O perfil de super admin só é alterado direto no banco.", variant: "destructive" });
+      return;
+    }
     if (userId === currentUser?.id && role !== "admin") {
       toast({ title: "Não permitido", description: "Você não pode remover o seu próprio acesso de administrador.", variant: "destructive" });
       return;
@@ -784,16 +797,16 @@ const AdminPage = () => {
         <Tabs value={activeTab} onValueChange={changeTab} className="mt-2">
           <TabsList className="bg-secondary/50 border border-border mb-4 flex flex-wrap h-auto gap-1 p-1">
             <TabsTrigger value="users" className="gap-1.5 text-xs font-mono"><Users className="w-3.5 h-3.5" /> Usuários</TabsTrigger>
-            <TabsTrigger value="configuracoes" className="gap-1.5 text-xs font-mono"><Settings className="w-3.5 h-3.5" /> Configurações</TabsTrigger>
-            <TabsTrigger value="ia" className="gap-1.5 text-xs font-mono"><Brain className="w-3.5 h-3.5" /> IA e 9Router</TabsTrigger>
-            <TabsTrigger value="ecommerce" className="gap-1.5 text-xs font-mono"><ShoppingBag className="w-3.5 h-3.5" /> E-commerce</TabsTrigger>
-            <TabsTrigger value="integracao" className="gap-1.5 text-xs font-mono"><Link2 className="w-3.5 h-3.5" /> Integração</TabsTrigger>
-            <TabsTrigger value="mercadolivre" className="gap-1.5 text-xs font-mono"><ShoppingBag className="w-3.5 h-3.5" /> Mercado Livre</TabsTrigger>
+            {isSuperAdmin && (<TabsTrigger value="configuracoes" className="gap-1.5 text-xs font-mono"><Settings className="w-3.5 h-3.5" /> Configurações</TabsTrigger>)}
+            {isSuperAdmin && (<TabsTrigger value="ia" className="gap-1.5 text-xs font-mono"><Brain className="w-3.5 h-3.5" /> IA e 9Router</TabsTrigger>)}
+            {isSuperAdmin && (<TabsTrigger value="ecommerce" className="gap-1.5 text-xs font-mono"><ShoppingBag className="w-3.5 h-3.5" /> E-commerce</TabsTrigger>)}
+            {isSuperAdmin && (<TabsTrigger value="integracao" className="gap-1.5 text-xs font-mono"><Link2 className="w-3.5 h-3.5" /> Integração</TabsTrigger>)}
+            {isSuperAdmin && (<TabsTrigger value="mercadolivre" className="gap-1.5 text-xs font-mono"><ShoppingBag className="w-3.5 h-3.5" /> Mercado Livre</TabsTrigger>)}
             <TabsTrigger value="cambio" className="gap-1.5 text-xs font-mono"><Euro className="w-3.5 h-3.5" /> Câmbio</TabsTrigger>
-            <TabsTrigger value="whatsapp" className="gap-1.5 text-xs font-mono"><MessageSquare className="w-3.5 h-3.5" /> WhatsApp</TabsTrigger>
+            {isSuperAdmin && (<TabsTrigger value="whatsapp" className="gap-1.5 text-xs font-mono"><MessageSquare className="w-3.5 h-3.5" /> WhatsApp</TabsTrigger>)}
             <TabsTrigger value="transportadoras" className="gap-1.5 text-xs font-mono"><Truck className="w-3.5 h-3.5" /> Transportadoras</TabsTrigger>
             <TabsTrigger value="repositorio" className="gap-1.5 text-xs font-mono"><HardDrive className="w-3.5 h-3.5" /> Repositório</TabsTrigger>
-            <TabsTrigger value="colunas" className="gap-1.5 text-xs font-mono"><FileSpreadsheet className="w-3.5 h-3.5" /> Colunas</TabsTrigger>
+            {isSuperAdmin && (<TabsTrigger value="colunas" className="gap-1.5 text-xs font-mono"><FileSpreadsheet className="w-3.5 h-3.5" /> Colunas</TabsTrigger>)}
             <TabsTrigger value="links" className="gap-1.5 text-xs font-mono"><ExternalLink className="w-3.5 h-3.5" /> Links</TabsTrigger>
             <TabsTrigger value="notifications" className="gap-1.5 text-xs font-mono"><Bell className="w-3.5 h-3.5" /> Notificações</TabsTrigger>
             <TabsTrigger value="alertas" className="gap-1.5 text-xs font-mono"><BellRing className="w-3.5 h-3.5" /> Alertas</TabsTrigger>
@@ -907,7 +920,7 @@ const AdminPage = () => {
                   <option value="gerente">Gerente (vê todo o sistema)</option>
                   <option value="marketing">Marketing (acessos escolhidos)</option>
                   <option value="financeiro">Financeiro</option>
-                  <option value="admin">Administrador</option>
+                  {isSuperAdmin && <option value="admin">Administrador</option>}
                 </select>
               </div>
             </div>
@@ -1032,7 +1045,7 @@ const AdminPage = () => {
                               <span className="text-sm font-bold text-foreground">{u.full_name || u.email}</span>
                               {u.role === "admin" && (
                                 <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-mono flex items-center gap-1">
-                                  <Shield className="w-3 h-3" /> Admin
+                                  <Shield className="w-3 h-3" /> {u.is_super ? "Super Admin" : "Admin"}
                                 </span>
                               )}
                               {u.role === "gerente" && (
@@ -1079,7 +1092,7 @@ const AdminPage = () => {
                       <span className="text-[10px] font-mono uppercase text-muted-foreground whitespace-nowrap">Perfil:</span>
                       <select value={u.role} onChange={(e) => changeRole(u.id, e.target.value as AccessRole)}
                         className="h-8 px-2 bg-secondary/50 border border-border rounded-lg text-xs font-mono text-foreground">
-                        {(Object.keys(ROLE_LABELS) as AccessRole[]).map(r => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+                        {(Object.keys(ROLE_LABELS) as AccessRole[]).filter(r => isSuperAdmin || r !== "admin" || u.role === "admin").map(r => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
                       </select>
                     </div>
 
