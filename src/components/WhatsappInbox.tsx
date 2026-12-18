@@ -63,6 +63,9 @@ interface Conversation {
   handoff_status?: "none" | "pending" | "accepted" | "resolved";
   handoff_reason?: string | null;
   handoff_requested_at?: string | null;
+  conv_status?: "open" | "pending" | "resolved" | null;
+  contact_kind?: "lead" | "personal" | null;
+  label?: string | null;
 }
 
 interface HandoffEvent {
@@ -775,6 +778,15 @@ export default function WhatsappInbox() {
     return <div className="flex-1 flex items-center justify-center p-12"><Loader2 className="animate-spin h-8 w-8 text-primary" /></div>;
   }
 
+  const patchConversation = async (patch: Partial<Conversation>) => {
+    if (!selectedConversation) return;
+    const id = selectedConversation.id;
+    const { error } = await (supabase as any).from("whatsapp_conversations").update(patch).eq("id", id);
+    if (error) { toast.error("Não foi possível guardar. Aplique o SQL da fase 3 (estado, tipo e etiqueta)."); return; }
+    setSelectedConversation((c) => (c && c.id === id ? { ...c, ...patch } : c));
+    setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  };
+
   const unreadTotal = conversations.reduce((n, c) => n + (c.unread_count > 0 ? 1 : 0), 0);
   const activeTotal = conversations.filter((c) => !!c.assigned_to || c.handoff_status === "pending").length;
   const matchesListFilter = (c: Conversation) => {
@@ -925,6 +937,9 @@ export default function WhatsappInbox() {
                         {conv.handoff_status === "pending" ? <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">Aguardando humano</span>
                           : conv.assigned_to ? <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">{conv.assigned_to === user?.id ? "Com você" : "Humano"}</span>
                           : <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-foreground/70">Bot</span>}
+                        {conv.contact_kind === "personal" && <span className="rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-medium text-violet-700 dark:text-violet-300">Pessoal</span>}
+                        {conv.conv_status === "resolved" && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">Resolvida</span>}
+                        {conv.label && <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-300">{conv.label}</span>}
                         {conv.assigned_team_id && teamNames[conv.assigned_team_id] && <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-foreground/70">{teamNames[conv.assigned_team_id]}</span>}
                       </div>
                     </div>
@@ -960,6 +975,15 @@ export default function WhatsappInbox() {
                       ? selectedConversation.assigned_to === user?.id ? "Atendimento assumido por si" : "Atendimento com outro responsável"
                       : selectedConversation.handoff_status === "pending" ? "A aguardar atendimento humano" : "Bot disponível"}
                   </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <select aria-label="Estado da conversa" value={selectedConversation.conv_status || "open"} onChange={(e) => patchConversation({ conv_status: e.target.value as Conversation["conv_status"] })} className="h-6 rounded-md border border-border bg-background px-1.5 text-[11px]">
+                      <option value="open">Aberta</option><option value="pending">Pendente</option><option value="resolved">Resolvida</option>
+                    </select>
+                    <select aria-label="Tipo de contacto" value={selectedConversation.contact_kind || "lead"} onChange={(e) => patchConversation({ contact_kind: e.target.value as Conversation["contact_kind"] })} className="h-6 rounded-md border border-border bg-background px-1.5 text-[11px]">
+                      <option value="lead">Lead</option><option value="personal">Pessoal</option>
+                    </select>
+                    <input aria-label="Etiqueta" placeholder="Etiqueta" defaultValue={selectedConversation.label || ""} key={selectedConversation.id} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (selectedConversation.label || "")) patchConversation({ label: v || null }); }} className="h-6 w-24 rounded-md border border-border bg-background px-1.5 text-[11px]" />
+                  </div>
                 </div>
                 {selectedConversation.assigned_to === user?.id || (selectedConversation.assigned_to && isAdmin)
                   ? <Button size="sm" variant="outline" onClick={handleResumeBot} disabled={handoffBusy}><Bot className="w-4 h-4 mr-1" /> Retomar bot</Button>
