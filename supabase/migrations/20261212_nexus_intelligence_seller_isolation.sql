@@ -23,7 +23,7 @@ AS $$
   SELECT _uid IS NOT NULL
      AND _uid = auth.uid()
      AND (
-       EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _uid AND role::text IN ('admin', 'financeiro'))
+       EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _uid AND role::text IN ('admin', 'financeiro', 'gerente'))
        OR EXISTS (
          SELECT 1 FROM public.user_menu_permissions
           WHERE user_id = _uid AND menu_key = 'can_upload' AND allowed IS TRUE
@@ -39,7 +39,7 @@ AS $$
   SELECT _uid IS NOT NULL
      AND _uid = auth.uid()
      AND (
-       EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _uid AND role::text = 'admin')
+       EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _uid AND role::text IN ('admin', 'gerente'))
        OR EXISTS (
          SELECT 1 FROM public.user_menu_permissions
           WHERE user_id = _uid AND menu_key = 'can_audit_orders' AND allowed IS TRUE
@@ -68,7 +68,7 @@ AS $$
         JOIN public.seller_assignments sa ON sa.user_id = r.user_id
         LEFT JOIN public.seller_categories sc ON sc.id = sa.category_id
        WHERE r.user_id = _uid
-         AND r.role::text = 'seller'
+         AND r.role::text IN ('seller', 'user')
          AND LOWER(BTRIM(sa.seller_name)) = LOWER(BTRIM(_seller_name))
          AND (
            sa.category_id IS NULL
