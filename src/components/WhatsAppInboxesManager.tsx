@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import ChatwootIntegrationDialog from "@/components/whatsapp/ChatwootIntegrationDialog";
 import FollowupSettings from "@/components/whatsapp/FollowupSettings";
+import InboxHealth from "@/components/whatsapp/InboxHealth";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface Inbox {
@@ -437,6 +438,7 @@ export default function WhatsAppInboxesManager() {
                     </Button>
                     <p className="text-[9px] text-muted-foreground">Responde apenas a mensagens novas. Pedidos de atendente e assuntos sensíveis pausam a IA por 24 horas. A caixa começa desligada.</p>
                   </div>
+                  <InboxHealth inboxId={inbox.id} status={inbox.status} />
                   <FollowupSettings inboxId={inbox.id} />
                   {inbox.provider === "evolution_api" ? (
                   <div className="bg-secondary/50 p-2 rounded mt-2">
