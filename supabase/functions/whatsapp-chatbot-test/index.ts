@@ -62,6 +62,7 @@ const guardedHandler = withAuth("admin", async (req) => {
     const transcript = history.map((item: TestMessage) => `${item.role === "assistant" ? "ATENDIMENTO" : "CLIENTE"}: ${item.content}`).join("\n") || "Sem histórico.";
     // Mesma consulta de cadastro do atendimento real (somente leitura no Magento).
     let customerContext = "";
+    let lookupError = "";
     const contact = extractCustomerContact([...history.filter((h: TestMessage) => h.role !== "assistant").map((h: TestMessage) => h.content), message]);
     if (contact.email) {
       try {
@@ -80,9 +81,10 @@ const guardedHandler = withAuth("admin", async (req) => {
         } else if (info?.ok) {
           customerContext = "E-MAIL SEM CADASTRO NA LOJA: explique que no link ele poderá criar o cadastro e informar o endereço; confirme se o e-mail está correto.";
         } else {
+          lookupError = String(info?.error || `HTTP ${lk.status}`).slice(0, 160);
           customerContext = "Cadastro não pôde ser consultado agora: peça para o cliente conferir o endereço no link.";
         }
-      } catch (_) { customerContext = "Cadastro não pôde ser consultado agora: peça para o cliente conferir o endereço no link."; }
+      } catch (e) { lookupError = e instanceof Error ? e.message.slice(0, 160) : "falha na consulta"; customerContext = "Cadastro não pôde ser consultado agora: peça para o cliente conferir o endereço no link."; }
     }
     const userPrompt = buildBotUserPrompt({
       contactName: "cliente de teste", message, transcript, catalogContext: catalog.context, cartItems: simCart, cartStatus: simCart.length ? "active" : "vazio", customerContext,
@@ -179,7 +181,7 @@ const guardedHandler = withAuth("admin", async (req) => {
       cart_action: decision.cartAction || "none",
       cart: simCart,
       cart_note: cartNote,
-      customer: customerContext ? customerContext.split(".")[0] : null,
+      customer: customerContext ? customerContext.split(".")[0] + (lookupError ? ` (erro: ${lookupError})` : "") : null,
       catalog: { asked: catalog.asked, magento_products: catalog.magento.products.length, feed_products: catalog.feed.length },
     });
   } catch (error) {
