@@ -107,11 +107,11 @@ $$;
 REVOKE ALL ON FUNCTION public.whatsapp_escalate_overdue() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.whatsapp_escalate_overdue() TO service_role;
 
--- BLOCO 5: agendar a cada 2 minutos (precisa de pg_cron)
+-- BLOCO 5: agendar a cada minuto (precisa de pg_cron)
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
     PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'whatsapp-escalate-overdue';
-    PERFORM cron.schedule('whatsapp-escalate-overdue', '*/2 * * * *', 'SELECT public.whatsapp_escalate_overdue();');
+    PERFORM cron.schedule('whatsapp-escalate-overdue', '* * * * *', 'SELECT public.whatsapp_escalate_overdue();');
   END IF;
 END $$;

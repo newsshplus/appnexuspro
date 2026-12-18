@@ -5,6 +5,7 @@ import AppTopbar from "@/components/AppTopbar";
 import { useAuth } from "@/hooks/useAuth";
 import { Loader2 } from "lucide-react";
 import PdvApprovalWatcher from "@/components/PdvApprovalWatcher";
+import HandoffAlerts from "@/components/HandoffAlerts";
 
 interface ProtectedLayoutProps {
   children?: ReactNode;
@@ -30,6 +31,7 @@ const ProtectedLayout = ({ children }: ProtectedLayoutProps) => {
     <div className="flex h-[100dvh] min-w-0 overflow-hidden bg-background">
       <AppSidebar />
       <PdvApprovalWatcher />
+      <HandoffAlerts />
       <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-background pt-16 md:pt-0">
         <AppTopbar />
         {children || <Outlet />}
