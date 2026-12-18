@@ -49,7 +49,7 @@ export function HubTabs({ title, description, tabs, defaultTab, className }: Hub
 
   return (
     <div className={cn("w-full min-h-full bg-background flex flex-col", className)}>
-      <div className="max-w-[1600px] w-full mx-auto px-3 sm:px-4 md:px-8 pt-16 md:pt-6 pb-4">
+      <div className="max-w-[1600px] w-full mx-auto px-3 sm:px-4 md:px-8 pt-3 md:pt-6 pb-4">
         <BreadcrumbNav items={[{ label: title }, ...(active ? [{ label: active.label }] : [])]} className="mb-3" />
         <PageHeader
           eyebrow="Área de trabalho"

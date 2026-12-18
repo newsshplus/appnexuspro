@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { Suspense, useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -18,9 +18,10 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Sparkles, MessageSquare, Send, Paperclip, Mic, MicOff, Search, CheckCheck, Clock, Loader2, ImageIcon, Inbox as InboxIcon, UserRound, Bot, History,
-  Phone, FileText, FileAudio, LockKeyhole, Link2, Plus, Trash2, ListChecks
+  Phone, FileText, FileAudio, LockKeyhole, Link2, Plus, Trash2, ListChecks, ArrowLeft
 } from "lucide-react";
 import { toast } from "sonner";
+import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
 import { edgeErrorMessage } from "@/lib/edgeError";
 
 interface Inbox {
@@ -30,6 +31,17 @@ interface Inbox {
   status: string;
   provider?: string;
 }
+
+const TelephonyPage = lazy(() => import("@/pages/TelephonyPage"));
+
+type ListFilter = "all" | "unread" | "human" | "pending" | "bot";
+const LIST_FILTERS: Array<{ value: ListFilter; label: string }> = [
+  { value: "all", label: "Todas" },
+  { value: "unread", label: "Não lidas" },
+  { value: "human", label: "Humano" },
+  { value: "pending", label: "Aguardando" },
+  { value: "bot", label: "Bot" },
+];
 
 interface Conversation {
   id: string;
@@ -158,6 +170,8 @@ export default function WhatsappInbox() {
   const [interactiveRows, setInteractiveRows] = useState([{ id: "opcao_1", title: "", description: "" }]);
   const [interactiveCards, setInteractiveCards] = useState([{ imageUrl: "", title: "", body: "", buttonText: "Ver produto", url: "" }]);
   const [searchTerm, setSearchTerm] = useState("");
+  const [mode, setMode] = useState<"chat" | "calls">("chat");
+  const [listFilter, setListFilter] = useState<ListFilter>("all");
   const [suggestions, setSuggestions] = useState<{ tone: string; text: string }[]>([]);
   const [suggesting, setSuggesting] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -756,6 +770,15 @@ export default function WhatsappInbox() {
     return <div className="flex-1 flex items-center justify-center p-12"><Loader2 className="animate-spin h-8 w-8 text-primary" /></div>;
   }
 
+  const unreadTotal = conversations.reduce((n, c) => n + (c.unread_count > 0 ? 1 : 0), 0);
+  const matchesListFilter = (c: Conversation) => {
+    if (listFilter === "unread") return c.unread_count > 0;
+    if (listFilter === "human") return !!c.assigned_to;
+    if (listFilter === "pending") return c.handoff_status === "pending";
+    if (listFilter === "bot") return !c.assigned_to && c.handoff_status !== "pending";
+    return true;
+  };
+
   if (!isEnabled("enable_whatsapp_integration")) {
     return (
       <AnimatedPage>
@@ -775,22 +798,28 @@ export default function WhatsappInbox() {
   }
 
   return (
-    <AnimatedPage className="h-[calc(100vh-4rem)] flex flex-col">
-      <DashboardHeader
-        title="WhatsApp Inbox"
-        subtitle={selectedConversation
-          ? `Conversando com ${selectedConversation.contact_name || selectedConversation.contact_phone}`
-          : "Selecione uma conversa para começar"}
-      />
+    <AnimatedPage className="min-h-[32rem] h-[calc(100dvh-10rem)] md:h-[calc(100dvh-4rem)] flex flex-col">
+      <div className="hidden md:block">
+        <DashboardHeader
+          title="Conversas e ligações"
+          subtitle={selectedConversation
+            ? `Conversando com ${selectedConversation.contact_name || selectedConversation.contact_phone}`
+            : "WhatsApp, Instagram e chamadas no mesmo lugar"}
+        />
+      </div>
 
       {/* Seletor de Caixa de Entrada no Topo */}
-      <div className="px-6 py-2 bg-card border-b border-border flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <InboxIcon className="w-4 h-4 text-primary" />
-          <span className="text-xs font-bold text-muted-foreground uppercase">Caixa de Entrada:</span>
+      <div className={`px-3 sm:px-6 py-2 bg-card border-b border-border flex flex-wrap items-center justify-between gap-2 ${mode === "chat" && selectedConversation ? "hidden md:flex" : ""}`}>
+        <div className="inline-flex rounded-xl border border-border bg-secondary/40 p-0.5" role="tablist" aria-label="Conversas ou ligações">
+          <button type="button" role="tab" aria-selected={mode === "chat"} onClick={() => setMode("chat")} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${mode === "chat" ? "bg-primary text-primary-foreground shadow-sm" : "text-foreground/80 hover:bg-secondary"}`}><MessageSquare className="h-4 w-4" />Conversas</button>
+          <button type="button" role="tab" aria-selected={mode === "calls"} onClick={() => setMode("calls")} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${mode === "calls" ? "bg-primary text-primary-foreground shadow-sm" : "text-foreground/80 hover:bg-secondary"}`}><Phone className="h-4 w-4" />Ligações</button>
+        </div>
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
+          <InboxIcon className="w-4 h-4 shrink-0 text-primary" />
+          <span className="hidden lg:inline text-xs font-bold text-muted-foreground uppercase">Caixa:</span>
           {inboxes.length > 0 ? (
             <Select value={selectedInboxId} onValueChange={setSelectedInboxId}>
-              <SelectTrigger className="h-8 w-60 text-xs font-semibold">
+              <SelectTrigger className="h-9 w-full sm:w-60 text-sm font-semibold">
                 <SelectValue placeholder="Selecione a Caixa..." />
               </SelectTrigger>
               <SelectContent>
@@ -805,13 +834,20 @@ export default function WhatsappInbox() {
             <span className="text-xs text-amber-500 font-semibold">Nenhuma caixa de entrada atribuída ao seu usuário.</span>
           )}
         </div>
-        {isAdmin && <div className="flex items-center gap-2"><Button size="sm" variant="outline" onClick={() => navigate("/admin?tab=whatsapp")}>Configurar caixas</Button><Button size="sm" variant="outline" onClick={() => navigate("/whatsapp-teams")}>Equipas e filas</Button></div>}
+        {isAdmin && <div className="hidden lg:flex items-center gap-2"><Button size="sm" variant="outline" onClick={() => navigate("/admin?tab=whatsapp")}>Configurar caixas</Button><Button size="sm" variant="outline" onClick={() => navigate("/whatsapp-teams")}>Equipas e filas</Button></div>}
       </div>
 
-      <div className="flex-1 flex overflow-hidden">
+      {mode === "calls" ? (
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <Suspense fallback={<div className="flex justify-center p-12"><Loader2 className="animate-spin h-6 w-6 text-primary" /></div>}>
+            <TelephonyPage workspaceOnly />
+          </Suspense>
+        </div>
+      ) : (
+      <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Lista de Conversas */}
-        <AnimatedCard className="w-full md:w-96 flex flex-col border-r border-border bg-card">
-          <div className="p-4 border-b border-border flex items-center justify-between">
+        <AnimatedCard className={`${selectedConversation ? "hidden md:flex" : "flex"} w-full md:w-96 shrink-0 flex-col border-r border-border bg-card`}>
+          <div className="p-3 sm:p-4 border-b border-border flex items-center justify-between">
             <h3 className="font-semibold text-sm">Conversas</h3>
             <Badge variant="secondary">{conversations.length}</Badge>
           </div>
@@ -822,8 +858,16 @@ export default function WhatsappInbox() {
                 placeholder="Buscar conversa..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-9 h-8 text-xs"
+                className="pl-9 h-10 text-sm"
               />
+            </div>
+            <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Filtrar conversas">
+              {LIST_FILTERS.map((f) => (
+                <button key={f.value} type="button" onClick={() => setListFilter(f.value)}
+                  className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${listFilter === f.value ? "border-primary bg-primary text-primary-foreground" : "border-border bg-secondary/40 text-foreground/80 hover:bg-secondary"}`}>
+                  {f.label}{f.value === "unread" && unreadTotal > 0 ? ` (${unreadTotal})` : ""}
+                </button>
+              ))}
             </div>
           </div>
           <ScrollArea className="flex-1">
@@ -833,21 +877,23 @@ export default function WhatsappInbox() {
               ) : conversations.length === 0 ? (
                 <div className="text-center py-12 text-xs text-muted-foreground">Nenhuma conversa encontrada nesta caixa.</div>
               ) : conversations
-                .filter((c) =>
+                .filter((c) => matchesListFilter(c) && (
                   c.contact_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
                   c.contact_phone.includes(searchTerm)
-                )
+                ))
                 .map((conv) => (
                   <button
                     key={conv.id}
                     onClick={() => handleSelectConversation(conv)}
-                    className={`w-full flex items-center gap-3 p-2.5 rounded-lg transition-colors text-left ${
+                    className={`w-full flex items-center gap-3 p-3 rounded-xl border-l-4 transition-colors text-left ${
                       selectedConversation?.id === conv.id
-                        ? "bg-primary/10 border border-primary/30"
-                        : "hover:bg-secondary/50"
+                        ? "bg-primary/10 border border-l-4 border-primary/40 border-l-primary"
+                        : conv.unread_count > 0
+                          ? "border-l-primary bg-secondary/40 hover:bg-secondary/60"
+                          : "border-l-transparent hover:bg-secondary/50"
                     }`}
                   >
-                    <Avatar className="h-10 w-10">
+                    <Avatar className="h-11 w-11 shrink-0">
                       <AvatarImage src={conv.contact_avatar || undefined} alt={conv.contact_name || ""} />
                       <AvatarFallback>
                         {(conv.contact_name || conv.contact_phone).slice(0, 2).toUpperCase()}
@@ -855,12 +901,18 @@ export default function WhatsappInbox() {
                     </Avatar>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between">
-                        <p className="font-medium text-xs truncate">{conv.contact_name || conv.contact_phone}</p>
-                        <span className="text-[10px] text-muted-foreground">
+                        <p className={`text-sm truncate ${conv.unread_count > 0 ? "font-semibold" : "font-medium"}`}>{conv.contact_name || conv.contact_phone}</p>
+                        <span className="text-xs text-muted-foreground shrink-0 ml-2">
                           {new Date(conv.last_message_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
                         </span>
                       </div>
-                      <p className="text-[11px] text-muted-foreground truncate">{conv.last_message_preview}</p>
+                      <p className="text-xs text-foreground/70 truncate">{conv.last_message_preview}</p>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {conv.handoff_status === "pending" ? <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">Aguardando humano</span>
+                          : conv.assigned_to ? <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">{conv.assigned_to === user?.id ? "Com você" : "Humano"}</span>
+                          : <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-foreground/70">Bot</span>}
+                        {conv.assigned_team_id && teamNames[conv.assigned_team_id] && <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-foreground/70">{teamNames[conv.assigned_team_id]}</span>}
+                      </div>
                     </div>
                     {conv.unread_count > 0 && (
                       <Badge className="bg-primary text-primary-foreground ml-2 text-[10px] px-1.5 py-0.5">{conv.unread_count}</Badge>
@@ -872,18 +924,21 @@ export default function WhatsappInbox() {
         </AnimatedCard>
 
         {/* Área do Chat */}
-        <div className="flex-1 flex flex-col bg-background">
+        <div className={`${selectedConversation ? "flex" : "hidden md:flex"} min-w-0 flex-1 flex-col bg-background`}>
           {selectedConversation ? (
             <>
-              <div className="flex items-center gap-3 p-3 px-6 border-b border-border bg-card">
-                <Avatar className="h-9 w-9">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3 p-2 sm:p-3 sm:px-6 border-b border-border bg-card">
+                <Button variant="ghost" size="icon" className="md:hidden h-9 w-9 shrink-0" onClick={() => { setSelectedConversation(null); selectedConversationRef.current = null; }} aria-label="Voltar para a lista">
+                  <ArrowLeft className="h-5 w-5" />
+                </Button>
+                <Avatar className="h-9 w-9 shrink-0">
                   <AvatarImage src={selectedConversation.contact_avatar || undefined} />
                   <AvatarFallback>
                     {(selectedConversation.contact_name || selectedConversation.contact_phone).slice(0, 2).toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold text-sm">{selectedConversation.contact_name || selectedConversation.contact_phone}</p>
+                  <p className="font-semibold text-sm truncate">{selectedConversation.contact_name || selectedConversation.contact_phone}</p>
                   <p className="text-[10px] text-muted-foreground">{selectedConversation.contact_phone}</p>
                   {selectedConversation.assigned_team_id && <p className="text-[10px] mt-0.5 font-semibold text-primary">Fila: {teamNames[selectedConversation.assigned_team_id] || "Sector atribuído"}</p>}
                   <p className="text-[10px] mt-0.5 text-muted-foreground">
@@ -928,7 +983,7 @@ export default function WhatsappInbox() {
                 </div>
               )}
 
-              <ScrollArea className="flex-1 p-4">
+              <ScrollArea className="flex-1 p-2 sm:p-4">
                 <div className="flex flex-col gap-3 max-w-2xl mx-auto w-full">
                   {messages.map((msg) => (
                     <div
@@ -936,16 +991,16 @@ export default function WhatsappInbox() {
                       className={`flex ${msg.direction === "out" ? "justify-end" : "justify-start"}`}
                     >
                       <div
-                        className={`max-w-[70%] rounded-2xl px-3.5 py-2 text-xs shadow-sm ${
+                        className={`max-w-[88%] sm:max-w-[70%] break-words rounded-2xl px-3.5 py-2 text-sm shadow-sm ${
                           msg.direction === "out"
-                            ? "bg-primary text-primary-foreground rounded-br-none"
+                            ? "bg-emerald-100 text-emerald-950 dark:bg-emerald-900 dark:text-emerald-50 rounded-br-none"
                             : "bg-secondary text-secondary-foreground rounded-bl-none border border-border"
                         }`}
                       >
                         {msg.media_type === "image" && msg.media_url ? (
-                          <img src={msg.media_url} alt="" className="rounded-lg max-w-xs mb-1" />
+                          <img src={msg.media_url} alt="" className="rounded-lg max-w-full sm:max-w-xs mb-1" />
                         ) : msg.media_type === "audio" && msg.media_url ? (
-                          <audio controls src={msg.media_url} className="w-48 mb-1" />
+                          <audio controls src={msg.media_url} className="w-full max-w-[14rem] mb-1" />
                         ) : msg.media_type === "document" && msg.media_url ? (
                           <a href={msg.media_url} target="_blank" rel="noreferrer" className="flex items-center gap-2 underline mb-1">
                             <ImageIcon className="w-4 h-4" />
@@ -1068,7 +1123,7 @@ export default function WhatsappInbox() {
                 </div>
               </ScrollArea>
 
-              <div className="p-3 border-t border-border bg-card">
+              <div className="p-2 sm:p-3 border-t border-border bg-card pb-[max(0.5rem,env(safe-area-inset-bottom))]">
                 {suggestions.length > 0 && (
                   <div className="max-w-2xl mx-auto w-full mb-2 grid gap-1.5">
                     {suggestions.map((sg, i) => (
@@ -1109,7 +1164,7 @@ export default function WhatsappInbox() {
                       value={newMessage}
                       onChange={(e) => setNewMessage(e.target.value)}
                       onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && (e.preventDefault(), handleSendMessage())}
-                      className="pr-16 h-9 text-xs"
+                      className="pr-20 h-10 text-sm"
                       disabled={sending}
                     />
                   </div>
@@ -1120,7 +1175,7 @@ export default function WhatsappInbox() {
                     const provider = inboxes.find((inbox) => inbox.id === selectedInboxId)?.provider;
                     return provider && !["evolution_api", "go_evolution_api"].includes(provider) ? (
                       <Button type="button" variant="outline" size="sm" className="h-9 px-2" onClick={() => setInteractiveDialogOpen(true)} disabled={sending} title="Criar botões, lista ou carrossel">
-                        <ListChecks className="h-4 w-4 mr-1" /> Interactiva
+                        <ListChecks className="h-4 w-4 sm:mr-1" /><span className="hidden sm:inline">Interactiva</span>
                       </Button>
                     ) : null;
                   })()}
@@ -1138,6 +1193,7 @@ export default function WhatsappInbox() {
           )}
         </div>
       </div>
+      )}
       <Dialog open={interactiveDialogOpen} onOpenChange={setInteractiveDialogOpen}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>

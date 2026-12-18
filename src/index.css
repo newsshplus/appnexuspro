@@ -426,3 +426,14 @@ main :where(.rounded-lg.border:hover, .rounded-xl.border:hover) {
   .nexus-chart-grid { stroke: hsl(var(--border)); stroke-dasharray: 4 5; }
   .nexus-chart-axis { fill: hsl(var(--muted-foreground)); font-size: 11px; }
 }
+
+/* Responsivo / mobile: nada deve estourar a largura da tela e campos não devem dar zoom no iOS. */
+@layer base {
+  html, body { max-width: 100%; overflow-x: hidden; }
+  img, video, canvas, svg { max-width: 100%; }
+  @media (max-width: 767px) {
+    input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; }
+    [role="tablist"] { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+    [role="tablist"]::-webkit-scrollbar { display: none; }
+  }
+}
