@@ -13,11 +13,19 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 serve(withAuth("user", async (req) => {
   if (req.method === "OPTIONS") return new Response(null);
   try {
-    const { key, action, ttl_seconds, ok } = await req.json();
+    const { key, action, ttl_seconds, ok, force } = await req.json();
     if (!KEYS.has(String(key))) return json({ error: "Chave de sincronização desconhecida." }, 400);
     const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     if (action === "begin") {
       const ttl = Math.min(3600, Math.max(30, Number(ttl_seconds) || 300)) * 1000;
+      // force (clique manual em "Atualizar Tudo"): ignora o "já atualizado há pouco" e assume trava abandonada
+      // (ex.: atualização interrompida no celular), para o botão sempre buscar dados novos.
+      if (force === true) {
+        const r = await beginSync(sb, String(key), { ttlMs: ttl, lockMs: 10 * 60 * 1000, force: true });
+        if (r.run) return json(r);
+        await endSync(sb, String(key), false);
+        return json(await beginSync(sb, String(key), { ttlMs: ttl, lockMs: 10 * 60 * 1000, force: true }));
+      }
       return json(await beginSync(sb, String(key), { ttlMs: ttl, lockMs: 10 * 60 * 1000 }));
     }
     if (action === "end") {

@@ -44,7 +44,7 @@ const SYNC_JOBS: SyncJob[] = [
     fn: "(navegador)",
     run: async () => {
       // Só um usuário por vez consulta o Google Sheets; os demais reaproveitam o resultado já gravado.
-      const { data: gate } = await supabase.functions.invoke("sync-coordinator", { body: { key: "sales_sheet", action: "begin", ttl_seconds: 300 } });
+      const { data: gate } = await supabase.functions.invoke("sync-coordinator", { body: { key: "sales_sheet", action: "begin", ttl_seconds: 300, force: true } });
       if (gate && gate.run === false) {
         return gate.reason === "fresh"
           ? "já atualizada há poucos minutos por outro usuário (sem nova consulta ao Google)"
@@ -64,14 +64,14 @@ const SYNC_JOBS: SyncJob[] = [
   {
     label: "Magento — pedidos (mês anterior até hoje)",
     fn: "magento-sync-orders",
-    body: { startDate: "@FROM", endDate: "@TO", currentPage: 1, maxPages: 1 },
+    body: { startDate: "@FROM", endDate: "@TO", currentPage: 1, maxPages: 1, force: true },
     paginate: (data, prev) => (data?.hasMore && data?.nextPage ? { ...prev, currentPage: data.nextPage } : null),
     summarize: (data) => (data?.skipped || data?.cached ? data?.message : data?.count != null ? `${data.count} pedidos no último lote${data.hasMore ? " — continuando" : ""}` : undefined),
   },
   {
     label: "Magento — pedidos, cotações e carrinhos",
     fn: "magento-sync",
-    body: { startDate: "@FROM", endDate: "@TO", syncOrders: true, syncQuotes: true },
+    body: { startDate: "@FROM", endDate: "@TO", syncOrders: true, syncQuotes: true, force: true },
     softError: true,
     summarize: (data) => (data?.cached ? data?.message : data?.success === false ? data?.error || data?.message : `${data?.ordersCount ?? 0} pedidos, ${data?.quotesCount ?? 0} carrinhos`),
   },
@@ -162,8 +162,7 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
     if (refreshing) return;
     setRefreshing(true);
 
-    // 1. Invalidate React Query caches (pages reuse stale data while re-fetching)
-    queryClient.invalidateQueries();
+    // (Os caches só são invalidados ao FINAL: refazer todas as consultas agora competia com as sincronizações e travava o celular.)
 
     const jobs = SYNC_JOBS.filter((j) => canUpload || !j.needsUpload);
     const initial: JobLog[] = jobs.map((j) => ({ label: j.label, status: "pending" }));

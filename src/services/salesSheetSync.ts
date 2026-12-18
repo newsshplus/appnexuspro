@@ -69,11 +69,17 @@ export async function syncSalesSheet(onProgress?: (pct: number) => void): Promis
   const loaded = await loadSheetOrders();
   if (!loaded.ok) return { ok: false, count: 0, message: loaded.message };
   const mapped = loaded.mapped;
-  const batch = 200;
-  for (let i = 0; i < mapped.length; i += batch) {
-    const { error } = await supabase.from("sales_orders").upsert(mapped.slice(i, i + batch), { onConflict: "numero_pedido" });
-    if (error) throw new Error(error.message || "erro ao gravar vendas");
-    onProgress?.(Math.min(95, Math.round((i / mapped.length) * 100)));
+  const batch = 500;
+  const parallel = 3;
+  const chunks: any[][] = [];
+  for (let i = 0; i < mapped.length; i += batch) chunks.push(mapped.slice(i, i + batch));
+  let done = 0;
+  for (let i = 0; i < chunks.length; i += parallel) {
+    const results = await Promise.all(chunks.slice(i, i + parallel).map((c) => supabase.from("sales_orders").upsert(c, { onConflict: "numero_pedido" })));
+    for (const { error } of results) if (error) throw new Error(error.message || "erro ao gravar vendas");
+    done = Math.min(chunks.length, i + parallel);
+    onProgress?.(Math.min(95, Math.round((done / chunks.length) * 100)));
+    await new Promise((r) => setTimeout(r, 0)); // devolve o controle ao navegador (evita travar o celular)
   }
   return { ok: true, count: mapped.length, message: `${mapped.length} registros da planilha` };
 }
