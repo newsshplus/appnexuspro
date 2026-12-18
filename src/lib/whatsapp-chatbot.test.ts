@@ -18,6 +18,8 @@ describe("WhatsApp autonomous chatbot safety", () => {
       handoff: false,
       reason: "",
       confidence: 1,
+      sector: "",
+      showCards: false,
       cartAction: "none",
       sku: "",
       quantity: 1,
