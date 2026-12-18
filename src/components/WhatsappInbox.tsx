@@ -18,7 +18,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Sparkles, MessageSquare, Send, Paperclip, Mic, MicOff, Search, CheckCheck, Clock, Loader2, ImageIcon, Inbox as InboxIcon, UserRound, Bot, History,
-  Phone, FileText, FileAudio, LockKeyhole, Link2, Plus, Trash2, ListChecks, ArrowLeft
+  Phone, FileText, FileAudio, LockKeyhole, Link2, Plus, Trash2, ListChecks, ArrowLeft, Users
 } from "lucide-react";
 import { toast } from "sonner";
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
@@ -33,6 +33,10 @@ interface Inbox {
 }
 
 const TelephonyPage = lazy(() => import("@/pages/TelephonyPage"));
+
+const inboxSigla = (name: string) => (name || "?").replace(/[^A-Za-z0-9 ]/g, "").trim().split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "?";
+const INBOX_COLORS = ["bg-emerald-600", "bg-sky-600", "bg-violet-600", "bg-amber-600", "bg-rose-600", "bg-teal-600"];
+const inboxColor = (id: string) => INBOX_COLORS[[...id].reduce((n, ch) => n + ch.charCodeAt(0), 0) % INBOX_COLORS.length];
 
 type ListFilter = "all" | "unread" | "human" | "pending" | "bot";
 const LIST_FILTERS: Array<{ value: ListFilter; label: string }> = [
@@ -172,6 +176,7 @@ export default function WhatsappInbox() {
   const [searchTerm, setSearchTerm] = useState("");
   const [mode, setMode] = useState<"chat" | "calls">("chat");
   const [listFilter, setListFilter] = useState<ListFilter>("all");
+  const [listTab, setListTab] = useState<"recent" | "active">("recent");
   const [suggestions, setSuggestions] = useState<{ tone: string; text: string }[]>([]);
   const [suggesting, setSuggesting] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -771,7 +776,9 @@ export default function WhatsappInbox() {
   }
 
   const unreadTotal = conversations.reduce((n, c) => n + (c.unread_count > 0 ? 1 : 0), 0);
+  const activeTotal = conversations.filter((c) => !!c.assigned_to || c.handoff_status === "pending").length;
   const matchesListFilter = (c: Conversation) => {
+    if (listTab === "active" && !(c.assigned_to || c.handoff_status === "pending")) return false;
     if (listFilter === "unread") return c.unread_count > 0;
     if (listFilter === "human") return !!c.assigned_to;
     if (listFilter === "pending") return c.handoff_status === "pending";
@@ -801,7 +808,7 @@ export default function WhatsappInbox() {
     <AnimatedPage className="min-h-[32rem] h-[calc(100dvh-10rem)] md:h-[calc(100dvh-4rem)] flex flex-col">
 
       {/* Seletor de Caixa de Entrada no Topo */}
-      <div className={`px-3 sm:px-6 py-2 bg-card border-b border-border flex flex-wrap items-center justify-between gap-2 ${mode === "chat" && selectedConversation ? "hidden md:flex" : ""}`}>
+      <div className={`px-3 sm:px-6 py-2 bg-card border-b border-border flex flex-wrap items-center justify-between gap-2 ${mode === "calls" ? "" : "md:hidden"} ${mode === "chat" && selectedConversation ? "hidden" : ""}`}>
         <div className="inline-flex rounded-xl border border-border bg-secondary/40 p-0.5" role="tablist" aria-label="Conversas ou ligações">
           <button type="button" role="tab" aria-selected={mode === "chat"} onClick={() => setMode("chat")} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${mode === "chat" ? "bg-primary text-primary-foreground shadow-sm" : "text-foreground/80 hover:bg-secondary"}`}><MessageSquare className="h-4 w-4" />Conversas</button>
           <button type="button" role="tab" aria-selected={mode === "calls"} onClick={() => setMode("calls")} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${mode === "calls" ? "bg-primary text-primary-foreground shadow-sm" : "text-foreground/80 hover:bg-secondary"}`}><Phone className="h-4 w-4" />Ligações</button>
@@ -837,11 +844,26 @@ export default function WhatsappInbox() {
         </div>
       ) : (
       <div className="flex-1 min-h-0 flex overflow-hidden">
+        {/* Trilho de caixas (desktop) */}
+        <nav className="hidden md:flex w-14 shrink-0 flex-col items-center gap-2 border-r border-border bg-card py-3" aria-label="Caixas de entrada">
+          {inboxes.map((inbox) => (
+            <button key={inbox.id} type="button" title={`${inbox.name} (${inbox.instance_name})`} onClick={() => setSelectedInboxId(inbox.id)}
+              className={`flex h-10 w-10 items-center justify-center rounded-xl text-xs font-bold text-white transition-all ${inboxColor(inbox.id)} ${selectedInboxId === inbox.id ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : "opacity-60 hover:opacity-100"}`}>
+              {inboxSigla(inbox.name)}
+            </button>
+          ))}
+          <button type="button" title="Ligações" onClick={() => setMode("calls")} className="mt-1 flex h-10 w-10 items-center justify-center rounded-xl border border-border text-foreground/80 hover:bg-secondary"><Phone className="h-4 w-4" /></button>
+          {isAdmin && <button type="button" title="Equipas e filas" onClick={() => navigate("/atendimento?tab=equipas")} className="mt-auto flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary"><Users className="h-4 w-4" /></button>}
+        </nav>
         {/* Lista de Conversas */}
         <AnimatedCard className={`${selectedConversation ? "hidden md:flex" : "flex"} w-full md:w-96 shrink-0 flex-col border-r border-border bg-card`}>
-          <div className="p-3 sm:p-4 border-b border-border flex items-center justify-between">
-            <h3 className="font-semibold text-sm">Conversas</h3>
-            <Badge variant="secondary">{conversations.length}</Badge>
+          <div className="flex border-b border-border text-sm" role="tablist" aria-label="Lista de conversas">
+            {([["recent", "Recentes", conversations.length], ["active", "Ativas", activeTotal]] as const).map(([v, label, n]) => (
+              <button key={v} type="button" role="tab" aria-selected={listTab === v} onClick={() => setListTab(v)}
+                className={`flex-1 px-3 py-2.5 font-medium transition-colors border-b-2 ${listTab === v ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+                {label} <span className="ml-1 rounded-full bg-secondary px-1.5 py-0.5 text-[10px]">{n}</span>
+              </button>
+            ))}
           </div>
           <div className="p-3">
             <div className="relative">
@@ -950,6 +972,12 @@ export default function WhatsappInbox() {
                 <div className="px-4 py-2 border-b border-amber-500/30 bg-amber-500/10 text-xs">
                   <p className="font-semibold text-amber-700 dark:text-amber-300">Transferência solicitada pelo assistente</p>
                   <p className="text-muted-foreground mt-0.5">{selectedConversation.handoff_reason || "É necessária intervenção humana."}</p>
+                </div>
+              )}
+              {selectedConversation.assigned_to && (
+                <div className="flex items-center justify-between gap-2 px-4 py-1.5 border-b border-border bg-secondary/50 text-xs">
+                  <span className="flex items-center gap-1.5 text-muted-foreground"><Bot className="w-3.5 h-3.5" /> IA desativada nesta conversa</span>
+                  {(selectedConversation.assigned_to === user?.id || isAdmin) && <button type="button" onClick={handleResumeBot} disabled={handoffBusy} className="font-semibold text-primary hover:underline">Reativar IA</button>}
                 </div>
               )}
               {handoffEvents.length > 0 && (
