@@ -551,7 +551,7 @@ export function PDVTab({
     setCart((prev) => prev.filter((item) => item.product.product_id !== sku));
   };
 
-  const buildProposalText = (link?: string | null) => {
+  const buildProposalText = (link?: string | null, appliedCode?: string | null) => {
     const lines = cart.map((i) => {
       const unit = getItemSalePrice(i) * (1 - (i.discountPct || 0) / 100);
       return `• ${i.quantity}x ${i.product.title} (SKU ${i.product.product_id}) — R$ ${(unit * i.quantity).toFixed(2)}${i.product.link ? `\n  ${i.product.link}` : ""}`;
@@ -561,7 +561,9 @@ export function PDVTab({
       ...lines,
       totalShipping > 0 ? `Frete: R$ ${totalShipping.toFixed(2)}` : "",
       `Total: R$ ${totalCartValue.toFixed(2)}`,
-      sellerCoupon ? `Cupom do consultor: ${sellerCoupon.toUpperCase()} (informe no campo de cupom/comentários do pedido)` : "",
+      appliedCode && appliedCode.toUpperCase() !== sellerCoupon.trim().toUpperCase()
+        ? `Desconto combinado já aplicado no carrinho pelo cupom ${appliedCode} (válido por 7 dias, uso único).`
+        : sellerCoupon ? `Cupom do consultor: ${sellerCoupon.toUpperCase()} (informe no campo de cupom/comentários do pedido)` : "",
       link ? `Finalize aqui: ${link}` : "",
     ].filter(Boolean).join("\n");
   };
@@ -631,7 +633,7 @@ export function PDVTab({
         } catch { /* mantém a mensagem genérica */ }
         throw new Error(detail);
       }
-      setCheckoutResult({ ...data, proposal_text: buildProposalText(data?.checkout_url) } as any);
+      setCheckoutResult({ ...data, proposal_text: buildProposalText(data?.checkout_url, data?.applied_coupon_code) } as any);
       toast({
         title: "Proposta gerada!",
         description: data?.coupon_applied ? `Link criado e cupom ${sellerCoupon.toUpperCase()} aplicado.` : "Link gerado e vendedor vinculado.",
@@ -982,7 +984,7 @@ export function PDVTab({
                   <p className="text-xs font-bold text-emerald-700">{checkoutResult.checkout_url ? "Link Gerado!" : "Proposta pronta (sem link do carrinho)"}</p>
                   {!checkoutResult.checkout_url && (checkoutResult as any).link_error && <p className="text-[11px] text-destructive break-words">Motivo: {(checkoutResult as any).link_error}</p>}
                   {checkoutResult.checkout_url && <a href={checkoutResult.checkout_url} target="_blank" rel="noreferrer" className="text-xs text-primary underline block break-all font-mono">{checkoutResult.checkout_url}</a>}
-                  {sellerCoupon && <p className="text-[10px] font-mono">Cupom: <b>{sellerCoupon}</b>{(checkoutResult as any).coupon_applied ? " ✓ aplicado" : ""}</p>}
+                  {(sellerCoupon || (checkoutResult as any).applied_coupon_code) && <p className="text-[10px] font-mono">Cupom: <b>{(checkoutResult as any).applied_coupon_code || sellerCoupon}</b>{(checkoutResult as any).coupon_applied ? " ✓ aplicado" : ""}</p>}
                   <div className="grid grid-cols-1 gap-1">
                     <Button size="sm" className="h-8 text-xs gap-1" onClick={() => setWaModalOpen(true)} disabled={!customerPhone}><MessageCircle size={12} /> Enviar pelo WhatsApp do sistema</Button>
                     <Button size="sm" variant="outline" className="h-8 text-xs gap-1" disabled={!customerPhone} onClick={() => window.open(`https://api.whatsapp.com/send?phone=${toBrPhone(customerPhone)}&text=${encodeURIComponent((checkoutResult as any).proposal_text || buildProposalText(checkoutResult.checkout_url))}`)}><ExternalLink size={12} /> Abrir no WhatsApp Web</Button>

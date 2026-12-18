@@ -188,12 +188,51 @@ async function createCheckoutLink(body: any) {
   if (addedCount === 0) throw new Error(`Nenhum item pôde ser adicionado ao carrinho. ${warnings.join(" | ").slice(0, 400)}`);
   if (body.require_all_items && addedCount !== items.length) throw new Error(`Não foi possível validar todos os itens no Magento. ${warnings.join(" | ")}`);
 
-  // 3. Cupom do consultor/vendedor
+  // 3. Cupom. O Magento aceita UM cupom por carrinho. Se o PDV deu desconto (item e/ou à vista), o preço do carrinho
+  // (catálogo) fica acima do combinado: cria um cupom descartável de valor fixo que iguala o total ao do PDV e o aplica.
+  // O código do consultor segue gravado no comentário do pedido. Sem desconto, aplica o cupom do consultor.
   const sellerCoupon = body.seller_coupon ? String(body.seller_coupon).trim() : "";
   let couponApplied = false;
-  if (sellerCoupon) {
+  let appliedCode = "";
+  let parityDiscount = 0;
+  try {
+    const desired = items.reduce((acc: number, i: any) => acc + Number(i.unit_price || 0) * Number(i.quantity || 0) * (1 - Number(i.discount_percent || 0) / 100), 0);
+    const tr = await fetch(`${cartBase}/totals`, { headers });
+    const tj = tr.ok ? await tr.json() : null;
+    const storeSubtotal = Number(tj?.subtotal ?? NaN);
+    if (Number.isFinite(storeSubtotal) && desired > 0 && storeSubtotal - desired > 0.5) {
+      parityDiscount = Math.round((storeSubtotal - desired) * 100) / 100;
+      let groups: number[] = [];
+      try {
+        const gr = await fetch(`${url}/V1/customerGroups/search?searchCriteria[pageSize]=200`, { headers });
+        if (gr.ok) { const gj = await gr.json(); groups = (gj?.items || gj || []).map((g: any) => Number(g.id)).filter((n: number) => Number.isFinite(n)); } else await gr.text();
+      } catch (_) { /* grupos básicos */ }
+      const code = `PDV${(sellerCoupon || "NX").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10)}${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+      const to = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
+      const ruleRes = await fetch(`${url}/V1/salesRules`, {
+        method: "POST", headers,
+        body: JSON.stringify({ rule: {
+          name: `PDV ${sellerCoupon || "Nexus"} ${new Date().toISOString().slice(0, 16)}`,
+          description: "Desconto combinado no PDV Nexus (uso único, expira em 7 dias)",
+          is_active: true, customer_group_ids: [...new Set([0, 1, 2, 3, ...groups])], website_ids: [1],
+          coupon_type: "SPECIFIC_COUPON", simple_action: "cart_fixed", discount_amount: parityDiscount,
+          uses_per_coupon: 1, uses_per_customer: 0, to_date: to, stop_rules_processing: false,
+        } }),
+      });
+      if (ruleRes.ok) {
+        const rj = await ruleRes.json();
+        const cpRes = await fetch(`${url}/V1/coupons`, { method: "POST", headers, body: JSON.stringify({ coupon: { rule_id: rj.rule_id, code, is_primary: true, usage_limit: 1 } }) });
+        if (cpRes.ok) {
+          const put = await fetch(`${cartBase}/coupons/${encodeURIComponent(code)}`, { method: "PUT", headers });
+          if (put.ok) { couponApplied = true; appliedCode = code; } else warnings.push(`Cupom de desconto: ${(await put.text()).slice(0, 120)}`);
+        } else warnings.push(`Cupom de desconto: ${(await cpRes.text()).slice(0, 120)}`);
+      } else warnings.push(`Regra de desconto: ${(await ruleRes.text()).slice(0, 120)}`);
+    }
+  } catch (e) { warnings.push(`Desconto do PDV: ${e instanceof Error ? e.message : e}`); }
+  if (!couponApplied && sellerCoupon) {
     const cRes = await fetch(`${cartBase}/coupons/${encodeURIComponent(sellerCoupon)}`, { method: "PUT", headers });
     couponApplied = cRes.ok;
+    if (cRes.ok) appliedCode = sellerCoupon;
     if (!cRes.ok) warnings.push(`Cupom ${sellerCoupon}: ${(await cRes.text()).slice(0, 150)}`);
   }
 
@@ -247,9 +286,10 @@ async function createCheckoutLink(body: any) {
 
   const baseUrl = cfg.magento_url.trim().replace(/\/+$/, "").replace(/\/rest$/, "");
   // Carrinho de cliente: ele entra na conta e o carrinho já está montado. Convidado: link com o quote.
+  const couponForUrl = appliedCode || sellerCoupon;
   const checkoutUrl = mode === "customer"
     ? `${baseUrl}/customer/account/login/`
-    : `${baseUrl}/checkout/cart/?guestQuoteId=${maskedId}${sellerCoupon ? `&coupon=${encodeURIComponent(sellerCoupon)}` : ""}`;
+    : `${baseUrl}/checkout/cart/?guestQuoteId=${maskedId}${couponForUrl ? `&coupon=${encodeURIComponent(couponForUrl)}` : ""}`;
 
   // 7. Persiste a proposta (base dos relatórios de funil do PDV). O supabase-js não lança
   // exceção em erro de banco, então o resultado precisa ser checado explicitamente.
@@ -290,6 +330,8 @@ async function createCheckoutLink(body: any) {
     checkout_url: checkoutUrl,
     customer_linked: linkedCustomerId != null,
     coupon_applied: couponApplied,
+    applied_coupon_code: appliedCode || null,
+    parity_discount: parityDiscount || null,
     order_comment: comment,
     warnings,
     total_value: totals.grand_total || 0,
