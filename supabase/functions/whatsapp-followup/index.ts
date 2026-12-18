@@ -1,0 +1,105 @@
+import { withAuth } from "../_shared/guard.ts";
+// Follow-up automático: reenvia mensagens a clientes que pararam de responder, conforme a cadência de cada caixa.
+// Desligado por padrão (whatsapp_followup_rules.enabled). Chamado por pg_cron (service role) a cada 15 min.
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { digitsOnly } from "../_shared/phone.ts";
+import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
+import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const HOUR = 3600_000;
+
+serve(withAuth("admin", async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok");
+  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const body = await req.json().catch(() => ({}));
+  const dryRun = body?.dry_run === true;
+
+  // Hora de Brasília (UTC-3, sem horário de verão).
+  const brHour = (new Date(Date.now() - 3 * HOUR)).getUTCHours();
+
+  const { data: rules } = await supabase.from("whatsapp_followup_rules").select("*").eq("enabled", true);
+  const summary: Record<string, unknown>[] = [];
+
+  for (const rule of rules ?? []) {
+    const steps: { delay_hours: number; message: string }[] = Array.isArray(rule.steps) ? rule.steps : [];
+    if (!steps.length) continue;
+    if (brHour < rule.start_hour || brHour >= rule.end_hour) { summary.push({ inbox: rule.inbox_id, skipped: "fora do horário" }); continue; }
+
+    const { data: inbox } = await supabase.from("whatsapp_inboxes").select("*").eq("id", rule.inbox_id).maybeSingle();
+    if (!inbox || (inbox.status && inbox.status !== "connected")) { summary.push({ inbox: rule.inbox_id, skipped: "caixa desconectada" }); continue; }
+    const secrets = await getInboxSecrets(supabase, inbox);
+
+    // Candidatas: conversas abertas, silenciosas há pelo menos o menor atraso.
+    const minDelay = Math.min(...steps.map((s) => Number(s.delay_hours) || 24));
+    const cutoff = new Date(Date.now() - minDelay * HOUR).toISOString();
+    const { data: convs } = await supabase.from("whatsapp_conversations")
+      .select("id, contact_phone, contact_name, last_message_at, handoff_status, status")
+      .eq("inbox_id", inbox.id).eq("status", "open").lte("last_message_at", cutoff)
+      .order("last_message_at", { ascending: true }).limit(200);
+
+    let sent = 0;
+    for (const c of convs ?? []) {
+      if (sent >= rule.max_per_run) break;
+      if (c.handoff_status === "pending") continue; // há humano a assumir
+
+      const { data: last } = await supabase.from("whatsapp_messages").select("direction, created_at, status")
+        .eq("conversation_id", c.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (!last || last.direction !== "out" || last.status === "failed") continue; // cliente respondeu ou nunca falamos
+      const { count: inbound } = await supabase.from("whatsapp_messages").select("id", { count: "exact", head: true })
+        .eq("conversation_id", c.id).eq("direction", "in");
+      if (!inbound) continue; // nunca fale primeiro: só reativa quem já conversou
+
+      const { data: st } = await supabase.from("whatsapp_followup_state").select("*").eq("conversation_id", c.id).maybeSingle();
+      let stepDone = st?.step_done ?? 0;
+      // Cliente falou depois do último follow-up: recomeça a cadência.
+      if (st?.last_sent_at) {
+        const { count: replied } = await supabase.from("whatsapp_messages").select("id", { count: "exact", head: true })
+          .eq("conversation_id", c.id).eq("direction", "in").gt("created_at", st.last_sent_at);
+        if (replied) stepDone = 0;
+      }
+      if (st?.stopped && stepDone >= steps.length) continue;
+      if (stepDone >= steps.length) continue;
+
+      const next = steps[stepDone];
+      const elapsed = Date.now() - new Date(last.created_at).getTime();
+      if (elapsed < (Number(next.delay_hours) || 24) * HOUR) continue;
+
+      // API oficial da Meta só permite texto livre dentro de 24h da última mensagem do cliente (templates não suportados aqui).
+      if (inbox.provider === "meta_cloud_api") {
+        const { data: lastIn } = await supabase.from("whatsapp_messages").select("created_at")
+          .eq("conversation_id", c.id).eq("direction", "in").order("created_at", { ascending: false }).limit(1).maybeSingle();
+        if (!lastIn || Date.now() - new Date(lastIn.created_at).getTime() > 24 * HOUR) continue;
+      }
+
+      const nome = String(c.contact_name || "").trim().split(/\s+/)[0] || "";
+      const text = String(next.message || "").replace(/\{nome\}/gi, nome).replace(/\s{2,}/g, " ").replace(/\s+([,!.?])/g, "$1").trim();
+      if (!text) continue;
+
+      if (dryRun) { summary.push({ conversation: c.id, would_send: text, step: stepDone + 1 }); sent++; continue; }
+
+      const resp = await sendWhatsAppMessage({
+        provider: inbox.provider || "evolution_api", inbox, secrets, phone: digitsOnly(c.contact_phone), content: text,
+      });
+      await supabase.from("whatsapp_messages").insert({
+        conversation_id: c.id, inbox_id: inbox.id, organization_id: inbox.organization_id,
+        direction: "out", content: text, status: resp.ok ? "sent" : "failed", sent_by: null,
+      });
+      if (resp.ok) {
+        await supabase.from("whatsapp_followup_state").upsert({
+          conversation_id: c.id, step_done: stepDone + 1, last_sent_at: new Date().toISOString(),
+          stopped: stepDone + 1 >= steps.length, updated_at: new Date().toISOString(),
+        });
+        await supabase.from("whatsapp_conversations").update({ last_message_at: new Date().toISOString(), last_message_preview: text.slice(0, 120) }).eq("id", c.id);
+        sent++;
+        await new Promise((r) => setTimeout(r, 1500 + Math.random() * 2500)); // ritmo humano entre envios
+      } else {
+        // não repete na mesma passada; a próxima rodada tenta de novo se o status da mensagem mudar
+        console.error("[whatsapp-followup] envio recusado", c.id, resp.status);
+      }
+    }
+    summary.push({ inbox: inbox.id, sent });
+  }
+  return json({ ok: true, dry_run: dryRun, summary });
+}));
