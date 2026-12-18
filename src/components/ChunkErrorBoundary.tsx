@@ -9,13 +9,14 @@ type Props = {
 type State = {
   failed: boolean;
   chunkError: boolean;
+  message?: string;
 };
 
 export class ChunkErrorBoundary extends Component<Props, State> {
   state: State = { failed: false, chunkError: false };
 
   static getDerivedStateFromError(error: unknown): State {
-    return { failed: true, chunkError: isChunkLoadError(error) };
+    return { failed: true, chunkError: isChunkLoadError(error), message: error instanceof Error ? error.message : String(error) };
   }
 
   componentDidCatch(error: unknown, errorInfo: ErrorInfo) {
@@ -41,6 +42,9 @@ export class ChunkErrorBoundary extends Component<Props, State> {
                 ? "O ficheiro desta área não carregou correctamente. Actualize o sistema para tentar carregar a versão mais recente."
                 : "Ocorreu um erro inesperado nesta área. Pode tentar novamente ou voltar ao início sem ficar preso no carregamento."}
             </p>
+            {this.state.message && (
+              <p className="text-[11px] font-mono text-muted-foreground/80 break-words">Detalhe técnico: {this.state.message.slice(0, 300)}</p>
+            )}
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button

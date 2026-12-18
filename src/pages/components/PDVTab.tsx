@@ -217,9 +217,9 @@ export function PDVTab({
   // A lista inicial vem do feed (sem status): consulta no Magento quais SKUs exibidos estão desativados.
   const [inactiveSkus, setInactiveSkus] = useState<Set<string>>(new Set());
   const checkedSkusRef = useRef<Set<string>>(new Set());
-  const skuKey = products.slice(0, 20).map((x) => x.product_id).join("|");
+  const skuKey = products.slice(0, 20).map((x) => x.product_id ?? "").join("|");
   useEffect(() => {
-    const skus = products.slice(0, 20).map((x) => x.product_id.trim()).filter((x) => x && !checkedSkusRef.current.has(x));
+    const skus = products.slice(0, 20).map((x) => String(x.product_id ?? "").trim()).filter((x) => x && !checkedSkusRef.current.has(x));
     if (!skus.length) return;
     skus.forEach((x) => checkedSkusRef.current.add(x));
     supabase.functions.invoke("magento-products", { body: { sku_list: skus, pageSize: 50, fetchAll: false } })
@@ -230,7 +230,7 @@ export function PDVTab({
       .catch(() => { skus.forEach((x) => checkedSkusRef.current.delete(x)); });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [skuKey]);
-  const isInactive = (x: Product) => !!x.inactive || inactiveSkus.has(x.product_id.trim().toLowerCase());
+  const isInactive = (x: Product) => !!x.inactive || inactiveSkus.has(String(x.product_id ?? "").trim().toLowerCase());
   useEffect(() => { sessionStorage.setItem("pdv_payment_mode", paymentMode); }, [paymentMode]);
   useEffect(() => { localStorage.setItem("pdv_seller_coupon", sellerCoupon); }, [sellerCoupon]);
 
