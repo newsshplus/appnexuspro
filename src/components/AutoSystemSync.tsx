@@ -105,10 +105,13 @@ export default function AutoSystemSync() {
         from += 1000;
         batchCount++;
         updateProgress(Math.min(85, batchCount * 20), allRows.length);
+        await new Promise((resolve) => setTimeout(resolve, 0)); // respiro p/ o navegador (menu e toques continuam responsivos no celular)
         if (data.length < 1000) break;
       }
 
+      await new Promise((resolve) => setTimeout(resolve, 0));
       const filtered = filterSales(allRows);
+      await new Promise((resolve) => setTimeout(resolve, 0));
       const nowTs = String(Date.now());
       const warRoomCacheKey = `warroom_v5_${allowedScopeKey}`;
 
