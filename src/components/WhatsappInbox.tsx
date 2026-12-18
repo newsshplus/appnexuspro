@@ -179,7 +179,10 @@ export default function WhatsappInbox() {
   const [searchTerm, setSearchTerm] = useState("");
   const [mode, setMode] = useState<"chat" | "calls">("chat");
   const [listFilter, setListFilter] = useState<ListFilter>("all");
-  const [listTab, setListTab] = useState<"recent" | "active">("recent");
+  const [quickReplies, setQuickReplies] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("wa_quick_replies") || "[]"); } catch { return []; } });
+  const [quickOpen, setQuickOpen] = useState(false);
+  const saveQuickReplies = (list: string[]) => { setQuickReplies(list); try { localStorage.setItem("wa_quick_replies", JSON.stringify(list)); } catch { /* ignora */ } };
+  const [listTab, setListTab] = useState<"recent" | "active" | "resolved">("recent");
   const [suggestions, setSuggestions] = useState<{ tone: string; text: string }[]>([]);
   const [suggesting, setSuggesting] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -788,9 +791,12 @@ export default function WhatsappInbox() {
   };
 
   const unreadTotal = conversations.reduce((n, c) => n + (c.unread_count > 0 ? 1 : 0), 0);
-  const activeTotal = conversations.filter((c) => !!c.assigned_to || c.handoff_status === "pending").length;
+  const activeTotal = conversations.filter((c) => c.conv_status !== "resolved" && (!!c.assigned_to || c.handoff_status === "pending")).length;
+  const resolvedTotal = conversations.filter((c) => c.conv_status === "resolved").length;
   const matchesListFilter = (c: Conversation) => {
-    if (listTab === "active" && !(c.assigned_to || c.handoff_status === "pending")) return false;
+    if (listTab === "active" && (c.conv_status === "resolved" || !(c.assigned_to || c.handoff_status === "pending"))) return false;
+    if (listTab === "resolved" && c.conv_status !== "resolved") return false;
+    if (listTab === "recent" && c.conv_status === "resolved") return false;
     if (listFilter === "unread") return c.unread_count > 0;
     if (listFilter === "human") return !!c.assigned_to;
     if (listFilter === "pending") return c.handoff_status === "pending";
@@ -870,7 +876,7 @@ export default function WhatsappInbox() {
         {/* Lista de Conversas */}
         <AnimatedCard className={`${selectedConversation ? "hidden md:flex" : "flex"} w-full md:w-96 shrink-0 flex-col border-r border-border bg-card`}>
           <div className="flex border-b border-border text-sm" role="tablist" aria-label="Lista de conversas">
-            {([["recent", "Recentes", conversations.length], ["active", "Ativas", activeTotal]] as const).map(([v, label, n]) => (
+            {([["recent", "Recentes", conversations.length - resolvedTotal], ["active", "Ativas", activeTotal], ["resolved", "Resolvidas", resolvedTotal]] as const).map(([v, label, n]) => (
               <button key={v} type="button" role="tab" aria-selected={listTab === v} onClick={() => setListTab(v)}
                 className={`flex-1 px-3 py-2.5 font-medium transition-colors border-b-2 ${listTab === v ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
                 {label} <span className="ml-1 rounded-full bg-secondary px-1.5 py-0.5 text-[10px]">{n}</span>
@@ -1179,7 +1185,21 @@ export default function WhatsappInbox() {
                     ))}
                   </div>
                 )}
+                {quickOpen && (
+                  <div className="max-w-2xl mx-auto w-full mb-2 rounded-lg border border-border bg-background p-2 text-xs space-y-1">
+                    <p className="font-semibold">Serviços e planos (respostas rápidas)</p>
+                    {quickReplies.length === 0 && <p className="text-muted-foreground">Nenhuma guardada. Escreva uma mensagem e clique em "Guardar atual".</p>}
+                    {quickReplies.map((q, i) => (
+                      <div key={i} className="flex items-start gap-1">
+                        <button type="button" className="flex-1 text-left rounded border border-border p-1.5 hover:bg-secondary whitespace-pre-wrap" onClick={() => { setNewMessage(q); setQuickOpen(false); }}>{q}</button>
+                        <button type="button" aria-label="Remover" className="p-1 text-muted-foreground hover:text-destructive" onClick={() => saveQuickReplies(quickReplies.filter((_, j) => j !== i))}><Trash2 className="h-3.5 w-3.5" /></button>
+                      </div>
+                    ))}
+                    <Button size="sm" variant="outline" disabled={!newMessage.trim()} onClick={() => saveQuickReplies([...quickReplies, newMessage.trim()])}>Guardar atual</Button>
+                  </div>
+                )}
                 <div className="flex items-center gap-2 max-w-2xl mx-auto w-full">
+                  <Button variant="outline" size="icon" className="h-9 w-9 shrink-0" onClick={() => setQuickOpen((v) => !v)} aria-label="Serviços e planos" title="Serviços e planos (respostas rápidas)"><FileText className="w-4 h-4" /></Button>
                   <Button variant="outline" size="icon" className="h-9 w-9 shrink-0" onClick={suggestReply} disabled={suggesting || sending} aria-label="Sugerir resposta com IA" title="Sugerir resposta com IA">
                     {suggesting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4 text-primary" />}
                   </Button>
