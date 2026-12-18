@@ -4,6 +4,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
+import { identifyProductImage } from "../_shared/whatsapp-image-identify.ts";
 import { extractCustomerContact, buildBotSystem, buildBotUserPrompt, normalizeAdReferral, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -18,7 +19,8 @@ const guardedHandler = withAuth("admin", async (req) => {
 
   try {
     const body = await req.json();
-    const message = String(body?.message || "").trim().slice(0, 2000);
+    const imageData = typeof body?.image === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(body.image) && body.image.length < 6_000_000 ? body.image : "";
+    const message = String(body?.message || "").trim().slice(0, 2000) || (imageData ? "[imagem enviada pelo cliente]" : "");
     const systemPrompt = String(body?.system_prompt || "").trim().slice(0, 8000);
     let simCart: any[] = (Array.isArray(body?.cart) ? body.cart : []).slice(0, 30)
       .map((i: any) => ({ sku: String(i?.sku || ""), name: String(i?.name || ""), quantity: Number(i?.quantity) || 0, unit_price: Number(i?.unit_price) || 0 }))
@@ -47,7 +49,9 @@ const guardedHandler = withAuth("admin", async (req) => {
     const system = buildBotSystem(systemPrompt);
 
     // Mesmo contexto de catálogo do chatbot real (Magento em tempo real + feed XML), apenas leitura.
-    const catalog = await buildCatalogContext(sb, message, history.filter((h: TestMessage) => h.role !== "assistant").map((h: TestMessage) => h.content));
+    let imageInfo: Awaited<ReturnType<typeof identifyProductImage>> | null = null;
+    if (imageData) imageInfo = await identifyProductImage(sb, imageData, message.startsWith("[imagem") ? "" : message);
+    const catalog = await buildCatalogContext(sb, message, history.filter((h: TestMessage) => h.role !== "assistant").map((h: TestMessage) => h.content), imageInfo?.ok ? { description: imageInfo.description, queries: imageInfo.queries } : null);
     const handoffReason = catalogHandoffReason(catalog);
     if (handoffReason) {
       // O atendimento real encaminha para uma pessoa sem chamar a IA nesses casos.
@@ -159,9 +163,33 @@ const guardedHandler = withAuth("admin", async (req) => {
       } else if (!contact.email) {
         decision.reply = "Para montar seu pedido, me informe o e-mail do seu cadastro na loja (o mesmo que você usa no site). Assim deixo o carrinho pronto na sua conta e você só entra, confere o frete e finaliza o pagamento.";
       } else {
-        const sub = simCart.reduce((a, i) => a + i.quantity * Number(i.unit_price || 0), 0);
-        decision.reply = `Pronto! Deixei seu carrinho montado na loja (produtos: ${simCart.map((i) => `${i.quantity}x ${i.name}`).join(", ")}). Subtotal: ${sub.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}, sem o frete.\n\nÉ só entrar com o seu login por este link seguro, conferir o endereço, escolher o frete e finalizar o pagamento: [link de checkout — gerado só no atendimento real]\n\nO pedido só é considerado pago após a confirmação da loja.`;
-        cartNote = "No real, aqui seria criada a proposta no PDV e o link de checkout.";
+        // IGUAL AO REAL: cria de verdade o carrinho na conta Magento do cliente e a proposta no PDV (origem whatsapp, conversa de teste).
+        const { data: anyInbox } = await sb.from("whatsapp_inboxes").select("organization_id").limit(1).maybeSingle();
+        const simConversationId = /^[0-9a-f-]{36}$/i.test(String(body?.sim_id || "")) ? String(body.sim_id) : crypto.randomUUID();
+        const checkoutResponse = await fetch(`${supabaseUrl}/functions/v1/magento-pdv`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "create_whatsapp_checkout_link",
+            whatsapp_conversation_id: simConversationId,
+            organization_id: anyInbox?.organization_id,
+            customer: { name: "Cliente de teste (simulador)", phone: "5500000000000", email: contact.email, address_data: contact.postcode ? { postcode: contact.postcode } : undefined },
+            items: simCart.map((i) => ({ sku: i.sku, name: i.name, quantity: i.quantity })),
+          }),
+          signal: AbortSignal.timeout(30000),
+        });
+        const checkout: any = await checkoutResponse.json().catch(() => ({}));
+        if (!checkoutResponse.ok || !checkout?.ok || !checkout?.checkout_url) {
+          decision.handoff = true;
+          decision.reason = `Falha ao criar o checkout no Magento: ${String(checkout?.error || checkoutResponse.status).slice(0, 200)}`;
+        } else {
+          decision.reply = `Pronto! Deixei seu carrinho montado na loja (produtos: ${simCart.map((i) => `${i.quantity}x ${i.name}`).join(", ")}). Subtotal: ${Number(checkout.total_value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}, sem o frete.
+
+É só entrar com o seu login por este link seguro, conferir o endereço, escolher o frete e finalizar o pagamento: ${checkout.checkout_url}
+
+O pedido só é considerado pago após a confirmação da loja.`;
+          cartNote = "Checkout REAL criado no Magento/PDV (conta do e-mail informado).";
+        }
       }
     }
 
@@ -170,7 +198,7 @@ const guardedHandler = withAuth("admin", async (req) => {
     return json({
       ok: true,
       simulated: true,
-      persisted: false,
+      persisted: Boolean(cartNote.includes("REAL")),
       sent_to_whatsapp: false,
       model: usedLabel,
       provider: usedLabel.split("/")[0],
@@ -182,6 +210,7 @@ const guardedHandler = withAuth("admin", async (req) => {
       cart: simCart,
       cart_note: cartNote,
       customer: customerContext ? customerContext.split(".")[0] + (lookupError ? ` (erro: ${lookupError})` : "") : null,
+      image: imageInfo ? { ok: imageInfo.ok, description: imageInfo.description, error: imageInfo.error || null } : null,
       catalog: { asked: catalog.asked, magento_products: catalog.magento.products.length, feed_products: catalog.feed.length },
     });
   } catch (error) {

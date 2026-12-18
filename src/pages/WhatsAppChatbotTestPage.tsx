@@ -7,11 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Bot, Send, RotateCcw, ShieldCheck, UserRound, Loader2, FlaskConical } from "lucide-react";
+import { Bot, Send, RotateCcw, ShieldCheck, UserRound, Loader2, FlaskConical, ImagePlus } from "lucide-react";
 import { toast } from "sonner";
 import { HF_CHATBOT_PROMPT } from "@/lib/chatbot-prompt-hf";
 
-type ChatMessage = { role: "user" | "assistant"; content: string; meta?: string };
+type ChatMessage = { role: "user" | "assistant"; content: string; meta?: string; image?: string };
 
 async function getFunctionErrorMessage(error: unknown): Promise<string> {
   const fallback = error instanceof Error ? error.message : "Não foi possível testar o chatbot.";
@@ -45,17 +45,34 @@ export default function WhatsAppChatbotTestPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [cart, setCart] = useState<any[]>([]);
+  const [image, setImage] = useState<string>("");
+  const [simId] = useState(() => crypto.randomUUID());
+  const pickImage = (file?: File | null) => {
+    if (!file || !file.type.startsWith("image/")) return;
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const scale = Math.min(1, 1024 / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
+      canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
+      setImage(canvas.toDataURL("image/jpeg", 0.82));
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
+  };
 
   const send = async () => {
     const message = draft.trim();
-    if (!message || loading) return;
+    if ((!message && !image) || loading) return;
+    const sentImage = image;
     const history = messages.map(({ role, content }) => ({ role, content }));
-    setMessages((current) => [...current, { role: "user", content: message }]);
-    setDraft("");
+    setMessages((current) => [...current, { role: "user", content: message || "📷 Foto enviada", image: sentImage || undefined }]);
+    setDraft(""); setImage("");
     setLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke("whatsapp-chatbot-test", {
-        body: { message, history, system_prompt: systemPrompt, cart },
+        body: { message, history, system_prompt: systemPrompt, cart, sim_id: simId, image: sentImage || undefined },
       });
       if (error) throw new Error(await getFunctionErrorMessage(error));
       if (!data?.ok) throw new Error(data?.error || "Resposta inválida do simulador.");
@@ -85,11 +102,11 @@ export default function WhatsAppChatbotTestPage() {
         <CardContent className="flex items-start gap-3 p-4">
           <ShieldCheck className="h-5 w-5 text-primary mt-0.5 shrink-0" />
           <div className="space-y-1">
-            <div className="font-semibold text-sm">Ambiente isolado e sem envio</div>
-            <p className="text-sm text-muted-foreground">As mensagens ficam apenas nesta página. O simulador consulta a rota de IA configurada, mas consulta o Magento e o feed XML só para leitura (igual ao atendimento real), mas não grava conversas, não envia WhatsApp e não cria carrinhos ou pedidos.</p>
+            <div className="font-semibold text-sm">Simulador igual ao atendimento real</div>
+            <p className="text-sm text-muted-foreground">As mensagens ficam apenas nesta página. O simulador consulta a rota de IA configurada, mas consulta o Magento e o feed XML só para leitura (igual ao atendimento real), e se comporta como o atendimento real: ao finalizar, cria de verdade o carrinho na conta Magento do e-mail informado e a proposta no PDV (marcada como cliente de teste). Não grava conversas nem envia WhatsApp.</p>
             <div className="flex flex-wrap gap-2 pt-1">
-              <Badge variant="outline">Sem clientes reais</Badge>
-              <Badge variant="outline">Sem gravação na base</Badge>
+              <Badge variant="outline">Aceita fotos</Badge>
+              <Badge variant="outline">Checkout real</Badge>
               <Badge variant="outline">Sem envio externo</Badge>
             </div>
           </div>
@@ -109,6 +126,7 @@ export default function WhatsAppChatbotTestPage() {
                 {messages.map((item, index) => <div key={index} className={`flex gap-2 ${item.role === "user" ? "justify-end" : "justify-start"}`}>
                   {item.role === "assistant" && <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0"><Bot className="h-4 w-4 text-primary" /></div>}
                   <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap ${item.role === "user" ? "bg-primary text-primary-foreground" : "bg-muted"}`}>
+                    {item.image && <img src={item.image} alt="Foto enviada" className="mb-2 max-h-48 rounded-lg" />}
                     {item.content}
                     {item.meta && <div className="mt-2 text-[10px] opacity-70">{item.meta}</div>}
                   </div>
@@ -118,9 +136,14 @@ export default function WhatsAppChatbotTestPage() {
               </div>
             </ScrollArea>
             <div className="flex gap-2 items-end">
+              <label className="h-10 w-10 shrink-0 inline-flex items-center justify-center rounded-md border cursor-pointer hover:bg-muted" title="Enviar foto de produto" aria-label="Anexar foto">
+                <ImagePlus className="h-4 w-4" />
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => { pickImage(e.target.files?.[0]); e.target.value = ""; }} />
+              </label>
               <Textarea value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} placeholder="Escreva uma mensagem de teste..." rows={2} className="resize-none" />
-              <Button onClick={() => void send()} disabled={!draft.trim() || loading} size="icon" className="h-10 w-10 shrink-0" aria-label="Enviar mensagem de teste"><Send className="h-4 w-4" /></Button>
+              <Button onClick={() => void send()} disabled={(!draft.trim() && !image) || loading} size="icon" className="h-10 w-10 shrink-0" aria-label="Enviar mensagem de teste"><Send className="h-4 w-4" /></Button>
             </div>
+            {image && <div className="flex items-center gap-2"><img src={image} alt="Pré-visualização" className="h-14 rounded-md border" /><Button size="sm" variant="ghost" onClick={() => setImage("")}>Remover foto</Button></div>}
             <p className="text-xs text-muted-foreground">Enter envia · Shift + Enter quebra linha</p>
           </CardContent>
         </Card>
@@ -134,7 +157,7 @@ export default function WhatsAppChatbotTestPage() {
             <div className="rounded-lg border p-3 text-xs text-muted-foreground space-y-1">
               <div className="font-semibold text-foreground">O que este teste valida</div>
               <p>Tom de voz, clareza, interpretação da mensagem, confiança da resposta e identificação de pedidos de atendimento humano.</p>
-              <p>Compras, stock, checkout, envio de mensagens e integrações externas permanecem desligados.</p>
+              <p>Catálogo, estoque, cadastro, carrinho e checkout funcionam como no atendimento real (o checkout cria um carrinho e uma proposta de teste de verdade). Só o envio ao WhatsApp fica desligado.</p>
             </div>
           </CardContent>
         </Card>

@@ -5,6 +5,7 @@ import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
 import { buildBotSystem, buildBotUserPrompt, normalizeAdReferral, canAutoReply, extractCustomerContact, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
+import { fetchImageAsDataUrl, identifyProductImage } from "../_shared/whatsapp-image-identify.ts";
 import { buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
 import { buildProductCards, classifySector, linksText, loadSectors, matchSector } from "../_shared/whatsapp-handoff-routing.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
@@ -94,7 +95,7 @@ serve(withAuth("user", async (req) => {
     const [{ data: inbox }, { data: conversation }, { data: inbound }] = await Promise.all([
       sb.from("whatsapp_inboxes").select("id, organization_id, provider, evolution_api_url, instance_name, bot_enabled, bot_system_prompt").eq("id", inbox_id).maybeSingle(),
       sb.from("whatsapp_conversations").select("id, inbox_id, organization_id, contact_phone, contact_name, assigned_to, status, bot_paused_until, handoff_status").eq("id", conversation_id).eq("inbox_id", inbox_id).maybeSingle(),
-      sb.from("whatsapp_messages").select("id, direction, content, media_type, created_at").eq("id", inbound_message_id).eq("conversation_id", conversation_id).maybeSingle(),
+      sb.from("whatsapp_messages").select("id, direction, content, media_type, media_url, created_at").eq("id", inbound_message_id).eq("conversation_id", conversation_id).maybeSingle(),
     ]);
 
     if (!inbox || !conversation || !inbound || inbound.direction !== "in") return json({ error: "Evento de entrada inválido." }, 404);
@@ -158,7 +159,15 @@ serve(withAuth("user", async (req) => {
 
     let catalogProducts: any[] = [];
     let catalogContext = "";
-    const catalog = await buildCatalogContext(sb, String(inbound.content || ""), (messages || []).filter((m: any) => m.direction === "in").map((m: any) => String(m.content || "")).slice(0, -1));
+    // Foto enviada pelo cliente: identifica o produto por visão e procura o mais parecido no catálogo.
+    let imageInfo: { description: string; queries: string[] } | null = null;
+    if (inbound.media_type === "image" && inbound.media_url) {
+      try {
+        const dataUrl = await fetchImageAsDataUrl(String(inbound.media_url));
+        if (dataUrl) { const id = await identifyProductImage(sb, dataUrl, String(inbound.content || "")); if (id.ok) imageInfo = { description: id.description, queries: id.queries }; }
+      } catch (_) { /* segue sem a imagem */ }
+    }
+    const catalog = await buildCatalogContext(sb, String(inbound.content || "") || (imageInfo ? "[imagem enviada pelo cliente]" : ""), (messages || []).filter((m: any) => m.direction === "in").map((m: any) => String(m.content || "")).slice(0, -1), imageInfo);
     if (catalog.asked) {
       const reason = catalogHandoffReason(catalog);
       if (reason) {

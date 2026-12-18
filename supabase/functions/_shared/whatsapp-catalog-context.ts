@@ -132,7 +132,7 @@ export type CatalogContext = {
 };
 
 /** Monta o contexto (Magento + feed) para uma mensagem. Somente leitura. */
-export async function buildCatalogContext(sb: any, rawMessage: string, rawHistory: string[] = []): Promise<CatalogContext> {
+export async function buildCatalogContext(sb: any, rawMessage: string, rawHistory: string[] = [], image?: { description: string; queries: string[] } | null): Promise<CatalogContext> {
   // Mensagem de anúncio (Click to WhatsApp): pesquisa pelo nome/código da descrição do anúncio.
   const adProduct = adReferralProduct(rawMessage);
   const message = adProduct ? `quanto custa ${adProduct}` : rawMessage;
@@ -182,7 +182,19 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
     }
     if (found.length) { magento = { ...magento, products: found.slice(0, 5) }; feed = await searchFeedProducts(sb, found.map((p) => p.sku), message); }
   }
+  if (image && magento.configured && magento.available) {
+    // Foto enviada pelo cliente: procura pelos termos que a visão identificou e junta aos produtos já encontrados.
+    const seen = new Set(magento.products.map((p) => p.sku));
+    const merged = [...magento.products];
+    for (const q of image.queries.slice(0, 4)) {
+      const r = await searchMagentoCatalog(sb, q);
+      for (const p of r.products) if (!seen.has(p.sku)) { seen.add(p.sku); merged.push(p); }
+      if (merged.length >= 6) break;
+    }
+    magento = { ...magento, products: merged.slice(0, 6) };
+  }
   const parts: string[] = [];
+  if (image?.description) parts.push(`O CLIENTE ENVIOU UMA FOTO. O que a visão identificou: ${image.description}.\n${magento.products.length ? "Os produtos abaixo são os MAIS PARECIDOS encontrados no catálogo: apresenta o(s) mais próximo(s) e pergunta se era isso que ele procurava." : "Não achei nada parecido no catálogo: descreve o que parece ser e pergunta detalhes (capacidade/peso suportado, medidas, voltagem, uso) para procurar algo próximo."}`);
   if (magento.products.length) parts.push(`DADOS DO MAGENTO (tempo real: preço, stock, disponibilidade):\n${formatMagentoContext(magento.products)}`);
   if (feed.length) parts.push(`DADOS DO FEED XML (descrição, marca, categoria, GTIN, link; NÃO use preço nem stock do feed):\n${formatFeedContext(feed)}`);
   if (!parts.length && loose) {
