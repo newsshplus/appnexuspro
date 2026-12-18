@@ -399,7 +399,7 @@ export function PDVTab({
 
   const applyBulkDiscount = () => {
     const pct = Math.max(0, Math.min(100, parseFloat(bulkDiscount.replace(",", ".")) || 0));
-    setCart((prev) => prev.map((item) => ({ ...item, discountPct: customerFound ? Math.max(pct, 2) : pct })));
+    setCart((prev) => prev.map((item) => ({ ...item, discountPct: pct })));
     toast({ title: "Desconto aplicado", description: `${pct}% em todos os itens${pct > maxDiscount ? ` (acima do seu teto de ${discountCap}% — exige liberação do admin)` : ""}.` });
   };
 
@@ -751,11 +751,11 @@ export function PDVTab({
                                 max={100}
                                 step={0.5}
                                 value={item.discountPct || ""}
-                                onChange={(e) => updateItemDiscount(item.product.product_id, Math.max(customerFound ? 2 : 0, parseFloat(e.target.value) || 0))}
+                                onChange={(e) => updateItemDiscount(item.product.product_id, Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)))}
                                 className="h-6 text-[10px] px-1 w-full"
                                 placeholder="0"
                               />
-                              {customerFound && <span className="text-[8px] text-emerald-600">mín. 2% (cadastrado)</span>}
+                              {customerFound && <span className="text-[8px] text-emerald-600">2% sugerido (cadastrado) — pode zerar</span>}
                               {(item.discountPct || 0) > discountCap && <span className="text-[8px] text-amber-600">acima do teto de {discountCap}%</span>}
                             </div>
                           <div className="flex flex-col gap-0.5">
