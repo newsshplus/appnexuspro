@@ -522,14 +522,19 @@ const CatalogoPage = () => {
               formatCurrency={formatCurrency}
               parseLocalizedNumber={parseLocalizedNumber}
               applyVistaDiscount={applyVistaDiscount}
-              toast={toast}
+              toast={(opts: any) => {
+                if (typeof opts === "string") return toast(opts);
+                const text = opts?.title || "";
+                const extra = { description: opts?.description };
+                return opts?.variant === "destructive" ? toast.error(text, extra) : toast(text, extra);
+              }}
             />
           </TabsContent>
           <TabsContent value="abandonados" className="mt-4">
             <AbandonadosTabContent />
           </TabsContent>
           <TabsContent value="historico" className="mt-4">
-            <HistoricoTab supabase={supabase} toast={(opts: any) => toast(opts?.title || "", { description: opts?.description })} />
+            <HistoricoTab supabase={supabase} toast={(opts: any) => (opts?.variant === "destructive" ? toast.error(opts?.title || "", { description: opts?.description }) : toast(opts?.title || "", { description: opts?.description }))} />
           </TabsContent>
           <TabsContent value="seo" className="mt-4">
             <MagentoSeoAuditor />
