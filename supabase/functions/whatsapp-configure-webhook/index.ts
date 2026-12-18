@@ -77,7 +77,7 @@ async function evo(method: string, url: string, key: string, body?: unknown) {
 serve(withAuth("admin", async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
-    const { inbox_id, action = "configure", chatwoot: cfg } = await req.json().catch(() => ({}));
+    const { inbox_id, action = "configure", chatwoot: chatwootCfg } = await req.json().catch(() => ({}));
     if (!inbox_id) return json({ error: "inbox_id é obrigatório" }, 400);
 
     const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -137,7 +137,7 @@ serve(withAuth("admin", async (req) => {
           if (!gone.ok) return json({ ok: false, error: `AstraCalls respondeu HTTP ${gone.status} ao desconectar o Chatwoot.`, detail: gone.data }, 502);
           return json({ ok: true, disconnected: true });
         }
-        const input = (cfg && typeof cfg === "object" ? cfg : {}) as Record<string, any>;
+        const input = (chatwootCfg && typeof chatwootCfg === "object" ? chatwootCfg : {}) as Record<string, any>;
         const cwUrl = String(input.url || "").trim().replace(/\/+$/, "");
         try { if (new URL(cwUrl).protocol !== "https:" && new URL(cwUrl).protocol !== "http:") throw new Error("protocolo"); } catch { return json({ ok: false, error: "URL do Chatwoot inválida (ex.: https://chat.seudominio.com)." }, 400); }
         const accountId = Number(input.account_id), inboxId = Number(input.inbox_id);
