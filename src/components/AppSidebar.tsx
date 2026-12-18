@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  LayoutDashboard, FileBarChart, Receipt, Truck, FlaskConical,
+  LayoutDashboard, FileBarChart, Receipt, Truck,
   Users, Settings, ChevronLeft, ChevronRight, ChevronDown, Zap, Brain,
   LogOut, UserCog, Menu, Target, Banknote, KeyRound, ShoppingBag, Euro,
   ExternalLink, Shield, PenTool, Palette, Mic, Video, Film,
@@ -206,13 +206,9 @@ export const navGroups: NavGroup[] = [
     items: [
       { icon: Receipt, label: "Fiscal", path: "/fiscal" },
       { icon: Brain, label: "Ferramentas IA", path: "/ia" },
-      { icon: Settings2, label: "Configurar Caixas WhatsApp", path: "/admin?tab=whatsapp", adminOnly: true },
-      { icon: Users, label: "Equipas e Filas WhatsApp", path: "/whatsapp-teams", adminOnly: true },
-      { icon: FlaskConical, label: "Simulador do Chatbot", path: "/whatsapp-chatbot-test", adminOnly: true },
-      { icon: BarChart3, label: "Métricas do WhatsApp", path: "/whatsapp-metrics" },
+      { icon: Users, label: "WhatsApp e Atendimento", path: "/atendimento" },
       { icon: BarChart3, label: "AI Insights / Auditoria", path: "/ai-insights" },
       { icon: Settings2, label: "Configurações", path: "/admin?tab=configuracoes" },
-      { icon: Phone, label: "Configurar Telefonia SIP", path: "/telefonia?mode=admin", adminOnly: true },
       { icon: Shield, label: "Painel Admin", path: "/admin", adminOnly: true },
     ],
   },

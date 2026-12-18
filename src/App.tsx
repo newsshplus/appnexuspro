@@ -24,6 +24,7 @@ import { WebViewManager } from "@/components/WebViewManager";
 import { HelpFab } from "@/components/help/HelpFab";
 import { ChunkErrorBoundary } from "@/components/ChunkErrorBoundary";
 import VendasHub from "./pages/hubs/VendasHub";
+import AtendimentoHub from "./pages/hubs/AtendimentoHub";
 import OperacoesHub from "./pages/hubs/OperacoesHub";
 import IAHub from "./pages/hubs/IAHub";
 
@@ -146,6 +147,7 @@ const AppRoutes = () => (
 
           {/* Hubs */}
           <Route path="/vendas" element={withRoutePermission(<VendasHub />)} />
+          <Route path="/atendimento" element={withRoutePermission(<AtendimentoHub />)} />
           <Route path="/fiscal" element={withRoutePermission(<FiscalPage />)} />
           <Route path="/operacoes" element={withRoutePermission(<OperacoesHub />)} />
           <Route path="/ia" element={withRoutePermission(<IAHub />)} />
