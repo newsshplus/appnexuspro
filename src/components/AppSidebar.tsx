@@ -289,7 +289,7 @@ const MobileHeader = () => {
             <Menu className="w-5 h-5" />
           </Button>
         </SheetTrigger>
-        <SheetContent side="left" className="w-[280px] p-0 rounded-r-2xl border-r shadow-2xl flex h-dvh max-h-dvh flex-col overflow-hidden">
+        <SheetContent side="left" className="w-[280px] p-0 rounded-r-2xl border-r shadow-2xl [--sidebar-foreground:222_35%_16%] dark:[--sidebar-foreground:216_22%_88%] text-foreground flex h-dvh max-h-dvh flex-col overflow-hidden">
           <div className="flex items-center gap-3 px-6 h-16 border-b border-border">
             <div className="w-9 h-9 rounded-xl bg-primary shadow-sm flex items-center justify-center">
               <Zap className="w-5 h-5 text-primary-foreground" />
