@@ -44,6 +44,7 @@ export default function WhatsAppChatbotTestPage() {
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
+  const [cart, setCart] = useState<any[]>([]);
 
   const send = async () => {
     const message = draft.trim();
@@ -54,14 +55,15 @@ export default function WhatsAppChatbotTestPage() {
     setLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke("whatsapp-chatbot-test", {
-        body: { message, history, system_prompt: systemPrompt },
+        body: { message, history, system_prompt: systemPrompt, cart },
       });
       if (error) throw new Error(await getFunctionErrorMessage(error));
       if (!data?.ok) throw new Error(data?.error || "Resposta inválida do simulador.");
+      if (Array.isArray(data.cart)) setCart(data.cart);
       setMessages((current) => [...current, {
         role: "assistant",
         content: data.reply,
-        meta: `Simulação · ${data.model} · confiança ${Math.round(Number(data.confidence || 0) * 100)}% · ${data.handoff ? "encaminharia para atendimento humano" : "resposta automática"}`,
+        meta: `Simulação · ${data.model} · confiança ${Math.round(Number(data.confidence || 0) * 100)}% · ${data.handoff ? "encaminharia para atendimento humano" : "resposta automática"}${data.customer ? ` · ${data.customer}` : ""}${data.cart_note ? ` · ${data.cart_note}` : ""}${data.cart?.length ? ` · carrinho: ${data.cart.map((i: any) => `${i.quantity}x ${i.sku}`).join(", ")}` : ""}`,
       }]);
     } catch (error: any) {
       const message = await getFunctionErrorMessage(error);
@@ -98,7 +100,7 @@ export default function WhatsAppChatbotTestPage() {
         <Card className="min-w-0">
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <CardTitle className="flex items-center gap-2"><FlaskConical className="h-5 w-5" /> Conversa de teste</CardTitle>
-            <Button size="sm" variant="outline" onClick={() => setMessages([])} disabled={loading}><RotateCcw className="h-4 w-4 mr-2" /> Limpar teste</Button>
+            <Button size="sm" variant="outline" onClick={() => { setMessages([]); setCart([]); }} disabled={loading}><RotateCcw className="h-4 w-4 mr-2" /> Limpar teste</Button>
           </CardHeader>
           <CardContent className="space-y-4">
             <ScrollArea className="h-[420px] rounded-lg border bg-muted/20 p-3">

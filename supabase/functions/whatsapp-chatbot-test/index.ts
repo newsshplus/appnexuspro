@@ -20,6 +20,9 @@ const guardedHandler = withAuth("admin", async (req) => {
     const body = await req.json();
     const message = String(body?.message || "").trim().slice(0, 2000);
     const systemPrompt = String(body?.system_prompt || "").trim().slice(0, 8000);
+    let simCart: any[] = (Array.isArray(body?.cart) ? body.cart : []).slice(0, 30)
+      .map((i: any) => ({ sku: String(i?.sku || ""), name: String(i?.name || ""), quantity: Number(i?.quantity) || 0, unit_price: Number(i?.unit_price) || 0 }))
+      .filter((i: any) => i.sku && i.quantity > 0);
     const history = (Array.isArray(body?.history) ? body.history : [])
       .slice(-12)
       .map((item: TestMessage) => ({
@@ -82,7 +85,7 @@ const guardedHandler = withAuth("admin", async (req) => {
       } catch (_) { customerContext = "Cadastro não pôde ser consultado agora: peça para o cliente conferir o endereço no link."; }
     }
     const userPrompt = buildBotUserPrompt({
-      contactName: "cliente de teste", message, transcript, catalogContext: catalog.context, cartItems: [], cartStatus: "vazio", customerContext,
+      contactName: "cliente de teste", message, transcript, catalogContext: catalog.context, cartItems: simCart, cartStatus: simCart.length ? "active" : "vazio", customerContext,
     });
     const messages = [
       { role: "system", content: system },
@@ -126,6 +129,40 @@ const guardedHandler = withAuth("admin", async (req) => {
       return json({ error: `Nenhum provedor de IA respondeu. Tentativas: ${errors.slice(-4).join(" | ").slice(0, 700)}` }, 502);
     }
 
+    // Mesmas regras do atendimento real para carrinho e checkout, mas sem gravar nada (carrinho vive só no simulador).
+    const products = catalog.magento.products;
+    let cartNote = "";
+    if (!decision.handoff && decision.cartAction === "add_item") {
+      const product = products.find((x) => x.sku === decision.sku);
+      const quantity = decision.quantity;
+      const existing = product ? simCart.find((i) => i.sku === product.sku) : null;
+      const total = quantity + Number(existing?.quantity || 0);
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+        decision.handoff = true; decision.reason = "Quantidade inválida. É necessária confirmação do cliente.";
+      } else if (!product || !product.sku) {
+        decision.handoff = true; decision.reason = "Produto não identificado de forma inequívoca no catálogo Magento.";
+      } else if (product.inStock !== true || product.stockQty === null || product.stockQty < total) {
+        decision.handoff = true; decision.reason = product.inStock === false ? "Produto sem stock confirmado no Magento." : "Stock insuficiente ou não confirmado pelo Magento.";
+      } else {
+        simCart = existing
+          ? simCart.map((i) => i.sku === product.sku ? { ...i, quantity: total } : i)
+          : [...simCart, { sku: product.sku, name: product.name, quantity, unit_price: product.price }];
+        decision.reply = `Adicionei ${quantity} unidade(s) de ${product.name} (SKU ${product.sku}) ao seu carrinho. Quer acrescentar mais algum produto ou finalizar a compra?`;
+        cartNote = "Carrinho simulado atualizado (nada foi gravado).";
+      }
+    }
+    if (!decision.handoff && decision.cartAction === "checkout") {
+      if (!simCart.length) {
+        decision.reply = "Ainda não há produtos no seu carrinho. Diga qual produto e quantidade deseja adicionar.";
+      } else if (!contact.email) {
+        decision.reply = "Para montar seu pedido, me informe o e-mail do seu cadastro na loja (o mesmo que você usa no site). Assim deixo o carrinho pronto na sua conta e você só entra, confere o frete e finaliza o pagamento.";
+      } else {
+        const sub = simCart.reduce((a, i) => a + i.quantity * Number(i.unit_price || 0), 0);
+        decision.reply = `Pronto! Deixei seu carrinho montado na loja (produtos: ${simCart.map((i) => `${i.quantity}x ${i.name}`).join(", ")}). Subtotal: ${sub.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}, sem o frete.\n\nÉ só entrar com o seu login por este link seguro, conferir o endereço, escolher o frete e finalizar o pagamento: [link de checkout — gerado só no atendimento real]\n\nO pedido só é considerado pago após a confirmação da loja.`;
+        cartNote = "No real, aqui seria criada a proposta no PDV e o link de checkout.";
+      }
+    }
+
     const handoffTerm = findHumanHandoffRequest(message);
     const handoff = decision.handoff || Boolean(handoffTerm);
     return json({
@@ -139,7 +176,10 @@ const guardedHandler = withAuth("admin", async (req) => {
       handoff,
       reason: handoffTerm ? "Pedido de atendimento humano identificado." : decision.reason,
       confidence: decision.confidence,
-      cart_action: "none",
+      cart_action: decision.cartAction || "none",
+      cart: simCart,
+      cart_note: cartNote,
+      customer: customerContext ? customerContext.split(".")[0] : null,
       catalog: { asked: catalog.asked, magento_products: catalog.magento.products.length, feed_products: catalog.feed.length },
     });
   } catch (error) {
