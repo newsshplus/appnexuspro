@@ -182,9 +182,11 @@ export default function AutoSystemSync() {
       if (!sig) return;
       const previous = getCacheStringSync(SHARED_SIG_KEY);
       setCacheString(SHARED_SIG_KEY, sig);
-      if (previous && previous !== sig) {
+      // Primeira abertura neste aparelho (sem assinatura local) ou atualização feita por outro usuário/PC:
+      // recarrega SÓ do banco compartilhado (nunca chama Magento/Google), então abrir o sistema já mostra os valores mais recentes.
+      if (previous !== sig) {
         // Atraso aleatório: evita que todos os usuários recarreguem o banco no mesmo segundo.
-        await new Promise((resolve) => setTimeout(resolve, Math.random() * 15_000));
+        await new Promise((resolve) => setTimeout(resolve, previous ? Math.random() * 15_000 : 500));
         invalidateAuxCaches();
         await refreshSalesCaches();
       }

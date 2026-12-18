@@ -21,6 +21,10 @@ serve(withAuth("user", async (req) => {
       // force (clique manual em "Atualizar Tudo"): ignora o "já atualizado há pouco" e assume trava abandonada
       // (ex.: atualização interrompida no celular), para o botão sempre buscar dados novos.
       if (force === true) {
+        // Proteção do Magento/Google: mesmo no clique manual, não repete se alguém já atualizou nos últimos 2 minutos.
+        const r0 = await beginSync(sb, String(key), { ttlMs: 2 * 60 * 1000, lockMs: 10 * 60 * 1000 });
+        if (r0.run) return json(r0);
+        if (r0.reason === "fresh") return json(r0);
         const r = await beginSync(sb, String(key), { ttlMs: ttl, lockMs: 10 * 60 * 1000, force: true });
         if (r.run) return json(r);
         await endSync(sb, String(key), false);

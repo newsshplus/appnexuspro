@@ -64,14 +64,14 @@ const SYNC_JOBS: SyncJob[] = [
   {
     label: "Magento — pedidos (mês anterior até hoje)",
     fn: "magento-sync-orders",
-    body: { startDate: "@FROM", endDate: "@TO", currentPage: 1, maxPages: 1, force: true },
+    body: { startDate: "@FROM", endDate: "@TO", currentPage: 1, maxPages: 1 },
     paginate: (data, prev) => (data?.hasMore && data?.nextPage ? { ...prev, currentPage: data.nextPage } : null),
     summarize: (data) => (data?.skipped || data?.cached ? data?.message : data?.count != null ? `${data.count} pedidos no último lote${data.hasMore ? " — continuando" : ""}` : undefined),
   },
   {
     label: "Magento — pedidos, cotações e carrinhos",
     fn: "magento-sync",
-    body: { startDate: "@FROM", endDate: "@TO", syncOrders: true, syncQuotes: true, force: true },
+    body: { startDate: "@FROM", endDate: "@TO", syncOrders: true, syncQuotes: true },
     softError: true,
     summarize: (data) => (data?.cached ? data?.message : data?.success === false ? data?.error || data?.message : `${data?.ordersCount ?? 0} pedidos, ${data?.quotesCount ?? 0} carrinhos`),
   },
