@@ -122,14 +122,19 @@ export function buildBotSystem(customPrompt: string, sectors: { name: string; ke
  * Converte esse bloco numa frase natural com o produto do anúncio e descarta IDs/links, para a IA responder
  * e o catálogo pesquisar pelo produto anunciado.
  */
-const AD_MARK = /contato veio de um an[uú]ncio/i;
-const AD_BLOCK = /(?:📢\s*)?Contato veio de um an[uú]ncio[\s\S]*?(?:Click ID[^\n]*(?:\n|$)|$)/i;
+const AD_MARK = /contato veio de um an[uú]ncio|click id \(ctwa_clid\)|[•*-]\s*link do an[uú]ncio\s*:/i;
+const AD_BLOCKS = [
+  /(?:📢\s*)?Contato veio de um an[uú]ncio[\s\S]*?(?:Click ID[^\n]*(?:\n|$)|$)/i,
+  // Cópia sem a linha de cabeçalho: começa em "Título:" ou "Descrição:" e vai até o "Click ID".
+  /(?:[•*-]?\s*T[ií]tulo\s*:[^\n]*\n)?\s*[•*-]?\s*Descri[cç][aã]o\s*:[\s\S]*?(?:Click ID[^\n]*(?:\n|$)|$)/i,
+];
+const findAdBlock = (input: string): string => { for (const re of AD_BLOCKS) { const m = input.match(re); if (m) return m[0]; } return ""; };
 
 /** Lê o bloco "Click to WhatsApp": título, descrição (pode ter várias linhas), produto e código/SKU. */
 export function parseAdReferral(text: string): { title: string; description: string; product: string; code: string; query: string } | null {
   const input = String(text || "");
   if (!AD_MARK.test(input)) return null;
-  const block = (input.match(AD_BLOCK) || [input])[0];
+  const block = findAdBlock(input) || input;
   const title = (block.match(/[•*-]\s*T[ií]tulo\s*:\s*([^\n]*)/i) || [])[1]?.trim() || "";
   const descRaw = (block.match(/[•*-]\s*Descri[cç][aã]o\s*:\s*([\s\S]*?)(?=\n\s*[•*-]\s*(?:Link do an|ID do an|Click ID)|$)/i) || [])[1] || "";
   const description = descRaw.replace(/https?:\/\/\S+/g, "").replace(/#\S+/g, "").replace(/[ \t]+/g, " ").split("\n").filter((l) => !/R\$|\bdesconto\b|\bs\/\s*juros\b/i.test(l)).join("\n").replace(/\n{2,}/g, "\n").trim();
@@ -173,7 +178,8 @@ export function normalizeAdReferral(text: string): string {
   const replacement = ad.product
     ? `Olá! Vi o anúncio e tenho interesse neste produto: ${ad.product}. (Mensagem automática de anúncio do Meta: o produto de que o cliente fala é este; não peça SKU nem nome. Texto do anúncio: ${ad.description.replace(/\n/g, " ").slice(0, 700)})`
     : "Olá! Vim de um anúncio e gostaria de mais informações. (Mensagem automática de anúncio do Meta, sem produto identificado: pergunte qual produto interessa.)";
-  return input.replace(AD_BLOCK, replacement);
+  const block = findAdBlock(input);
+  return block ? input.replace(block, replacement) : replacement;
 }
 
 export function buildBotUserPrompt(p: { contactName: string; message: string; transcript: string; catalogContext: string; cartItems: unknown; cartStatus: string; customerContext?: string }): string {

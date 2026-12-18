@@ -64,4 +64,9 @@ describe("Mensagens de anúncio Click to WhatsApp", () => {
     const full = "📢 Contato veio de um anúncio (Click to WhatsApp)\n• " + msg;
     expect(adReferralProduct(full)).toBe("Cabine de Jateamento de Bancada 30L STROM");
   });
+  it("reconhece o anúncio mesmo sem a linha de cabeçalho", () => {
+    const msg = "Título: Converse conosco\n• Descrição: 🔧 FERRUGEM?\n\nCom a Cabine de Jateamento de Bancada 30L STROM, você ganha.\n\n• Link do anúncio: https://fb.me/x\n• ID do anúncio: 1\n• Click ID (ctwa_clid): Afg";
+    expect(adReferralProduct(msg)).toBe("Cabine de Jateamento de Bancada 30L STROM");
+    expect(normalizeAdReferral(msg)).not.toContain("ctwa_clid");
+  });
 });
