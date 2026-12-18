@@ -1,5 +1,5 @@
 import { adReferralProduct, adReferralQueries } from "./whatsapp-chatbot.ts";
-import { extractCatalogSearchTerm, isCatalogQuestion, searchMagentoCatalog, searchTokens, stemWord, type MagentoCatalogProduct, type MagentoCatalogSearch } from "./whatsapp-magento-catalog.ts";
+import { isModelCode, extractCatalogSearchTerm, isCatalogQuestion, searchMagentoCatalog, searchTokens, stemWord, type MagentoCatalogProduct, type MagentoCatalogSearch } from "./whatsapp-magento-catalog.ts";
 
 // Contexto de catálogo compartilhado pelo chatbot real (whatsapp-chatbot) e pelo simulador (whatsapp-chatbot-test),
 // para que os dois enxerguem exatamente os mesmos dados:
@@ -151,7 +151,7 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
     const merged = [...before.products, ...magento.products].filter((p) => !seen.has(p.sku) && seen.add(p.sku));
     if (merged.length) magento = { ...magento, products: merged.slice(0, 6) };
   }
-  const codes = searchTokens(extractCatalogSearchTerm((adProduct || refersToAd) && adQueries.length ? adQueries[0] : message)).filter((t) => /\d/.test(t));
+  const codes = searchTokens(extractCatalogSearchTerm((adProduct || refersToAd) && adQueries.length ? adQueries[0] : message)).filter(isModelCode);
   let feed = await searchFeedProducts(sb, [...magento.products.map((p) => p.sku), ...codes], (adProduct || refersToAd) && adQueries.length ? adQueries[adQueries.length - 1] : message);
   if (magento.configured && magento.available && magento.products.length === 0 && feed.length) {
     // O Magento não achou pelo texto: tenta pelos SKUs que o feed encontrou (nome com acento, termo diferente, etc.).

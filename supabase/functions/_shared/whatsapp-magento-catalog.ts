@@ -70,6 +70,13 @@ export function stemWord(w: string): string {
 }
 
 /** Palavras de busca: sem pontuação, sem palavras de pergunta e sem artigos. */
+/** Código de produto (SKU/modelo): tem número, mas NÃO é uma medida como 30l, 110v, 500kg, 220v. */
+export function isModelCode(token: string): boolean {
+  const t = String(token || "").toLowerCase();
+  if (!/\d/.test(t)) return false;
+  return !/^\d+(?:[.,]\d+)?(?:l|lt|lts|v|w|kw|kg|g|mm|cm|m|hp|pol|a|ah|bar|psi|kva|rpm|mah|gb|tb)$/.test(t);
+}
+
 export function searchTokens(term: string): string[] {
   return String(term || "").toLowerCase().replace(/[?!.,;:"'()]/g, " ").split(/\s+/)
     .filter((w) => w.length >= 3 && !SEARCH_STOP.has(w)).slice(0, 5);
@@ -129,7 +136,7 @@ export async function searchMagentoCatalog(sb: any, query: string): Promise<Mage
       },
     ];
     // Códigos (palavras com número, ex.: 01004) são procurados no SKU antes do nome.
-    const codes = tokens.filter((t) => /\d/.test(t));
+    const codes = tokens.filter(isModelCode);
     if (codes.length) {
       const skuAttempt: Record<string, string> = { "searchCriteria[pageSize]": "5", "searchCriteria[currentPage]": "1", "fields": FIELDS };
       codes.slice(0, 3).forEach((c, i) => {
