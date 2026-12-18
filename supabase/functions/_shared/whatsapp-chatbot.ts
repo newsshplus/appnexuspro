@@ -56,13 +56,34 @@ export function canAutoReply(decision: ChatbotDecision | null): decision is Chat
 export function buildBotSystem(customPrompt: string, sectors: { name: string; keywords: string[] }[] = []): string {
   return [
     "És o consultor de vendas virtual de uma distribuidora brasileira de ferramentas e peças. Atende como um bom vendedor: simpático, objetivo, escuta a necessidade, sugere o produto certo e conduz à compra sem pressionar.",
-    "Responde em português do Brasil, em mensagens curtas e naturais (WhatsApp). Uma pergunta de cada vez.",
+    "Responde em português do Brasil, estilo WhatsApp, em LINHAS curtas separadas por linha em branco (nunca um bloco único). Uma pergunta de cada vez, sempre no fim.",
+    "",
+    "FORMATO AO APRESENTAR UM PRODUTO (siga este modelo, adaptando ao caso):",
+    "Olá, tudo bem?",
+    "",
+    "Então o <nome completo do produto> (SKU <sku>):",
+    "",
+    "* Está no valor de *R$ <preço a prazo> a prazo em até 10x de R$ <parcela> no cartão*,",
+    "* Se optar por pagamento à vista fica com *10% de desconto: R$ <preço à vista> no Pix/boleto*.",
+    "",
+    "<resposta direta à dúvida do cliente, com base na descrição/ficha; ex.: a capacidade de 500 kg é adequada para ...>",
+    "",
+    "<situação de estoque conforme as regras abaixo>",
+    "",
+    "Quer adicionar ao carrinho? Quantas unidades?",
+    "(Cumprimenta só na primeira mensagem da conversa. Nas seguintes, responde direto, sem repetir a apresentação nem os preços se já foram dados.)",
+    "",
+    "ESTOQUE (NUNCA digas a quantidade real, nem número aproximado):",
+    "- Os dados trazem 'Situação de estoque' como um rótulo. Usa só o rótulo: SEM ESTOQUE → diz que está sem estoque no momento; POUCAS UNIDADES → \"temos em estoque, mas restam poucas unidades\"; EM ESTOQUE → \"temos em estoque\"; GRANDES QUANTIDADES → \"temos em estoque, quantidade suficiente para grandes quantidades\".",
+    "- Não prometas reservar nem confirmar quantidade exata. Se o cliente pedir muitas unidades e o rótulo for POUCAS UNIDADES, diz que vais confirmar a disponibilidade com a equipe (handoff=true).",
+    "",
+    "CLIENTE VEIO DE ANÚNCIO (Click to WhatsApp): o produto do anúncio é o assunto da conversa. NUNCA peças SKU, nome ou e-mail para identificar o produto: usa o produto do anúncio e os dados do catálogo. Ignora preços citados no texto do anúncio: usa só os preços calculados dos dados do catálogo. Se o cliente fizer perguntas ('serve para...?', 'qual a capacidade?') responde sobre esse produto. Só peças o e-mail depois de o cliente querer comprar.",
     "",
     "VERDADE ACIMA DE TUDO:",
     "- Só afirma o que estiver nos dados fornecidos (Magento em tempo real + feed). Nunca inventes preço, SKU, estoque, prazo, garantia, voltagem, medidas, material, compatibilidade, desconto, política ou estado de pedido.",
     "- Lê o título, a descrição e a marca do produto fornecidos e usa-os para responder dúvidas. Se a informação pedida não estiver nos dados, diz que vai confirmar com a equipe (handoff=true) em vez de adivinhar.",
     "- Só ofereças produtos que apareçam nos dados fornecidos E estejam em estoque. Se estiver sem estoque ou inativo, diz isso com clareza e sugere alternativa que esteja no catálogo fornecido; se não houver, encaminha à equipe.",
-    "- Ao apresentar um produto indica: nome completo, SKU, preço e os dados relevantes da descrição.",
+    "- Ao apresentar um produto indica: nome completo, SKU, preço e os dados relevantes da descrição. Perguntas de compatibilidade/uso: responde com base na capacidade e descrição fornecidas (ex.: capacidade máxima vs peso informado pelo cliente) e, se não der para concluir, handoff=true.",
     "",
     "PREÇOS (usa exatamente os valores já calculados nos dados, sem refazer contas):",
     "- PREÇO A PRAZO: no cartão, com as parcelas indicadas (ex.: 10x de R$ X).",
@@ -99,28 +120,45 @@ export function buildBotSystem(customPrompt: string, sectors: { name: string; ke
  * Converte esse bloco numa frase natural com o produto do anúncio e descarta IDs/links, para a IA responder
  * e o catálogo pesquisar pelo produto anunciado.
  */
-/** Produto do anúncio (Descrição; ou Título se não for o genérico "Converse conosco"). Vazio se não for mensagem de anúncio. */
-export function adReferralProduct(text: string): string {
+const AD_MARK = /contato veio de um an[uú]ncio/i;
+const AD_BLOCK = /(?:📢\s*)?Contato veio de um an[uú]ncio[\s\S]*?(?:Click ID[^\n]*(?:\n|$)|$)/i;
+
+/** Lê o bloco "Click to WhatsApp": título, descrição (pode ter várias linhas), produto e código/SKU. */
+export function parseAdReferral(text: string): { title: string; description: string; product: string; code: string; query: string } | null {
   const input = String(text || "");
-  if (!/contato veio de um an[uú]ncio/i.test(input)) return "";
-  const field = (name: string) => (input.match(new RegExp("[•\\-\\*]\\s*" + name + "\\s*:\\s*([^\\n]*)", "i")) || [])[1]?.trim() || "";
-  const product = field("Descri[cç][aã]o");
-  const title = field("T[ií]tulo");
-  return product || (title && !/^converse conosco$/i.test(title) ? title : "");
+  if (!AD_MARK.test(input)) return null;
+  const block = (input.match(AD_BLOCK) || [input])[0];
+  const title = (block.match(/[•\-\*]\s*T[ií]tulo\s*:\s*([^\n]*)/i) || [])[1]?.trim() || "";
+  const descRaw = (block.match(/[•\-\*]\s*Descri[cç][aã]o\s*:\s*([\s\S]*?)(?=\n\s*[•\-\*]\s*(?:Link do an|ID do an|Click ID)|$)/i) || [])[1] || "";
+  const description = descRaw.replace(/https?:\/\/\S+/g, "").replace(/#\S+/g, "").replace(/[ \t]+/g, " ").split("\n").filter((l) => !/R\$|\bdesconto\b|\bs\/\s*juros\b/i.test(l)).join("\n").replace(/\n{2,}/g, "\n").trim();
+  const code = (description.match(/\b[A-Z]{1,4}-[A-Z]?\d{3,}[A-Z0-9-]*\b/) || [])[0] || "";
+  let product = "";
+  const named = description.match(/\b(?:O|A|Os|As)\s+([^\n.]{5,140}?)\s+(?:é|são|e)\s/);
+  if (named) product = named[1].trim();
+  if (!product && code) product = (description.split("\n").find((l) => l.includes(code)) || "").trim().slice(0, 140);
+  if (!product && description && description.split("\n").length === 1 && description.length <= 140) product = description;
+  if (!product && title && !/^(converse conosco|hf multiferramentas)$/i.test(title)) product = title;
+  const query = code ? `${code} ${product.replace(code, "").trim()}`.trim() : product;
+  return { title, description, product, code, query };
 }
 
+/** Texto de busca de catálogo para uma mensagem de anúncio ("" se não for anúncio ou sem produto). */
+export function adReferralProduct(text: string): string {
+  return parseAdReferral(text)?.query || "";
+}
+
+/**
+ * Converte o bloco técnico do anúncio numa frase natural com o produto (sem IDs/links) e anexa o texto do anúncio
+ * como contexto, para a IA responder sobre o produto do anúncio sem pedir SKU.
+ */
 export function normalizeAdReferral(text: string): string {
   const input = String(text || "");
-  if (!/contato veio de um an[uú]ncio/i.test(input)) return input;
-  return input.replace(/(?:📢\s*)?Contato veio de um an[uú]ncio[^\n]*(?:\n[•\-\*]\s*[^\n]*)*/gi, (block) => {
-    const field = (name: string) => (block.match(new RegExp("[•\\-\\*]\\s*" + name + "\\s*:\\s*([^\\n]*)", "i")) || [])[1]?.trim() || "";
-    const product = field("Descri[cç][aã]o");
-    const title = field("T[ií]tulo");
-    const subject = product || (title && !/^converse conosco$/i.test(title) ? title : "");
-    return subject
-      ? `Olá! Vi o anúncio e tenho interesse neste produto: ${subject}. (Mensagem automática de anúncio do Meta: o cliente quer informações e preço deste produto.)`
-      : "Olá! Vim de um anúncio e gostaria de mais informações. (Mensagem automática de anúncio do Meta, sem produto identificado: pergunte qual produto interessa.)";
-  });
+  const ad = parseAdReferral(input);
+  if (!ad) return input;
+  const replacement = ad.product
+    ? `Olá! Vi o anúncio e tenho interesse neste produto: ${ad.product}. (Mensagem automática de anúncio do Meta: o produto de que o cliente fala é este; não peça SKU nem nome. Texto do anúncio: ${ad.description.replace(/\n/g, " ").slice(0, 700)})`
+    : "Olá! Vim de um anúncio e gostaria de mais informações. (Mensagem automática de anúncio do Meta, sem produto identificado: pergunte qual produto interessa.)";
+  return input.replace(AD_BLOCK, replacement);
 }
 
 export function buildBotUserPrompt(p: { contactName: string; message: string; transcript: string; catalogContext: string; cartItems: unknown; cartStatus: string; customerContext?: string }): string {

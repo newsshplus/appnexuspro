@@ -81,8 +81,18 @@ export function priceLines(p: MagentoCatalogProduct): string {
   return `${promo}PREÇO A PRAZO (cartão, até 10x): ${brl(prazo)} (10x de ${brl(parcela)}) | PREÇO À VISTA (Pix/boleto, 10% de desconto): ${brl(avista)}`;
 }
 
+/** Rótulo de estoque para o modelo: nunca expõe a quantidade real. */
+export function stockLabel(p: MagentoCatalogProduct): string {
+  if (p.inStock === false || (p.stockQty !== null && p.stockQty <= 0)) return "SEM ESTOQUE";
+  if (p.inStock === null && p.stockQty === null) return "não confirmada (não afirme estoque)";
+  if (p.stockQty === null) return "EM ESTOQUE";
+  if (p.stockQty <= 5) return "POUCAS UNIDADES";
+  if (p.stockQty > 30) return "GRANDES QUANTIDADES (quantidade suficiente)";
+  return "EM ESTOQUE";
+}
+
 export function formatMagentoContext(products: MagentoCatalogProduct[]): string {
-  return products.map((p) => `SKU: ${p.sku} | Produto: ${p.name} | ${priceLines(p)} | Stock confirmado: ${p.stockQty === null ? "não consultado" : p.stockQty} | Disponibilidade: ${p.inStock === null ? "não confirmada" : p.inStock ? "em stock" : "sem stock"}`).join("\n");
+  return products.map((p) => `SKU: ${p.sku} | Produto: ${p.name} | ${priceLines(p)} | Situação de estoque: ${stockLabel(p)}`).join("\n");
 }
 
 export function formatFeedContext(feed: FeedProduct[]): string {
@@ -118,7 +128,10 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
   const loose = !intent && isLooseProductMessage(message);
   if (!intent && !loose) return { asked: false, magento: empty, feed: [], context: "" };
 
-  let magento = await searchMagentoCatalog(sb, message);
+  // Conversa que começou por um anúncio: perguntas sobre "este produto" continuam sobre o produto do anúncio.
+  const adPrev = adProduct ? "" : [...rawHistory].reverse().map((m) => adReferralProduct(m)).find(Boolean) || "";
+  const refersToAd = !!adPrev && !/\b[A-Za-z]{1,4}-?[A-Za-z]?\d{3,}\b/.test(message) && (/\b(este|esse|desse|deste|ele|ela|dele|dela|produto|prodtuo|item|isso|dessa|desta)\b/i.test(message) || message.trim().split(/\s+/).length <= 8);
+  let magento = await searchMagentoCatalog(sb, refersToAd ? adPrev : message);
   // Mensagem curta de continuação ("e que aceita 800 kg?"): inclui também o produto da conversa anterior.
   const shortFollowUp = String(message).trim().split(/\s+/).length <= 8;
   const prev = [...history].reverse().find((m) => m && m.trim() !== message.trim() && (isCatalogQuestion(m) || isLooseProductMessage(m)));
@@ -128,8 +141,8 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
     const merged = [...before.products, ...magento.products].filter((p) => !seen.has(p.sku) && seen.add(p.sku));
     if (merged.length) magento = { ...magento, products: merged.slice(0, 6) };
   }
-  const codes = searchTokens(extractCatalogSearchTerm(message)).filter((t) => /\d/.test(t));
-  let feed = await searchFeedProducts(sb, [...magento.products.map((p) => p.sku), ...codes], message);
+  const codes = searchTokens(extractCatalogSearchTerm(refersToAd ? adPrev : message)).filter((t) => /\d/.test(t));
+  let feed = await searchFeedProducts(sb, [...magento.products.map((p) => p.sku), ...codes], refersToAd ? adPrev : message);
   if (magento.configured && magento.available && magento.products.length === 0 && feed.length) {
     // O Magento não achou pelo texto: tenta pelos SKUs que o feed encontrou (nome com acento, termo diferente, etc.).
     const seen = new Set<string>();

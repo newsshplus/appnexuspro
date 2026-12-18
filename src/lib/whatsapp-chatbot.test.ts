@@ -3,6 +3,7 @@ import {
   canAutoReply,
   findHumanHandoffRequest,
   normalizeAdReferral,
+  adReferralProduct,
   parseChatbotDecision,
 } from "../../supabase/functions/_shared/whatsapp-chatbot";
 
@@ -49,5 +50,13 @@ describe("Mensagens de anúncio Click to WhatsApp", () => {
   });
   it("não altera mensagens normais", () => {
     expect(normalizeAdReferral("Quero um compressor")).toBe("Quero um compressor");
+  });
+  it("extrai o produto e o SKU de anúncio com descrição longa e ignora preço do anúncio", () => {
+    const msg = "📢 Contato veio de um anúncio (Click to WhatsApp)\n• Título: HF Multiferramentas\n• Descrição: 🔧 Eleve o nível da sua oficina!\n\nO Elevador Hidráulico Reforçado 500kg p/ Motos – Strom LD-M04111 é a escolha ideal.\n\nPor: R$1.596,72\n\n#Oficina\n• Link do anúncio: https://fb.me/x\n• ID do anúncio: 1\n• Click ID (ctwa_clid): Afg";
+    expect(adReferralProduct(msg)).toContain("LD-M04111");
+    expect(adReferralProduct(msg)).toContain("Elevador Hidráulico");
+    const out = normalizeAdReferral(msg);
+    expect(out).not.toContain("1.596,72");
+    expect(out).not.toContain("ctwa_clid");
   });
 });
