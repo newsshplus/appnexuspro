@@ -107,6 +107,9 @@ export function isLooseProductMessage(message: string): boolean {
   if (!value || value.length > 80) return false;
   const plain = value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   if (NON_PRODUCT.test(plain)) return false;
+  // E-mail, CEP, telefone, confirmações e quantidades não são nomes de produto (evita "não localizei o produto" ao informar o e-mail).
+  if (/@/.test(plain) || /\b\d{5}-?\d{3}\b/.test(plain) || /^[\d\s().+-]{8,}$/.test(plain)) return false;
+  if (/^(sim|nao|ok|okay|pode|claro|isso|isso mesmo|certo|perfeito|combinado|quero|1|2|3|\d+)\b/.test(plain) && plain.split(/\s+/).length <= 5) return false;
   return wordsOf(plain).some((w) => w.length >= 4);
 }
 
