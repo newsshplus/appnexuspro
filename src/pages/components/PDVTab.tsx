@@ -323,11 +323,10 @@ export function PDVTab({
         setCustomerFound(true);
         if (!Array.isArray(data.orders)) loadCustomerHistory(c.email || email, c.id != null ? Number(c.id) : null);
         // Aplica 2% de desconto automático em todos os items do carrinho quando cliente está cadastrado
-        setCart(prev => prev.map(item => ({ ...item, discountPct: item.discountPct > 2 ? item.discountPct : 2 })));
         if (data.orders_error) toast({ title: "Histórico indisponível", description: data.orders_error, variant: "destructive" });
         toast({
           title: "Cliente encontrado",
-          description: `${data.registered === false ? "Sem cadastro no site — dados do último pedido" : "Cadastro do Magento 2"}${addr ? ", com endereço" : ", sem endereço"}${data.stats?.orders_count ? ` · ${data.stats.orders_count} pedido(s)` : ""}. Desconto de 2% aplicado.`,
+          description: `${data.registered === false ? "Sem cadastro no site — dados do último pedido" : "Cadastro do Magento 2"}${addr ? ", com endereço" : ", sem endereço"}${data.stats?.orders_count ? ` · ${data.stats.orders_count} pedido(s)` : ""}.`,
         });
       } else {
         setCustomerFound(false);
@@ -335,7 +334,6 @@ export function PDVTab({
         setCustomerId(null);
         setLookupError("Nenhum cadastro nem pedido encontrado para este e-mail. Se o cliente existe, confira a digitação ou rode o diagnóstico.");
         // Remove o desconto automático de 2% se estava aplicado
-        setCart(prev => prev.map(item => ({ ...item, discountPct: item.discountPct === 2 ? 0 : item.discountPct })));
         toast({
           title: "Cliente não encontrado",
           description: "E-mail não cadastrado no Magento 2. O cliente pode se cadastrar via link rápido.",
@@ -370,7 +368,7 @@ export function PDVTab({
   };
 
   // Teto efetivo por item: o definido pelo admin; cliente cadastrado mantém os 2% automáticos.
-  const discountCap = Math.max(maxDiscount, customerFound ? 2 : 0);
+  const discountCap = maxDiscount;
   const itemMargin = (item: CartItem): number | null => {
     const cost = costBySku[item.product.product_id] || 0;
     const sale = getItemSalePrice(item);
@@ -491,7 +489,7 @@ export function PDVTab({
             : item
         );
       }
-      return [...prev, { product, fiscal: fiscalMap.get(product.product_id.trim().toLowerCase()), quantity: 1, discountPct: customerFound ? 2 : 0, shippingValue: 0 }];
+      return [...prev, { product, fiscal: fiscalMap.get(product.product_id.trim().toLowerCase()), quantity: 1, discountPct: 0, shippingValue: 0 }];
     });
   };
 
@@ -751,11 +749,11 @@ export function PDVTab({
                                 max={100}
                                 step={0.5}
                                 value={item.discountPct || ""}
-                                onChange={(e) => updateItemDiscount(item.product.product_id, Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)))}
+                                onChange={(e) => updateItemDiscount(item.product.product_id, Math.min(isAdmin ? 100 : discountCap, Math.max(0, parseFloat(e.target.value) || 0)))}
                                 className="h-6 text-[10px] px-1 w-full"
                                 placeholder="0"
                               />
-                              {customerFound && <span className="text-[8px] text-emerald-600">2% sugerido (cadastrado) — pode zerar</span>}
+                              <span className="text-[8px] text-muted-foreground">{isAdmin ? "sem limite (admin)" : `máx. ${discountCap}%`}</span>
                               {(item.discountPct || 0) > discountCap && <span className="text-[8px] text-amber-600">acima do teto de {discountCap}%</span>}
                             </div>
                           <div className="flex flex-col gap-0.5">
