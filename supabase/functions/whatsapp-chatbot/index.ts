@@ -25,10 +25,19 @@ async function recordHandoff(sb: any, inboxId: string, conversation: any, runId:
   const now = new Date().toISOString();
   const { data: teamId, error: routeError } = await sb.rpc("route_whatsapp_conversation_team", { _inbox_id: inboxId, _message: sourceText });
   if (routeError) throw new Error("Não foi possível determinar a fila de atendimento: " + routeError.message);
+  // Setor em rodízio: atribui já ao atendente com menos conversas abertas (melhor esforço; sem a coluna/função, cai na fila).
+  let autoAssignee: string | null = null;
+  if (teamId) {
+    try {
+      const { data: picked } = await sb.rpc("pick_whatsapp_team_member", { _team_id: teamId });
+      if (picked) autoAssignee = String(picked);
+    } catch (_) { /* fila normal */ }
+  }
   const { error } = await sb.from("whatsapp_conversations").update({
     assigned_team_id: teamId || null,
+    ...(autoAssignee ? { assigned_to: autoAssignee } : {}),
     bot_paused_until: null,
-    handoff_status: "pending",
+    handoff_status: autoAssignee ? "accepted" : "pending",
     handoff_reason: reason.slice(0, 500),
     handoff_requested_at: now,
     handoff_resolved_at: null,
