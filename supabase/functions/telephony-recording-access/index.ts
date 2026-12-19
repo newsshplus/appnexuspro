@@ -56,7 +56,7 @@ serve(withAuth("user", async (req) => {
   if (recording.status !== "available" || !recording.retention_until || new Date(recording.retention_until).getTime() <= Date.now()) {
     return json({ error: "A gravação expirou ou foi eliminada." }, 410);
   }
-  let allowed = recording.assigned_user_id === actor.id;
+  let allowed = recording.assigned_user_id === actor.id || (await isAdmin(sb, actor.id));
   if (!allowed) {
     const { data: grant } = await sb.from("nexuspro_telephony_recording_access_grants")
       .select("id").eq("recording_id", recordingId).eq("grantee_user_id", actor.id)
