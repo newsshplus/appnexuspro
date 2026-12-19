@@ -27,8 +27,9 @@ export function parseChatbotDecision(raw: string): ChatbotDecision | null {
   const clean = String(raw || "").replace(/```json|```/g, "").trim();
   const start = clean.indexOf("{");
   const end = clean.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
+  if (start < 0) return null;
   try {
+    if (end <= start) throw new Error("json cortado");
     const value = JSON.parse(clean.slice(start, end + 1));
     const confidence = Number(value.confidence ?? value.confianca ?? 0);
     if (!Number.isFinite(confidence)) return null;

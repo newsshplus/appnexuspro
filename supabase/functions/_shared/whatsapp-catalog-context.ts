@@ -186,14 +186,16 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
   }
   if (image && magento.configured && magento.available) {
     // Foto enviada pelo cliente: procura pelos termos que a visão identificou e junta aos produtos já encontrados.
-    const seen = new Set(magento.products.map((p) => p.sku));
-    const merged = [...magento.products];
+    // Só os resultados da foto: a frase do cliente ("tem este produto? qual o valor") é genérica e traz itens sem relação.
+    const seen = new Set<string>();
+    const merged: typeof magento.products = [];
     for (const q of image.queries.slice(0, 4)) {
       const r = await searchMagentoCatalog(sb, q);
       for (const p of r.products) if (!seen.has(p.sku)) { seen.add(p.sku); merged.push(p); }
       if (merged.length >= 6) break;
     }
-    magento = { ...magento, products: merged.slice(0, 6) };
+    if (merged.length) magento = { ...magento, products: merged.slice(0, 6) };
+    else if (image.queries.length) magento = { ...magento, products: [] };
   }
   const parts: string[] = [];
   if (image?.description) parts.push(`O CLIENTE ENVIOU UMA FOTO. O que a visão identificou: ${image.description}.\n${magento.products.length ? "Os produtos abaixo são os MAIS PARECIDOS encontrados no catálogo: apresenta o(s) mais próximo(s) e pergunta se era isso que ele procurava. ATENÇÃO: se NENHUM deles for realmente do mesmo tipo de produto da foto (ex.: a foto é uma empilhadeira e o resultado é um carrinho de plataforma), NÃO os apresentes como iguais: diz que não encontrou igual e pergunta detalhes (capacidade de carga, altura de elevação, uso)." : "Não achei nada parecido no catálogo: descreve o que parece ser e pergunta detalhes (capacidade/peso suportado, medidas, voltagem, uso) para procurar algo próximo."}`);
