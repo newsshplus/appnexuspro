@@ -99,3 +99,6 @@ verify_jwt = false
 
 [functions.whatsapp-chatbot-test]
 verify_jwt = false
+
+[functions.site-chat]
+verify_jwt = false

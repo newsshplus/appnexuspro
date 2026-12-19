@@ -9,7 +9,7 @@ Uso: python3 scripts/harden-functions.py [--check]
 import re, sys, pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent / "supabase" / "functions"
-PUBLIC = {"whatsapp-webhook", "admin-setup", "chcall-chatwoot", "mercadolivre-webhook", "mercadolivre-process-events"}  # validam segredo/estado por conta própria
+PUBLIC = {"whatsapp-webhook", "site-chat", "admin-setup", "chcall-chatwoot", "mercadolivre-webhook", "mercadolivre-process-events"}  # validam segredo/estado por conta própria
 ADMIN = {"create-user", "update-user", "clone-goals", "sync-ai-models", "recalculate-import-costs", "whatsapp-configure-webhook"}
 SERVE = re.compile(r'^((?:Deno\.)?serve)\(\s*(async\s*\(\s*req(?:\s*:\s*(?:Request|any))?\s*\)\s*=>\s*\{)', re.M)
 CLOSE = re.compile(r'^\}\)\s*;?[ \t]*$', re.M)   # fechamento do serve na coluna 0
