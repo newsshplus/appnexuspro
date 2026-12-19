@@ -58,7 +58,7 @@ Deno.serve(withAuth("public", async req => {
       const bridgeAccountId = String(body.conta || "");
       const { data: account } = await sb.from("nexuspro_telephony_sip_accounts").select("id,assigned_user_id,is_enabled,can_receive_calls").eq("id",bridgeAccountId).maybeSingle();
       if (!account?.is_enabled || !account.can_receive_calls) return json({ ok: true, ignored: true });
-      const { data: call, error } = await sb.from("nexuspro_telephony_call_sessions").insert({ account_id: account.id, assigned_user_id: account.assigned_user_id, provider_call_id: String(body.callId || ""), direction: "inbound", remote_party: String(body.de || ""), status: "ringing" }).select("id").single();
+      const { data: call, error } = await sb.from("nexuspro_telephony_call_sessions").insert({ account_id: account.id, assigned_user_id: account.assigned_user_id, provider_call_id: String(body.callId || ""), direction: "inbound", remote_party: String(body.numero || body.de || ""), status: "ringing" }).select("id").single();
       if (error) throw error;
       await audit(sb, null, "incoming_call", { account_id: account.id, call_id: call.id });
       return json({ ok: true });
