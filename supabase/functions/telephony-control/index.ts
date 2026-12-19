@@ -146,6 +146,15 @@ Deno.serve(withAuth("public", async req => {
       await audit(sb,actor.id,"inbound_call_answered",{account_id:account.id,call_id:call.id});
       return json({call_id:call.id,provider_call_id:call.provider_call_id,websocket_url:wsBase+"/api/sessions/nexuspro/calls/"+call.provider_call_id+"/ws?token="+encodeURIComponent(token)});
     }
+    if (body.action === "reject_inbound") {
+      const account = await accountFor(String(body.account_id),actor.id,admin);
+      const { data: call } = await sb.from("nexuspro_telephony_call_sessions").select("id,provider_call_id").eq("id",String(body.call_id)).eq("account_id",account.id).eq("direction","inbound").eq("status","ringing").maybeSingle();
+      if (!call) return json({ok:true});
+      try { await fetch(bridgeServerUrl()+"/api/sessions/nexuspro/calls/"+call.provider_call_id,{method:"DELETE",headers:{"X-API-Key":bridgeKey()}}); } catch (e) { console.error("[telephony-control] reject",e); }
+      await sb.from("nexuspro_telephony_call_sessions").update({status:"cancelled",ended_at:new Date().toISOString()}).eq("id",call.id);
+      await audit(sb,actor.id,"inbound_call_rejected",{account_id:account.id,call_id:call.id});
+      return json({ok:true});
+    }
     if (body.action === "hangup") {
       const account = await accountFor(String(body.account_id),actor.id,admin);
       const { data: secret } = await sb.from("nexuspro_telephony_sip_credentials").select("ciphertext,nonce").eq("account_id",account.id).single();
