@@ -42,7 +42,7 @@ serve(withAuth("user", async (req) => {
     call_session_id: callId, assigned_user_id: call.assigned_user_id,
     caller_status: "granted", callee_status: "granted", notice_version: policy.notice_version,
     notice_presented_at: confirmed, caller_confirmed_at: confirmed, callee_confirmed_at: confirmed,
-    caller_method: "aviso_previo_empresa", callee_method: "aviso_previo_empresa", updated_at: new Date().toISOString(),
+    caller_method: "written", callee_method: "written", updated_at: new Date().toISOString(),
   }, { onConflict: "call_session_id" });
   if (consentErr) return json({ error: "Registo de consentimento falhou: " + consentErr.message }, 500);
 
