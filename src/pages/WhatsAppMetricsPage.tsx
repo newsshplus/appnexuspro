@@ -126,7 +126,7 @@ export default function WhatsAppMetricsPage() {
       }
     } catch (cause) {
       console.error("[whatsapp-metrics] Falha ao carregar métricas:", cause);
-      setError(cause instanceof Error ? cause.message : "Não foi possível carregar as métricas.");
+      setError(((cause as any)?.message ? String((cause as any).message) : "Não foi possível carregar as métricas.") + ((cause as any)?.code ? ` [${(cause as any).code}]` : ""));
       setEvents([]);
       setOrders([]);
     } finally {

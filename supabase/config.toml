@@ -102,3 +102,6 @@ verify_jwt = false
 
 [functions.site-chat]
 verify_jwt = false
+
+[functions.telephony-call-finalize]
+verify_jwt = false
