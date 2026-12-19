@@ -38,12 +38,13 @@ serve(withAuth("user", async (req) => {
 
   // Consentimento: aviso prévio da empresa aos dois participantes (declaração registada em auditoria).
   const confirmed = new Date(call.started_at).toISOString();
-  await sb.from("nexuspro_telephony_recording_consents").upsert({
+  const { error: consentErr } = await sb.from("nexuspro_telephony_recording_consents").upsert({
     call_session_id: callId, assigned_user_id: call.assigned_user_id,
     caller_status: "granted", callee_status: "granted", notice_version: policy.notice_version,
     notice_presented_at: confirmed, caller_confirmed_at: confirmed, callee_confirmed_at: confirmed,
     caller_method: "aviso_previo_empresa", callee_method: "aviso_previo_empresa", updated_at: new Date().toISOString(),
   }, { onConflict: "call_session_id" });
+  if (consentErr) return json({ error: "Registo de consentimento falhou: " + consentErr.message }, 500);
 
   const bytes = new Uint8Array(await file.arrayBuffer());
   const { data: existing } = await sb.from("nexuspro_telephony_recordings").select("id").eq("call_session_id", callId).maybeSingle();
