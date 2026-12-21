@@ -155,6 +155,29 @@ Deno.serve(withAuth("public", async req => {
       await audit(sb,actor.id,"inbound_call_rejected",{account_id:account.id,call_id:call.id});
       return json({ok:true});
     }
+    if (body.action === "transfer_targets") {
+      // Colegas que podem receber a chamada (linhas ativas e prontas), sem expor credenciais.
+      const { data: rows } = await sb.from("nexuspro_telephony_sip_accounts").select("id,account_label,extension,assigned_user_id").eq("is_enabled",true).eq("status","ready").eq("can_receive_calls",true).neq("id",String(body.account_id||""));
+      const ids = [...new Set((rows||[]).map((r:any)=>r.assigned_user_id).filter(Boolean))];
+      const { data: names } = ids.length ? await sb.from("seller_assignments").select("user_id,seller_name").in("user_id",ids) : { data: [] };
+      const nameOf = new Map((names||[]).map((n:any)=>[n.user_id,n.seller_name]));
+      return json({targets:(rows||[]).map((r:any)=>({id:r.id,label:nameOf.get(r.assigned_user_id)||r.account_label,extension:r.extension}))});
+    }
+    if (body.action === "transfer") {
+      // Transferência cega (REFER) para o ramal de outro vendedor. Depende de o operador SIP aceitar REFER.
+      const account = await accountFor(String(body.account_id),actor.id,admin);
+      if (!account.can_transfer) throw new Error("Esta linha não tem permissão para transferir chamadas.");
+      const { data: target } = await sb.from("nexuspro_telephony_sip_accounts").select("id,extension,is_enabled,status,can_receive_calls").eq("id",String(body.target_account_id)).single();
+      if (!target || !target.is_enabled || target.status !== "ready" || !target.can_receive_calls) throw new Error("O destino não está disponível para receber chamadas.");
+      if (!/^[0-9*#+]{2,20}$/.test(String(target.extension))) throw new Error("Ramal de destino inválido.");
+      const { data: call } = await sb.from("nexuspro_telephony_call_sessions").select("id,provider_call_id,status").eq("id",String(body.call_id)).eq("account_id",account.id).single();
+      if (!call?.provider_call_id || ["completed","missed","failed","cancelled"].includes(String(call.status))) throw new Error("A chamada precisa estar em curso para ser transferida.");
+      const result = await bridge("/api/sessions/nexuspro/calls/"+call.provider_call_id+"/transferir",{method:"POST",body:JSON.stringify({destino:String(target.extension)})});
+      if (!result?.ok) throw new Error("O operador não aceitou a transferência. Peça ao cliente para aguardar e ligue ao colega.");
+      await sb.from("nexuspro_telephony_call_sessions").update({status:"completed",ended_at:new Date().toISOString()}).eq("id",call.id);
+      await audit(sb,actor.id,"call_transferred",{account_id:account.id,call_id:call.id,target_account_id:target.id});
+      return json({ok:true});
+    }
     if (body.action === "hangup") {
       const account = await accountFor(String(body.account_id),actor.id,admin);
       const { data: secret } = await sb.from("nexuspro_telephony_sip_credentials").select("ciphertext,nonce").eq("account_id",account.id).single();
