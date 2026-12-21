@@ -16,7 +16,7 @@ type Data = {
   title: string; phones: string[];
   orders: OrderGroup[]; spent: number;
   convs: any[]; calls: any[]; summaries: Record<string, any>;
-  carts: any[]; waitlist: any[]; quotes: any[]; surveys: any[];
+  carts: any[]; waitlist: any[]; quotes: any[]; surveys: any[]; notes: any[];
 };
 
 /** Ficha 360º: tudo o que o sistema sabe de um cliente (WhatsApp, chamadas, pedidos, carrinhos, lista de espera). Só leitura. */
@@ -50,7 +50,7 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
       if (kind === "phone") add(term);
       orders.forEach((o: any) => add(o.customer_phone)); convs.forEach((c: any) => add(c.contact_phone));
       const phones = [...phoneSet.values()];
-      const calls: any[] = []; const summaries: Record<string, any> = {}; const waitlist: any[] = []; const quotes: any[] = []; const surveys: any[] = [];
+      const calls: any[] = []; const summaries: Record<string, any> = {}; const waitlist: any[] = []; const quotes: any[] = []; const surveys: any[] = []; let notes: any[] = [];
       for (const p of phones.slice(0, 4)) {
         const { data: cs } = await db.from("nexuspro_telephony_call_sessions").select("id,direction,remote_party,status,started_at,duration_seconds").ilike("remote_party", phoneLikePattern(p)).order("started_at", { ascending: false }).limit(20);
         (cs || []).filter((c: any) => samePhone(c.remote_party, p)).forEach((c: any) => calls.push(c));
@@ -67,6 +67,9 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
         const { data: ss } = await db.from("nexuspro_telephony_call_summaries").select("call_session_id,summary_text,analysis").in("call_session_id", calls.map((c) => c.id));
         (ss || []).forEach((s: any) => { summaries[s.call_session_id] = s; });
       }
+      if (convs.length) {
+        try { const { data: nt } = await db.from("whatsapp_conversation_notes").select("id,kind,content,created_at").in("conversation_id", convs.map((c: any) => c.id)).order("created_at", { ascending: false }).limit(8); notes = nt || []; } catch { /* tabela opcional */ }
+      }
       // 3) carrinhos abandonados
       let aq = db.from("abandoned_carts").select("customer_name,customer_email,phone,total_value,recovery_status,cart_created_at,items_count").order("cart_created_at", { ascending: false }).limit(10);
       if (kind === "email") aq = aq.ilike("customer_email", term);
@@ -79,7 +82,7 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
       const grouped = groupOrders(orders.map((o: any) => ({ ...o, __valor: isCountableSale(o) ? saleValue(o) : 0 })));
       const title = orders[0]?.nome_cliente || orders[0]?.cliente || convs[0]?.contact_name || carts[0]?.customer_name || term;
       if (!orders.length && !convs.length && !calls.length && !carts.length && !waitlist.length && !quotes.length) setNotFound(true);
-      else setData({ title, phones, orders: grouped, spent, convs, calls, summaries, carts, waitlist, quotes, surveys });
+      else setData({ title, phones, orders: grouped, spent, convs, calls, summaries, carts, waitlist, quotes, surveys, notes });
     } finally { setLoading(false); }
   };
 
@@ -136,6 +139,11 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
                 </div>);
             })}
           </CardContent></Card>
+          {data.notes.length > 0 && (
+            <Card><CardHeader><CardTitle className="text-base">Notas privadas e resumos</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">
+              {data.notes.map((n) => <div key={n.id} className="rounded-md border p-2"><p className="text-[11px] text-muted-foreground">{day(n.created_at)}</p><p className="whitespace-pre-wrap">{n.content}</p></div>)}
+            </CardContent></Card>
+          )}
           {(data.quotes.length > 0 || data.surveys.length > 0) && (
             <Card><CardHeader><CardTitle className="text-base">Propostas e avaliações</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">
               {data.quotes.map((x) => <div key={x.id} className="flex justify-between rounded-md border p-2"><span>Proposta PDV · {day(x.created_at)}</span><span><Badge variant="outline">{x.status}</Badge> <strong>{brl(Number(x.total_value) || 0)}</strong></span></div>)}

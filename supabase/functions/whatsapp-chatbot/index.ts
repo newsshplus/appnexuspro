@@ -70,6 +70,15 @@ async function recordHandoff(sb: any, inboxId: string, conversation: any, runId:
     reason: reason.slice(0, 500),
   });
   if (eventError) throw new Error("Não foi possível guardar o histórico da transferência: " + eventError.message);
+  // Nota privada para o vendedor: o que o cliente quer e o que o robô já tratou (não bloqueia a transferência).
+  {
+    const { loadTranscript, summarize, customerFacts, addNote, runBackground } = await import("../_shared/conversation-summary.ts");
+    await runBackground((async () => {
+    const t = await loadTranscript(sb, conversation.id, 30);
+    const note = await summarize(sb, { transcript: t.text, origin: `🤖 Passagem do robô para atendimento humano. Motivo: ${reason.slice(0, 200)}`, facts: await customerFacts(sb, conversation.contact_phone || ""), purpose: "Resuma para o vendedor que vai assumir esta conversa o que o cliente quer e o que o robô já tratou." });
+    await addNote(sb, conversation.id, "handoff_summary", note);
+    })());
+  }
   await recordWhatsAppMetric(sb, {
     organizationId: conversation.organization_id, inboxId, conversationId: conversation.id,
     botRunId: runId, eventType: "bot_handoff", eventKey: "bot_handoff:" + runId,

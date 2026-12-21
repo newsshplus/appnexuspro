@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
+const ConversationNotesPanel = lazy(() => import("@/components/ConversationNotesPanel"));
 const RepurchaseHint = lazy(() => import("@/components/RepurchaseHint"));
 const Customer360Panel = lazy(() => import("@/components/Customer360Panel"));
 import { edgeErrorMessage } from "@/lib/edgeError";
@@ -1017,6 +1018,7 @@ export default function WhatsappInbox() {
               </div>
 
               <Suspense fallback={null}><RepurchaseHint phone={selectedConversation.contact_phone} /></Suspense>
+              <Suspense fallback={null}><ConversationNotesPanel conversationId={selectedConversation.id} /></Suspense>
               {selectedConversation.handoff_status === "pending" && (
                 <div className="px-4 py-2 border-b border-amber-500/30 bg-amber-500/10 text-xs">
                   <p className="font-semibold text-amber-700 dark:text-amber-300">Transferência solicitada pelo assistente</p>

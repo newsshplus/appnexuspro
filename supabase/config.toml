@@ -129,3 +129,6 @@ verify_jwt = false
 
 [functions.whatsapp-bridge]
 verify_jwt = false
+
+[functions.whatsapp-conversation-summary]
+verify_jwt = false

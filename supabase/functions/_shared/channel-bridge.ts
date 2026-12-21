@@ -4,6 +4,7 @@
 import { digitsOnly } from "./phone.ts";
 import { getInboxSecrets } from "./inbox-secrets.ts";
 import { sendWhatsAppMessage } from "./whatsapp-provider.ts";
+import { addNote, customerFacts, loadTranscript, runBackground, summarize } from "./conversation-summary.ts";
 
 export type BridgeConfig = { direct_inbox_id: string; official_number: string; direct_number: string };
 export type SendTarget = { inbox: any; secrets: any; conversationId: string | null; phone: string };
@@ -63,6 +64,15 @@ export async function bridgeFor(sb: any, metaInbox: any, contactPhone: string, c
       if (!resp.ok) return null;
       await sb.from("whatsapp_messages").insert({ conversation_id: conv.id, inbox_id: direct.id, organization_id: direct.organization_id, direction: "out", content: text, status: "sent", sent_by: null });
       await sb.from("whatsapp_channel_bridges").insert({ phone_tail: tail, official_inbox_id: metaInbox.id, direct_inbox_id: direct.id, direct_conversation_id: conv.id, contact_name: contactName });
+      // Nota privada: de onde o lead veio e o que aconteceu antes (histórico da conversa anterior).
+      await runBackground((async () => {
+        const src = metaConversationId ? await loadTranscript(sb, metaConversationId) : { text: "", count: 0, first: null, last: null };
+        const when = src.first ? new Date(new Date(src.first).getTime() - 3 * 3600_000).toLocaleDateString("pt-BR", { timeZone: "UTC" }) : "data não registrada";
+        const origin = `📌 Origem: este lead entrou em contato pelo número OFICIAL (${metaInbox.name || "API oficial"}${cfg.bridge_official_number ? ", " + cfg.bridge_official_number : ""}) em ${when}. O prazo de 24 h da Meta expirou, então o atendimento continua por este número direto. Conversa anterior: ${src.count} mensagem(ns).`;
+        const note = await summarize(sb, { transcript: src.text, origin, facts: await customerFacts(sb, phone), purpose: "Resuma para o vendedor o que aconteceu na conversa anterior com este cliente, para que ele continue o atendimento sem perguntar tudo de novo." });
+        await addNote(sb, conv.id, "bridge_summary", note, metaConversationId ?? null);
+        if (metaConversationId) await addNote(sb, metaConversationId, "bridge_summary", `➡️ Atendimento continuado pelo número direto (${direct.name || "caixa direta"}) após expirar o prazo de 24 h.`, conv.id);
+      })());
       await new Promise((r) => setTimeout(r, 1500 + Math.random() * 1500));
     }
     return { inbox: direct, secrets, conversationId: conv.id, phone };
