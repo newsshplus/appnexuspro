@@ -1717,6 +1717,21 @@ export default function ComprasChinaPage() {
 
   // Alerta "vai faltar antes do navio chegar": só lê estoque, vendas 90d e previsão do navio (não altera cálculos).
   const [stockoutBuffer, setStockoutBuffer] = useState<number>(() => { try { const v = Number(localStorage.getItem("cc_stockout_buffer")); return v >= 0 && v <= 90 && localStorage.getItem("cc_stockout_buffer") !== null ? v : 20; } catch { return 20; } });
+  // Demanda reprimida: clientes esperando o produto na lista de espera do WhatsApp (só leitura).
+  const [waitlistBySku, setWaitlistBySku] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const { data } = await (supabase as any).from("whatsapp_product_waitlist").select("sku").eq("status", "waiting").limit(2000);
+        if (!alive) return;
+        const m: Record<string, number> = {};
+        for (const r of (data || []) as { sku: string }[]) { const k = normalizeInventorySku(r.sku); if (k) m[k] = (m[k] || 0) + 1; }
+        setWaitlistBySku(m);
+      } catch { /* tabela ainda não criada: sem lista de espera */ }
+    })();
+    return () => { alive = false; };
+  }, []);
   const stockoutRisks = useMemo(() => {
     const arrived = new Map<string, string>();
     for (const r of cronograma) { if (r.chegadaGalpao) { if (r.invoice) arrived.set(norm(r.invoice), r.chegadaGalpao); if (r.numero) arrived.set(norm(r.numero), r.chegadaGalpao); } }
@@ -2245,13 +2260,14 @@ export default function ComprasChinaPage() {
                 <CardContent>
                   <div className="space-y-2 max-h-[420px] overflow-auto">
                     {stockoutRisks.length === 0 && <p className="text-sm text-muted-foreground">Nenhum produto com compra a caminho deve faltar antes da chegada, com os dados carregados.</p>}
-                    {stockoutRisks.slice(0, 40).map((r) => (
+                    {[...stockoutRisks].sort((x, y) => (waitlistBySku[y.sku] || 0) - (waitlistBySku[x.sku] || 0)).slice(0, 40).map((r) => (
                       <div key={r.sku + r.quote} className={`p-2 rounded border text-sm ${r.severity === "alta" ? "bg-red-50/60 border-red-200" : "bg-amber-50/60 border-amber-200"}`}>
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-medium truncate">{r.nome || r.sku}</span>
                           <Badge variant={r.severity === "alta" ? "destructive" : "outline"}>{r.kind === "sem_estoque" ? "sem estoque" : r.kind === "sem_previsao" ? "sem previsão" : `~${r.gapDays} dias sem produto`}</Badge>
                         </div>
                         <div className="text-muted-foreground mt-0.5">{r.message}</div>
+                        {(waitlistBySku[r.sku] || 0) > 0 && <div className="mt-1 text-[12px] font-semibold text-red-700">{waitlistBySku[r.sku]} cliente(s) esperando este produto no WhatsApp</div>}
                         <div className="font-mono text-[12px] mt-1">SKU {r.sku} · estoque {r.stock} · vende ~{r.dailySales.toFixed(1)}/dia · a caminho {r.qtyComing} un · {r.fornecedor} · {r.quote}</div>
                       </div>
                     ))}
