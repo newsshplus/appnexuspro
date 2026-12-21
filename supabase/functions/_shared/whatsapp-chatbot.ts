@@ -3,7 +3,7 @@ export type ChatbotDecision = {
   handoff: boolean;
   reason: string;
   confidence: number;
-  cartAction: "none" | "add_item" | "checkout";
+  cartAction: "none" | "add_item" | "checkout" | "waitlist";
   sku: string;
   quantity: number;
   /** Setor humano que a IA entendeu pela conversa (nome exato de um setor ativo). */
@@ -38,7 +38,7 @@ export function parseChatbotDecision(raw: string): ChatbotDecision | null {
       handoff: value.handoff === true || value.transferir === true,
       reason: String(value.reason || value.motivo || "").trim().slice(0, 240),
       confidence: Math.max(0, Math.min(1, confidence)),
-      cartAction: ["add_item", "checkout"].includes(String(value.cart_action || "").toLowerCase()) ? String(value.cart_action).toLowerCase() as "add_item" | "checkout" : "none",
+      cartAction: ["add_item", "checkout", "waitlist"].includes(String(value.cart_action || "").toLowerCase()) ? String(value.cart_action).toLowerCase() as "add_item" | "checkout" | "waitlist" : "none",
       sku: String(value.sku || "").trim().slice(0, 100),
       sector: String(value.sector || value.setor || "").trim().slice(0, 80),
       showCards: value.show_cards === true || value.mostrar_cards === true,
@@ -126,7 +126,7 @@ export function buildBotSystem(customPrompt: string, sectors: { name: string; ke
     "TELE VENDAS (venda por telefone): se o cliente quiser falar com consultor/vendedor, cotar por telefone ou compra maior, pergunta UMA vez: \"Prefere que um consultor te LIGUE agora ou continuar por aqui no WhatsApp?\". Se escolher ligação: handoff=true, sector=\"Tele vendas\", reason começando por \"LIGAR AGORA:\" + resumo do que ele quer; responde que o consultor vai ligar em instantes. Se preferir WhatsApp, continua atendendo (ou handoff para o setor adequado se pedir pessoa).",
     "Se exigir reclamação, cancelamento, estorno, confirmação de pagamento, negociação ou decisão humana, ou se não tiveres certeza suficiente: handoff=true. Não afirmes que uma ação foi realizada se não foi.",
     "Devolve exclusivamente um JSON com as chaves reply, handoff, reason, confidence, cart_action, sku, quantity, sector e show_cards.",
-    "cart_action só pode ser none, add_item ou checkout. add_item apenas quando o cliente pedir claramente para comprar/adicionar e o SKU existir exatamente nos dados fornecidos. checkout apenas quando houver carrinho com itens, e-mail do cadastro informado e o cliente pedir para fechar. Em dúvida usa none e pergunta o que falta.",
+    "cart_action só pode ser none, add_item, checkout ou waitlist. waitlist: quando o produto estiver SEM ESTOQUE, oferece avisar o cliente quando voltar (\"Quer que eu te avise assim que chegar?\"); só quando ele aceitar, usa cart_action=waitlist com o SKU exato e confirma que vai avisar por aqui. Nunca prometas prazo de chegada. add_item apenas quando o cliente pedir claramente para comprar/adicionar e o SKU existir exatamente nos dados fornecidos. checkout apenas quando houver carrinho com itens, e-mail do cadastro informado e o cliente pedir para fechar. Em dúvida usa none e pergunta o que falta.",
     "quantity é um inteiro entre 1 e 100.",
     customPrompt,
   ].filter(Boolean).join("\n");

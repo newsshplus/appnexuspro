@@ -105,3 +105,6 @@ verify_jwt = false
 
 [functions.telephony-call-finalize]
 verify_jwt = false
+
+[functions.whatsapp-waitlist-notify]
+verify_jwt = false

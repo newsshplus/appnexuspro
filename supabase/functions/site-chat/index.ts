@@ -140,6 +140,12 @@ serve(async (req) => {
     // Carrinho (mesmas validações do WhatsApp; stock sempre do Magento em tempo real).
     let cart: any[] = Array.isArray(session.cart) ? session.cart : [];
     let checkoutUrl: string | null = null;
+    if (!decision.handoff && decision.cartAction === "waitlist") {
+      // O chat do site ainda não tem lista de espera: encaminha para a equipe em vez de prometer um aviso automático.
+      decision.handoff = true;
+      decision.reason = "Cliente quer ser avisado quando o produto sem estoque voltar.";
+      decision.reply = "Anotei seu interesse! Vou passar para a nossa equipe, que te avisa assim que o produto voltar ao estoque.";
+    }
     if (!decision.handoff && decision.cartAction === "add_item") {
       const product = catalog.magento.products.find((p) => p.sku === decision.sku);
       const qty = decision.quantity;

@@ -272,6 +272,22 @@ serve(withAuth("user", async (req) => {
       }
     }
 
+    if (decision && !decision.handoff && decision.cartAction === "waitlist") {
+      const wl = catalogProducts.find((product) => product.sku === decision.sku);
+      if (!wl || wl.inStock !== false) {
+        decision.cartAction = "none"; // só entra na lista produto confirmado SEM estoque no Magento
+      } else {
+        const { error: wlError } = await sb.from("whatsapp_product_waitlist").upsert({
+          organization_id: inbox.organization_id, inbox_id, conversation_id,
+          contact_name: conversation.contact_name || null, contact_phone: conversation.contact_phone,
+          sku: wl.sku, product_name: wl.name, quantity: decision.quantity >= 1 ? decision.quantity : 1, status: "waiting",
+          notified_at: null,
+        }, { onConflict: "conversation_id,sku" });
+        if (wlError) console.error("[whatsapp-chatbot] lista de espera", wlError.message);
+        else if (!/avis/i.test(decision.reply)) decision.reply = `Combinado! Vou te avisar por aqui assim que ${wl.name} voltar ao estoque.`;
+      }
+    }
+
     if (decision && !decision.handoff && decision.cartAction === "checkout") {
       if (!cartItems.length) {
         decision.reply = "Ainda não há produtos no seu carrinho. Diga qual produto e quantidade deseja adicionar.";
