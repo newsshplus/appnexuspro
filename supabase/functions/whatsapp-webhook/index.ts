@@ -6,6 +6,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets, inboxMatchesSecret } from "../_shared/inbox-secrets.ts";
 import { constantTimeEqual, normalizeMetaMessage, verifyMetaSignature } from "../_shared/whatsapp-meta-webhook.ts";
+import { handleSurveyReply } from "../_shared/postsale.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 import { normalizeAstraWebhook } from "../_shared/whatsapp-astracall-webhook.ts";
 import { normalizeGoEvolutionWebhook } from "../_shared/whatsapp-go-evolution-webhook.ts";
@@ -41,6 +42,11 @@ async function triggerChatbot(inboxId: string, conversationId: string, inboundMe
 }
 
 async function scheduleChatbot(inboxId: string, conversationId: string, inboundMessageId: string): Promise<void> {
+  // Resposta à pesquisa de pós-venda (nota 1-5): tratada aqui, sem acionar o chatbot.
+  try {
+    const sbSurvey = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    if (await handleSurveyReply(sbSurvey, inboxId, conversationId, inboundMessageId)) return;
+  } catch (e) { console.error("[whatsapp-webhook] pós-venda", e); }
   const task = triggerChatbot(inboxId, conversationId, inboundMessageId);
   const runtime = (globalThis as any).EdgeRuntime;
   if (typeof runtime?.waitUntil === "function") runtime.waitUntil(task);

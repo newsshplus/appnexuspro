@@ -77,6 +77,8 @@ serve(withAuth("admin", async (req) => {
       missed_call_inbox_id: c.missed_call_inbox_id ? String(c.missed_call_inbox_id) : "",
       slow_reply_minutes: Math.max(0, Math.min(120, Number(c.slow_reply_minutes) || 0)),
       slow_reply_notify_manager: c.slow_reply_notify_manager !== false,
+      postsale_days: Math.max(0, Math.min(60, Number(c.postsale_days) || 0)),
+      postsale_inbox_id: c.postsale_inbox_id ? String(c.postsale_inbox_id) : "",
     };
     const { error } = await sb.from("system_settings").upsert({ key: "daily_digest_config", value: JSON.stringify(cfg) }, { onConflict: "key" });
     if (error) return json({ error: error.message }, 400);

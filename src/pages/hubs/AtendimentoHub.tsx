@@ -1,5 +1,5 @@
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
-import { BarChart3, BellRing, FlaskConical, Globe, Phone, Settings2, Users } from "lucide-react";
+import { BarChart3, BellRing, Star, FlaskConical, Globe, Phone, Settings2, Users } from "lucide-react";
 import { HubTabs } from "@/components/hubs/HubTabs";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -10,6 +10,7 @@ const WhatsAppMetricsPage = lazy(() => import("@/pages/WhatsAppMetricsPage"));
 const SiteChatSettings = lazy(() => import("@/components/SiteChatSettings"));
 const ProductWaitlistPanel = lazy(() => import("@/components/ProductWaitlistPanel"));
 const DailyDigestSettings = lazy(() => import("@/components/DailyDigestSettings"));
+const PostsalePanel = lazy(() => import("@/components/PostsalePanel"));
 const TelephonyPage = lazy(() => import("@/pages/TelephonyPage"));
 
 /** Unifica a configuração do atendimento (caixas, equipas, simulador, métricas e telefonia) num só menu. */
@@ -26,6 +27,7 @@ export default function AtendimentoHub() {
         { value: "simulador", label: "Simulador", description: "Teste o chatbot sem enviar mensagens.", icon: FlaskConical, hidden: !isAdmin, render: () => <WhatsAppChatbotTestPage /> },
         { value: "lista-espera", label: "Lista de espera", description: "Clientes esperando produto sem estoque.", icon: BellRing, render: () => <ProductWaitlistPanel /> },
         { value: "resumo-diario", label: "Resumo diário", description: "Resumo do gestor no WhatsApp e chamadas perdidas.", icon: BellRing, hidden: !isAdmin, render: () => <DailyDigestSettings /> },
+        { value: "pos-venda", label: "Pós-venda", description: "Notas e comentários dos clientes.", icon: Star, hidden: !isAdmin, render: () => <PostsalePanel /> },
         { value: "chat-site", label: "Chat do site", description: "Chat de vendas com IA para o site Magento.", icon: Globe, hidden: !isAdmin, render: () => <SiteChatSettings /> },
         { value: "telefonia", label: "Telefonia SIP", description: "Linhas SIP dos vendedores.", icon: Phone, hidden: !isAdmin, render: () => <TelephonyPage adminConfig /> },
       ]}

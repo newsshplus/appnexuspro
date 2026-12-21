@@ -120,3 +120,6 @@ verify_jwt = false
 
 [functions.whatsapp-slow-reply-alert]
 verify_jwt = false
+
+[functions.whatsapp-postsale]
+verify_jwt = false

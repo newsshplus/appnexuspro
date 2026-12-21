@@ -8,11 +8,11 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 
 const db = supabase as any;
-type Cfg = { enabled: boolean; inbox_id: string; phones: string[]; missed_call_inbox_id: string; slow_reply_minutes: number; slow_reply_notify_manager: boolean };
+type Cfg = { enabled: boolean; inbox_id: string; phones: string[]; missed_call_inbox_id: string; slow_reply_minutes: number; slow_reply_notify_manager: boolean; postsale_days: number; postsale_inbox_id: string };
 
 /** Configura o resumo diário do gestor no WhatsApp e o aviso automático ao cliente que ligou e não foi atendido. */
 export default function DailyDigestSettings() {
-  const [cfg, setCfg] = useState<Cfg>({ enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true });
+  const [cfg, setCfg] = useState<Cfg>({ enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "" });
   const [phones, setPhones] = useState("");
   const [inboxes, setInboxes] = useState<{ id: string; name: string; provider: string | null }[]>([]);
   const [busy, setBusy] = useState("");
@@ -29,7 +29,7 @@ export default function DailyDigestSettings() {
     void (async () => {
       const { data } = await db.from("whatsapp_inboxes").select("id,name,provider").order("name");
       setInboxes(data || []);
-      try { const r = await call({ action: "get_config" }); const c = { enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, ...(r.config || {}) }; setCfg(c); setPhones((c.phones || []).join(", ")); } catch { /* sem configuração */ }
+      try { const r = await call({ action: "get_config" }); const c = { enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "", ...(r.config || {}) }; setCfg(c); setPhones((c.phones || []).join(", ")); } catch { /* sem configuração */ }
     })();
   }, [call]);
 
@@ -75,6 +75,15 @@ export default function DailyDigestSettings() {
         <CardContent className="space-y-3">
           <div className="flex items-center gap-2"><Label>Limite (minutos)</Label><Input type="number" min={0} max={120} className="w-24" value={cfg.slow_reply_minutes} onChange={(e) => setCfg({ ...cfg, slow_reply_minutes: Math.max(0, Math.min(120, Number(e.target.value) || 0)) })} /></div>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cfg.slow_reply_notify_manager} onChange={(e) => setCfg({ ...cfg, slow_reply_notify_manager: e.target.checked })} /> Avisar o gestor por WhatsApp</label>
+          <Button onClick={() => void save()} disabled={!!busy}>Salvar</Button>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader><CardTitle className="text-base">Pós-venda: pesquisa de satisfação no WhatsApp</CardTitle>
+          <p className="text-sm text-muted-foreground">Alguns dias depois do pedido, o cliente que já conversa conosco recebe "de 1 a 5, que nota você dá?". Nota baixa (1–3) gera pedido de comentário, alerta ao gestor (telefones do resumo diário) e a conversa fica pendente para a equipe. Envia 9h–19h, no máximo 25 por rodada e 1 pesquisa por cliente a cada 30 dias. Não funciona na API oficial.</p></CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex items-center gap-2"><Label>Enviar após (dias do pedido)</Label><Input type="number" min={0} max={60} className="w-24" value={cfg.postsale_days} onChange={(e) => setCfg({ ...cfg, postsale_days: Math.max(0, Math.min(60, Number(e.target.value) || 0)) })} /><span className="text-xs text-muted-foreground">0 = desligado · sugestão: 7</span></div>
+          {sel(cfg.postsale_inbox_id, (v) => setCfg({ ...cfg, postsale_inbox_id: v }), "Escolher caixa Evolution")}
           <Button onClick={() => void save()} disabled={!!busy}>Salvar</Button>
         </CardContent>
       </Card>
