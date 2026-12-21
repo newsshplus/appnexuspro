@@ -19,6 +19,7 @@ import { useCachedData } from "@/hooks/useCachedData";
 import { sheetUrlToCsv } from "@/lib/google-sheets";
 import { supabase } from "@/integrations/supabase/client";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
+import { computeStockoutRisks } from "@/lib/compras-china-stockout";
 
 // Cache em memória (30 min) dos lotes de imagens do Magento: evita repetir chamadas ao trocar de tela.
 let usdBrlCache: { at: number; rate: number } | null = null;
@@ -1714,6 +1715,18 @@ export default function ComprasChinaPage() {
 
   const currencyConflictCount = allItems.filter(item => item.currencyConflict).length;
 
+  // Alerta "vai faltar antes do navio chegar": só lê estoque, vendas 90d e previsão do navio (não altera cálculos).
+  const [stockoutBuffer, setStockoutBuffer] = useState<number>(() => { try { const v = Number(localStorage.getItem("cc_stockout_buffer")); return v >= 0 && v <= 90 && localStorage.getItem("cc_stockout_buffer") !== null ? v : 20; } catch { return 20; } });
+  const stockoutRisks = useMemo(() => {
+    const arrived = new Map<string, string>();
+    for (const r of cronograma) { if (r.chegadaGalpao) { if (r.invoice) arrived.set(norm(r.invoice), r.chegadaGalpao); if (r.numero) arrived.set(norm(r.numero), r.chegadaGalpao); } }
+    return computeStockoutRisks(allItems.filter(i => i.skuNorm).map(i => ({
+      sku: i.skuNorm, nome: i.catalog?.title || i.nome, fornecedor: i.fornecedor, quote: i.quote, previsao: i.previsao,
+      chegadaGalpao: arrived.get(norm(i.invoice)) || arrived.get(norm(i.quote)) || "",
+      qtyComing: i.qty, stock: i.inventory?.qty ?? null, qty90: i.sales ? i.sales.qty90 : null,
+    })), { bufferDays: stockoutBuffer });
+  }, [allItems, cronograma, stockoutBuffer]);
+
   // Comparação entre fornecedores: códigos exactos OU nomes suficientemente semelhantes.
   // SKU/código diferente não elimina um possível produto equivalente.
   const similarGroups = useMemo(() => {
@@ -2218,6 +2231,35 @@ export default function ComprasChinaPage() {
               <Card><CardContent className="p-4"><p className="text-[12px] uppercase tracking-wide text-muted-foreground">Comparações de preço</p><p className="mt-1 text-2xl font-bold">{priceComparisons.length}</p><p className="text-[12px] text-muted-foreground">Mesmo SKU e mesma moeda</p></CardContent></Card>
               <Card><CardContent className="p-4"><p className="text-[12px] uppercase tracking-wide text-muted-foreground">Alertas prioritários</p><p className="mt-1 text-2xl font-bold">{issues.filter(issue => issue.severidade === "alta").length}</p><p className="text-[12px] text-muted-foreground">Verificar pagamentos e logística</p></CardContent></Card>
             </div>
+            {(
+              <Card className="border-red-200/70">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-red-500" />Vai faltar antes do navio chegar ({stockoutRisks.length})</span>
+                    <label className="flex items-center gap-2 text-[12px] font-normal text-muted-foreground">Dias do navio até poder vender
+                      <Input type="number" min={0} max={90} value={stockoutBuffer} onChange={(e) => { const v = Math.max(0, Math.min(90, Number(e.target.value) || 0)); setStockoutBuffer(v); try { localStorage.setItem("cc_stockout_buffer", String(v)); } catch { /* ignora */ } }} className="h-8 w-16" />
+                    </label>
+                  </CardTitle>
+                  <p className="text-[12px] text-muted-foreground">Compara o estoque atual e o ritmo de vendas (90 dias) com a previsão do navio. Referência operacional: não altera nenhum custo nem cálculo.</p>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-2 max-h-[420px] overflow-auto">
+                    {stockoutRisks.length === 0 && <p className="text-sm text-muted-foreground">Nenhum produto com compra a caminho deve faltar antes da chegada, com os dados carregados.</p>}
+                    {stockoutRisks.slice(0, 40).map((r) => (
+                      <div key={r.sku + r.quote} className={`p-2 rounded border text-sm ${r.severity === "alta" ? "bg-red-50/60 border-red-200" : "bg-amber-50/60 border-amber-200"}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium truncate">{r.nome || r.sku}</span>
+                          <Badge variant={r.severity === "alta" ? "destructive" : "outline"}>{r.kind === "sem_estoque" ? "sem estoque" : r.kind === "sem_previsao" ? "sem previsão" : `~${r.gapDays} dias sem produto`}</Badge>
+                        </div>
+                        <div className="text-muted-foreground mt-0.5">{r.message}</div>
+                        <div className="font-mono text-[12px] mt-1">SKU {r.sku} · estoque {r.stock} · vende ~{r.dailySales.toFixed(1)}/dia · a caminho {r.qtyComing} un · {r.fornecedor} · {r.quote}</div>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
 
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               <Card>
