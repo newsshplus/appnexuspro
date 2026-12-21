@@ -22,6 +22,7 @@ import RepositorioFiscal from "@/components/RepositorioFiscal";
 import ColumnMappingPanel from "@/components/ColumnMappingPanel";
 import AlertRulesManager from "@/components/AlertRulesManager";
 import HealthCheck from "@/components/HealthCheck";
+import IntegrationHealthPanel from "@/components/IntegrationHealthPanel";
 import WhatsAppInboxesManager from "@/components/WhatsAppInboxesManager";
 import MercadoLivreIntegration from "@/components/MercadoLivreIntegration";
 import AiProvidersManager from "@/components/AiProvidersManager";
@@ -1436,7 +1437,7 @@ const AdminPage = () => {
           </TabsContent>
 
           <TabsContent value="health">
-            <HealthCheck />
+            <div className="space-y-4"><IntegrationHealthPanel /><HealthCheck /></div>
           </TabsContent>
         </Tabs>
       </AnimatedPage>
