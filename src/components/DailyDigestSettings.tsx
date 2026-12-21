@@ -1,0 +1,74 @@
+import { useCallback, useEffect, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { toast } from "sonner";
+import { Loader2 } from "lucide-react";
+
+const db = supabase as any;
+type Cfg = { enabled: boolean; inbox_id: string; phones: string[]; missed_call_inbox_id: string };
+
+/** Configura o resumo diário do gestor no WhatsApp e o aviso automático ao cliente que ligou e não foi atendido. */
+export default function DailyDigestSettings() {
+  const [cfg, setCfg] = useState<Cfg>({ enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "" });
+  const [phones, setPhones] = useState("");
+  const [inboxes, setInboxes] = useState<{ id: string; name: string; provider: string | null }[]>([]);
+  const [busy, setBusy] = useState("");
+  const [preview, setPreview] = useState("");
+
+  const call = useCallback(async (payload: Record<string, unknown>) => {
+    const { data, error } = await supabase.functions.invoke("daily-digest", { body: payload });
+    if (error) throw new Error((data as any)?.error || error.message);
+    if ((data as any)?.error) throw new Error((data as any).error);
+    return data as any;
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      const { data } = await db.from("whatsapp_inboxes").select("id,name,provider").order("name");
+      setInboxes(data || []);
+      try { const r = await call({ action: "get_config" }); const c = { enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", ...(r.config || {}) }; setCfg(c); setPhones((c.phones || []).join(", ")); } catch { /* sem configuração */ }
+    })();
+  }, [call]);
+
+  const run = async (name: string, fn: () => Promise<void>) => { setBusy(name); try { await fn(); } catch (e) { toast.error(e instanceof Error ? e.message : "Falha."); } finally { setBusy(""); } };
+  const save = () => run("save", async () => { const r = await call({ action: "save_config", config: { ...cfg, phones } }); setCfg(r.config); setPhones((r.config.phones || []).join(", ")); toast.success("Configuração salva."); });
+
+  const sel = (value: string, onChange: (v: string) => void, empty: string) => (
+    <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{empty}</option>
+      {inboxes.map((i) => <option key={i.id} value={i.id}>{i.name}{i.provider === "meta_cloud_api" ? " (API oficial)" : ""}</option>)}
+    </select>
+  );
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader><CardTitle className="text-base">Resumo diário do gestor (todo dia às 8h, seg–sáb)</CardTitle>
+          <p className="text-sm text-muted-foreground">Vendas de ontem, ligações por vendedor, tempo de resposta no WhatsApp em horário comercial, leads perdidos para o bolsão e integrações paradas.</p></CardHeader>
+        <CardContent className="space-y-3">
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cfg.enabled} onChange={(e) => setCfg({ ...cfg, enabled: e.target.checked })} /> Enviar automaticamente todo dia</label>
+          <div><Label>Enviar pela caixa</Label>{sel(cfg.inbox_id, (v) => setCfg({ ...cfg, inbox_id: v }), "Escolher caixa")}
+            <p className="mt-1 text-xs text-muted-foreground">Na API oficial da Meta, o texto livre só chega se o gestor tiver falado com a caixa nas últimas 24 h. Prefira uma caixa Evolution.</p></div>
+          <div><Label>Telefones que recebem (com DDI/DDD, separados por vírgula)</Label><Input value={phones} onChange={(e) => setPhones(e.target.value)} placeholder="5547999999999, 5511988888888" /></div>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => void save()} disabled={!!busy}>{busy === "save" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Salvar</Button>
+            <Button variant="outline" disabled={!!busy} onClick={() => void run("prev", async () => { const r = await call({ action: "preview" }); setPreview(r.text); })}>{busy === "prev" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Ver prévia de ontem</Button>
+            <Button variant="outline" disabled={!!busy} onClick={() => void run("send", async () => { await call({ action: "send", force: true }); toast.success("Resumo enviado."); })}>{busy === "send" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Enviar agora (teste)</Button>
+          </div>
+          {preview && <pre className="whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm">{preview}</pre>}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader><CardTitle className="text-base">Chamada perdida: avisar o cliente no WhatsApp</CardTitle>
+          <p className="text-sm text-muted-foreground">Quando uma chamada recebida não é atendida, ela é marcada como perdida (aparece no resumo). Se escolher uma caixa abaixo, o cliente que já tem conversa nela recebe "vimos que você ligou…" (8h–20h). Desligado por padrão; não funciona na API oficial.</p></CardHeader>
+        <CardContent className="space-y-3">
+          {sel(cfg.missed_call_inbox_id, (v) => setCfg({ ...cfg, missed_call_inbox_id: v }), "Não avisar (só registrar)")}
+          <Button onClick={() => void save()} disabled={!!busy}>Salvar</Button>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

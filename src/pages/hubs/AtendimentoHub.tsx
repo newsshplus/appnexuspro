@@ -9,6 +9,7 @@ const WhatsAppChatbotTestPage = lazy(() => import("@/pages/WhatsAppChatbotTestPa
 const WhatsAppMetricsPage = lazy(() => import("@/pages/WhatsAppMetricsPage"));
 const SiteChatSettings = lazy(() => import("@/components/SiteChatSettings"));
 const ProductWaitlistPanel = lazy(() => import("@/components/ProductWaitlistPanel"));
+const DailyDigestSettings = lazy(() => import("@/components/DailyDigestSettings"));
 const TelephonyPage = lazy(() => import("@/pages/TelephonyPage"));
 
 /** Unifica a configuração do atendimento (caixas, equipas, simulador, métricas e telefonia) num só menu. */
@@ -24,6 +25,7 @@ export default function AtendimentoHub() {
         { value: "equipas", label: "Equipas e Filas", description: "Setores, atendentes e prazos do bolsão.", icon: Users, hidden: !isAdmin, render: () => <WhatsAppTeamsPage /> },
         { value: "simulador", label: "Simulador", description: "Teste o chatbot sem enviar mensagens.", icon: FlaskConical, hidden: !isAdmin, render: () => <WhatsAppChatbotTestPage /> },
         { value: "lista-espera", label: "Lista de espera", description: "Clientes esperando produto sem estoque.", icon: BellRing, render: () => <ProductWaitlistPanel /> },
+        { value: "resumo-diario", label: "Resumo diário", description: "Resumo do gestor no WhatsApp e chamadas perdidas.", icon: BellRing, hidden: !isAdmin, render: () => <DailyDigestSettings /> },
         { value: "chat-site", label: "Chat do site", description: "Chat de vendas com IA para o site Magento.", icon: Globe, hidden: !isAdmin, render: () => <SiteChatSettings /> },
         { value: "telefonia", label: "Telefonia SIP", description: "Linhas SIP dos vendedores.", icon: Phone, hidden: !isAdmin, render: () => <TelephonyPage adminConfig /> },
       ]}
