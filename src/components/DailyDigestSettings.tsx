@@ -8,11 +8,11 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 
 const db = supabase as any;
-type Cfg = { enabled: boolean; inbox_id: string; phones: string[]; missed_call_inbox_id: string; slow_reply_minutes: number; slow_reply_notify_manager: boolean; postsale_days: number; postsale_inbox_id: string; quote_chase_days: number; quote_chase_inbox_id: string; bridge_enabled: boolean; bridge_direct_inbox_id: string; bridge_official_number: string };
+type Cfg = { enabled: boolean; inbox_id: string; phones: string[]; missed_call_inbox_id: string; slow_reply_minutes: number; slow_reply_notify_manager: boolean; postsale_days: number; postsale_inbox_id: string; quote_chase_days: number; quote_chase_inbox_id: string; bridge_enabled: boolean; bridge_direct_inbox_id: string; bridge_official_number: string; bridge_max_per_hour: number };
 
 /** Configura o resumo diário do gestor no WhatsApp e o aviso automático ao cliente que ligou e não foi atendido. */
 export default function DailyDigestSettings() {
-  const [cfg, setCfg] = useState<Cfg>({ enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "", quote_chase_days: 0, quote_chase_inbox_id: "", bridge_enabled: false, bridge_direct_inbox_id: "", bridge_official_number: "" });
+  const [cfg, setCfg] = useState<Cfg>({ enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "", quote_chase_days: 0, quote_chase_inbox_id: "", bridge_enabled: false, bridge_direct_inbox_id: "", bridge_official_number: "", bridge_max_per_hour: 20 });
   const [phones, setPhones] = useState("");
   const [inboxes, setInboxes] = useState<{ id: string; name: string; provider: string | null }[]>([]);
   const [busy, setBusy] = useState("");
@@ -31,7 +31,7 @@ export default function DailyDigestSettings() {
       const { data } = await db.from("whatsapp_inboxes").select("id,name,provider").order("name");
       setInboxes(data || []);
       try { const { data: b } = await db.from("whatsapp_channel_bridges").select("id,contact_name,phone_tail,introduced_at").order("introduced_at", { ascending: false }).limit(10); setBridges(b || []); } catch { /* tabela ainda não criada */ }
-      try { const r = await call({ action: "get_config" }); const c = { enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "", quote_chase_days: 0, quote_chase_inbox_id: "", bridge_enabled: false, bridge_direct_inbox_id: "", bridge_official_number: "", ...(r.config || {}) }; setCfg(c); setPhones((c.phones || []).join(", ")); } catch { /* sem configuração */ }
+      try { const r = await call({ action: "get_config" }); const c = { enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "", quote_chase_days: 0, quote_chase_inbox_id: "", bridge_enabled: false, bridge_direct_inbox_id: "", bridge_official_number: "", bridge_max_per_hour: 20, ...(r.config || {}) }; setCfg(c); setPhones((c.phones || []).join(", ")); } catch { /* sem configuração */ }
     })();
   }, [call]);
 
@@ -105,6 +105,7 @@ export default function DailyDigestSettings() {
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cfg.bridge_enabled} onChange={(e) => setCfg({ ...cfg, bridge_enabled: e.target.checked })} /> Ligar a ponte</label>
           <div><Label>Caixa do número direto (Evolution)</Label>{sel(cfg.bridge_direct_inbox_id, (v) => setCfg({ ...cfg, bridge_direct_inbox_id: v }), "Escolher caixa direta")}</div>
           <div><Label>Número oficial que aparece na mensagem (opcional)</Label><Input value={cfg.bridge_official_number} onChange={(e) => setCfg({ ...cfg, bridge_official_number: e.target.value })} placeholder="+55 47 3842-1257" /></div>
+          <div><Label>Limite de clientes novos por hora (proteção contra bloqueio)</Label><Input type="number" min={1} max={200} value={cfg.bridge_max_per_hour} onChange={(e) => setCfg({ ...cfg, bridge_max_per_hour: Number(e.target.value) || 20 })} /></div>
           <Button onClick={() => void save()} disabled={!!busy}>Salvar</Button>
           {bridges.length > 0 && <div className="text-xs text-muted-foreground"><p className="font-semibold">Últimos clientes passados ao número direto:</p>{bridges.map((b) => <p key={b.id}>{b.contact_name || "Cliente"} (…{b.phone_tail.slice(-4)}) · {new Date(b.introduced_at).toLocaleDateString("pt-BR")}</p>)}</div>}
         </CardContent>

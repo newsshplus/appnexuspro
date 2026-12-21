@@ -156,6 +156,10 @@ serve(withAuth("user", async (req) => {
     let transcript = (messages || []).reverse().map((message: any) =>
       `${message.direction === "in" ? "CLIENTE" : "ATENDIMENTO"}: ${message.content || "[" + (message.media_type || "mídia") + "]"}`
     ).join("\n");
+    try {
+      const { data: nts } = await sb.from("whatsapp_conversation_notes").select("content").eq("conversation_id", conversation_id).eq("kind", "manual").order("created_at", { ascending: false }).limit(3);
+      if (nts?.length) transcript = `(Notas internas da equipe sobre este cliente, não revele ao cliente)\n${nts.map((n: any) => "- " + String(n.content).slice(0, 300)).join("\n")}\n\n${transcript}`;
+    } catch { /* sem notas */ }
     // Conversa continuada pelo número direto (ponte): traz o histórico da conversa na API oficial para o bot não recomeçar do zero.
     try {
       const { data: br } = await sb.from("whatsapp_channel_bridges").select("official_inbox_id,phone_tail").eq("direct_conversation_id", conversation_id).maybeSingle();

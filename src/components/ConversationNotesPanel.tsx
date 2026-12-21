@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { Loader2, LockKeyhole } from "lucide-react";
 
-type Note = { id: string; kind: string; content: string; source_conversation_id: string | null; created_at: string };
+type Note = { id: string; author_id?: string | null; kind: string; content: string; source_conversation_id: string | null; created_at: string };
 const db = supabase as any;
 const KIND: Record<string, string> = { manual: "Nota", bridge_summary: "Origem e histórico", handoff_summary: "Passagem do robô", manual_summary: "Resumo" };
 
@@ -22,7 +22,7 @@ export default function ConversationNotesPanel({ conversationId }: { conversatio
 
   const load = useCallback(async () => {
     try {
-      const { data } = await db.from("whatsapp_conversation_notes").select("id,kind,content,source_conversation_id,created_at").eq("conversation_id", conversationId).order("created_at", { ascending: false }).limit(20);
+      const { data } = await db.from("whatsapp_conversation_notes").select("id,kind,content,source_conversation_id,author_id,created_at").eq("conversation_id", conversationId).order("created_at", { ascending: false }).limit(20);
       setNotes(data || []);
       if ((data || []).some((n: Note) => n.kind === "bridge_summary" || n.kind === "handoff_summary")) setOpen(true);
     } catch { setNotes([]); }
@@ -37,6 +37,7 @@ export default function ConversationNotesPanel({ conversationId }: { conversatio
     if (error) return toast.error("Não foi possível salvar a nota.");
     setText(""); void load();
   };
+  const remove = async (id: string) => { await db.from("whatsapp_conversation_notes").delete().eq("id", id); void load(); };
   const summarize = async () => {
     setBusy(true);
     const { data, error } = await supabase.functions.invoke("whatsapp-conversation-summary", { body: { conversation_id: conversationId } });
@@ -52,13 +53,13 @@ export default function ConversationNotesPanel({ conversationId }: { conversatio
   return (
     <div className="border-b border-amber-500/30 bg-amber-500/5 text-xs">
       <button type="button" className="flex w-full items-center gap-1.5 px-4 py-1.5 text-left font-semibold text-amber-800 dark:text-amber-300" onClick={() => setOpen(!open)}>
-        <LockKeyhole className="h-3.5 w-3.5" /> Notas privadas ({notes.length}) <span className="font-normal text-muted-foreground">· só a equipe vê, o cliente não</span>
+        <LockKeyhole className="h-3.5 w-3.5" /> Notas privadas ({notes.length}){notes.some((n) => n.kind === "bridge_summary" && n.source_conversation_id) && <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px]">Veio da API oficial</span>} <span className="font-normal text-muted-foreground">· só a equipe vê, o cliente não</span>
       </button>
       {open && (
         <div className="space-y-2 px-4 pb-2">
           {notes.map((n) => (
             <div key={n.id} className="rounded-md border border-amber-500/30 bg-background p-2">
-              <div className="mb-1 flex items-center justify-between text-[10px] text-muted-foreground"><span className="font-semibold">{KIND[n.kind] || "Nota"}</span><span>{new Date(n.created_at).toLocaleString("pt-BR")}</span></div>
+              <div className="mb-1 flex items-center justify-between text-[10px] text-muted-foreground"><span className="font-semibold">{KIND[n.kind] || "Nota"}</span><span>{new Date(n.created_at).toLocaleString("pt-BR")}{n.kind === "manual" && n.author_id === user?.id && <button type="button" className="ml-2 text-destructive" onClick={() => void remove(n.id)}>apagar</button>}</span></div>
               <p className="whitespace-pre-wrap">{n.content}</p>
               {n.source_conversation_id && <button type="button" className="mt-1 font-semibold text-primary" onClick={() => void showHistory(n.source_conversation_id!)}>Ver a conversa anterior (API oficial)</button>}
             </div>))}

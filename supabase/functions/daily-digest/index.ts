@@ -101,6 +101,7 @@ serve(withAuth("admin", async (req) => {
       postsale_days: Math.max(0, Math.min(60, Number(c.postsale_days) || 0)),
       bridge_enabled: c.bridge_enabled === true,
       bridge_direct_inbox_id: c.bridge_direct_inbox_id ? String(c.bridge_direct_inbox_id) : "",
+      bridge_max_per_hour: Math.min(200, Math.max(1, Number(c.bridge_max_per_hour) || 20)),
       bridge_official_number: String(c.bridge_official_number || "").slice(0, 40),
       quote_chase_days: Math.max(0, Math.min(60, Number(c.quote_chase_days) || 0)),
       quote_chase_inbox_id: c.quote_chase_inbox_id ? String(c.quote_chase_inbox_id) : "",

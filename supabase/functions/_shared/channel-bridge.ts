@@ -57,6 +57,10 @@ export async function bridgeFor(sb: any, metaInbox: any, contactPhone: string, c
 
     const { data: known } = await sb.from("whatsapp_channel_bridges").select("id").eq("phone_tail", tail).maybeSingle();
     if (!known) {
+      // Trava anti-bloqueio: limite de apresentações novas por hora no número direto (as etapas tentam de novo no próximo ciclo).
+      const cap = Math.max(1, Number(cfg.bridge_max_per_hour) || 20);
+      const { count: recent } = await sb.from("whatsapp_channel_bridges").select("id", { count: "exact", head: true }).gte("introduced_at", new Date(Date.now() - 3600_000).toISOString());
+      if ((recent ?? 0) >= cap) return null;
       const first = String(contactName || "").trim().split(/\s+/)[0];
       const official = cfg.bridge_official_number ? ` (${cfg.bridge_official_number})` : "";
       const text = `Olá${first ? " " + first : ""}! Você entrou em contato com a gente pelo nosso número oficial${official}. Estamos dando continuidade ao seu atendimento por este número, que é o contato direto da empresa. 😊`;
@@ -64,6 +68,16 @@ export async function bridgeFor(sb: any, metaInbox: any, contactPhone: string, c
       if (!resp.ok) return null;
       await sb.from("whatsapp_messages").insert({ conversation_id: conv.id, inbox_id: direct.id, organization_id: direct.organization_id, direction: "out", content: text, status: "sent", sent_by: null });
       await sb.from("whatsapp_channel_bridges").insert({ phone_tail: tail, official_inbox_id: metaInbox.id, direct_inbox_id: direct.id, direct_conversation_id: conv.id, contact_name: contactName });
+      // Copia o carrinho do chatbot para a conversa nova (o cliente não recomeça a compra).
+      if (metaConversationId) {
+        try {
+          const { data: cart } = await sb.from("whatsapp_shopping_carts").select("*").eq("conversation_id", metaConversationId).maybeSingle();
+          if (cart && cart.status === "active") {
+            const { id: _id, created_at: _c, updated_at: _u, ...rest } = cart;
+            await sb.from("whatsapp_shopping_carts").upsert({ ...rest, conversation_id: conv.id, inbox_id: direct.id }, { onConflict: "conversation_id" });
+          }
+        } catch (_) { /* carrinho opcional */ }
+      }
       // Nota privada: de onde o lead veio e o que aconteceu antes (histórico da conversa anterior).
       await runBackground((async () => {
         const src = metaConversationId ? await loadTranscript(sb, metaConversationId) : { text: "", count: 0, first: null, last: null };
