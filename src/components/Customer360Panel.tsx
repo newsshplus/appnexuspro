@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,14 +20,14 @@ type Data = {
 };
 
 /** Ficha 360º: tudo o que o sistema sabe de um cliente (WhatsApp, chamadas, pedidos, carrinhos, lista de espera). Só leitura. */
-export default function Customer360Panel() {
-  const [q, setQ] = useState("");
+export default function Customer360Panel({ initialQuery = "" }: { initialQuery?: string }) {
+  const [q, setQ] = useState(initialQuery);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<Data | null>(null);
   const [notFound, setNotFound] = useState(false);
 
-  const search = async () => {
-    const term = q.trim();
+  const search = async (override?: string) => {
+    const term = (override ?? q).trim();
     if (term.length < 3) return;
     setLoading(true); setNotFound(false); setData(null);
     try {
@@ -76,6 +76,11 @@ export default function Customer360Panel() {
       else setData({ title, phones, orders: grouped, spent, convs, calls, summaries, carts, waitlist });
     } finally { setLoading(false); }
   };
+
+  useEffect(() => {
+    if (initialQuery.trim().length >= 3) void search(initialQuery);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialQuery]);
 
   const kpi = (label: string, value: string) => (
     <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="text-lg font-semibold">{value}</p></div>

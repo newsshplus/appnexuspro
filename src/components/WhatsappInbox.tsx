@@ -18,10 +18,11 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Sparkles, MessageSquare, Send, Paperclip, Mic, MicOff, Search, CheckCheck, Clock, Loader2, ImageIcon, Inbox as InboxIcon, UserRound, Bot, History,
-  Phone, FileText, FileAudio, LockKeyhole, Link2, Plus, Trash2, ListChecks, ArrowLeft, Users
+  Phone, FileText, FileAudio, LockKeyhole, Link2, Plus, Trash2, ListChecks, ArrowLeft, Users, UserSearch
 } from "lucide-react";
 import { toast } from "sonner";
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
+const Customer360Panel = lazy(() => import("@/components/Customer360Panel"));
 import { edgeErrorMessage } from "@/lib/edgeError";
 
 interface Inbox {
@@ -163,6 +164,7 @@ export default function WhatsappInbox() {
   const [consentMethod, setConsentMethod] = useState("verbal");
   const [consentConfirmed, setConsentConfirmed] = useState(false);
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
+  const [ficha360Open, setFicha360Open] = useState(false);
 
   const [loadingInboxes, setLoadingInboxes] = useState(true);
   const [loadingConversations, setLoadingConversations] = useState(false);
@@ -991,6 +993,7 @@ export default function WhatsappInbox() {
                     <input aria-label="Etiqueta" placeholder="Etiqueta" defaultValue={selectedConversation.label || ""} key={selectedConversation.id} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (selectedConversation.label || "")) patchConversation({ label: v || null }); }} className="h-6 w-24 rounded-md border border-border bg-background px-1.5 text-[11px]" />
                   </div>
                 </div>
+                <Button size="icon" variant="outline" className="h-9 w-9 shrink-0" onClick={() => setFicha360Open(true)} aria-label="Abrir ficha 360º do cliente" title="Ficha 360º do cliente"><UserSearch className="h-4 w-4" /></Button>
                 {selectedConversation.assigned_to === user?.id || (selectedConversation.assigned_to && isAdmin)
                   ? <Button size="sm" variant="outline" onClick={handleResumeBot} disabled={handoffBusy}><Bot className="w-4 h-4 mr-1" /> Retomar bot</Button>
                   : !selectedConversation.assigned_to
@@ -1258,6 +1261,16 @@ export default function WhatsappInbox() {
         </div>
       </div>
       )}
+      <Dialog open={ficha360Open} onOpenChange={setFicha360Open}>
+        <DialogContent className="max-w-3xl max-h-[88vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Ficha 360º do cliente</DialogTitle><DialogDescription>Pedidos, conversas, chamadas e oportunidades deste contato.</DialogDescription></DialogHeader>
+          {ficha360Open && selectedConversation && (
+            <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">A carregar…</div>}>
+              <Customer360Panel key={selectedConversation.id} initialQuery={selectedConversation.contact_phone} />
+            </Suspense>
+          )}
+        </DialogContent>
+      </Dialog>
       <Dialog open={interactiveDialogOpen} onOpenChange={setInteractiveDialogOpen}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
