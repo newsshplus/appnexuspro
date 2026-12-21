@@ -117,3 +117,6 @@ verify_jwt = false
 
 [functions.daily-digest]
 verify_jwt = false
+
+[functions.whatsapp-slow-reply-alert]
+verify_jwt = false

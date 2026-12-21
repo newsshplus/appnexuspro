@@ -75,6 +75,8 @@ serve(withAuth("admin", async (req) => {
       inbox_id: c.inbox_id ? String(c.inbox_id) : "",
       phones: (Array.isArray(c.phones) ? c.phones : String(c.phones || "").split(/[,;\s]+/)).map((p: string) => digitsOnly(p)).filter((p: string) => p.length >= 10).slice(0, 10),
       missed_call_inbox_id: c.missed_call_inbox_id ? String(c.missed_call_inbox_id) : "",
+      slow_reply_minutes: Math.max(0, Math.min(120, Number(c.slow_reply_minutes) || 0)),
+      slow_reply_notify_manager: c.slow_reply_notify_manager !== false,
     };
     const { error } = await sb.from("system_settings").upsert({ key: "daily_digest_config", value: JSON.stringify(cfg) }, { onConflict: "key" });
     if (error) return json({ error: error.message }, 400);

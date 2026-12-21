@@ -8,11 +8,11 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 
 const db = supabase as any;
-type Cfg = { enabled: boolean; inbox_id: string; phones: string[]; missed_call_inbox_id: string };
+type Cfg = { enabled: boolean; inbox_id: string; phones: string[]; missed_call_inbox_id: string; slow_reply_minutes: number; slow_reply_notify_manager: boolean };
 
 /** Configura o resumo diário do gestor no WhatsApp e o aviso automático ao cliente que ligou e não foi atendido. */
 export default function DailyDigestSettings() {
-  const [cfg, setCfg] = useState<Cfg>({ enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "" });
+  const [cfg, setCfg] = useState<Cfg>({ enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true });
   const [phones, setPhones] = useState("");
   const [inboxes, setInboxes] = useState<{ id: string; name: string; provider: string | null }[]>([]);
   const [busy, setBusy] = useState("");
@@ -29,7 +29,7 @@ export default function DailyDigestSettings() {
     void (async () => {
       const { data } = await db.from("whatsapp_inboxes").select("id,name,provider").order("name");
       setInboxes(data || []);
-      try { const r = await call({ action: "get_config" }); const c = { enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", ...(r.config || {}) }; setCfg(c); setPhones((c.phones || []).join(", ")); } catch { /* sem configuração */ }
+      try { const r = await call({ action: "get_config" }); const c = { enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, ...(r.config || {}) }; setCfg(c); setPhones((c.phones || []).join(", ")); } catch { /* sem configuração */ }
     })();
   }, [call]);
 
@@ -66,6 +66,15 @@ export default function DailyDigestSettings() {
           <p className="text-sm text-muted-foreground">Quando uma chamada recebida não é atendida, ela é marcada como perdida (aparece no resumo). Se escolher uma caixa abaixo, o cliente que já tem conversa nela recebe "vimos que você ligou…" (8h–20h). Desligado por padrão; não funciona na API oficial.</p></CardHeader>
         <CardContent className="space-y-3">
           {sel(cfg.missed_call_inbox_id, (v) => setCfg({ ...cfg, missed_call_inbox_id: v }), "Não avisar (só registrar)")}
+          <Button onClick={() => void save()} disabled={!!busy}>Salvar</Button>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader><CardTitle className="text-base">Alerta de demora na hora</CardTitle>
+          <p className="text-sm text-muted-foreground">Quando um cliente espera resposta humana além do limite (contado só em horário comercial), o vendedor recebe um pop-up e o gestor, uma mensagem no WhatsApp (usa a caixa e os telefones do resumo diário). Deixe 0 para desligar. Sugestão: 5 minutos, antes do prazo de repasse ao bolsão.</p></CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex items-center gap-2"><Label>Limite (minutos)</Label><Input type="number" min={0} max={120} className="w-24" value={cfg.slow_reply_minutes} onChange={(e) => setCfg({ ...cfg, slow_reply_minutes: Math.max(0, Math.min(120, Number(e.target.value) || 0)) })} /></div>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cfg.slow_reply_notify_manager} onChange={(e) => setCfg({ ...cfg, slow_reply_notify_manager: e.target.checked })} /> Avisar o gestor por WhatsApp</label>
           <Button onClick={() => void save()} disabled={!!busy}>Salvar</Button>
         </CardContent>
       </Card>

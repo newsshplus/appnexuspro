@@ -7,6 +7,7 @@ import { Loader2 } from "lucide-react";
 import PdvApprovalWatcher from "@/components/PdvApprovalWatcher";
 import HandoffAlerts from "@/components/HandoffAlerts";
 import IncomingCallAlert from "@/components/IncomingCallAlert";
+import SlowReplyAlert from "@/components/SlowReplyAlert";
 
 interface ProtectedLayoutProps {
   children?: ReactNode;
@@ -34,6 +35,7 @@ const ProtectedLayout = ({ children }: ProtectedLayoutProps) => {
       <PdvApprovalWatcher />
       <HandoffAlerts />
       <IncomingCallAlert />
+      <SlowReplyAlert />
       <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-background pt-16 md:pt-0">
         <AppTopbar />
         {children || <Outlet />}
