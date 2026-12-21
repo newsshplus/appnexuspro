@@ -7,6 +7,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
+import { bridgeFor } from "../_shared/channel-bridge.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -24,7 +25,8 @@ serve(withAuth("admin", async (req) => {
   if (brHour < 9 || brHour >= 19) return json({ ok: true, skipped: "fora do horário (9h–19h)" });
   const { data: inbox } = await sb.from("whatsapp_inboxes").select("*").eq("id", cfg.quote_chase_inbox_id).maybeSingle();
   if (!inbox) return json({ error: "Caixa da cobrança não encontrada." }, 400);
-  if (inbox.provider === "meta_cloud_api") return json({ ok: true, skipped: "API oficial exige modelo aprovado; use uma caixa Evolution." });
+  const isMeta = inbox.provider === "meta_cloud_api";
+  if (isMeta && !(cfg.bridge_enabled && cfg.bridge_direct_inbox_id)) return json({ ok: true, skipped: "API oficial exige modelo aprovado; ative a ponte para o número direto ou use uma caixa Evolution." });
   const secrets = await getInboxSecrets(sb, inbox);
 
   const newest = new Date(Date.now() - days * 86400_000).toISOString();
@@ -45,11 +47,13 @@ serve(withAuth("admin", async (req) => {
     const first = String(q.customer_name || conv.contact_name || "").split(" ")[0];
     const text = `Olá${first ? " " + first : ""}! Passando para saber se conseguiu ver o orçamento${q.total_value ? ` de ${brl(Number(q.total_value))}` : ""} que enviamos. 😊${q.payment_link ? `\n\nSe quiser fechar, é só pelo link: ${q.payment_link}` : ""}\n\nPosso ajudar com alguma dúvida ou ajustar algo para você?`;
     if (dryRun) { preview.push({ order: q.id, to: `…${tail}`, text }); sent++; continue; }
-    const resp = await sendWhatsAppMessage({ provider: inbox.provider || "evolution_api", inbox, secrets, phone: digitsOnly(conv.contact_phone), content: text });
+    const tgt = isMeta ? await bridgeFor(sb, inbox, conv.contact_phone, conv.contact_name || q.customer_name, cfg) : { inbox, secrets, conversationId: conv.id, phone: digitsOnly(conv.contact_phone) };
+    if (!tgt) continue;
+    const resp = await sendWhatsAppMessage({ provider: tgt.inbox.provider || "evolution_api", inbox: tgt.inbox, secrets: tgt.secrets, phone: tgt.phone, content: text });
     if (!resp.ok) { console.error("[pdv-quote-chase] envio recusado", q.id, resp.status); continue; }
-    await sb.from("pdv_quote_chases").insert({ order_id: q.id, conversation_id: conv.id, contact_phone: conv.contact_phone });
-    await sb.from("whatsapp_messages").insert({ conversation_id: conv.id, inbox_id: inbox.id, organization_id: inbox.organization_id, direction: "out", content: text, status: "sent", sent_by: null });
-    await sb.from("whatsapp_conversations").update({ last_message_at: new Date().toISOString(), last_message_preview: text.slice(0, 120) }).eq("id", conv.id);
+    await sb.from("pdv_quote_chases").insert({ order_id: q.id, conversation_id: tgt.conversationId, contact_phone: conv.contact_phone });
+    await sb.from("whatsapp_messages").insert({ conversation_id: tgt.conversationId, inbox_id: tgt.inbox.id, organization_id: tgt.inbox.organization_id, direction: "out", content: text, status: "sent", sent_by: null });
+    await sb.from("whatsapp_conversations").update({ last_message_at: new Date().toISOString(), last_message_preview: text.slice(0, 120) }).eq("id", tgt.conversationId);
     sent++;
     await new Promise((r) => setTimeout(r, 2000 + Math.random() * 3000));
   }

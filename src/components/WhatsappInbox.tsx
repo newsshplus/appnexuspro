@@ -166,6 +166,12 @@ export default function WhatsappInbox() {
   const [consentConfirmed, setConsentConfirmed] = useState(false);
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
   const [ficha360Open, setFicha360Open] = useState(false);
+  const continueOnDirectNumber = async () => {
+    if (!selectedConversation) return;
+    const { data, error } = await supabase.functions.invoke("whatsapp-bridge", { body: { conversation_id: selectedConversation.id } });
+    if (error || (data as any)?.error) toast.error((data as any)?.error || "Não foi possível continuar pelo número direto.");
+    else toast.success("Aviso enviado. A conversa continua no número direto da empresa.");
+  };
 
   const [loadingInboxes, setLoadingInboxes] = useState(true);
   const [loadingConversations, setLoadingConversations] = useState(false);
@@ -994,6 +1000,9 @@ export default function WhatsappInbox() {
                     <input aria-label="Etiqueta" placeholder="Etiqueta" defaultValue={selectedConversation.label || ""} key={selectedConversation.id} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (selectedConversation.label || "")) patchConversation({ label: v || null }); }} className="h-6 w-24 rounded-md border border-border bg-background px-1.5 text-[11px]" />
                   </div>
                 </div>
+                {selectedConversation.inbox_id && inboxes.find((i) => i.id === selectedConversation.inbox_id)?.provider === "meta_cloud_api" && (
+                  <Button size="sm" variant="outline" className="shrink-0" title="Abre a conversa no número direto da empresa e avisa o cliente" onClick={() => void continueOnDirectNumber()}>Continuar no número direto</Button>
+                )}
                 <Button size="icon" variant="outline" className="h-9 w-9 shrink-0" onClick={() => setFicha360Open(true)} aria-label="Abrir ficha 360º do cliente" title="Ficha 360º do cliente"><UserSearch className="h-4 w-4" /></Button>
                 {selectedConversation.assigned_to === user?.id || (selectedConversation.assigned_to && isAdmin)
                   ? <Button size="sm" variant="outline" onClick={handleResumeBot} disabled={handoffBusy}><Bot className="w-4 h-4 mr-1" /> Retomar bot</Button>

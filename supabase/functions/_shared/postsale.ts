@@ -1,6 +1,7 @@
 // Pós-venda: reconhece a resposta do cliente à pesquisa (nota 1-5), agradece, registra o comentário e avisa o gestor se a nota for baixa.
 import { digitsOnly } from "./phone.ts";
 import { getInboxSecrets } from "./inbox-secrets.ts";
+import { sendToManagers } from "./channel-bridge.ts";
 import { sendWhatsAppMessage } from "./whatsapp-provider.ts";
 
 export function parseRating(text: string): number | null {
@@ -17,11 +18,7 @@ async function reply(sb: any, inbox: any, conv: any, text: string) {
 async function alertManager(sb: any, text: string) {
   const { data: row } = await sb.from("system_settings").select("value").eq("key", "daily_digest_config").maybeSingle();
   let cfg: any = {}; try { cfg = JSON.parse(row?.value || "{}"); } catch (_) { /* vazio */ }
-  if (!cfg.inbox_id || !(cfg.phones || []).length) return;
-  const { data: inbox } = await sb.from("whatsapp_inboxes").select("*").eq("id", cfg.inbox_id).maybeSingle();
-  if (!inbox) return;
-  const secrets = await getInboxSecrets(sb, inbox);
-  for (const phone of cfg.phones) await sendWhatsAppMessage({ provider: inbox.provider || "evolution_api", inbox, secrets, phone, content: text });
+  await sendToManagers(sb, cfg, text);
 }
 
 /** true = a mensagem era resposta da pesquisa e já foi tratada (o chatbot não deve responder). */

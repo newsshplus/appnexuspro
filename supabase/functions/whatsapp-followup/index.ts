@@ -6,6 +6,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
+import { bridgeFor, loadConfig } from "../_shared/channel-bridge.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const HOUR = 3600_000;
@@ -21,6 +22,7 @@ serve(withAuth("admin", async (req) => {
 
   const { data: rules } = await supabase.from("whatsapp_followup_rules").select("*").eq("enabled", true);
   const summary: Record<string, unknown>[] = [];
+  const bridgeCfg = await loadConfig(supabase);
 
   for (const rule of rules ?? []) {
     const steps: { delay_hours: number; message: string }[] = Array.isArray(rule.steps) ? rule.steps : [];
@@ -66,24 +68,39 @@ serve(withAuth("admin", async (req) => {
       const elapsed = Date.now() - new Date(last.created_at).getTime();
       if (elapsed < (Number(next.delay_hours) || 24) * HOUR) continue;
 
+      let useBridge = false;
       // API oficial da Meta só permite texto livre dentro de 24h da última mensagem do cliente (templates não suportados aqui).
       if (inbox.provider === "meta_cloud_api") {
         const { data: lastIn } = await supabase.from("whatsapp_messages").select("created_at")
           .eq("conversation_id", c.id).eq("direction", "in").order("created_at", { ascending: false }).limit(1).maybeSingle();
-        if (!lastIn || Date.now() - new Date(lastIn.created_at).getTime() > 24 * HOUR) continue;
+        if (!lastIn || Date.now() - new Date(lastIn.created_at).getTime() > 24 * HOUR) { useBridge = true; }
       }
 
       const nome = String(c.contact_name || "").trim().split(/\s+/)[0] || "";
       const text = String(next.message || "").replace(/\{nome\}/gi, nome).replace(/\s{2,}/g, " ").replace(/\s+([,!.?])/g, "$1").trim();
       if (!text) continue;
 
-      if (dryRun) { summary.push({ conversation: c.id, would_send: text, step: stepDone + 1 }); sent++; continue; }
+      if (dryRun) { summary.push({ conversation: c.id, would_send: text, step: stepDone + 1, via_bridge: useBridge }); sent++; continue; }
+      let tgt: { inbox: any; secrets: any; conversationId: string | null; phone: string } = { inbox, secrets, conversationId: c.id, phone: digitsOnly(c.contact_phone) };
+      if (useBridge) {
+        // Fora da janela de 24h da API oficial: segue pelo número direto, a menos que o cliente já tenha respondido por lá.
+        const tail = digitsOnly(c.contact_phone).slice(-8);
+        const { data: br } = await supabase.from("whatsapp_channel_bridges").select("direct_conversation_id").eq("phone_tail", tail).maybeSingle();
+        if (br?.direct_conversation_id) {
+          const { data: st0 } = await supabase.from("whatsapp_followup_state").select("last_sent_at").eq("conversation_id", c.id).maybeSingle();
+          const { data: rep } = await supabase.from("whatsapp_messages").select("id").eq("conversation_id", br.direct_conversation_id).eq("direction", "in").gt("created_at", st0?.last_sent_at || new Date(0).toISOString()).limit(1);
+          if (rep?.length) continue;
+        }
+        const b = await bridgeFor(supabase, inbox, c.contact_phone, c.contact_name, bridgeCfg);
+        if (!b) continue;
+        tgt = b;
+      }
 
       const resp = await sendWhatsAppMessage({
-        provider: inbox.provider || "evolution_api", inbox, secrets, phone: digitsOnly(c.contact_phone), content: text,
+        provider: tgt.inbox.provider || "evolution_api", inbox: tgt.inbox, secrets: tgt.secrets, phone: tgt.phone, content: text,
       });
       await supabase.from("whatsapp_messages").insert({
-        conversation_id: c.id, inbox_id: inbox.id, organization_id: inbox.organization_id,
+        conversation_id: tgt.conversationId, inbox_id: tgt.inbox.id, organization_id: tgt.inbox.organization_id,
         direction: "out", content: text, status: resp.ok ? "sent" : "failed", sent_by: null,
       });
       if (resp.ok) {
@@ -91,7 +108,7 @@ serve(withAuth("admin", async (req) => {
           conversation_id: c.id, step_done: stepDone + 1, last_sent_at: new Date().toISOString(),
           stopped: stepDone + 1 >= steps.length, updated_at: new Date().toISOString(),
         });
-        await supabase.from("whatsapp_conversations").update({ last_message_at: new Date().toISOString(), last_message_preview: text.slice(0, 120) }).eq("id", c.id);
+        await supabase.from("whatsapp_conversations").update({ last_message_at: new Date().toISOString(), last_message_preview: text.slice(0, 120) }).eq("id", tgt.conversationId);
         sent++;
         await new Promise((r) => setTimeout(r, 1500 + Math.random() * 2500)); // ritmo humano entre envios
       } else {

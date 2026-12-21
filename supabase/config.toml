@@ -126,3 +126,6 @@ verify_jwt = false
 
 [functions.pdv-quote-chase]
 verify_jwt = false
+
+[functions.whatsapp-bridge]
+verify_jwt = false

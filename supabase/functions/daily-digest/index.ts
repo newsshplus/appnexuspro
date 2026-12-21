@@ -4,8 +4,7 @@ import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { digitsOnly } from "../_shared/phone.ts";
-import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
-import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
+import { sendToManagers } from "../_shared/channel-bridge.ts";
 import { brDayWindow, computeSellerMetrics, fmtDur, fmtMin } from "../_shared/seller-metrics.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -84,6 +83,9 @@ serve(withAuth("admin", async (req) => {
       slow_reply_minutes: Math.max(0, Math.min(120, Number(c.slow_reply_minutes) || 0)),
       slow_reply_notify_manager: c.slow_reply_notify_manager !== false,
       postsale_days: Math.max(0, Math.min(60, Number(c.postsale_days) || 0)),
+      bridge_enabled: c.bridge_enabled === true,
+      bridge_direct_inbox_id: c.bridge_direct_inbox_id ? String(c.bridge_direct_inbox_id) : "",
+      bridge_official_number: String(c.bridge_official_number || "").slice(0, 40),
       quote_chase_days: Math.max(0, Math.min(60, Number(c.quote_chase_days) || 0)),
       quote_chase_inbox_id: c.quote_chase_inbox_id ? String(c.quote_chase_inbox_id) : "",
       postsale_inbox_id: c.postsale_inbox_id ? String(c.postsale_inbox_id) : "",
@@ -98,14 +100,7 @@ serve(withAuth("admin", async (req) => {
   const cfg = await readConfig(sb);
   if (!body?.force && !cfg.enabled) return json({ ok: true, skipped: "resumo diário desligado" });
   if (!cfg.inbox_id || !(cfg.phones || []).length) return json({ error: "Configure a caixa de envio e o telefone do gestor." }, 400);
-  const { data: inbox } = await sb.from("whatsapp_inboxes").select("*").eq("id", cfg.inbox_id).maybeSingle();
-  if (!inbox) return json({ error: "Caixa de envio não encontrada." }, 400);
   const text = await buildDigest(sb);
-  const secrets = await getInboxSecrets(sb, inbox);
-  const results: unknown[] = [];
-  for (const phone of cfg.phones) {
-    const r = await sendWhatsAppMessage({ provider: inbox.provider || "evolution_api", inbox, secrets, phone, content: text });
-    results.push({ phone: `…${phone.slice(-4)}`, ok: !!r.ok });
-  }
-  return json({ ok: true, results });
+  const delivered = await sendToManagers(sb, cfg, text);
+  return json({ ok: delivered > 0, delivered, total: cfg.phones.length });
 }));

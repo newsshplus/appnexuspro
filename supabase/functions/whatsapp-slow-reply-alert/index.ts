@@ -4,8 +4,7 @@ import { withAuth } from "../_shared/guard.ts";
 // Limite em daily_digest_config.slow_reply_minutes (0/vazio = desligado). Cron a cada 2 min.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
-import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
+import { sendToManagers } from "../_shared/channel-bridge.ts";
 import { businessMinutes, inBusinessHours, loadHours } from "../_shared/seller-metrics.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -50,12 +49,10 @@ serve(withAuth("admin", async (req) => {
     manager.push(`• ${c.contact_name || c.contact_phone} está esperando há ${Math.round(waited)} min com ${names.get(c.assigned_to) || "um vendedor"}`);
   }
 
-  if (manager.length && cfg.slow_reply_notify_manager !== false && cfg.inbox_id && (cfg.phones || []).length) {
-    const { data: inbox } = await sb.from("whatsapp_inboxes").select("*").eq("id", cfg.inbox_id).maybeSingle();
-    if (inbox) {
-      const secrets = await getInboxSecrets(sb, inbox);
+  if (manager.length && cfg.slow_reply_notify_manager !== false) {
+    {
       const text = `⏱️ *Cliente esperando resposta* (limite ${limit} min)\n${manager.slice(0, 10).join("\n")}${manager.length > 10 ? `\n… e mais ${manager.length - 10}` : ""}`;
-      for (const phone of cfg.phones) await sendWhatsAppMessage({ provider: inbox.provider || "evolution_api", inbox, secrets, phone, content: text });
+      await sendToManagers(sb, cfg, text);
     }
   }
   return json({ ok: true, alerts: created });
