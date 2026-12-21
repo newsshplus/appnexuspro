@@ -7,7 +7,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
-import { bridgeFor } from "../_shared/channel-bridge.ts";
+import { routeFor } from "../_shared/channel-bridge.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -25,8 +25,6 @@ serve(withAuth("admin", async (req) => {
   if (brHour < 9 || brHour >= 19) return json({ ok: true, skipped: "fora do horário (9h–19h)" });
   const { data: inbox } = await sb.from("whatsapp_inboxes").select("*").eq("id", cfg.quote_chase_inbox_id).maybeSingle();
   if (!inbox) return json({ error: "Caixa da cobrança não encontrada." }, 400);
-  const isMeta = inbox.provider === "meta_cloud_api";
-  if (isMeta && !(cfg.bridge_enabled && cfg.bridge_direct_inbox_id)) return json({ ok: true, skipped: "API oficial exige modelo aprovado; ative a ponte para o número direto ou use uma caixa Evolution." });
   const secrets = await getInboxSecrets(sb, inbox);
 
   const newest = new Date(Date.now() - days * 86400_000).toISOString();
@@ -47,7 +45,7 @@ serve(withAuth("admin", async (req) => {
     const first = String(q.customer_name || conv.contact_name || "").split(" ")[0];
     const text = `Olá${first ? " " + first : ""}! Passando para saber se conseguiu ver o orçamento${q.total_value ? ` de ${brl(Number(q.total_value))}` : ""} que enviamos. 😊${q.payment_link ? `\n\nSe quiser fechar, é só pelo link: ${q.payment_link}` : ""}\n\nPosso ajudar com alguma dúvida ou ajustar algo para você?`;
     if (dryRun) { preview.push({ order: q.id, to: `…${tail}`, text }); sent++; continue; }
-    const tgt = isMeta ? await bridgeFor(sb, inbox, conv.contact_phone, conv.contact_name || q.customer_name, cfg) : { inbox, secrets, conversationId: conv.id, phone: digitsOnly(conv.contact_phone) };
+    const tgt = await routeFor(sb, inbox, { id: conv.id, contact_phone: conv.contact_phone, contact_name: conv.contact_name || q.customer_name }, cfg);
     if (!tgt) continue;
     const resp = await sendWhatsAppMessage({ provider: tgt.inbox.provider || "evolution_api", inbox: tgt.inbox, secrets: tgt.secrets, phone: tgt.phone, content: text });
     if (!resp.ok) { console.error("[pdv-quote-chase] envio recusado", q.id, resp.status); continue; }

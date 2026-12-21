@@ -1000,9 +1000,14 @@ export default function WhatsappInbox() {
                     <input aria-label="Etiqueta" placeholder="Etiqueta" defaultValue={selectedConversation.label || ""} key={selectedConversation.id} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (selectedConversation.label || "")) patchConversation({ label: v || null }); }} className="h-6 w-24 rounded-md border border-border bg-background px-1.5 text-[11px]" />
                   </div>
                 </div>
-                {selectedConversation.inbox_id && inboxes.find((i) => i.id === selectedConversation.inbox_id)?.provider === "meta_cloud_api" && (
-                  <Button size="sm" variant="outline" className="shrink-0" title="Abre a conversa no número direto da empresa e avisa o cliente" onClick={() => void continueOnDirectNumber()}>Continuar no número direto</Button>
-                )}
+                {(() => {
+                  if (inboxes.find((i) => i.id === selectedConversation.inbox_id)?.provider !== "meta_cloud_api") return null;
+                  const lastIn = [...messages].reverse().find((m) => m.direction === "in");
+                  if (!lastIn) return null;
+                  const left = 24 * 3600_000 - (Date.now() - new Date(lastIn.created_at).getTime());
+                  if (left > 0) return <span className="shrink-0 rounded-md bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-700" title="Prazo da API oficial para responder com texto livre">Janela oficial: {Math.floor(left / 3600_000)}h{String(Math.floor((left % 3600_000) / 60_000)).padStart(2, "0")} restantes</span>;
+                  return <Button size="sm" variant="outline" className="shrink-0" title="O prazo da API oficial acabou. Abre a conversa no número direto da empresa e avisa o cliente" onClick={() => void continueOnDirectNumber()}>Janela encerrada: continuar no número direto</Button>;
+                })()}
                 <Button size="icon" variant="outline" className="h-9 w-9 shrink-0" onClick={() => setFicha360Open(true)} aria-label="Abrir ficha 360º do cliente" title="Ficha 360º do cliente"><UserSearch className="h-4 w-4" /></Button>
                 {selectedConversation.assigned_to === user?.id || (selectedConversation.assigned_to && isAdmin)
                   ? <Button size="sm" variant="outline" onClick={handleResumeBot} disabled={handoffBusy}><Bot className="w-4 h-4 mr-1" /> Retomar bot</Button>

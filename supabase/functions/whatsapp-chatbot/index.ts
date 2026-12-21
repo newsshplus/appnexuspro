@@ -144,9 +144,21 @@ serve(withAuth("user", async (req) => {
       .select("direction, content, media_type, created_at")
       .eq("conversation_id", conversation_id)
       .order("created_at", { ascending: false }).limit(14);
-    const transcript = (messages || []).reverse().map((message: any) =>
+    let transcript = (messages || []).reverse().map((message: any) =>
       `${message.direction === "in" ? "CLIENTE" : "ATENDIMENTO"}: ${message.content || "[" + (message.media_type || "mídia") + "]"}`
     ).join("\n");
+    // Conversa continuada pelo número direto (ponte): traz o histórico da conversa na API oficial para o bot não recomeçar do zero.
+    try {
+      const { data: br } = await sb.from("whatsapp_channel_bridges").select("official_inbox_id,phone_tail").eq("direct_conversation_id", conversation_id).maybeSingle();
+      if (br?.official_inbox_id) {
+        const { data: official } = await sb.from("whatsapp_conversations").select("id").eq("inbox_id", br.official_inbox_id).ilike("contact_phone", `%${br.phone_tail}`).limit(1).maybeSingle();
+        if (official) {
+          const { data: prev } = await sb.from("whatsapp_messages").select("direction, content, media_type").eq("conversation_id", official.id).order("created_at", { ascending: false }).limit(12);
+          const old = (prev || []).reverse().map((m: any) => `${m.direction === "in" ? "CLIENTE" : "ATENDIMENTO"}: ${m.content || "[" + (m.media_type || "mídia") + "]"}`).join("\n");
+          if (old) transcript = `(Histórico anterior, pelo número oficial)\n${old}\n(Atendimento continuado pelo número direto da empresa)\n${transcript}`;
+        }
+      }
+    } catch { /* sem ponte */ }
 
     const contact = extractCustomerContact(
       (messages || []).filter((m: any) => m.direction === "in").map((m: any) => String(m.content || "")),

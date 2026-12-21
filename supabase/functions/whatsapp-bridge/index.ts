@@ -19,7 +19,9 @@ serve(withAuth("user", async (req) => {
   const sb = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const { data: inbox } = await sb.from("whatsapp_inboxes").select("*").eq("id", conv.inbox_id).maybeSingle();
   if (!inbox || inbox.provider !== "meta_cloud_api") return json({ error: "Esta conversa não é da API oficial." }, 400);
-  const tgt = await bridgeFor(sb, inbox, conv.contact_phone, conv.contact_name);
+  const { windowOpen } = await import("../_shared/channel-bridge.ts");
+  if (await windowOpen(sb, conv.id)) return json({ error: "A janela de 24 h da API oficial ainda está aberta: continue por aqui. A troca para o número direto só vale depois que o prazo expirar." }, 400);
+  const tgt = await bridgeFor(sb, inbox, conv.contact_phone, conv.contact_name, undefined, conv.id);
   if (!tgt) return json({ error: "Ponte indisponível: ative-a em Atendimento > Resumo diário e confira se a caixa direta está conectada." }, 400);
   return json({ ok: true, direct_conversation_id: tgt.conversationId, direct_inbox_id: tgt.inbox.id });
 }));

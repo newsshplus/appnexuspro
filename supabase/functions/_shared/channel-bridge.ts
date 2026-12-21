@@ -8,13 +8,31 @@ import { sendWhatsAppMessage } from "./whatsapp-provider.ts";
 export type BridgeConfig = { direct_inbox_id: string; official_number: string; direct_number: string };
 export type SendTarget = { inbox: any; secrets: any; conversationId: string | null; phone: string };
 
+const WINDOW_MS = 24 * 3600_000;
+
+/** Janela de 24 h da API oficial: aberta enquanto o cliente falou nas últimas 24 h. */
+export async function windowOpen(sb: any, conversationId: string): Promise<boolean> {
+  const { data } = await sb.from("whatsapp_messages").select("created_at").eq("conversation_id", conversationId).eq("direction", "in").order("created_at", { ascending: false }).limit(1).maybeSingle();
+  return !!data && Date.now() - new Date(data.created_at).getTime() < WINDOW_MS;
+}
+
+/**
+ * Escolhe por onde enviar: o chatbot sempre começa pela API oficial e a conversa SÓ passa ao número direto quando o prazo
+ * de troca de mensagens (24 h desde a última mensagem do cliente) expira. Caixa não oficial: segue pela própria caixa.
+ */
+export async function routeFor(sb: any, inbox: any, conv: { id: string; contact_phone: string; contact_name?: string | null }, cfg?: any): Promise<SendTarget | null> {
+  if (inbox.provider !== "meta_cloud_api") return { inbox, secrets: await getInboxSecrets(sb, inbox), conversationId: conv.id, phone: digitsOnly(conv.contact_phone) };
+  if (await windowOpen(sb, conv.id)) return { inbox, secrets: await getInboxSecrets(sb, inbox), conversationId: conv.id, phone: digitsOnly(conv.contact_phone) };
+  return await bridgeFor(sb, inbox, conv.contact_phone, conv.contact_name ?? null, cfg, conv.id);
+}
+
 export async function loadConfig(sb: any): Promise<any> {
   const { data } = await sb.from("system_settings").select("value").eq("key", "daily_digest_config").maybeSingle();
   try { return JSON.parse(data?.value || "{}"); } catch (_) { return {}; }
 }
 
 /** Para um contato de caixa Meta, devolve o destino de envio pelo número direto (introduzindo-se uma vez). null = ponte não configurada/indisponível. */
-export async function bridgeFor(sb: any, metaInbox: any, contactPhone: string, contactName: string | null, cfg?: any): Promise<SendTarget | null> {
+export async function bridgeFor(sb: any, metaInbox: any, contactPhone: string, contactName: string | null, cfg?: any, metaConversationId?: string): Promise<SendTarget | null> {
   try {
     cfg = cfg ?? await loadConfig(sb);
     if (!cfg.bridge_enabled || !cfg.bridge_direct_inbox_id || cfg.bridge_direct_inbox_id === metaInbox.id) return null;
@@ -29,6 +47,12 @@ export async function bridgeFor(sb: any, metaInbox: any, contactPhone: string, c
       ...(contactName ? { contact_name: contactName } : {}), status: "open",
     }, { onConflict: "inbox_id,contact_phone" }).select("id").single();
     if (!conv) return null;
+
+    // Herda o atendente/setor da conversa oficial: a resposta do cliente cai no mesmo vendedor, não no bot.
+    if (metaConversationId) {
+      const { data: src } = await sb.from("whatsapp_conversations").select("assigned_to,assigned_team_id,handoff_status,in_pool").eq("id", metaConversationId).maybeSingle();
+      if (src?.assigned_to) await sb.from("whatsapp_conversations").update({ assigned_to: src.assigned_to, assigned_team_id: src.assigned_team_id, handoff_status: src.handoff_status === "pending" ? "accepted" : src.handoff_status, assigned_at: new Date().toISOString() }).eq("id", conv.id).is("assigned_to", null);
+    }
 
     const { data: known } = await sb.from("whatsapp_channel_bridges").select("id").eq("phone_tail", tail).maybeSingle();
     if (!known) {
@@ -48,12 +72,25 @@ export async function bridgeFor(sb: any, metaInbox: any, contactPhone: string, c
 /** Envia texto ao gestor: se a caixa configurada é a oficial (Meta) e há ponte, usa o número direto (sem a regra das 24 h). */
 export async function sendToManagers(sb: any, cfg: any, text: string): Promise<number> {
   if (!cfg.inbox_id || !(cfg.phones || []).length) return 0;
-  let { data: inbox } = await sb.from("whatsapp_inboxes").select("*").eq("id", cfg.inbox_id).maybeSingle();
-  if (inbox?.provider === "meta_cloud_api" && cfg.bridge_enabled && cfg.bridge_direct_inbox_id) {
-    const { data: direct } = await sb.from("whatsapp_inboxes").select("*").eq("id", cfg.bridge_direct_inbox_id).maybeSingle();
-    if (direct && direct.provider !== "meta_cloud_api") inbox = direct;
-  }
+  const { data: inbox } = await sb.from("whatsapp_inboxes").select("*").eq("id", cfg.inbox_id).maybeSingle();
   if (!inbox) return 0;
+  if (inbox.provider === "meta_cloud_api" && cfg.bridge_enabled && cfg.bridge_direct_inbox_id) {
+    // Gestor com janela aberta na oficial recebe pela oficial; sem janela, pelo número direto.
+    const { data: direct } = await sb.from("whatsapp_inboxes").select("*").eq("id", cfg.bridge_direct_inbox_id).maybeSingle();
+    if (direct && direct.provider !== "meta_cloud_api") {
+      const mSecrets = await getInboxSecrets(sb, inbox), dSecrets = await getInboxSecrets(sb, direct);
+      let n = 0;
+      for (const phone of cfg.phones) {
+        const tail = digitsOnly(phone).slice(-8);
+        const { data: conv } = await sb.from("whatsapp_conversations").select("id").eq("inbox_id", inbox.id).ilike("contact_phone", `%${tail}`).limit(1).maybeSingle();
+        const open = conv ? await windowOpen(sb, conv.id) : false;
+        const r = open ? await sendWhatsAppMessage({ provider: inbox.provider, inbox, secrets: mSecrets, phone, content: text })
+                       : await sendWhatsAppMessage({ provider: direct.provider || "evolution_api", inbox: direct, secrets: dSecrets, phone, content: text });
+        if (r.ok) n++;
+      }
+      return n;
+    }
+  }
   const secrets = await getInboxSecrets(sb, inbox);
   let n = 0;
   for (const phone of cfg.phones) { const r = await sendWhatsAppMessage({ provider: inbox.provider || "evolution_api", inbox, secrets, phone, content: text }); if (r.ok) n++; }

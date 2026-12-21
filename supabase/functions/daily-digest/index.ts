@@ -52,6 +52,22 @@ async function buildDigest(sb: any) {
     const { data: qt } = await sb.from("pdv_orders").select("total_value").in("status", ["sent", "awaiting_payment"]).lt("created_at", new Date(Date.now() - 2 * 86400_000).toISOString()).gte("created_at", new Date(Date.now() - 30 * 86400_000).toISOString());
     if (qt?.length) lines.push("", `📄 *Orçamentos parados (+2 dias, sem pagamento):* ${qt.length} somando ${brl(qt.reduce((x: number, r: any) => x + (Number(r.total_value) || 0), 0))}`);
   } catch (_) { /* tabelas ausentes */ }
+  try {
+    const { data: br } = await sb.from("whatsapp_channel_bridges").select("direct_conversation_id,introduced_at").gte("introduced_at", win.from.toISOString()).lt("introduced_at", win.to.toISOString());
+    if (br?.length) {
+      let replied = 0;
+      for (const b of br) { if (!b.direct_conversation_id) continue; const { data: r } = await sb.from("whatsapp_messages").select("id").eq("conversation_id", b.direct_conversation_id).eq("direction", "in").gt("created_at", b.introduced_at).limit(1); if (r?.length) replied++; }
+      lines.push("", `🔁 *Ponte oficial → número direto:* ${br.length} cliente(s) passado(s), ${replied} já respondeu(ram)`);
+    }
+  } catch (_) { /* ponte ainda não criada */ }
+  // Segunda-feira: visão da semana anterior
+  if (new Date(Date.now() - 3 * 3600_000).getUTCDay() === 1) {
+    try {
+      const wk = await computeSellerMetrics(sb, { from: new Date(win.from.getTime() - 6 * 86400_000), to: win.to });
+      lines.push("", "📊 *Semana (7 dias)*");
+      for (const s of wk.sellers.filter((x) => x.calls_out || x.resp_count || x.lost_to_pool)) lines.push(`• ${s.name}: ${s.calls_out} ligações · resposta média ${fmtMin(s.resp_avg_min)} · ${s.lost_to_pool} lead(s) perdido(s) · nota das chamadas ${s.call_score_avg != null ? s.call_score_avg.toFixed(1) : "—"}`);
+    } catch (_) { /* ignora */ }
+  }
   // Itens que pedem atenção
   const alerts: string[] = [];
   try {

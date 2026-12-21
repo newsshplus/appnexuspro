@@ -91,7 +91,7 @@ serve(withAuth("admin", async (req) => {
           const { data: rep } = await supabase.from("whatsapp_messages").select("id").eq("conversation_id", br.direct_conversation_id).eq("direction", "in").gt("created_at", st0?.last_sent_at || new Date(0).toISOString()).limit(1);
           if (rep?.length) continue;
         }
-        const b = await bridgeFor(supabase, inbox, c.contact_phone, c.contact_name, bridgeCfg);
+        const b = await bridgeFor(supabase, inbox, c.contact_phone, c.contact_name, bridgeCfg, c.id);
         if (!b) continue;
         tgt = b;
       }

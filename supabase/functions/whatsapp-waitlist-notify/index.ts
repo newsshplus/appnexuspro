@@ -43,7 +43,7 @@ serve(withAuth("admin", async (req) => {
       if (ctx.inbox.provider === "meta_cloud_api") {
         const { data: lastIn } = await sb.from("whatsapp_messages").select("created_at").eq("conversation_id", w.conversation_id).eq("direction", "in").order("created_at", { ascending: false }).limit(1).maybeSingle();
         if (!lastIn || Date.now() - new Date(lastIn.created_at).getTime() > 24 * HOUR) {
-          const b = await bridgeFor(sb, ctx.inbox, w.contact_phone, w.contact_name, cfg); // fora da janela: segue pelo número direto
+          const b = await bridgeFor(sb, ctx.inbox, w.contact_phone, w.contact_name, cfg, w.conversation_id); // fora da janela: segue pelo número direto
           if (!b) { summary.push({ id: w.id, skipped: "janela de 24h" }); continue; }
           tgt = b;
         }
