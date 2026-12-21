@@ -47,6 +47,12 @@ async function buildDigest(sb: any) {
   if (!lost.length) lines.push("• nenhum 👏");
   for (const s of lost) lines.push(`• ${s.name}: ${s.lost_to_pool} lead(s)`);
 
+  try {
+    const { data: ps } = await sb.from("whatsapp_postsale_surveys").select("rating").not("rating", "is", null).gte("answered_at", win.from.toISOString()).lt("answered_at", win.to.toISOString());
+    if (ps?.length) { const avg = ps.reduce((x: number, r: any) => x + r.rating, 0) / ps.length; const low = ps.filter((r: any) => r.rating <= 3).length; lines.push("", `⭐ *Pós-venda:* ${ps.length} avaliação(ões), nota média ${avg.toFixed(1)}${low ? ` · ${low} nota(s) baixa(s)` : ""}`); }
+    const { data: qt } = await sb.from("pdv_orders").select("total_value").in("status", ["sent", "awaiting_payment"]).lt("created_at", new Date(Date.now() - 2 * 86400_000).toISOString()).gte("created_at", new Date(Date.now() - 30 * 86400_000).toISOString());
+    if (qt?.length) lines.push("", `📄 *Orçamentos parados (+2 dias, sem pagamento):* ${qt.length} somando ${brl(qt.reduce((x: number, r: any) => x + (Number(r.total_value) || 0), 0))}`);
+  } catch (_) { /* tabelas ausentes */ }
   // Itens que pedem atenção
   const alerts: string[] = [];
   try {
@@ -78,6 +84,8 @@ serve(withAuth("admin", async (req) => {
       slow_reply_minutes: Math.max(0, Math.min(120, Number(c.slow_reply_minutes) || 0)),
       slow_reply_notify_manager: c.slow_reply_notify_manager !== false,
       postsale_days: Math.max(0, Math.min(60, Number(c.postsale_days) || 0)),
+      quote_chase_days: Math.max(0, Math.min(60, Number(c.quote_chase_days) || 0)),
+      quote_chase_inbox_id: c.quote_chase_inbox_id ? String(c.quote_chase_inbox_id) : "",
       postsale_inbox_id: c.postsale_inbox_id ? String(c.postsale_inbox_id) : "",
     };
     const { error } = await sb.from("system_settings").upsert({ key: "daily_digest_config", value: JSON.stringify(cfg) }, { onConflict: "key" });

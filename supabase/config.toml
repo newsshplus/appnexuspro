@@ -123,3 +123,6 @@ verify_jwt = false
 
 [functions.whatsapp-postsale]
 verify_jwt = false
+
+[functions.pdv-quote-chase]
+verify_jwt = false

@@ -8,11 +8,11 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 
 const db = supabase as any;
-type Cfg = { enabled: boolean; inbox_id: string; phones: string[]; missed_call_inbox_id: string; slow_reply_minutes: number; slow_reply_notify_manager: boolean; postsale_days: number; postsale_inbox_id: string };
+type Cfg = { enabled: boolean; inbox_id: string; phones: string[]; missed_call_inbox_id: string; slow_reply_minutes: number; slow_reply_notify_manager: boolean; postsale_days: number; postsale_inbox_id: string; quote_chase_days: number; quote_chase_inbox_id: string };
 
 /** Configura o resumo diário do gestor no WhatsApp e o aviso automático ao cliente que ligou e não foi atendido. */
 export default function DailyDigestSettings() {
-  const [cfg, setCfg] = useState<Cfg>({ enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "" });
+  const [cfg, setCfg] = useState<Cfg>({ enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "", quote_chase_days: 0, quote_chase_inbox_id: "" });
   const [phones, setPhones] = useState("");
   const [inboxes, setInboxes] = useState<{ id: string; name: string; provider: string | null }[]>([]);
   const [busy, setBusy] = useState("");
@@ -29,7 +29,7 @@ export default function DailyDigestSettings() {
     void (async () => {
       const { data } = await db.from("whatsapp_inboxes").select("id,name,provider").order("name");
       setInboxes(data || []);
-      try { const r = await call({ action: "get_config" }); const c = { enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "", ...(r.config || {}) }; setCfg(c); setPhones((c.phones || []).join(", ")); } catch { /* sem configuração */ }
+      try { const r = await call({ action: "get_config" }); const c = { enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "", quote_chase_days: 0, quote_chase_inbox_id: "", ...(r.config || {}) }; setCfg(c); setPhones((c.phones || []).join(", ")); } catch { /* sem configuração */ }
     })();
   }, [call]);
 
@@ -84,6 +84,15 @@ export default function DailyDigestSettings() {
         <CardContent className="space-y-3">
           <div className="flex items-center gap-2"><Label>Enviar após (dias do pedido)</Label><Input type="number" min={0} max={60} className="w-24" value={cfg.postsale_days} onChange={(e) => setCfg({ ...cfg, postsale_days: Math.max(0, Math.min(60, Number(e.target.value) || 0)) })} /><span className="text-xs text-muted-foreground">0 = desligado · sugestão: 7</span></div>
           {sel(cfg.postsale_inbox_id, (v) => setCfg({ ...cfg, postsale_inbox_id: v }), "Escolher caixa Evolution")}
+          <Button onClick={() => void save()} disabled={!!busy}>Salvar</Button>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader><CardTitle className="text-base">Cobrança de orçamento esquecido</CardTitle>
+          <p className="text-sm text-muted-foreground">Proposta do PDV enviada e sem pagamento há N dias recebe UM lembrete no WhatsApp (com o link de pagamento), só se o cliente já tem conversa na caixa e não falou conosco depois da proposta. 9h–19h, máx. 20 por rodada. Não funciona na API oficial.</p></CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex items-center gap-2"><Label>Cobrar após (dias)</Label><Input type="number" min={0} max={60} className="w-24" value={cfg.quote_chase_days} onChange={(e) => setCfg({ ...cfg, quote_chase_days: Math.max(0, Math.min(60, Number(e.target.value) || 0)) })} /><span className="text-xs text-muted-foreground">0 = desligado · sugestão: 3</span></div>
+          {sel(cfg.quote_chase_inbox_id, (v) => setCfg({ ...cfg, quote_chase_inbox_id: v }), "Escolher caixa Evolution")}
           <Button onClick={() => void save()} disabled={!!busy}>Salvar</Button>
         </CardContent>
       </Card>

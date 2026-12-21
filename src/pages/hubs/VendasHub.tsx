@@ -1,5 +1,5 @@
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
-import { Gauge, TrendingDown, MessageSquare, Phone, UserSearch } from "lucide-react";
+import { CalendarCheck, FileClock, Gauge, TrendingDown, MessageSquare, Phone, UserSearch } from "lucide-react";
 import { FileBarChart, Target, Banknote, ShoppingCart, Send, ShieldCheck, Sparkles } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { HubTabs } from "@/components/hubs/HubTabs";
@@ -15,6 +15,8 @@ const WhatsAppInboxPage = lazy(() => import("@/pages/WhatsAppInboxPage"));
 const Customer360Panel = lazy(() => import("@/components/Customer360Panel"));
 const SellerPerformancePanel = lazy(() => import("@/components/SellerPerformancePanel"));
 const ChurnRiskPanel = lazy(() => import("@/components/ChurnRiskPanel"));
+const QuoteChasePanel = lazy(() => import("@/components/QuoteChasePanel"));
+const MyDayPanel = lazy(() => import("@/components/MyDayPanel"));
 const TelephonyPage = lazy(() => import("@/pages/TelephonyPage"));
 
 export default function VendasHub() {
@@ -24,11 +26,13 @@ export default function VendasHub() {
       title="Vendas"
       description="Relatórios, metas, comissão e clientes em um só lugar."
       tabs={[
+        { value: "meu-dia", label: "Meu dia", description: "O que está pendente com você agora.", icon: CalendarCheck, render: () => <MyDayPanel /> },
         { value: "atendimento", label: "Mensagens", description: "Atenda os clientes pelo WhatsApp e outros canais.", icon: MessageSquare, render: () => <WhatsAppInboxPage /> },
         { value: "chamadas", label: "Chamadas", description: "Receba e efectue chamadas dos clientes.", icon: Phone, render: () => <TelephonyPage workspaceOnly /> },
         { value: "cliente-360", label: "Cliente 360", description: "Tudo sobre um cliente em uma tela.", icon: UserSearch, render: () => <Customer360Panel /> },
         { value: "desempenho", label: "Desempenho", description: "Ligações, resposta e leads perdidos por vendedor.", icon: Gauge, hidden: !isAdmin, render: () => <SellerPerformancePanel /> },
         { value: "clientes-risco", label: "Clientes em risco", description: "Clientes que pararam de comprar.", icon: TrendingDown, render: () => <ChurnRiskPanel /> },
+        { value: "cobrar-orcamentos", label: "Cobrar orçamentos", description: "Propostas enviadas e sem pagamento.", icon: FileClock, render: () => <QuoteChasePanel /> },
         { value: "relatorios", label: "Relatórios", description: "Acompanhe resultados e desempenho.", icon: FileBarChart, render: () => <RelatoriosPage /> },
         { value: "metas", label: "Metas", description: "Consulte objectivos e evolução.", icon: Target, render: () => <MetasPage /> },
         { value: "pagamento", label: "Pagamento", description: "Veja comissões e valores a pagar.", icon: Banknote, render: () => <RelatorioPagamentoPage /> },

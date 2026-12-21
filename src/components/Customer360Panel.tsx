@@ -16,7 +16,7 @@ type Data = {
   title: string; phones: string[];
   orders: OrderGroup[]; spent: number;
   convs: any[]; calls: any[]; summaries: Record<string, any>;
-  carts: any[]; waitlist: any[];
+  carts: any[]; waitlist: any[]; quotes: any[]; surveys: any[];
 };
 
 /** Ficha 360º: tudo o que o sistema sabe de um cliente (WhatsApp, chamadas, pedidos, carrinhos, lista de espera). Só leitura. */
@@ -50,12 +50,18 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
       if (kind === "phone") add(term);
       orders.forEach((o: any) => add(o.customer_phone)); convs.forEach((c: any) => add(c.contact_phone));
       const phones = [...phoneSet.values()];
-      const calls: any[] = []; const summaries: Record<string, any> = {}; const waitlist: any[] = [];
+      const calls: any[] = []; const summaries: Record<string, any> = {}; const waitlist: any[] = []; const quotes: any[] = []; const surveys: any[] = [];
       for (const p of phones.slice(0, 4)) {
         const { data: cs } = await db.from("nexuspro_telephony_call_sessions").select("id,direction,remote_party,status,started_at,duration_seconds").ilike("remote_party", phoneLikePattern(p)).order("started_at", { ascending: false }).limit(20);
         (cs || []).filter((c: any) => samePhone(c.remote_party, p)).forEach((c: any) => calls.push(c));
         const { data: wl } = await db.from("whatsapp_product_waitlist").select("product_name,sku,status,created_at,contact_phone").ilike("contact_phone", `%${phoneTail(p)}`).limit(20);
         (wl || []).forEach((w: any) => waitlist.push(w));
+        try {
+          const { data: qs } = await db.from("pdv_orders").select("id,status,total_value,created_at,customer_phone").ilike("customer_phone", phoneLikePattern(p)).order("created_at", { ascending: false }).limit(10);
+          (qs || []).filter((x: any) => samePhone(x.customer_phone, p)).forEach((x: any) => quotes.push(x));
+          const { data: sv } = await db.from("whatsapp_postsale_surveys").select("order_number,rating,comment,status,sent_at").ilike("contact_phone", `%${phoneTail(p)}`).order("sent_at", { ascending: false }).limit(10);
+          (sv || []).forEach((x: any) => surveys.push(x));
+        } catch { /* tabelas opcionais */ }
       }
       if (calls.length) {
         const { data: ss } = await db.from("nexuspro_telephony_call_summaries").select("call_session_id,summary_text,analysis").in("call_session_id", calls.map((c) => c.id));
@@ -72,8 +78,8 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
       const spent = countable.reduce((s: number, o: any) => s + saleValue(o), 0);
       const grouped = groupOrders(orders.map((o: any) => ({ ...o, __valor: isCountableSale(o) ? saleValue(o) : 0 })));
       const title = orders[0]?.nome_cliente || orders[0]?.cliente || convs[0]?.contact_name || carts[0]?.customer_name || term;
-      if (!orders.length && !convs.length && !calls.length && !carts.length && !waitlist.length) setNotFound(true);
-      else setData({ title, phones, orders: grouped, spent, convs, calls, summaries, carts, waitlist });
+      if (!orders.length && !convs.length && !calls.length && !carts.length && !waitlist.length && !quotes.length) setNotFound(true);
+      else setData({ title, phones, orders: grouped, spent, convs, calls, summaries, carts, waitlist, quotes, surveys });
     } finally { setLoading(false); }
   };
 
@@ -130,6 +136,12 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
                 </div>);
             })}
           </CardContent></Card>
+          {(data.quotes.length > 0 || data.surveys.length > 0) && (
+            <Card><CardHeader><CardTitle className="text-base">Propostas e avaliações</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">
+              {data.quotes.map((x) => <div key={x.id} className="flex justify-between rounded-md border p-2"><span>Proposta PDV · {day(x.created_at)}</span><span><Badge variant="outline">{x.status}</Badge> <strong>{brl(Number(x.total_value) || 0)}</strong></span></div>)}
+              {data.surveys.map((x, i) => <div key={i} className="rounded-md border p-2"><div className="flex justify-between"><span>Pós-venda · pedido {x.order_number} · {day(x.sent_at)}</span>{x.rating != null ? <Badge variant={x.rating <= 3 ? "destructive" : "secondary"}>{x.rating}/5</Badge> : <Badge variant="outline">sem resposta</Badge>}</div>{x.comment && <p className="mt-1 text-muted-foreground">"{x.comment}"</p>}</div>)}
+            </CardContent></Card>
+          )}
           {(data.carts.length > 0 || data.waitlist.length > 0) && (
             <Card><CardHeader><CardTitle className="text-base">Oportunidades em aberto</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">
               {data.carts.map((c, i) => <div key={i} className="flex justify-between rounded-md border p-2"><span>Carrinho abandonado · {day(c.cart_created_at)} · {c.items_count ?? "?"} itens</span><span><Badge variant="outline">{c.recovery_status || "aberto"}</Badge> <strong>{brl(Number(c.total_value) || 0)}</strong></span></div>)}

@@ -26,12 +26,19 @@ export default function SellerPerformancePanel() {
   }, []);
   useEffect(() => { void load(days); }, [days, load]);
 
+  const exportCsv = () => {
+    const head = ["Vendedor", "Ligações feitas", "Ligações atendidas", "Recebidas", "Tempo falado (min)", "Respostas WhatsApp", "Média resposta (min)", "Mediana resposta (min)", "Sem resposta", "Leads perdidos", "Nota das chamadas", "Clientes hostis"];
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = rows.map((r) => [r.name, r.calls_out, r.calls_out_answered, r.calls_in_answered, Math.round(r.talk_seconds / 60), r.resp_count, r.resp_avg_min?.toFixed(1) ?? "", r.resp_median_min?.toFixed(1) ?? "", r.resp_unanswered, r.lost_to_pool, r.call_score_avg?.toFixed(1) ?? "", r.calls_hostile_client].map(esc).join(";"));
+    const blob = new Blob(["\uFEFF" + [head.map(esc).join(";"), ...lines].join("\n")], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `desempenho-vendedores-${days}d.csv`; a.click(); URL.revokeObjectURL(a.href);
+  };
   const slow = (r: Row) => r.resp_avg_min != null && r.resp_avg_min > 15;
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <CardTitle className="text-base">Desempenho por vendedor</CardTitle>
-        <div className="flex gap-1">{[[1, "Ontem"], [7, "7 dias"], [30, "30 dias"]].map(([d, l]) => <Button key={d} size="sm" variant={days === d ? "default" : "outline"} onClick={() => setDays(d as number)}>{l}</Button>)}</div>
+        <div className="flex gap-1">{[[1, "Ontem"], [7, "7 dias"], [30, "30 dias"]].map(([d, l]) => <Button key={d} size="sm" variant={days === d ? "default" : "outline"} onClick={() => setDays(d as number)}>{l}</Button>)}<Button size="sm" variant="outline" disabled={!rows.length} onClick={exportCsv}>Exportar CSV</Button></div>
       </CardHeader>
       <CardContent className="space-y-3">
         {loading ? <div className="flex justify-center p-8"><Loader2 className="h-6 w-6 animate-spin" /></div> : rows.length === 0 ? <p className="text-sm text-muted-foreground">Sem atividade no período.</p> : (
