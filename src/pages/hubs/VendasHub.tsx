@@ -1,5 +1,5 @@
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
-import { Gauge, MessageSquare, Phone, UserSearch } from "lucide-react";
+import { Gauge, TrendingDown, MessageSquare, Phone, UserSearch } from "lucide-react";
 import { FileBarChart, Target, Banknote, ShoppingCart, Send, ShieldCheck, Sparkles } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { HubTabs } from "@/components/hubs/HubTabs";
@@ -14,6 +14,7 @@ const AbandonedCartsPage = lazy(() => import("@/pages/AbandonedCartsPage"));
 const WhatsAppInboxPage = lazy(() => import("@/pages/WhatsAppInboxPage"));
 const Customer360Panel = lazy(() => import("@/components/Customer360Panel"));
 const SellerPerformancePanel = lazy(() => import("@/components/SellerPerformancePanel"));
+const ChurnRiskPanel = lazy(() => import("@/components/ChurnRiskPanel"));
 const TelephonyPage = lazy(() => import("@/pages/TelephonyPage"));
 
 export default function VendasHub() {
@@ -27,6 +28,7 @@ export default function VendasHub() {
         { value: "chamadas", label: "Chamadas", description: "Receba e efectue chamadas dos clientes.", icon: Phone, render: () => <TelephonyPage workspaceOnly /> },
         { value: "cliente-360", label: "Cliente 360", description: "Tudo sobre um cliente em uma tela.", icon: UserSearch, render: () => <Customer360Panel /> },
         { value: "desempenho", label: "Desempenho", description: "Ligações, resposta e leads perdidos por vendedor.", icon: Gauge, hidden: !isAdmin, render: () => <SellerPerformancePanel /> },
+        { value: "clientes-risco", label: "Clientes em risco", description: "Clientes que pararam de comprar.", icon: TrendingDown, render: () => <ChurnRiskPanel /> },
         { value: "relatorios", label: "Relatórios", description: "Acompanhe resultados e desempenho.", icon: FileBarChart, render: () => <RelatoriosPage /> },
         { value: "metas", label: "Metas", description: "Consulte objectivos e evolução.", icon: Target, render: () => <MetasPage /> },
         { value: "pagamento", label: "Pagamento", description: "Veja comissões e valores a pagar.", icon: Banknote, render: () => <RelatorioPagamentoPage /> },
