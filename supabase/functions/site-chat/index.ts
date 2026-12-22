@@ -7,6 +7,8 @@ import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { asksHours, cartEdit, hoursText, plainAnswer } from "../_shared/bot-cart.ts";
 import { freshCart } from "../_shared/bot-cart-run.ts";
+import { productAnswer } from "../_shared/bot-product-run.ts";
+import { shownSkus } from "../_shared/bot-product.ts";
 import { asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage } from "../_shared/bot-close.ts";
 import { productUrl, siblingInVoltage } from "../_shared/bot-sibling.ts";
 import { asksPayment, conditions, guardPrices, paymentText, voltageAsk } from "../_shared/bot-price.ts";
@@ -142,6 +144,9 @@ serve(async (req) => {
       }
       const volt = wantsVoltage(message), quantity = parseOffer(said)[0]?.quantity || 1, other = volt && lastSku ? await siblingInVoltage(sb, lastSku, volt, quantity) : null;
       if (other) return await answer(siblingText({ sku: other.sku, name: other.name, price: other.price! }, quantity));
+      const about = await productAnswer(sb, { text: message, sku: async () => lastSku, said, waitlist: false, shown: async () => shownSkus(said), cart: async () => cartNow });
+      if (about?.handoff) return await answer(`Preciso confirmar essa quantidade. ${seller}`, { handoff: true, reason: about.handoff });
+      if (about) return await answer(about.reply, { cart: about.cart });
       if ((asksFreeFreight(message) || (asksFreight(message) && !said.includes(FREIGHT_NOTE)))) return await answer(freightText(cartNow.length ? { cart: true, free: asksFreeFreight(message) } : { free: asksFreeFreight(message), link: await productUrl(sb, lastSku) }));
       if (asksPayment(message)) { const p = cartTotal ? null : await lastProduct(); return await answer(cartNote + paymentText(p ? `${p.name} (SKU ${p.sku})` : "Seu carrinho", p?.price || cartTotal || null)); }
     }

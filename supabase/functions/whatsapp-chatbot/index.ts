@@ -15,6 +15,8 @@ import { asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, si
 import { productUrl, siblingInVoltage } from "../_shared/bot-sibling.ts";
 import { asksHours, cartEdit, hoursText, plainAnswer, wantsNotice } from "../_shared/bot-cart.ts";
 import { freshCart } from "../_shared/bot-cart-run.ts";
+import { productAnswer } from "../_shared/bot-product-run.ts";
+import { photoText, shownSkus } from "../_shared/bot-product.ts";
 import { fetchCnpjInfo } from "../_shared/cnpj.ts";
 import { loadQuoted } from "../_shared/quoted-message.ts";
 import { clearReminder, setReminder } from "../_shared/bot-reminder.ts";
@@ -119,6 +121,25 @@ async function say(sb: any, inbox: any, conversation: any, content: string): Pro
     external_message_id: String(d?.messages?.[0]?.id || d?.key?.id || d?.data?.key?.id || "") || null, sent_by: null,
   }).select("id").single();
   return data?.id || "";
+}
+
+/** Foto do produto no formato de cada API. false = não saiu; quem chama manda o link. */
+async function sendPhoto(sb: any, inbox: any, conversation: any, c: { sku: string; imageUrl: string; title: string; body: string; link: string }): Promise<boolean> {
+  try {
+    const text = `*${c.title}*\n${c.body}`, carousel = ["astracall_api", "chcall_api"].includes(inbox.provider);
+    const r = await sendWhatsAppMessage({
+      provider: inbox.provider, inbox: { evolution_api_url: inbox.evolution_api_url, instance_name: inbox.instance_name }, secrets: await getInboxSecrets(sb, inbox), phone: conversation.contact_phone, content: `${text}\n${c.link}`,
+      interactive: carousel ? { kind: "carousel", body: "Olha ele aqui 👇", cards: [{ imageUrl: c.imageUrl, title: c.title, body: c.body, buttons: [{ id: "ver:" + c.sku, text: "Ver produto", type: "cta_url", value: c.link }, { id: "quero:" + c.sku, text: "Quero este", type: "quick_reply" }] }] }
+        : { kind: "product", body: text, url: c.link, imageUrl: c.imageUrl, buttonText: "Ver produto" },
+    });
+    if (!r.ok) return false;
+    const d: any = await r.json().catch(() => ({}));
+    await sb.from("whatsapp_messages").insert({
+      conversation_id: conversation.id, inbox_id: inbox.id, organization_id: inbox.organization_id, direction: "out", content: `${text}\n${c.link}`, status: "sent", sent_by: null, media_type: "image", media_url: c.imageUrl,
+      external_message_id: String(d?.messages?.[0]?.id || d?.key?.id || d?.data?.key?.id || "") || null,
+    });
+    return true;
+  } catch (e) { console.error("[whatsapp-chatbot] foto:", e); return false; }
 }
 
 /** Avisa o cliente que uma pessoa vai continuar (antes a conversa ficava em silêncio). Falha aqui não desfaz a transferência. */
@@ -529,6 +550,30 @@ serve(withAuth("user", async (req) => {
     if (volt && voltSku) {
       const quantity = parseOffer(lastSaid)[0]?.quantity || 1, other = await siblingInVoltage(sb, voltSku, volt, quantity);
       if (other) return await answerNow(siblingText({ sku: other.sku, name: other.name, price: other.price! }, quantity), "voltage");
+    }
+    // Sobre o produto em conversa: mais barato, estoque, foto ou link, voltagem e "quero os dois".
+    const about = photo || asksPayLink(incomingText, lastOut?.content) || matchFaq(await loadFaq(sb), incomingText).sure ? null : await productAnswer(sb, {
+      text: incomingText, sku: currentSku, said: lastSaid, waitlist: true,
+      shown: async () => {
+        const { data: cards } = await sb.from("whatsapp_card_sends").select("skus, created_at").eq("conversation_id", conversation_id).eq("ok", true).order("created_at", { ascending: false }).limit(1).maybeSingle();
+        const list: string[] = Date.now() - Date.parse(cards?.created_at || "") < 24 * 3600_000 && Array.isArray(cards?.skus) ? cards.skus : [], inText = shownSkus(lastSaid);
+        // A última fala listou produtos: vale o que ela mostrou. Senão, as fotos (até 3 na API oficial e nas Evolution).
+        return inText.length > 1 ? inText : ["astracall_api", "chcall_api"].includes(inbox.provider) || /^(?:.*\n)*• /.test(lastSaid) ? list : list.slice(0, 3);
+      },
+      cart: async () => (await storedCart()).items,
+    });
+    if (about) {
+      if (about.handoff) return await sellerHandoff(about.handoff, about.kind, about.reply);
+      if (about.cart) await saveCart(about.cart);
+      let reply = about.reply;
+      if (about.photo) {
+        const { product: p, link } = about.photo;
+        const { data: feed } = await sb.from("google_feed_products").select("product_id, link, image_link").eq("product_id", p.sku).limit(1);
+        const card = buildProductCards([p], feed || []).cards[0];
+        if (card && !(inbox.provider === "meta_cloud_api" && /\.(?:webp|avif|gif)(?:\?|$)/i.test(card.imageUrl)) && await sendPhoto(sb, inbox, conversation, card)) reply = photoText(p, link, true);
+      }
+      if (about.shown?.length) await sb.from("whatsapp_card_sends").insert({ conversation_id, kind: "links", skus: about.shown, ok: true });
+      return await answerNow(reply, about.kind);
     }
     // Frete e prazo: o site calcula. Se o cliente insistir, segue para a IA.
     if (!photo && (asksFreeFreight(incomingText) || (asksFreight(incomingText) && !lastSaid.includes(FREIGHT_NOTE))) && !matchFaq(await loadFaq(sb), incomingText).sure) {

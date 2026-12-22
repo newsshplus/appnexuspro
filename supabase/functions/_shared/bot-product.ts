@@ -1,0 +1,87 @@
+// Regras puras sobre o produto que já está na conversa: mais barato, estoque, foto ou link, voltagem e "quero os dois".
+import { conditions, productVoltage } from "./bot-price.ts";
+const plain = (t: unknown) => String(t ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const bare = (t: unknown) => plain(t).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+type Item = { sku: string; name: string; price: number | null };
+/** Só palavras de ligação além do pedido: se citou outro produto ou assunto, segue para o catálogo e a IA. */
+const FILL = /^(?:oi|ola|bom|boa|dia|tarde|noite|e|eh|mas|ah|entao|a|o|as|os|um|uma|uns|umas|de|do|da|dos|das|no|na|em|para|pra|por|pro|que|esse|essa|esses|essas|este|esta|isso|dele|dela|desse|dessa|deste|desta|nesse|nessa|voces|vcs?|voce|tem|teem|teria|tens|existe|ha|eu|me|mim|quero|queria|gostaria|preciso|pode|poderia|consegue|ver|ai|ainda|agora|hoje|mesmo|ja|so|algum|alguma|outro|outra|outros|outras|opcao|opcoes|modelo|modelos|produto|item|tipo|coisa|algo|favor|obrigad[oa]|se|com|ele|ela|achei|muito|ta|esta)$/;
+const only = (t: string, max: number) => { const w = t.split(" ").filter(Boolean); return w.length <= max && w.every((x) => FILL.test(x)); };
+
+/* ---------- "Tem mais barato?" ---------- */
+export const NO_CHEAPER = "Não localizei agora outro do mesmo tipo mais em conta em estoque";
+export function asksCheaper(text: string): boolean {
+  const t = bare(text), hit = /\b(?:mais (?:barat[oa]s?|em conta|economic[oa]s?|simples)|(?:de )?menor (?:preco|valor)|(?:ta|esta|e|eh|achei|muito) (?:muito |meio |um pouco )?car[oa])\b/;
+  return hit.test(t) && !/\b(?:faz|fazem|fazer|deixa|sai|desconto|frete|entrega|site|concorrente|outra loja)\b/.test(t) && only(t.replace(hit, " ").replace(/\s+/g, " ").trim(), 9);
+}
+/** Do mesmo tipo e voltagem, mais em conta, sem descer para acessório. Mais próximos do preço original primeiro. */
+export function cheaperThan<T extends Item & { inStock: boolean | null }>(base: Item, found: T[]): T[] {
+  const volt = productVoltage(base.name), type = plain(base.name).split(/\s+/)[0], top = Number(base.price);
+  return found.filter((p) => p.sku !== base.sku && p.inStock === true && Number(p.price) > 0 && p.price! < top && p.price! >= top * 0.25
+    && plain(p.name).split(/\s+/)[0] === type && (!volt || !productVoltage(p.name) || productVoltage(p.name) === volt)).sort((a, b) => b.price! - a.price!).slice(0, 3);
+}
+export function cheaperText(base: Item, list: Item[]): string {
+  const line = (p: Item) => `*${p.name}* (SKU ${p.sku})\n${brl(p.price!)} a prazo, ${conditions(p.price!)}`;
+  if (!list.length) return `${NO_CHEAPER}. 😕\n\n${base.name} (SKU ${base.sku}) fica ${conditions(base.price!)}.\n\nQuer que eu coloque 1 no seu carrinho?`;
+  return list.length === 1 ? `Tem sim, esta opção sai mais em conta:\n\n${line(list[0])}\n\nQuer que eu coloque 1 no seu carrinho?` : `Tem sim, estas opções saem mais em conta:\n\n${list.map((p) => `• ${line(p)}`).join("\n\n")}\n\nQual delas você prefere?`;
+}
+
+/* ---------- "Tem em estoque?" ---------- */
+export function asksStock(text: string): { quantity: number | null } | null {
+  const t = bare(text);
+  if (/\b(?:pedido|(?<!pronta )entrega\w*|loja fisica|retirar|quando|chega\w*)\b/.test(t)) return null;
+  const hit = /\b(?:(?:em|no) estoque|estoque|disponive(?:l|is)|disponibilidade|(?:a )?pronta entrega|quant[oa]s (?:unidades |pecas )?(?:voces |vcs )?(?:tem|ha|restam|sobraram))\b/;
+  const n = t.match(/\b(\d{1,3}) ?(?:unidades?|unids?|unds?|un|pecas?|pcs)?\b/), units = /\b\d{1,3} ?(?:unidades?|unids?|unds?|pecas?|pcs)\b/.test(t) && /\btem\b/.test(t);
+  if (!hit.test(t) && !units) return null;
+  const rest = t.replace(hit, " ").replace(n?.[0] || " ", " ").replace(/\b(?:unidades?|pecas?)\b/g, " ").replace(/\s+/g, " ").trim();
+  return only(rest, 8) ? { quantity: n ? Number(n[1]) || null : null } : null;
+}
+/** Nunca mostra a quantidade guardada, só confirma a pedida. */
+export function stockText(p: Item, quantity: number | null): string {
+  return `Temos sim${quantity && quantity > 1 ? `, dá para atender ${quantity} unidades` : ", está em estoque"}: ${p.name} (SKU ${p.sku}).\n\n${quantity && quantity > 1 ? `As ${quantity} ficam por *${brl(Math.round(p.price! * quantity * 100) / 100)}* a prazo, ${conditions(p.price! * quantity)}` : `Está por *${brl(p.price!)}* a prazo, ${conditions(p.price!)}`}.\n\nQuer que eu coloque ${quantity || 1} no seu carrinho?`;
+}
+
+/* ---------- Foto e link ---------- */
+export function asksPhoto(text: string): boolean {
+  const t = bare(text), hit = /\b(?:(?:manda|mande|mandar|envia|envie|enviar|mostra|mostrar|passa|passar) )?(?:mais )?(?:a |o |as |os |uma |um )?(?:fotos?|imagem|imagens|link)(?: (?:do|da|no|desse|dessa|deste) (?:site|produto|loja))?\b/;
+  return hit.test(t) && !/\b(?:pag\w*|pedido|boleto|pix|carrinho|compra|rastre\w*|nota|nao|abr\w*|vou|posso|mandei|enviei|minha|meu|segue|de novo|novamente)\b/.test(t) && only(t.replace(hit, " ").replace(/\s+/g, " ").trim(), 8);
+}
+export const photoText = (p: Item, link: string, sent: boolean): string => `${sent ? "Aqui está! 😊 As outras fotos e os detalhes estão na página" : "Aqui está o link com as fotos e os detalhes"}: ${p.name} (SKU ${p.sku})\n${link}\n\nQuer que eu coloque 1 no seu carrinho?`;
+
+/* ---------- Voltagem do produto ---------- */
+export function asksWhichVoltage(text: string): boolean {
+  const t = bare(text), hit = /\b(?:bi ?volt|voltagem|quantos volts|(?:110|127) ?v? ou (?:e )?220 ?v?|220 ?v? ou (?:e )?(?:110|127) ?v?|qual (?:e |eh )?a tensao|(?:funciona|liga|serve) (?:em|no|na|com) (?:110|127|220) ?v?)\b/;
+  return hit.test(t) && only(t.replace(hit, " ").replace(/\b(?:qual|quais|funciona|liga|volts?|v|110|127|220)\b/g, " ").replace(/\s+/g, " ").trim(), 7);
+}
+/** Só o que está escrito no nome do produto. null = o nome não diz, a IA responde pela descrição. */
+export function voltageText(p: Item): string | null {
+  const v = productVoltage(p.name);
+  if (v) return `${p.name} (SKU ${p.sku}) é *${v === "110" ? "110V/127V" : `${v}V`}*.\n\nSe a sua tomada for de outra voltagem, me diga qual que eu procuro.\n\nQuer que eu coloque 1 no seu carrinho?`;
+  return /\bbi\s*-?\s*volt/.test(plain(p.name)) ? `${p.name} (SKU ${p.sku}) é *bivolt*: funciona em 110V/127V e em 220V.\n\nQuer que eu coloque 1 no seu carrinho?` : null;
+}
+
+/* ---------- "Quero os dois" ---------- */
+const ORDER = ["primeir", "segund", "terceir", "quart", "quint"];
+/** Posições quando o cliente quer mais de um dos produtos mostrados. */
+export function pickedMany(text: string, total: number): number[] | null {
+  const t = bare(text);
+  if (total < 2 || /\?/.test(text) || t.split(" ").length > 12 || /\b(?:nao|diferenca|compar\w*|entre|ver|saber|melhor|foto\w*|link\w*|desconto|mas|ou|dia|feira|reais|unidades?|pecas|cada|preco|valor)\b/.test(t)) return null;
+  if (!/\b(?:quero|vou (?:querer|levar|ficar)|levo|fico com|coloca|colocar|bota|adiciona|separa|pode (?:ser|colocar|separar)|me ve)\b/.test(t) && !/^(?:os|as) (?:dois|duas|tres|2|3)$/.test(t)) return null;
+  const all = t.match(/\b(?:os|as) (dois|duas|2|tres|3)\b/)?.[1];
+  if (all) { const n = /^(?:dois|duas|2)$/.test(all) ? 2 : 3; return n === total && !/primeir|ultim/.test(t) ? Array.from({ length: n }, (_x, i) => i) : null; }
+  const hits = new Set<number>();
+  for (const m of t.matchAll(/\b(primeir|segund|terceir|quart|quint)[oa]\b/g)) hits.add(ORDER.indexOf(m[1]));
+  if (/\bultim[oa]\b/.test(t)) hits.add(total - 1);
+  const l = [...hits].sort((a, b) => a - b);
+  return l.length >= 2 && l.every((i) => i < total) ? l : null;
+}
+/** SKUs citados numa fala do robô com várias opções; carrinho e orçamento não contam. */
+export function shownSkus(text: unknown): string[] {
+  const t = String(text ?? "");
+  return /carrinho:|Orçamento da sua lista|Sua última compra/.test(t) ? [] : [...new Set([...t.matchAll(/\(SKU ([^()]+)\)/g)].map((m) => m[1].trim()))].slice(0, 5);
+}
+/** Itens de voltagem única que entraram juntos: avisa sem travar a compra. */
+export function voltageNote(items: { sku: string; name: string }[], picked: string[]): string {
+  const l = items.filter((i) => picked.includes(i.sku) && productVoltage(i.name)).map((i) => `${i.name} é ${productVoltage(i.name) === "110" ? "110V/127V" : `${productVoltage(i.name)}V`}`);
+  return l.length ? `Confira a voltagem: ${l.join("; ")}.\n\n` : "";
+}
