@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asksFreight, FREIGHT_NOTE, freightText, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage, withoutVoltage } from "../../supabase/functions/_shared/bot-close";
+import { asksFreeFreight, asksFreight, FREIGHT_NOTE, freightText, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage, withoutVoltage } from "../../supabase/functions/_shared/bot-close";
 import { parseOffer } from "../../supabase/functions/_shared/bot-pick";
 import { paymentText } from "../../supabase/functions/_shared/bot-price";
 
@@ -23,6 +23,11 @@ describe("fechamento e conferência", () => {
     for (const t of ["quanto fica o frete para 89200-000?", "vocês entregam em Joinville?", "qual o prazo de entrega?", "qual o valor do frete?", "em quantos dias chega?"]) expect(asksFreight(t), t).toBe(true);
     for (const t of ["meu pedido não chegou", "quanto custa a furadeira com frete?", "tem furadeira?", "qual o prazo de entrega do meu pedido?"]) expect(asksFreight(t), t).toBe(false);
     expect(freightText({ link })).toContain(link);
+    for (const t of ["tem frete grátis?", "o frete é grátis?", "vocês mandam sem cobrar frete?", "frete gratuito para Joinville?"]) expect(asksFreeFreight(t), t).toBe(true);
+    for (const t of ["qual o frete?", "tem furadeira?"]) expect(asksFreeFreight(t), t).toBe(false);
+    expect(freightText({ link, free: true })).toMatch(/^Não temos frete grátis/);
+    expect(g("Temos frete grátis hoje! Quer aproveitar?", { known: ["frete grátis"] }).reply).not.toContain("grátis");
+    expect(g("Não temos frete grátis, o site calcula.").fixed).toEqual([]);
   });
   it("voltagem", () => {
     expect(wantsVoltage("não, preciso em 110v")).toBe("110"); expect(wantsVoltage("tem em 220?")).toBe("220"); expect(wantsVoltage("tem serra 110v?")).toBeNull(); expect(wantsVoltage("110 ou 220?")).toBeNull();

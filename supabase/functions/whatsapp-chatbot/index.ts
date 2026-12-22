@@ -11,7 +11,7 @@ import { asksInvoice, BYE, callbackAt, isCourtesy, isSticker, isUnreadable, know
 import { afterSale, afterSaleReply, asksDiscount, cartCommand, DISCOUNT_MARK, discountText, pointedText, quotedNote, skuIn } from "../_shared/bot-sale.ts";
 import { asksBusiness, asksMath, businessData, BUSINESS_ASK, businessText, clientTexts, emailAsk, emailFix, mathText, parseOffer, pickedIndex, productLink, withLink } from "../_shared/bot-pick.ts";
 import { asksPayment, comparedIndexes, conditions, guardPrices, paymentText, voltageAsk } from "../_shared/bot-price.ts";
-import { asksFreight, freightText, FREIGHT_NOTE, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage } from "../_shared/bot-close.ts";
+import { asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage } from "../_shared/bot-close.ts";
 import { productUrl, siblingInVoltage } from "../_shared/bot-sibling.ts";
 import { fetchCnpjInfo } from "../_shared/cnpj.ts";
 import { loadQuoted } from "../_shared/quoted-message.ts";
@@ -482,9 +482,9 @@ serve(withAuth("user", async (req) => {
       if (other) return await answerNow(siblingText({ sku: other.sku, name: other.name, price: other.price! }, quantity), "voltage");
     }
     // Frete e prazo: o site calcula. Se o cliente insistir, segue para a IA.
-    if (!photo && asksFreight(incomingText) && !lastSaid.includes(FREIGHT_NOTE) && !matchFaq(await loadFaq(sb), incomingText).sure) {
+    if (!photo && (asksFreeFreight(incomingText) || (asksFreight(incomingText) && !lastSaid.includes(FREIGHT_NOTE))) && !matchFaq(await loadFaq(sb), incomingText).sure) {
       const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();
-      return await answerNow(freightText(Array.isArray(cart?.items) && cart.items.length ? { cart: true } : { link: await productUrl(sb, await currentSku()) }), "freight");
+      return await answerNow(freightText(Array.isArray(cart?.items) && cart.items.length ? { cart: true, free: asksFreeFreight(incomingText) } : { free: asksFreeFreight(incomingText), link: await productUrl(sb, await currentSku()) }), "freight");
     }
     // "Quais as formas de pagamento?": a condição do site, com o valor do que está em conversa.
     if (!photo && asksPayment(incomingText) && !matchFaq(await loadFaq(sb), incomingText).sure) {

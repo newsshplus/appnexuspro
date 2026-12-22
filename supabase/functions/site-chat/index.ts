@@ -5,7 +5,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
-import { asksFreight, freightText, FREIGHT_NOTE, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage } from "../_shared/bot-close.ts";
+import { asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage } from "../_shared/bot-close.ts";
 import { productUrl, siblingInVoltage } from "../_shared/bot-sibling.ts";
 import { asksPayment, conditions, guardPrices, paymentText, voltageAsk } from "../_shared/bot-price.ts";
 import { asksBusiness, asksMath, businessData, BUSINESS_ASK, businessText, clientTexts, emailAsk, emailFix, mathText, parseOffer } from "../_shared/bot-pick.ts";
@@ -130,7 +130,7 @@ serve(async (req) => {
       }
       const volt = wantsVoltage(message), quantity = parseOffer(said)[0]?.quantity || 1, other = volt && lastSku ? await siblingInVoltage(sb, lastSku, volt, quantity) : null;
       if (other) return await answer(siblingText({ sku: other.sku, name: other.name, price: other.price! }, quantity));
-      if (asksFreight(message) && !said.includes(FREIGHT_NOTE)) return await answer(freightText(cartNow.length ? { cart: true } : { link: await productUrl(sb, lastSku) }));
+      if ((asksFreeFreight(message) || (asksFreight(message) && !said.includes(FREIGHT_NOTE)))) return await answer(freightText(cartNow.length ? { cart: true, free: asksFreeFreight(message) } : { free: asksFreeFreight(message), link: await productUrl(sb, lastSku) }));
       if (asksPayment(message)) { const p = cartTotal ? null : await lastProduct(); return await answer(paymentText(p ? `${p.name} (SKU ${p.sku})` : "Seu carrinho", p?.price || cartTotal || null)); }
     }
     const offered = [...parseQuote(said), ...parseOffer(said), ...skuToFollow(said)], list = parseShoppingList(message), until = Date.now() + 20_000;

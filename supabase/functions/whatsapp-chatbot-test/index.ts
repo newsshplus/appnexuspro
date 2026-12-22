@@ -7,7 +7,7 @@ import { addAlternatives, buildCatalogContext, catalogHandoffReason } from "../_
 import { cartSummary, changeCart, photoHandoffReason, skuWasShown } from "../_shared/chatbot-flow.ts";
 import { isUpset } from "../_shared/bot-care.ts";
 import { afterSale, asksDiscount, cartCommand, DISCOUNT_MARK, discountText } from "../_shared/bot-sale.ts";
-import { asksFreight, freightText, FREIGHT_NOTE, guardFacts, skuToFollow } from "../_shared/bot-close.ts";
+import { asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, skuToFollow } from "../_shared/bot-close.ts";
 import { asksPayment, conditions, guardPrices, paymentText, voltageAsk } from "../_shared/bot-price.ts";
 import { asksBusiness, asksMath, businessText, emailAsk, emailFix, mathText, parseOffer } from "../_shared/bot-pick.ts";
 import { asksInvoice, BYE, callbackAt, isCourtesy, wantsOut } from "../_shared/bot-talk.ts";
@@ -80,7 +80,7 @@ const guardedHandler = withAuth("admin", async (req) => {
       if (fix && !said.includes(fix.typed)) return direct(emailAsk(fix));
       if (asksBusiness(message)) return direct(businessText);
       if (math && !math.quantity && simCart.length && simCart.every((i) => i.unit_price > 0)) return direct(mathText("Seu carrinho", simCart.reduce((s, i) => s + i.unit_price * i.quantity, 0), 1, math.times, false));
-      if (asksFreight(message) && !said.includes(FREIGHT_NOTE) && !matchFaq(await loadFaq(sb), message).sure) return direct(freightText({ cart: simCart.length > 0 }));
+      if ((asksFreeFreight(message) || (asksFreight(message) && !said.includes(FREIGHT_NOTE))) && !matchFaq(await loadFaq(sb), message).sure) return direct(freightText({ free: asksFreeFreight(message), cart: simCart.length > 0 }));
       if (asksPayment(message) && !matchFaq(await loadFaq(sb), message).sure) return direct(paymentText("Seu carrinho", simCart.length && simCart.every((i) => i.unit_price > 0) ? simCart.reduce((s, i) => s + i.unit_price * i.quantity, 0) : null));
       if (asksDiscount(message) && history.some((h: TestMessage) => h.role === "assistant" && h.content.includes(DISCOUNT_MARK))) return direct("(Insistiu no desconto: o atendimento real passaria para um vendedor.)", true);
       if (asksDiscount(message) && simCart.length && simCart.every((i) => i.unit_price > 0)) return direct(discountText("seu carrinho", simCart.reduce((s, i) => s + i.unit_price * i.quantity, 0)));
