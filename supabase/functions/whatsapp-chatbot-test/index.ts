@@ -5,6 +5,7 @@ import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { addAlternatives, buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
 import { cartSummary, changeCart, photoHandoffReason, skuWasShown } from "../_shared/chatbot-flow.ts";
+import { isUpset } from "../_shared/bot-care.ts";
 import { loadFaq, loadTeamHours, matchFaq, storeContext, teamReturns } from "../_shared/bot-knowledge.ts";
 import { acceptsQuote, parseQuote, parseShoppingList, QUOTE_LIST } from "../_shared/bot-quote.ts";
 import { acceptQuote, buildQuote } from "../_shared/bot-quote-run.ts";
@@ -60,7 +61,8 @@ const guardedHandler = withAuth("admin", async (req) => {
     if (photoReason) return json({ ok: true, simulated: true, persisted: false, sent_to_whatsapp: false, model: "-", provider: "-", reply: `(O atendimento real passaria para uma pessoa: ${photoReason})`, handoff: true, reason: photoReason, confidence: 1, cart_action: "none", cart: simCart, image: { ok: true, description: imageInfo!.description, error: null } });
     if (!imageData && !findHumanHandoffRequest(message)) {
       const quoted = parseQuote([...history].reverse().find((h: TestMessage) => h.role === "assistant")?.content), list = parseShoppingList(message), until = Date.now() + 30_000;
-      const direct = (reply: string, handoff = false) => json({ ok: true, simulated: true, persisted: false, sent_to_whatsapp: false, model: "-", provider: "-", reply, handoff, reason: handoff ? "Lista grande" : "", confidence: 1, cart_action: "none", cart: simCart, catalog: { asked: true, magento_products: 0, feed_products: 0 } });
+      const direct = (reply: string, handoff = false) => json({ ok: true, simulated: true, persisted: false, sent_to_whatsapp: false, model: "-", provider: "-", reply, handoff, reason: handoff ? "Passa para uma pessoa" : "", confidence: 1, cart_action: "none", cart: simCart, catalog: { asked: true, magento_products: 0, feed_products: 0 } });
+      if (isUpset(message)) return direct("(Cliente irritado: o atendimento real pede desculpas e passa para uma pessoa com prioridade.)", true);
       if (list.length > 15) return direct(`(Lista com ${list.length} itens: o atendimento real passaria para um vendedor.)`, true);
       if (quoted.length && acceptsQuote(message)) { const done = await acceptQuote(sb, quoted, simCart, until); if (done) { simCart = done.cart; return direct(done.reply); } }
       else if (list.length) { const quote = await buildQuote(sb, QUOTE_LIST, list, until); if (quote) return direct(quote); }

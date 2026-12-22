@@ -1,4 +1,5 @@
 import { adReferralProduct, adReferralQueries } from "./whatsapp-chatbot.ts";
+import { priceWish, wishNote } from "./bot-care.ts";
 import { searchableText } from "./chatbot-flow.ts";
 import { isModelCode, extractCatalogSearchTerm, isCatalogQuestion, searchMagentoCatalog, searchTokens, stemWord, type MagentoCatalogProduct, type MagentoCatalogSearch } from "./whatsapp-magento-catalog.ts";
 
@@ -96,6 +97,12 @@ export function formatMagentoContext(products: MagentoCatalogProduct[]): string 
   return products.map((p) => `SKU: ${p.sku} | Produto: ${p.name} | ${priceLines(p)} | Situação de estoque: ${stockLabel(p)}`).join("\n");
 }
 
+/** Descrição do Magento: completa quando a conversa é sobre um ou dois produtos, resumida quando são vários. */
+export function formatDetails(products: MagentoCatalogProduct[]): string {
+  const size = products.length === 1 ? 3000 : products.length === 2 ? 1500 : 450;
+  return products.filter((p) => p.details).map((p) => `SKU ${p.sku}: ${p.details!.slice(0, size)}`).join("\n---\n");
+}
+
 export function formatFeedContext(feed: FeedProduct[]): string {
   return feed.map((f) => `SKU: ${f.product_id} | Título: ${f.title} | Marca: ${f.brand || "não informada"} | Categoria: ${f.product_type || "não informada"} | GTIN: ${f.gtin || "não informado"} | Descrição: ${(f.description || "não informada").replace(/\s+/g, " ").slice(0, 600)} | Link: ${f.link || "não informado"}`).join("\n");
 }
@@ -149,11 +156,12 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
   // Mensagem de anúncio (Click to WhatsApp): pesquisa pelo nome/código da descrição do anúncio.
   rawHistory = rawHistory.map(searchableText);
   const adProduct = adReferralProduct(rawMessage);
-  const message = adProduct ? `quanto custa ${adProduct}` : rawMessage;
+  const budget = adProduct ? null : priceWish(rawMessage), wish = budget?.wish ?? null;
+  const message = adProduct ? `quanto custa ${adProduct}` : budget ? budget.text : rawMessage;
   const history = rawHistory.map((m) => { const ad = adReferralProduct(m); return ad ? `quanto custa ${ad}` : m; });
   const empty: MagentoCatalogSearch = { configured: false, available: false, products: [] };
   // Foto (do cliente ou do anúncio) com produto reconhecido é sempre um pedido de produto, mesmo sem texto.
-  const intent = isCatalogQuestion(message) || !!image?.queries.length;
+  const intent = isCatalogQuestion(message) || !!budget || !!image?.queries.length;
   const loose = !intent && isLooseProductMessage(message);
   if (!intent && !loose) return { asked: false, magento: empty, feed: [], context: "" };
 
@@ -169,20 +177,20 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
   const refersToAd = !!adPrev && !hasCode && pronounRef;
   const maybeAd = !!adPrev && !hasCode && !pronounRef && shortLoose;
   const searchBest = async (queries: string[]) => {
-    let last = await searchMagentoCatalog(sb, queries[0]);
-    for (const q of queries.slice(1)) { if (last.products.length || !last.configured || !last.available) break; last = await searchMagentoCatalog(sb, q); }
+    let last = await searchMagentoCatalog(sb, queries[0], wish);
+    for (const q of queries.slice(1)) { if (last.products.length || !last.configured || !last.available) break; last = await searchMagentoCatalog(sb, q, wish); }
     return last;
   };
   const hasImage = !!(image && image.queries.length);
   let magento = hasImage ? { configured: true, available: true, products: [] } as MagentoCatalogSearch
-    : (adProduct || refersToAd) && adQueries.length ? await searchBest(adQueries) : await searchMagentoCatalog(sb, message);
+    : (adProduct || refersToAd) && adQueries.length ? await searchBest(adQueries) : await searchMagentoCatalog(sb, message, wish);
   let usedAd = !hasImage && !!((adProduct || refersToAd) && adQueries.length);
   if (!usedAd && maybeAd && adQueries.length && magento.configured && magento.available && magento.products.length === 0) { magento = await searchBest(adQueries); usedAd = true; }
   // Mensagem curta de continuação ("e que aceita 800 kg?"): inclui também o produto da conversa anterior.
   const shortFollowUp = String(message).trim().split(/\s+/).length <= 8;
   const prev = [...history].reverse().find((m) => m && m.trim() !== message.trim() && (isCatalogQuestion(m) || isLooseProductMessage(m)));
   if (!hasImage && shortFollowUp && prev && magento.configured && magento.available) {
-    const before = adQueries.length && prev.startsWith("quanto custa ") && adSource && prev === `quanto custa ${adReferralProduct(adSource)}` ? await searchBest(adQueries) : await searchMagentoCatalog(sb, prev);
+    const before = adQueries.length && prev.startsWith("quanto custa ") && adSource && prev === `quanto custa ${adReferralProduct(adSource)}` ? await searchBest(adQueries) : await searchMagentoCatalog(sb, priceWish(prev)?.text || prev, wish);
     const seen = new Set<string>();
     const merged = [...before.products, ...magento.products].filter((p) => !seen.has(p.sku) && seen.add(p.sku));
     if (merged.length) magento = { ...magento, products: merged.slice(0, 6) };
@@ -215,7 +223,10 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
   const parts: string[] = [];
   if (image?.fromAd) parts.push(`O CLIENTE VEIO DE UM ANÚNCIO. Produto do anúncio: ${image.description}. Ignora qualquer aviso de "produto não identificado": responde sobre este produto usando os dados abaixo e confirma com o cliente se é ele.`);
   else if (image?.description) parts.push(`O CLIENTE ENVIOU UMA FOTO. O que a visão identificou: ${image.description}.\n${magento.products.length ? "Os produtos abaixo são os MAIS PARECIDOS encontrados no catálogo: apresenta o(s) mais próximo(s) e pergunta se era isso que ele procurava. ATENÇÃO: se NENHUM deles for realmente do mesmo tipo de produto da foto (ex.: a foto é uma empilhadeira e o resultado é um carrinho de plataforma), NÃO os apresentes como iguais: diz que não encontrou igual e pergunta detalhes (capacidade de carga, altura de elevação, uso)." : "Não achei nada parecido no catálogo: descreve o que parece ser e pergunta detalhes (capacidade/peso suportado, medidas, voltagem, uso) para procurar algo próximo."}`);
+  if (wish && magento.products.length) parts.push(wishNote(wish, magento.products));
   if (magento.products.length) parts.push(`DADOS DO MAGENTO (tempo real: preço, stock, disponibilidade):\n${formatMagentoContext(magento.products)}`);
+  const details = formatDetails(magento.products);
+  if (details) parts.push(`FICHA E DESCRIÇÃO DO PRODUTO (Magento; use para dúvidas de medida, potência, voltagem, material, uso e conteúdo da embalagem; ignore preços citados aqui):\n${details}`);
   if (feed.length) parts.push(`DADOS DO FEED XML (descrição, marca, categoria, GTIN, link; NÃO use preço nem stock do feed):\n${formatFeedContext(feed)}`);
   if (!parts.length && loose) {
     parts.push("A busca automática não encontrou produto correspondente a esta mensagem. NÃO afirme que a loja vende nem que não vende: diga que vai confirmar com a equipe e pergunte o nome ou o SKU do produto.");

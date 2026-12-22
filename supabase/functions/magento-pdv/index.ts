@@ -815,12 +815,14 @@ async function reconcileWhatsappOrders(body: any) {
   const cfg = await getConfig();
   const { url, headers } = await getMagentoAuth(cfg);
   const expireDays = Math.max(1, Number(body?.expire_days) || 7);
-  const { data: rows, error } = await sb
+  let pending = sb
     .from("pdv_orders")
     .select("id, quote_id, status, created_at, customer_email")
     .eq("source", "whatsapp")
     .in("status", ["awaiting_payment", "sent"])
-    .not("quote_id", "is", null)
+    .not("quote_id", "is", null);
+  if (body?.order_id) pending = pending.eq("id", String(body.order_id)); // confere só o pedido da conversa
+  const { data: rows, error } = await pending
     .order("created_at", { ascending: false })
     .limit(Math.min(200, Number(body?.limit) || 100));
   if (error) throw new Error(error.message);

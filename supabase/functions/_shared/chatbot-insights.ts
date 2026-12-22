@@ -1,4 +1,7 @@
 const RULES: [RegExp, string][] = [
+  [/PRIORIDADE/, "Cliente irritado"],
+  [/repetindo a mesma resposta/i, "Robô se repetiu"],
+  [/diz que j[aá] pagou/i, "Cliente diz que já pagou"],
   [/^pedido de atendimento humano/i, "Cliente pediu uma pessoa"],
   [/pedido n[aã]o localizado|consulta de pedido/i, "Pedido não localizado"],
   [/comprovante|nota fiscal|defeito/i, "Foto de comprovante, nota ou defeito"],

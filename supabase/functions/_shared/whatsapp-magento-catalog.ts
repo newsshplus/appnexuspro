@@ -1,3 +1,4 @@
+import { byBudget, plainDetails, type PriceWish } from "./bot-care.ts";
 import { applyEnvSecrets } from "./secrets.ts";
 
 export type MagentoCatalogProduct = {
@@ -9,6 +10,7 @@ export type MagentoCatalogProduct = {
   specialTo: string | null;      // fim da promoção (YYYY-MM-DD), quando informado
   stockQty: number | null;
   inStock: boolean | null;
+  details?: string;              // descrição cadastrada no Magento, em texto simples
 };
 export type MagentoCatalogSearch = { configured: boolean; available: boolean; products: MagentoCatalogProduct[]; error?: string };
 
@@ -92,7 +94,7 @@ function normalizeBaseUrl(value: string): string {
   return value.trim().replace(/\/+$/, "").replace(/\/rest$/i, "") + "/rest";
 }
 
-export async function searchMagentoCatalog(sb: any, query: string): Promise<MagentoCatalogSearch> {
+export async function searchMagentoCatalog(sb: any, query: string, wish?: PriceWish | null): Promise<MagentoCatalogSearch> {
   const { data, error } = await sb.from("system_settings").select("key, value")
     .in("key", ["magento_url", "magento_access_token", "magento_username", "magento_password"]);
   if (error) return { configured: false, available: false, products: [] };
@@ -179,6 +181,7 @@ export async function searchMagentoCatalog(sb: any, query: string): Promise<Mage
     let payload: any = null;
     let rows: any[] = [];
     for (const attempt of attempts) {
+      if (wish) attempt["searchCriteria[pageSize]"] = "60"; // com faixa de preço, escolhe entre mais opções
       const url = `${base}/V1/products?${new URLSearchParams(attempt).toString()}`;
       response = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
       if ((response.status === 401 || response.status === 403) && cfg.magento_username && cfg.magento_password) {
@@ -199,8 +202,8 @@ export async function searchMagentoCatalog(sb: any, query: string): Promise<Mage
       if (rows.length) break;
     }
     if (!response || !response.ok) return { configured: true, available: false, products: [], error: `catálogo HTTP ${response?.status ?? "?"}${response && (response.status === 401 || response.status === 403) ? " (token sem permissão; cadastre usuário e senha de admin do Magento)" : ""}` };
-    const products: MagentoCatalogProduct[] = rows
-      .slice(0, 5)
+    let products: MagentoCatalogProduct[] = rows
+      .slice(0, wish ? 60 : 5)
       .map((row: any) => {
         const regular = Number.isFinite(Number(row.price)) ? Number(row.price) : null;
         const promo = activeSpecialPrice(row, regular);
@@ -208,10 +211,11 @@ export async function searchMagentoCatalog(sb: any, query: string): Promise<Mage
           sku: String(row.sku || ""), name: String(row.name || ""),
           price: promo ? promo.price : regular, regularPrice: regular,
           specialPrice: promo ? promo.price : null, specialTo: promo ? promo.to : null,
-          stockQty: null, inStock: null,
+          stockQty: null, inStock: null, details: plainDetails(attr(row, "short_description"), attr(row, "description")),
         } as MagentoCatalogProduct;
       })
       .filter((row: MagentoCatalogProduct) => row.sku && row.name);
+    if (wish) products = byBudget(products, tokens.find((t) => !/\d/.test(t)) || "", wish).items.slice(0, 10);
     const stockResults = await Promise.all(products.map(async (product) => {
       try {
         const stockResponse = await fetch(`${base}/V1/stockItems/${encodeURIComponent(product.sku)}`, {
@@ -229,6 +233,7 @@ export async function searchMagentoCatalog(sb: any, query: string): Promise<Mage
       const product = products.find((item) => item.sku === stock.sku);
       if (product) { product.stockQty = stock.qty; product.inStock = stock.inStock; }
     }
+    if (wish) products = [...products.filter((p) => p.inStock !== false), ...products.filter((p) => p.inStock === false)].slice(0, 5);
     return { configured: true, available: true, products };
   } catch (error) {
     return { configured: true, available: false, products: [], error: error instanceof Error ? error.message.slice(0, 120) : "falha de rede" };

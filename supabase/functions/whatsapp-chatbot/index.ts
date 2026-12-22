@@ -6,6 +6,7 @@ import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { HANDOFF_NOTICE, adImageUrl, audioNote, captionOf, cartSummary, changeCart, isMediaRead, lastBurst, photoHandoffReason, photoNote, pickCatalogText, searchableText, skuWasShown, withoutAdBlock } from "../_shared/chatbot-flow.ts";
 import { accessoriesFor, accessoriesText } from "../_shared/accessories.ts";
+import { asksPayLink, isUpset, PRIORITY, QUEUE_NOTICE, queueText, repeatsItself, saysPaid, wantsBot } from "../_shared/bot-care.ts";
 import { loadFaq, loadTeamHours, matchFaq, storeContext, teamReturns } from "../_shared/bot-knowledge.ts";
 import { acceptsQuote, asksReorder, parseQuote, parseShoppingList, QUOTE_AGAIN, QUOTE_LIST } from "../_shared/bot-quote.ts";
 import { acceptQuote, buildQuote } from "../_shared/bot-quote-run.ts";
@@ -124,6 +125,35 @@ async function tellHandoff(sb: any, inbox: any, conversation: any, sector: strin
   } catch (e) { console.error("[whatsapp-chatbot] aviso de transferência:", e); }
 }
 
+/** Está na fila e ninguém assumiu: avisa uma vez que não foi esquecido e, se o cliente quiser, o robô volta a atender. */
+async function waitingInQueue(sb: any, inbox: any, conversation: any, inbound: any) {
+  const since = Date.parse(conversation.handoff_requested_at || "") || 0;
+  const quiet = { ok: true, skipped: "human_owned" };
+  // Reclamação e pedido de atendente continuam com uma pessoa.
+  const offer = !/PRIORIDADE|^Pedido de atendimento humano|comprovante|nota fiscal|defeito|j[aá] pagou/i.test(conversation.handoff_reason || "");
+  const recent = async () => (await sb.from("whatsapp_messages").select("id, direction, content, sent_by, created_at").eq("conversation_id", conversation.id).order("created_at", { ascending: false }).limit(30)).data || [];
+  const noticed = (rows: any[]) => rows.some((m) => m.direction === "out" && Date.parse(m.created_at) >= since && String(m.content || "").startsWith(QUEUE_NOTICE));
+  if (offer && wantsBot(inbound.content) && noticed(await recent())) {
+    const now = new Date().toISOString();
+    // Só se ninguém assumiu neste meio-tempo.
+    const { data: back, error } = await sb.from("whatsapp_conversations").update({ handoff_status: "resolved", handoff_resolved_at: now, in_pool: false })
+      .eq("id", conversation.id).eq("handoff_status", "pending").is("assigned_to", null).select("id");
+    if (error) throw new Error("Não foi possível retomar o robô: " + error.message);
+    if (!back?.length) return quiet;
+    await sb.from("whatsapp_handoff_events").insert({ organization_id: conversation.organization_id, inbox_id: inbox.id, conversation_id: conversation.id, event_type: "resumed", reason: "O cliente escolheu continuar com o robô enquanto esperava." });
+    await say(sb, inbox, conversation, "Combinado, sigo com você por aqui! 😊\n\nO que você precisa?");
+    return { ok: true, sent: true, queue: "resumed" };
+  }
+  if (Date.now() - since < 10 * 60_000) return quiet;
+  await wait(3500);
+  const rows = await recent();
+  if (rows[0]?.id !== inbound.id || noticed(rows) || rows.some((m: any) => m.direction === "out" && m.sent_by && Date.parse(m.created_at) >= since)) return quiet;
+  const { data: now } = await sb.from("whatsapp_conversations").select("assigned_to, handoff_status, status").eq("id", conversation.id).maybeSingle();
+  if (now?.status !== "open" || now.assigned_to || now.handoff_status !== "pending") return quiet;
+  await say(sb, inbox, conversation, queueText(teamReturns(await loadTeamHours(sb)), offer));
+  return { ok: true, sent: true, queue: "noticed" };
+}
+
 /** Primeira busca sem resultado: o robô pergunta mais um detalhe; na segunda seguida, passa para uma pessoa. */
 const SOFT_MISS = "Produto não localizado: o robô pediu mais detalhes.";
 /** Tempo máximo do atendimento: o servidor corta a função perto de 60 s. */
@@ -153,12 +183,13 @@ serve(withAuth("user", async (req) => {
     const sb = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey);
     const [{ data: inbox }, { data: conversation }, { data: inbound }] = await Promise.all([
       sb.from("whatsapp_inboxes").select("id, organization_id, provider, evolution_api_url, instance_name, bot_enabled, bot_system_prompt").eq("id", inbox_id).maybeSingle(),
-      sb.from("whatsapp_conversations").select("id, inbox_id, organization_id, contact_phone, contact_name, assigned_to, status, bot_paused_until, handoff_status").eq("id", conversation_id).eq("inbox_id", inbox_id).maybeSingle(),
+      sb.from("whatsapp_conversations").select("id, inbox_id, organization_id, contact_phone, contact_name, assigned_to, status, bot_paused_until, handoff_status, handoff_reason, handoff_requested_at").eq("id", conversation_id).eq("inbox_id", inbox_id).maybeSingle(),
       sb.from("whatsapp_messages").select("id, direction, content, media_type, media_url, created_at").eq("id", inbound_message_id).eq("conversation_id", conversation_id).maybeSingle(),
     ]);
 
     if (!inbox || !conversation || !inbound || inbound.direction !== "in") return json({ error: "Evento de entrada inválido." }, 404);
     if (!inbox.bot_enabled) return json({ ok: true, skipped: "bot_disabled" });
+    if (conversation.status === "open" && !conversation.assigned_to && conversation.handoff_status === "pending") return json(await waitingInQueue(sb, inbox, conversation, inbound));
     if (conversation.status !== "open" || conversation.assigned_to || conversation.handoff_status === "pending") return json({ ok: true, skipped: "human_owned" });
     if (conversation.bot_paused_until && new Date(conversation.bot_paused_until).getTime() > Date.now()) {
       return json({ ok: true, skipped: "bot_paused" });
@@ -211,7 +242,7 @@ serve(withAuth("user", async (req) => {
     const incomingText = burst.map((m) => searchableText(withoutAdBlock(String(m.content || "")))).join("\n").toLowerCase();
     const requestedHandoff = findHumanHandoffRequest(incomingText);
     if (requestedHandoff) {
-      const reason = "Pedido de atendimento humano: " + requestedHandoff;
+      const reason = `${isUpset(incomingText) ? `${PRIORITY} cliente insatisfeito. ` : ""}Pedido de atendimento humano: ${requestedHandoff}`;
       const sectors = await loadSectors(sb, inbox_id);
       const convoText = messages.slice(-12).map((m: any) => `${m.direction === "in" ? "CLIENTE" : "ATENDIMENTO"}: ${m.content || ""}`).join("\n");
       const sectorName = await classifySector(sb, sectors, convoText);
@@ -220,6 +251,16 @@ serve(withAuth("user", async (req) => {
       customerAnswered = true;
       await tellHandoff(sb, inbox, conversation, sectorName);
       return json({ ok: true, handoff: true, reason: "human_requested", sector: sectorName || null });
+    }
+
+    if (isUpset(incomingText)) {
+      const reason = `${PRIORITY} cliente insatisfeito com o atendimento.`;
+      const sectorName = matchSector(await loadSectors(sb, inbox_id), "SAC")?.name || "";
+      await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText, sectorName);
+      await markRun(sb, runId, "handoff", { handoff_reason: reason });
+      customerAnswered = true;
+      await tellHandoff(sb, inbox, conversation, sectorName, "Sinto muito pelo transtorno, você tem razão em cobrar. ");
+      return json({ ok: true, handoff: true, reason: "customer_upset" });
     }
 
     // Foto: lê o que realmente aparece, compara com o que o cliente pediu por escrito e guarda a leitura na mensagem.
@@ -273,7 +314,6 @@ serve(withAuth("user", async (req) => {
       await tellHandoff(sb, inbox, conversation, "", "Vou pedir para a equipe conferir seu pedido. ");
       return json({ ok: true, handoff: true, reason: "order_not_found" });
     }
-    // Lista de materiais, "o mesmo da última vez" e o "sim" para o orçamento: contas feitas pelo sistema, sem depender da IA.
     const saveCart = async (items: any[]) => {
       const { error } = await sb.from("whatsapp_shopping_carts").upsert({
         organization_id: inbox.organization_id, inbox_id, conversation_id, customer_name: conversation.contact_name || "Cliente WhatsApp", customer_phone: conversation.contact_phone,
@@ -281,6 +321,45 @@ serve(withAuth("user", async (req) => {
       }, { onConflict: "conversation_id" });
       if (error) throw new Error("Não foi possível guardar o carrinho: " + error.message);
     };
+    // "Manda o link de novo" e "já paguei": usa a proposta que o robô criou nesta conversa.
+    const paid = !photo && saysPaid(incomingText);
+    if (!photo && (paid || asksPayLink(incomingText, lastOut?.content))) {
+      const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items, checkout_order_id").eq("conversation_id", conversation_id).maybeSingle();
+      const orderOf = async () => (await sb.from("pdv_orders").select("id, status, payment_link").eq("id", cart.checkout_order_id).maybeSingle()).data;
+      let order: any = cart?.checkout_order_id ? await orderOf() : null;
+      if (order && ["awaiting_payment", "sent"].includes(order.status)) {
+        // Confere no Magento agora, em vez de esperar a rotina automática.
+        try {
+          await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/magento-pdv`, {
+            method: "POST", headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "reconcile_whatsapp_orders", order_id: order.id }), signal: AbortSignal.timeout(12_000),
+          });
+          order = await orderOf();
+        } catch (e) { console.error("[whatsapp-chatbot] conferir pagamento:", e instanceof Error ? e.name : "falha"); }
+      }
+      let answer = "";
+      if (order?.status === "paid") answer = "Seu pagamento está confirmado na loja! ✅\n\nAgora é só aguardar a separação do pedido. Quando quiser saber como está, me pergunte por aqui.";
+      else if (paid) {
+        const reason = "Cliente diz que já pagou e a loja ainda não confirmou: conferir no financeiro.";
+        const sectorName = matchSector(await loadSectors(sb, inbox_id), "financeiro")?.name || "";
+        await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText, sectorName);
+        await markRun(sb, runId, "handoff", { handoff_reason: reason });
+        customerAnswered = true;
+        await tellHandoff(sb, inbox, conversation, sectorName, "Obrigado por avisar! O pagamento ainda não aparece confirmado para mim, então vou pedir para conferirem. ");
+        return json({ ok: true, handoff: true, reason: "payment_claimed" });
+      } else if (order && ["canceled", "expired"].includes(order.status)) {
+        const items = Array.isArray(cart?.items) ? cart.items : [];
+        if (items.length) { await saveCart(items); answer = `Aquele link não vale mais, mas guardei seus produtos.\n\n${cartSummary(items)}\n\nQuer que eu gere um link novo?`; }
+      } else if (order?.payment_link) answer = `Aqui está o link do seu pedido: ${order.payment_link}\n\nEntre com o e-mail e a senha que você usa no site, confira o endereço, escolha o frete e finalize o pagamento. Se aparecer algum erro, me conte o que diz a tela.`;
+      if (answer) {
+        const id = await say(sb, inbox, conversation, answer);
+        if (id === null) throw new Error("Falha ao enviar a resposta sobre o pagamento.");
+        customerAnswered = true;
+        await markRun(sb, runId, "sent", id ? { response_message_id: id } : {});
+        return json({ ok: true, sent: true, payment: order.status });
+      }
+    }
+    // Lista de materiais, "o mesmo da última vez" e o "sim" para o orçamento: contas feitas pelo sistema, sem depender da IA.
     if (!photo) {
       const said = burst.map((m) => searchableText(withoutAdBlock(String(m.content || "")))).join("\n");
       const quoted = parseQuote(lastOut?.content), list = parseShoppingList(said), until = Date.now() + Math.max(8000, left() - 22_000);
@@ -527,9 +606,9 @@ serve(withAuth("user", async (req) => {
       } else {
         let checkout: any = null;
         if (shoppingCart?.status === "checkout_created" && shoppingCart.checkout_order_id) {
-          const { data: previousOrder } = await sb.from("pdv_orders").select("id, payment_link, total_value")
+          const { data: previousOrder } = await sb.from("pdv_orders").select("id, payment_link, total_value, status")
             .eq("id", shoppingCart.checkout_order_id).maybeSingle();
-          if (previousOrder?.payment_link) {
+          if (previousOrder?.payment_link && ["awaiting_payment", "sent"].includes(previousOrder.status)) {
             checkout = { pdv_order_id: previousOrder.id, checkout_url: previousOrder.payment_link, total_value: previousOrder.total_value };
           }
         }
@@ -571,6 +650,11 @@ O pedido só é considerado pago após a confirmação da loja.`;
       }
     }
 
+    if (canAutoReply(decision) && decision.cartAction === "none" && !decision.showCards
+      && repeatsItself(decision.reply, messages.filter((m) => m.direction === "out").slice(-3).map((m) => String(m.content || "")))) {
+      decision.handoff = true;
+      decision.reason = "O robô estava repetindo a mesma resposta: o cliente precisa de outra ajuda.";
+    }
     if (!canAutoReply(decision)) {
       const reason = decision?.reason || "A IA não conseguiu responder com confiança suficiente.";
       await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText, decision?.sector || "");
