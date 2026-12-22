@@ -12,6 +12,7 @@ import { scoreCart } from "@/lib/intelligence/cartScore";
 import { cartRecoveryMessage } from "@/lib/intelligence/messages";
 import { normalizeName } from "@/lib/intelligence/forecast";
 import { useSellerScope } from "@/lib/intelligence/useSellerScope";
+import { doneUntil, loadDone, saveDone, type DoneMap } from "@/lib/intelligence/briefingDone";
 import { Empty, Kpi, Loading, brl, fetchAll } from "./shared";
 
 interface Action { key: string; icon: any; tone: string; title: string; detail: string; phone?: string | null; name?: string | null; message?: string; value?: number }
@@ -25,6 +26,7 @@ export default function BriefingTab() {
   const scope = useSellerScope();
   const [sections, setSections] = useState<Section[]>([]);
   const [loading, setLoading] = useState(true);
+  const [done, setDone] = useState<DoneMap>({});
   const [target, setTarget] = useState<Action | null>(null);
 
   const load = useCallback(async () => {
@@ -54,7 +56,7 @@ export default function BriefingTab() {
       const hot: Action[] = carts
         .map((c: any) => ({ c, s: scoreCart(c) }))
         .filter((x: any) => x.s.score >= 55 && x.c.phone)
-        .sort((a: any, b: any) => b.s.score - a.s.score).slice(0, 10)
+        .sort((a: any, b: any) => b.s.score - a.s.score).slice(0, 40)
         .map(({ c, s }: any) => ({
           key: `cart-${c.id}`, icon: Flame, tone: "text-rose-600", title: `${c.customer_name || "Visitante"} — ${brl(c.total_value)}`,
           detail: `Nota ${s.score}: ${s.reasons.join(", ")}`, phone: c.phone, name: c.customer_name, value: Number(c.total_value || 0),
@@ -64,7 +66,7 @@ export default function BriefingTab() {
       // 2) Propostas sem retorno há mais de 24h
       const stale: Action[] = proposals
         .filter((p: any) => now - new Date(p.created_at).getTime() > 24 * 3600000)
-        .sort((a: any, b: any) => Number(b.total_value) - Number(a.total_value)).slice(0, 10)
+        .sort((a: any, b: any) => Number(b.total_value) - Number(a.total_value)).slice(0, 40)
         .map((p: any) => ({
           key: `prop-${p.id}`, icon: FileClock, tone: "text-amber-600", title: `${p.customer_name || "Cliente"} — ${brl(p.total_value)}`,
           detail: `Proposta ${p.sent_via_whatsapp_at ? "enviada" : "gerada"} há ${daysSince(p.created_at)} dia(s) e ainda não paga`,
@@ -75,7 +77,7 @@ export default function BriefingTab() {
       // 3) Conversas esperando resposta há mais de 1h
       const waiting: Action[] = convs
         .filter((c: any) => now - new Date(c.last_message_at).getTime() > 3600000)
-        .slice(0, 10).map((c: any) => {
+        .slice(0, 40).map((c: any) => {
           const h = Math.floor((now - new Date(c.last_message_at).getTime()) / 3600000);
           return {
             key: `conv-${c.id}`, icon: MessageSquareWarning, tone: "text-blue-600",
@@ -97,7 +99,7 @@ export default function BriefingTab() {
           const since = daysSince(days[days.length - 1]);
           if (avg < 7 || since < avg || since > avg * 3) return null;
           return { c, avg, since };
-        }).filter(Boolean).sort((a: any, b: any) => b.c.total - a.c.total).slice(0, 10)
+        }).filter(Boolean).sort((a: any, b: any) => b.c.total - a.c.total).slice(0, 40)
         .map(({ c, avg, since }: any) => ({
           key: `re-${c.name}`, icon: Repeat, tone: "text-emerald-600", title: `${c.name}`,
           detail: `Compra a cada ~${Math.round(avg)} dias; última há ${since} dias · já comprou ${brl(c.total)} no ano`,
@@ -117,15 +119,24 @@ export default function BriefingTab() {
 
   useEffect(() => { load(); }, [load]);
 
-  const total = useMemo(() => sections.reduce((a, s) => a + s.items.length, 0), [sections]);
-  const money = useMemo(() => sections.reduce((a, s) => a + s.items.reduce((x, i) => x + (i.value || 0), 0), 0), [sections]);
+  useEffect(() => { setDone(user?.id ? loadDone(user.id) : {}); }, [user?.id]);
+  const mark = (keys: string[], on: boolean) => {
+    const next = { ...done };
+    for (const k of keys) if (on) next[k] = doneUntil(k); else delete next[k];
+    setDone(next); if (user?.id) saveDone(user.id, next);
+  };
+  // Tira o que já foi feito e puxa o próximo da fila: sempre 10 por bloco.
+  const visible = useMemo(() => sections.map((s) => ({ ...s, items: s.items.filter((i) => !done[i.key]).slice(0, 10) })), [sections, done]);
+  const hidden = useMemo(() => sections.flatMap((s) => s.items).filter((i) => done[i.key]).map((i) => i.key), [sections, done]);
+  const total = visible.reduce((a, s) => a + s.items.length, 0);
+  const money = visible.reduce((a, s) => a + s.items.reduce((x, i) => x + (i.value || 0), 0), 0);
 
   return (
     <div className="p-3 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-black flex items-center gap-2"><BellRing className="h-5 w-5 text-primary" /> Briefing de hoje</h2>
-          <p className="text-xs text-muted-foreground">{scope.isAdmin ? "Visão da equipe." : "Suas prioridades."} Cada linha tem a mensagem pronta para enviar pelo WhatsApp do sistema.</p>
+          <p className="text-xs text-muted-foreground">{scope.isAdmin ? "Visão da equipe." : "Suas prioridades."} Cada linha tem a mensagem pronta. O que você envia ou marca como feito sai da lista e entra o próximo.</p>
         </div>
         <Button size="sm" variant="outline" className="h-8" onClick={load} aria-label="Atualizar"><RefreshCw className="h-4 w-4" /></Button>
       </div>
@@ -135,17 +146,19 @@ export default function BriefingTab() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Kpi icon={BellRing} label="Ações para hoje" value={total} />
             <Kpi icon={Clock} label="Valor envolvido" value={brl(money)} />
-            {sections.slice(0, 2).map((s) => <Kpi key={s.id} icon={s.icon} label={s.label} value={s.items.length} />)}
+            {visible.slice(0, 2).map((s) => <Kpi key={s.id} icon={s.icon} label={s.label} value={s.items.length} />)}
           </div>
+          {hidden.length > 0 && <p className="text-xs"><b>{hidden.length}</b> já feita(s) e fora da lista. <button type="button" className="font-semibold text-primary" onClick={() => mark(hidden, false)}>Mostrar de novo</button></p>}
           {total === 0 && <Empty>Nada urgente por enquanto. 🎉</Empty>}
-          {sections.filter((s) => s.items.length > 0).map((s) => (
+          {visible.filter((s) => s.items.length > 0).map((s) => (
             <div key={s.id} className="space-y-2">
               <h3 className="text-sm font-black flex items-center gap-2"><s.icon className="h-4 w-4" /> {s.label} <Badge variant="secondary">{s.items.length}</Badge> <span className="text-[11px] font-normal text-muted-foreground">{s.hint}</span></h3>
               <Card className="divide-y">
                 {s.items.map((a) => (
                   <div key={a.key} className="p-2.5 flex items-center justify-between gap-3 text-xs">
                     <div className="min-w-0"><p className={`font-bold truncate ${a.tone}`}>{a.title}</p><p className="text-muted-foreground truncate">{a.detail}</p></div>
-                    <Button size="sm" className="h-7 text-[11px] gap-1 shrink-0" disabled={!a.phone} onClick={() => setTarget(a)}><MessageCircle className="h-3 w-3" /> WhatsApp</Button>
+                    <div className="flex shrink-0 gap-1"><Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => mark([a.key], true)}>Feito</Button>
+                    <Button size="sm" className="h-7 text-[11px] gap-1 shrink-0" disabled={!a.phone} onClick={() => setTarget(a)}><MessageCircle className="h-3 w-3" /> WhatsApp</Button></div>
                   </div>
                 ))}
               </Card>
@@ -154,7 +167,7 @@ export default function BriefingTab() {
         </>
       )}
 
-      <WhatsAppSendModal open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} defaultMessage={target?.message || ""} onSuccess={() => setTarget(null)} />
+      <WhatsAppSendModal open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} defaultMessage={target?.message || ""} onSuccess={() => { if (target) mark([target.key], true); setTarget(null); }} />
     </div>
   );
 }

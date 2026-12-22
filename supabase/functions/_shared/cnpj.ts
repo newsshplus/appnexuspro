@@ -29,6 +29,12 @@ export function extractCnpj(text: unknown): string | null {
   return null;
 }
 
+/** Todos os CNPJs válidos do texto, sem repetir, na ordem em que aparecem. */
+export function extractCnpjs(text: unknown): string[] {
+  const all = String(text ?? "").matchAll(/(?<!\d)\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}(?!\d)/g);
+  return [...new Set([...all].map((m) => onlyDigits(m[0])).filter(isValidCnpj))];
+}
+
 export interface CnpjInfo {
   cnpj: string;
   razao_social: string | null;

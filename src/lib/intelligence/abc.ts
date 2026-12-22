@@ -5,6 +5,17 @@ export interface AbcRow {
   prevQty: number; trendPct: number | null; stock: number | null; coverDays: number | null; flags: string[];
 }
 
+export interface PriceView { ours: number; best: number; store: string }
+/** Motivo provável de uma queda, do mais certo para o menos. Só aponta o que os dados mostram; sem indício, diz que não achou. */
+export function dropReason(r: AbcRow, price: PriceView | undefined, marketPct: number | null): string | null {
+  if (r.trendPct == null || r.trendPct > -30 || r.prevQty < 3) return null;
+  if (r.stock != null && r.stock <= 0) return "Está sem estoque";
+  if (r.coverDays != null && r.coverDays < 7) return "Estoque no fim";
+  if (price && price.ours > 0 && price.best < price.ours * 0.95 && price.best >= price.ours / 2) return `${price.store} vende ${Math.round((1 - price.best / price.ours) * 100)}% mais barato`;
+  if (marketPct != null && marketPct <= -20 && r.trendPct >= marketPct - 15) return "Acompanha a queda geral";
+  return "Sem motivo nos dados: veja anúncio e página";
+}
+
 export function buildAbc(cur: SkuQty[], prev: SkuQty[], stock: Map<string, number>, names: Map<string, string>, days: number): AbcRow[] {
   const prevMap = new Map(prev.map((p) => [String(p.sku).trim(), p.quantidade]));
   const rows = cur.filter((r) => r.sku && r.quantidade > 0).sort((a, b) => b.quantidade - a.quantidade);

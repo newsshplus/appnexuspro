@@ -20,12 +20,14 @@ const WinningRepliesTab = lazy(() => import("@/pages/intelligence/WinningReplies
 const MarginTab = lazy(() => import("@/pages/intelligence/MarginTab"));
 const LookalikeTab = lazy(() => import("@/pages/intelligence/LookalikeTab"));
 const ReferralTab = lazy(() => import("@/pages/intelligence/ReferralTab"));
+const IdleStockTab = lazy(() => import("@/pages/intelligence/IdleStockTab"));
 const DemandStockTab = lazy(() => import("@/pages/intelligence/DemandStockTab"));
 
 const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.Element }[] = [
   { value: "briefing", label: "Briefing de hoje", render: () => <BriefingTab /> },
   { value: "previsao", label: "Previsão da meta", render: () => <ForecastTab /> },
   { value: "demanda", label: "Demanda × estoque", render: () => <DemandStockTab /> },
+  { value: "parado", label: "Estoque parado", render: () => <IdleStockTab /> },
   { value: "abc", label: "Curva ABC", render: () => <AbcTab /> },
   { value: "juntos", label: "Vendem juntos", render: () => <PairsTab /> },
   { value: "sazonais", label: "Sazonais", render: () => <SeasonTab /> },

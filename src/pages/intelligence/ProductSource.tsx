@@ -19,7 +19,7 @@ export default function ProductSource({ onChange }: { onChange?: () => void }) {
   useEffect(() => { if (src === "magento" && isAdmin) missingMonths().then(setMissing).catch(() => setMissing([])); }, [src, isAdmin]);
   useEffect(() => () => { stop.current = true; }, []);
   if (!src) return null;
-  if (src === "sql") return <p className="text-xs text-amber-600">Ainda lendo as notas, que não trazem produto. Rode docs/VENDAS_PRODUTO.sql para usar o Magento.</p>;
+  if (src === "sql") return <p className="text-xs text-amber-600">A API ainda não enxerga a troca de fonte. Se o SQL docs/VENDAS_PRODUTO.sql já rodou, os números abaixo já vêm do Magento: falta só a API reler o banco (veja no Diagnóstico, em Admin).</p>;
   const other: FonteProduto = src === "magento" ? "notas" : "magento";
   const swap = async () => {
     setSaving(true);

@@ -1,3 +1,4 @@
+import CnpjBatchDialog from "@/components/crm/CnpjBatchDialog";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, CalendarClock, CircleDollarSign, ContactRound, ListTodo, Plus, RefreshCw, Search, UserRound, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -46,6 +47,7 @@ export default function CrmPage() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [sellerOptions, setSellerOptions] = useState<{ user_id: string; seller_name: string }[]>([]);
   const [selectedOwner, setSelectedOwner] = useState("");
+  const [batchOpen, setBatchOpen] = useState(false);
   const [cnpjInput, setCnpjInput] = useState("");
   const [cnpjBusy, setCnpjBusy] = useState(false);
   const [ownerReason, setOwnerReason] = useState("");
@@ -291,6 +293,7 @@ export default function CrmPage() {
 
   return (
     <main className="space-y-6 p-4 sm:p-6 lg:p-8">
+      <CnpjBatchDialog open={batchOpen} onOpenChange={setBatchOpen} onDone={() => void loadData()} />
       <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="mb-2 flex items-center gap-2 text-xs font-semibold tracking-wider text-primary"><ContactRound className="h-4 w-4" /> NEXUSPRO CRM</div>
@@ -299,6 +302,7 @@ export default function CrmPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => void loadData()} disabled={loading}><RefreshCw className="mr-2 h-4 w-4" />Actualizar</Button>
+          <Button variant="outline" onClick={() => setBatchOpen(true)}>Importar CNPJs</Button>
           <Button onClick={() => setContactDialog(true)}><Plus className="mr-2 h-4 w-4" />Novo cliente</Button>
         </div>
       </section>

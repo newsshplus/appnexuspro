@@ -5,6 +5,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { normalizeBrPhone, digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
+import { messageFor } from "../_shared/broadcast-ab.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
 
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
@@ -48,7 +49,7 @@ serve(withAuth("admin", async (req) => {
         skipped++; continue;
       }
       const nome = String(r.name || "").trim().split(/\s+/)[0] || "";
-      const text = String(b.message).replace(/\{nome\}/gi, nome).replace(/\s{2,}/g, " ").replace(/\s+([,!.?])/g, "$1").trim();
+      const text = messageFor(b.message, r.phone).replace(/\{nome\}/gi, nome).replace(/\s{2,}/g, " ").replace(/\s+([,!.?])/g, "$1").trim();
       if (dryRun) { sent++; continue; }
       const resp = await sendWhatsAppMessage({ provider: inbox.provider || "evolution_api", inbox, secrets, phone: digitsOnly(phone), content: text });
       await sb.from("whatsapp_broadcast_recipients").update(resp.ok
