@@ -437,3 +437,17 @@ main :where(.rounded-lg.border:hover, .rounded-xl.border:hover) {
     [role="tablist"]::-webkit-scrollbar { display: none; }
   }
 }
+
+/* Tabelas largas viram cartões no celular (StackedTables). */
+@media (max-width: 767px) {
+  .stacked-tables .table-drag-bar { display: none; }
+  .stacked-tables table { display: block; min-width: 0 !important; width: 100% !important; }
+  .stacked-tables thead, .stacked-tables colgroup { display: none; }
+  .stacked-tables tbody { display: block; }
+  .stacked-tables tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem .75rem; padding: .75rem; border-bottom: 1px solid hsl(var(--border)); }
+  .stacked-tables tbody td { display: block; position: static !important; width: auto !important; min-width: 0 !important; max-width: none !important; height: auto; padding: 0 !important; text-align: left !important; white-space: normal !important; overflow-wrap: anywhere; background: transparent !important; box-shadow: none !important; }
+  .stacked-tables tbody td > * { max-width: 100%; white-space: normal; }
+  .stacked-tables tbody td:first-child:not([data-label="#"]):not([data-label="Foto"]), .stacked-tables tbody td[colspan]:not([colspan="1"]) { grid-column: 1 / -1; }
+  .stacked-tables tbody td[data-empty] { display: none; }
+  .stacked-tables tbody td[data-label]:not([data-label=""])::before { content: attr(data-label); display: block; font-family: inherit; font-size: 11px; font-weight: 400; line-height: 1.3; color: hsl(var(--muted-foreground)); }
+}

@@ -22,6 +22,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
 import ChinaBuyPlan, { type ChinaProduct } from "@/components/ChinaBuyPlan";
 import PreSale from "@/components/PreSale";
+import StackedTables, { MobileSort } from "@/components/StackedTables";
 import SupplierScore from "@/components/SupplierScore";
 import { computeStockoutRisks, parseBrDate } from "@/lib/compras-china-stockout";
 
@@ -60,7 +61,7 @@ function SyncedCronogramaScroller({ children }: { children: ReactNode }) {
 
   return (
     <div className="space-y-1">
-      <div className="sticky top-0 z-30 -mx-1 bg-background/95 px-1 pb-2 pt-1 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+      <div className="table-drag-bar sticky top-0 z-30 -mx-1 bg-background/95 px-1 pb-2 pt-1 backdrop-blur supports-[backdrop-filter]:bg-background/80">
         <div className="mb-1 flex items-center justify-between gap-2 text-[13px] text-muted-foreground">
           <span className="font-medium">Navegação horizontal da tabela</span>
           <span>Arraste aqui para ver as colunas seguintes</span>
@@ -2212,7 +2213,7 @@ export default function ComprasChinaPage() {
 
   return (
     <AnimatedPage>
-      <div className="min-w-0 space-y-6 overflow-x-hidden">
+      <StackedTables className="min-w-0 space-y-6 overflow-x-hidden">
         <DashboardHeader title="Compras China" subtitle="Inteligência de compras: planilha (somente leitura) + catálogo + vendas do sistema, tudo cruzado em uma visão executiva" />
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -2240,7 +2241,7 @@ export default function ComprasChinaPage() {
           </div>
         )}
         {data?.warnings?.length ? (
-          <div className="rounded-lg border border-amber-300/40 bg-amber-50/60 p-3 text-sm text-amber-900 space-y-1">{data.warnings.map((w, i) => <p key={i}>• {w}</p>)}</div>
+          <div className="rounded-lg border border-amber-300/40 bg-amber-500/10 p-3 text-sm text-foreground space-y-1">{data.warnings.map((w, i) => <p key={i}>• {w}</p>)}</div>
         ) : null}
 
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
@@ -2288,7 +2289,7 @@ export default function ComprasChinaPage() {
                   <div className="space-y-2 max-h-[420px] overflow-auto">
                     {stockoutRisks.length === 0 && <p className="text-sm text-muted-foreground">Nenhum produto com compra a caminho deve faltar antes da chegada, com os dados carregados.</p>}
                     {[...stockoutRisks].sort((x, y) => (waitlistBySku[y.sku] || 0) - (waitlistBySku[x.sku] || 0)).slice(0, 40).map((r) => (
-                      <div key={r.sku + r.quote} className={`p-2 rounded border text-sm ${r.severity === "alta" ? "bg-red-50/60 border-red-200" : "bg-amber-50/60 border-amber-200"}`}>
+                      <div key={r.sku + r.quote} className={`p-2 rounded border text-sm ${r.severity === "alta" ? "bg-red-500/10 border-red-500/40" : "bg-amber-500/10 border-amber-500/40"}`}>
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-medium truncate">{r.nome || r.sku}</span>
                           <Badge variant={r.severity === "alta" ? "destructive" : "outline"}>{r.kind === "sem_estoque" ? "sem estoque" : r.kind === "sem_previsao" ? "sem previsão" : `~${r.gapDays} dias sem produto`}</Badge>
@@ -2310,7 +2311,7 @@ export default function ComprasChinaPage() {
                 <CardContent className="space-y-2">
                   {ceo.pend70 > 0 && <div className="flex items-center justify-between rounded border p-2 text-base"><span>Pagamentos 70% pendentes</span><strong>{money(ceo.pend70)}</strong></div>}
                   {ceo.alertasAltos > 0 && <div className="flex items-center justify-between rounded border p-2 text-base"><span>Alertas de prioridade alta</span><strong>{ceo.alertasAltos}</strong></div>}
-                  {isPurchaseHistoryLimited(data?.warnings || []) && <div className="rounded border border-amber-300/60 bg-amber-50/60 p-2 text-sm text-amber-900">O histórico de compras está limitado aos 2.000 registos mais recentes. As análises históricas podem estar incompletas.</div>}
+                  {isPurchaseHistoryLimited(data?.warnings || []) && <div className="rounded border border-amber-300/60 bg-amber-500/10 p-2 text-sm text-foreground">O histórico de compras está limitado aos 2.000 registos mais recentes. As análises históricas podem estar incompletas.</div>}
                   {issues.length === 0 && ceo.pend70 <= 0 && !isPurchaseHistoryLimited(data?.warnings || []) && <p className="text-base text-muted-foreground">Não existem alertas prioritários identificados nos dados carregados.</p>}
                   <Button size="sm" variant="outline" onClick={() => setActiveTab("erros")}>Abrir alertas e erros</Button>
                 </CardContent>
@@ -2395,6 +2396,7 @@ export default function ComprasChinaPage() {
                 <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><TrendingUp className="w-4 h-4" />Produtos similares / comparação entre fornecedores</CardTitle></CardHeader>
                 <CardContent>
                   <p className="text-[13px] text-muted-foreground mb-3">Mesmo SKU/código (ou nome parecido) comprado em fornecedores diferentes. Mostra variação de preço para negociação.</p>
+                  <MobileSort options={["Produto / SKU","Fornecedores","Qtd total","Menor preço","Maior preço","Variação","Vendas 90d (sistema)"]} sort={compSort} onSort={setCompSort} />
                   <div className="overflow-auto border rounded-md max-h-[420px]">
                     <table className="w-full text-[13px] min-w-[900px] table-fixed">
                       <colgroup>{comparisonWidths.map((width, index) => <col key={index} style={{ width }} />)}</colgroup>
@@ -2479,7 +2481,7 @@ export default function ComprasChinaPage() {
                 <CardContent>
                   <div className="space-y-2 max-h-[420px] overflow-auto">
                     {issues.filter(i=>i.severidade!=="baixa").slice(0,20).map((i, idx) => (
-                      <div key={idx} className={`p-2 rounded border text-sm ${i.severidade==="alta"?"bg-red-50/60 border-red-200":"bg-amber-50/60 border-amber-200"}`}>
+                      <div key={idx} className={`p-2 rounded border text-sm ${i.severidade==="alta"?"bg-red-500/10 border-red-500/40":"bg-amber-500/10 border-amber-500/40"}`}>
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-medium">{i.tipo}</span>
                           <Badge variant={i.severidade==="alta"?"destructive":"outline"}>{i.severidade}</Badge>
@@ -2503,6 +2505,7 @@ export default function ComprasChinaPage() {
                 <CardTitle className="text-base flex items-center gap-2"><ShoppingCart className="w-4 h-4" />Sugestão de recompra</CardTitle>
               </CardHeader>
               <CardContent>
+                <MobileSort options={["Produto", "SKU", "Estoque", "Cobertura (dias)", "Vendas 90d", "Vendas 365d", "Comprado (USD)", "Última compra", "Sinal"]} sort={recSort} onSort={setRecSort} />
                 <div className="overflow-auto max-h-[520px]">
                   <table className="w-full text-[13px] min-w-[920px]">
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]">
@@ -2569,7 +2572,7 @@ export default function ComprasChinaPage() {
 
 
           <TabsContent value="produtos" className="space-y-4">
-            {currencyConflictCount > 0 && <div className="rounded-md border border-amber-300/70 bg-amber-50/60 p-3 text-sm text-amber-900">{currencyConflictCount} linha(s) com moeda diferente entre preço unitário e total foram excluídas das comparações. Corrija a moeda na planilha para voltar a incluir esses registos.</div>}
+            {currencyConflictCount > 0 && <div className="rounded-md border border-amber-300/70 bg-amber-500/10 p-3 text-sm text-foreground">{currencyConflictCount} linha(s) com moeda diferente entre preço unitário e total foram excluídas das comparações. Corrija a moeda na planilha para voltar a incluir esses registos.</div>}
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
               <Card><CardContent className="p-3"><p className="text-[12px] uppercase tracking-wide text-muted-foreground">SKUs no catálogo</p><p className="text-2xl font-semibold">{crossMatchSummary.catalogCount}</p></CardContent></Card>
               <Card><CardContent className="p-3"><p className="text-[12px] uppercase tracking-wide text-muted-foreground">SKUs em compras</p><p className="text-2xl font-semibold">{crossMatchSummary.supplierCount}</p></CardContent></Card>
@@ -2604,6 +2607,7 @@ export default function ComprasChinaPage() {
                   <div className="rounded-md border p-2"><span className="text-muted-foreground">Com dados fiscais</span><p className="text-lg font-semibold">{crossMatchSummary.fiscalMatchedCount}</p></div>
                   <div className="rounded-md border p-2"><span className="text-muted-foreground">Com registo de stock</span><p className="text-lg font-semibold">{crossMatchSummary.inventoryMatchedCount}</p></div>
                 </div>
+                <MobileSort options={["Produto do sistema","SKU","Preço catálogo","Vendas 90d","Vendas 365d","Stock","NCM","Estado do cruzamento"]} sort={catSort} onSort={setCatSort} />
                 <div className="overflow-auto border rounded-md max-h-[360px]">
                   <table className="w-full text-sm min-w-[850px]">
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr>
@@ -2684,6 +2688,7 @@ export default function ComprasChinaPage() {
                     <span className="text-emerald-600">{allItems.filter(i=>i.catalog).length} com match catálogo</span>
                   </div>
                 </div>
+                <MobileSort options={[["Produto","produto"],["SKU / Código fabricante","sku"],["Fornecedor / Quote","fornecedor"],["Qtd compra","qtd"],["Valor unit.","unit"],["Custo c/ imposto","custo"],["Total USD","total"],["Importações","importacoes"],["Data embarque","embarque"],["Stock Magento","stock"],["Preço venda (catálogo)","margem"],["Vend. 30d","v30"],["Vend. 60d","v60"],["Vend. 90d","v90"],["Vend. 6 meses","v180"],["Vend. 12 meses","v365"],["Compras × Estoque × Vendas","vxc"],["Última venda","ultima"],["Sinal",""]]} sort={colSort} onSort={setColSort} />
                 <div className="overflow-auto border rounded-lg max-h-[78vh]">
                   <table className="w-full text-[13px] min-w-[1300px]">
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]">
@@ -2867,6 +2872,7 @@ export default function ComprasChinaPage() {
                   </div>
                   <span className="text-sm text-muted-foreground">{scheduleView === "financeiro" ? "Pagamentos, valores e saldos" : "Volumes, documentos e percurso da carga"}</span>
                 </div>
+                <MobileSort options={scheduleColumns} sort={cronoSort} onSort={setCronoSort} />
                 <SyncedCronogramaScroller>
                   <table className={`w-full text-sm table-auto ${scheduleView === "financeiro" ? "min-w-[1180px]" : "min-w-[1300px]"}`}>
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr className="text-left">
@@ -2939,6 +2945,7 @@ export default function ComprasChinaPage() {
                   <Badge variant="outline" className="border-amber-300 text-amber-700">{issues.filter(i=>i.severidade==='media').length} médios</Badge>
                   <Badge variant="secondary">{issues.filter(i=>i.severidade==='baixa').length} baixos</Badge>
                 </div>
+                <MobileSort options={["Severidade","Tipo","Fornecedor","Detalhe","Referência"]} sort={issueSort} onSort={setIssueSort} />
                 <div className="overflow-auto border rounded-md max-h-[560px]">
                   <table className="w-full text-sm min-w-[900px]">
                     <thead className="bg-card sticky top-0 z-20 shadow-[0_1px_0_hsl(var(--border))]"><tr>
@@ -3265,7 +3272,7 @@ export default function ComprasChinaPage() {
             </Card>
           </TabsContent>
         </Tabs>
-      </div>
+      </StackedTables>
     </AnimatedPage>
   );
 }

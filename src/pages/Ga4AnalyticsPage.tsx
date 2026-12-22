@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import Ga4Setup from "@/components/Ga4Setup";
+import RankList from "@/components/RankList";
 import { edgeErrorMessage } from "@/lib/edgeError";
 import { useAuth } from "@/hooks/useAuth";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { AnimatedCard, AnimatedPage } from "@/components/AnimatedComponents";
 import { AlertCircle, BarChart3, CheckCircle2, Clock3, Globe2, MonitorSmartphone, RefreshCw, Users, MousePointerClick, TrendingUp } from "lucide-react";
 import {
-  Bar, BarChart, CartesianGrid, Line, LineChart, Pie, PieChart, Cell,
+  CartesianGrid, Line, LineChart, Pie, PieChart, Cell,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 
@@ -43,6 +44,18 @@ const money = (value: number | undefined, currency: string | null | undefined) =
   } catch {
     return number(value);
   }
+};
+
+const CHANNELS: Record<string, string> = { "Organic Search": "Busca orgânica (Google)", "Paid Search": "Busca paga", "Paid Shopping": "Shopping pago", "Organic Shopping": "Shopping gratuito", "Cross-network": "Performance Max e redes combinadas", Direct: "Acesso direto", Referral: "Links de outros sites", "Organic Social": "Redes sociais", "Paid Social": "Redes sociais pagas", "Organic Video": "Vídeos", "Paid Video": "Vídeos pagos", "Paid Other": "Outros pagos", Display: "Display", Email: "E-mail", SMS: "SMS", Affiliates: "Afiliados", "AI Assistant": "Assistentes de IA", Unassigned: "Não identificado" };
+const channelName = (v: unknown) => CHANNELS[String(v || "")] || String(v || "Não identificado");
+const CAMPAIGNS: Record<string, string> = { "(organic)": "Sem campanha: busca orgânica", "(direct)": "Sem campanha: acesso direto", "(referral)": "Sem campanha: links de outros sites", "(cross-network)": "Performance Max e redes combinadas", "(not set)": "Campanha não identificada" };
+const campaignName = (v: unknown) => CAMPAIGNS[String(v || "(not set)")] || String(v);
+/** Endereço legível: "/" é a página inicial e a busca do site mostra o que foi procurado. */
+const pageName = (v: unknown) => {
+  const s = String(v || "");
+  if (!s || s === "(not set)") return "Página não identificada";
+  const [path, query] = s.split("?"), q = new URLSearchParams(query || "").get("q");
+  return s === "/" ? "Página inicial" : /catalogsearch/.test(path) && q ? `Busca no site: ${q}` : s;
 };
 
 const dateString = (date: Date) => {
@@ -208,35 +221,17 @@ export default function Ga4AnalyticsPage() {
 
               <AnimatedCard hover={false} className="rounded-xl border border-border bg-card p-5">
                 <h3 className="mb-4 text-sm font-semibold">Canais de aquisição</h3>
-                <ResponsiveContainer width="100%" height={280}>
-                  <BarChart data={data.channels || []}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                    <XAxis dataKey="sessionDefaultChannelGroup" tick={{ fontSize: 9 }} interval={0} angle={-15} textAnchor="end" height={55} />
-                    <YAxis tick={{ fontSize: 10 }} />
-                    <Tooltip contentStyle={chartTooltip} />
-                    <Bar dataKey="sessions" name="Sessões" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+                <RankList unit="sessões" items={(data.channels || []).map((row) => ({ name: channelName(row.sessionDefaultChannelGroup), value: Number(row.sessions || 0) }))} />
               </AnimatedCard>
 
               <AnimatedCard hover={false} className="rounded-xl border border-border bg-card p-5">
                 <h3 className="mb-4 text-sm font-semibold">Campanhas</h3>
-                <div className="max-h-72 overflow-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="sticky top-0 bg-card text-xs text-muted-foreground"><tr><th className="p-2">Campanha</th><th className="p-2 text-right">Sessões</th><th className="p-2 text-right">Conversões</th></tr></thead>
-                    <tbody>{(data.campaigns || []).map((row, index) => <tr key={index} className="border-t border-border"><td className="max-w-56 truncate p-2">{String(row.sessionCampaignName || "(não definida)")}</td><td className="p-2 text-right tabular-nums">{number(Number(row.sessions))}</td><td className="p-2 text-right tabular-nums">{number(Number(row.conversions))}</td></tr>)}</tbody>
-                  </table>
-                </div>
+                <RankList unit="sessões" items={(data.campaigns || []).map((row) => ({ name: campaignName(row.sessionCampaignName), value: Number(row.sessions || 0), extra: `${number(Number(row.conversions))} conversões` }))} />
               </AnimatedCard>
 
               <AnimatedCard hover={false} className="rounded-xl border border-border bg-card p-5">
                 <h3 className="mb-4 text-sm font-semibold">Páginas de entrada</h3>
-                <div className="max-h-72 overflow-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="sticky top-0 bg-card text-xs text-muted-foreground"><tr><th className="p-2">Página</th><th className="p-2 text-right">Sessões</th><th className="p-2 text-right">Utilizadores</th></tr></thead>
-                    <tbody>{(data.landingPages || []).map((row, index) => <tr key={index} className="border-t border-border"><td className="max-w-56 truncate p-2">{String(row.landingPagePlusQueryString || "(não definida)")}</td><td className="p-2 text-right tabular-nums">{number(Number(row.sessions))}</td><td className="p-2 text-right tabular-nums">{number(Number(row.activeUsers))}</td></tr>)}</tbody>
-                  </table>
-                </div>
+                <RankList unit="sessões" items={(data.landingPages || []).map((row) => ({ name: pageName(row.landingPagePlusQueryString), value: Number(row.sessions || 0), extra: `${number(Number(row.activeUsers))} visitantes` }))} />
               </AnimatedCard>
 
               <AnimatedCard hover={false} className="rounded-xl border border-border bg-card p-5">
