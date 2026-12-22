@@ -10,6 +10,7 @@ const RULES: [RegExp, string][] = [
   [/^pedido de atendimento humano/i, "Cliente pediu uma pessoa"],
   [/pedido n[aã]o localizado|consulta de pedido/i, "Pedido não localizado"],
   [/comprovante|nota fiscal|defeito/i, "Foto de comprovante, nota ou defeito"],
+  [/^Resposta da IA sem dado confirmado/i, "Robô sem certeza da resposta"],
   [/estoque|stock/i, "Estoque insuficiente ou não confirmado"],
   [/n[aã]o localizado|n[aã]o encontrado|nenhum produto|n[aã]o identificado|cat[aá]logo|magento/i, "Produto não encontrado"],
   [/n[aã]o conseguiu responder|indispon[ií]vel|erro/i, "Falha técnica do robô"],

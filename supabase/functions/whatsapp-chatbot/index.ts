@@ -11,6 +11,8 @@ import { asksInvoice, BYE, callbackAt, isCourtesy, isSticker, isUnreadable, know
 import { afterSale, afterSaleReply, asksDiscount, cartCommand, DISCOUNT_MARK, discountText, pointedText, quotedNote, skuIn } from "../_shared/bot-sale.ts";
 import { asksBusiness, asksMath, businessData, BUSINESS_ASK, businessText, clientTexts, emailAsk, emailFix, mathText, parseOffer, pickedIndex, productLink, withLink } from "../_shared/bot-pick.ts";
 import { asksPayment, comparedIndexes, conditions, guardPrices, paymentText, voltageAsk } from "../_shared/bot-price.ts";
+import { asksFreight, freightText, FREIGHT_NOTE, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage } from "../_shared/bot-close.ts";
+import { productUrl, siblingInVoltage } from "../_shared/bot-sibling.ts";
 import { fetchCnpjInfo } from "../_shared/cnpj.ts";
 import { loadQuoted } from "../_shared/quoted-message.ts";
 import { clearReminder, setReminder } from "../_shared/bot-reminder.ts";
@@ -473,6 +475,17 @@ serve(withAuth("user", async (req) => {
         return await answerNow(mathText(`${p.name} (SKU ${p.sku})`, p.price, q, math.times, true), "math");
       }
     }
+    // "Preciso em 110V": procura o mesmo produto na outra voltagem.
+    const volt = photo ? null : wantsVoltage(incomingText), voltSku = volt ? await currentSku() : "";
+    if (volt && voltSku) {
+      const quantity = parseOffer(lastSaid)[0]?.quantity || 1, other = await siblingInVoltage(sb, voltSku, volt, quantity);
+      if (other) return await answerNow(siblingText({ sku: other.sku, name: other.name, price: other.price! }, quantity), "voltage");
+    }
+    // Frete e prazo: o site calcula. Se o cliente insistir, segue para a IA.
+    if (!photo && asksFreight(incomingText) && !lastSaid.includes(FREIGHT_NOTE) && !matchFaq(await loadFaq(sb), incomingText).sure) {
+      const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();
+      return await answerNow(freightText(Array.isArray(cart?.items) && cart.items.length ? { cart: true } : { link: await productUrl(sb, await currentSku()) }), "freight");
+    }
     // "Quais as formas de pagamento?": a condição do site, com o valor do que está em conversa.
     if (!photo && asksPayment(incomingText) && !matchFaq(await loadFaq(sb), incomingText).sure) {
       const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();
@@ -522,7 +535,7 @@ serve(withAuth("user", async (req) => {
     // Lista de materiais, "o mesmo da última vez" e o "sim" para o orçamento: contas feitas pelo sistema, sem depender da IA.
     if (!photo) {
       const said = burst.map((m) => searchableText(withoutAdBlock(String(m.content || "")))).join("\n");
-      const quoted = [...parseQuote(quotedLast || lastOut?.content), ...parseOffer(quotedLast || lastOut?.content)], list = parseShoppingList(said), until = Date.now() + Math.max(8000, left() - 22_000);
+      const quoted = [...parseQuote(quotedLast || lastOut?.content), ...parseOffer(quotedLast || lastOut?.content), ...skuToFollow(quotedLast || lastOut?.content)], list = parseShoppingList(said), until = Date.now() + Math.max(8000, left() - 22_000);
       let answer: string | null = null, cartAfter: any[] | null = null;
       if (list.length > 15) {
         const reason = `Lista grande, com ${list.length} itens: montar orçamento com um vendedor.`;
@@ -588,6 +601,8 @@ serve(withAuth("user", async (req) => {
       .eq("conversation_id", conversation_id).maybeSingle();
     let cartItems: any[] = Array.isArray(shoppingCart?.items) ? shoppingCart.items : [];
     let checkoutOrderId: string | null = null;
+    // "Pode montar" ou o e-mail que faltava: monta o pedido sem depender da IA.
+    const closing = !photo && cartItems.length > 0 && shoppingCart?.status !== "closed" && wantsCheckout(burst.map((m) => searchableText(withoutAdBlock(String(m.content || "")))).join("\n"), lastSaid, !!typedContact.email, messages.filter((m) => m.direction === "out").map((m) => String(m.content || "")));
 
     let catalogProducts: any[] = [];
     let catalogContext = "";
@@ -710,10 +725,10 @@ serve(withAuth("user", async (req) => {
 
     // Modelo da rota primeiro; se falhar ou vier vazio, os outros provedores cadastrados (igual ao simulador).
     const candidates = await buildCandidates(sb, `${route.provider}/${route.model}`);
-    let decision = null as ReturnType<typeof parseChatbotDecision>;
+    let decision = (closing ? parseChatbotDecision('{"reply":"ok","confidence":1,"cart_action":"checkout"}') : null) as ReturnType<typeof parseChatbotDecision>;
     let aiData: any = null;
     let aiError = "";
-    for (const jsonMode of [true, false]) {
+    for (const jsonMode of closing ? [] : [true, false]) {
       const result = await chatWithFailover(candidates, {
         max_tokens: Math.max(1500, Math.min(route.maxTokens || 700, 2500)), temperature: 0.2,
         ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
@@ -738,7 +753,10 @@ serve(withAuth("user", async (req) => {
     if (decision && !decision.handoff && ["none", "waitlist"].includes(decision.cartAction)) {
       const checked = guardPrices(decision.reply, { products: catalogProducts, cart: cartItems, known: [...faq.items.map((f) => f.a), systemPrompt, ...saidBy("out")] });
       if (checked.fixed) console.warn("[whatsapp-chatbot] valor da IA corrigido:", runId);
-      if (checked.reply) decision.reply = checked.reply;
+      const facts = checked.reply ? guardFacts(checked.reply, { products: catalogProducts, links: (catalog.feed || []).map((f) => f.link), known: [...faq.items.map((f) => f.a), systemPrompt, ...saidBy("out")], customer: saidBy("in") }) : null;
+      if (facts?.fixed.length) console.warn("[whatsapp-chatbot] resposta da IA corrigida:", facts.fixed.join(", "), runId);
+      if (facts?.reply) decision.reply = facts.reply;
+      else if (facts) { decision.handoff = true; decision.reason = "Resposta da IA sem dado confirmado: um vendedor precisa responder."; }
       else { decision.handoff = true; decision.reason = "Valor não confirmado no Magento: um vendedor precisa informar o preço."; }
     }
     // Produto da ação: o que está nos dados desta mensagem ou um já mostrado na conversa, reconferido no Magento agora.

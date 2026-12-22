@@ -75,7 +75,7 @@ export function guardPrices(reply: string, o: { products: Priced[]; cart?: { qua
 }
 
 /* ---------- Voltagem ---------- */
-const volts = (text: unknown): string[] => [...new Set([...plain(text).matchAll(/\b(110|127|220|380)\b|\b(110|115|120|127|220|230|240|380)\s*(?:v|volts?)\b/g)].map((m) => [m[0], m[1] || m[2]]).map((m) => (m[1] === "380" ? "380" : Number(m[1]) < 200 ? "110" : "220")))];
+export const volts = (text: unknown): string[] => [...new Set([...plain(text).matchAll(/\b(110|127|220|380)\b|\b(110|115|120|127|220|230|240|380)\s*(?:v|volts?)\b/g)].map((m) => [m[0], m[1] || m[2]]).map((m) => (m[1] === "380" ? "380" : Number(m[1]) < 200 ? "110" : "220")))];
 /** Voltagem única escrita no nome do produto. "" = bivolt, sem voltagem ou mais de uma. */
 export function productVoltage(name: string): string {
   if (/\bbi\s*-?\s*volt|\btri\s*-?\s*volt/.test(plain(name))) return "";
