@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backtest, buildRecovery, buyersOf, chance, contactDetails, cutsUntil, dayOf, emailFor, leadCode, learn, mailto, momentOf, outcomes, readContact, resting, type OpenDeal, type Purchase } from "../../../supabase/functions/_shared/recovery";
+import { backtest, buildRecovery, buyersOf, chance, contactDetails, cutsUntil, dayOf, emailFor, leadCode, learn, mailto, momentOf, offerFor, outcomes, outlook, readContact, resting, type OpenDeal, type Purchase } from "../../../supabase/functions/_shared/recovery";
 
 import { alertsFor } from "../../../supabase/functions/_shared/recovery-alert";
 import { loadDeals } from "../../../supabase/functions/_shared/recovery-data";
@@ -102,5 +102,26 @@ describe("recuperação de vendas", () => {
   it("cliente sem vendedor vinculado avisa o gestor", () => {
     const leads = buildRecovery(rows, [], now).leads, a = alertsFor(leads, [], [], now, ["adm"]);
     expect(a).toHaveLength(1); expect(a[0]).toMatchObject({ user_id: "adm" }); expect(a[0].message).toContain("sem vendedor vinculado");
+  });
+  it("30, 60 e 90 dias crescem e cada prazo é testado", () => {
+    const o = outlook(rows, now);
+    expect(o.terms.map((t) => t.days)).toEqual([30, 60, 90]);
+    expect(o.terms[1].expected).toBeGreaterThan(o.terms[0].expected * 1.4); expect(o.terms[2].expected).toBeGreaterThan(o.terms[1].expected);
+    for (const t of o.terms) expect(t.errorPct!).toBeLessThan(20);
+    expect(o.sellers.reduce((a, s) => a + s.expected, 0)).toBeCloseTo(o.terms[0].expected, 4);
+    expect(outlook(rows.slice(0, 5), now).terms).toHaveLength(0);
+  });
+  it("sugere o par real, não a coincidência nem o que já está no pedido", () => {
+    const pr = (sku: string, sku_par: string, pedidos: number, total_pedidos = 1000) => ({ sku, nome: sku, sku_par, nome_par: sku_par, pedidos, pedidos_sku: 20, pedidos_par: 40, total_pedidos });
+    expect(offerFor([pr("A", "B", 10), pr("A", "C", 5)], ["a"])).toMatchObject({ name: "B", pct: 50 });
+    expect(offerFor([pr("A", "B", 10)], ["B"])).toMatchObject({ name: "A", pct: 25 });
+    expect(offerFor([pr("A", "B", 10)], ["A", "B"])).toBeNull(); expect(offerFor([pr("A", "B", 2)], ["A"])).toBeNull(); expect(offerFor([pr("A", "B", 5, 100)], ["A"])).toBeNull();
+  });
+  it("motivo define quando volta; repasse não conta como contato", () => {
+    const l = buildRecovery(rows, [], now).leads[0];
+    const c = (how: any, d: number, r?: any) => readContact({ details: contactDetails(l, how, r), created_at: `${iso(today - d)}T10:00:00Z` })!;
+    expect(resting([c("sem_interesse", 31, "depois")], now).size).toBe(0); expect(resting([c("sem_interesse", 31, "preco")], now).size).toBe(1); expect(resting([c("sem_interesse", 200, "contato_errado")], now).size).toBe(1);
+    expect(outcomes([c("repassado", 40)], rows, now).contacted).toBe(0);
+    expect(emailFor(l, "Ana", "Broca SDS").body).toContain("também costuma levar: Broca SDS");
   });
 });

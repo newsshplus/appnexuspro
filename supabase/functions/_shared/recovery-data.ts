@@ -19,6 +19,8 @@ async function all(q: Query, max = 40): Promise<any[]> {
 const t = (v: unknown) => String(v ?? "").trim();
 const itemsText = (items: unknown) => (Array.isArray(items) ? items : []).slice(0, 3).map((i: any) => `${Number(i?.qty) || 1}x ${t(i?.name)}`).filter((x) => !/x $/.test(x)).join(", ");
 
+const skusOf = (items: unknown) => (Array.isArray(items) ? items : []).map((i: any) => t(i?.sku)).filter(Boolean);
+
 /** Carrinhos, pedidos do site sem pagamento e orçamentos dos últimos 180 dias: os recentes viram contato, os antigos ensinam a chance. */
 export async function loadDeals(sb: any, now = Date.now()): Promise<{ deals: OpenDeal[]; failed: string[] }> {
   const since = new Date(now - DEAL_DAYS * 86_400_000).toISOString();
@@ -30,11 +32,11 @@ export async function loadDeals(sb: any, now = Date.now()): Promise<{ deals: Ope
   ]);
   const got = (i: number): any[] => { const p = parts[i]; return p.status === "fulfilled" ? p.value : []; };
   const deals: OpenDeal[] = [
-    ...got(0).map((c): OpenDeal => ({ source: "carrinho", name: t(c.customer_name), email: t(c.customer_email), phone: t(c.phone), date: c.updated_at, value: Number(c.total_value) || 0, sellerId: c.assigned_seller_id, what: itemsText(c.items), state: c.recovered_at ? "paid" : undefined })),
+    ...got(0).map((c): OpenDeal => ({ source: "carrinho", name: t(c.customer_name), email: t(c.customer_email), phone: t(c.phone), date: c.updated_at, value: Number(c.total_value) || 0, sellerId: c.assigned_seller_id, what: itemsText(c.items), skus: skusOf(c.items), state: c.recovered_at ? "paid" : undefined })),
     ...got(1).filter((o) => magentoPlatformOf(o) === "Site").map((o): OpenDeal => ({ source: "nao_pago", name: t(o.customer_name), email: t(o.customer_email), phone: t(o.customer_phone) || t(o.ship_phone), date: o.order_date, value: Number(o.total_amount) || 0, what: t(o.increment_id) })),
     // Pedido já pago no site e ainda não faturado na planilha: valor zero, só tira o cliente da lista.
     ...got(2).map((o): OpenDeal => ({ source: "nao_pago", name: "", email: t(o.customer_email), phone: t(o.customer_phone) || t(o.ship_phone), date: o.order_date, value: 0, state: "paid" })),
-    ...got(3).map((q): OpenDeal => ({ source: "orcamento", name: t(q.customer_name), email: t(q.customer_email), phone: t(q.customer_phone), date: q.created_at, value: Number(q.total_value) || 0, seller: t(q.seller_name), sellerId: q.seller_id, what: itemsText(q.items), state: q.status === "paid" ? "paid" : ["sent", "awaiting_payment"].includes(q.status) ? undefined : "closed" })),
+    ...got(3).map((q): OpenDeal => ({ source: "orcamento", name: t(q.customer_name), email: t(q.customer_email), phone: t(q.customer_phone), date: q.created_at, value: Number(q.total_value) || 0, seller: t(q.seller_name), sellerId: q.seller_id, what: itemsText(q.items), skus: skusOf(q.items), state: q.status === "paid" ? "paid" : ["sent", "awaiting_payment"].includes(q.status) ? undefined : "closed" })),
   ];
   return { deals, failed: ["carrinhos", "pedidos sem pagamento", "pedidos pagos", "orçamentos"].filter((_, i) => parts[i].status === "rejected") };
 }

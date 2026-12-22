@@ -7,8 +7,8 @@ export const HORIZON = 30;
 const STEP = 30, MAX_CUTS = 12, MIN_HISTORY = 180, SHRINK = 20, MAX_SINCE = 540;
 export const dayOf = (iso: string): number => Math.floor(Date.parse(String(iso).slice(0, 10)) / DAY);
 
-export interface Purchase { key: string; name: string; phone: string; email: string; date: string; value: number; seller?: string; product?: string }
-export interface Buyer { key: string; name: string; phone: string; email: string; seller: string; product: string; days: number[]; values: number[] }
+export interface Purchase { key: string; name: string; phone: string; email: string; date: string; value: number; seller?: string; product?: string; sku?: string }
+export interface Buyer { key: string; name: string; phone: string; email: string; seller: string; product: string; sku: string; days: number[]; values: number[] }
 
 /** Um dia de compra por cliente (vários pedidos ou linhas no mesmo dia contam uma vez), do mais antigo ao mais novo. */
 export function buyersOf(rows: Purchase[]): Map<string, Buyer> {
@@ -16,8 +16,8 @@ export function buyersOf(rows: Purchase[]): Map<string, Buyer> {
   for (const r of [...rows].sort((a, b) => b.date.localeCompare(a.date))) {
     const d = dayOf(r.date);
     if (!r.key || !Number.isFinite(d)) continue;
-    const b = out.get(r.key) ?? { key: r.key, name: "", phone: "", email: "", seller: "", product: "", days: [], values: [] };
-    b.name ||= r.name; b.phone ||= cleanPhone(r.phone); b.email ||= r.email; b.seller ||= r.seller || ""; b.product ||= r.product || "";
+    const b = out.get(r.key) ?? { key: r.key, name: "", phone: "", email: "", seller: "", product: "", sku: "", days: [], values: [] };
+    b.name ||= r.name; b.phone ||= cleanPhone(r.phone); b.email ||= r.email; b.seller ||= r.seller || ""; b.product ||= r.product || ""; b.sku ||= r.sku || "";
     out.set(r.key, b);
     const m = byDay.get(r.key) ?? new Map<number, number>();
     m.set(d, (m.get(d) || 0) + r.value); byDay.set(r.key, m);
@@ -43,39 +43,39 @@ export function momentOf(b: Buyer, at: number): Moment | null {
 interface Tally { n: number; hits: number }
 export interface Model { cells: Map<string, Tally>; groups: Map<string, Tally>; all: Tally; factor: number }
 const add = (m: Map<string, Tally>, k: string, hit: boolean) => { const t = m.get(k) ?? { n: 0, hits: 0 }; t.n++; if (hit) t.hits++; m.set(k, t); };
-function after(b: Buyer, at: number): number { let v = 0; for (let i = b.days.length - 1; i >= 0 && b.days[i] > at; i--) if (b.days[i] <= at + HORIZON) v += b.values[i]; return v; }
+function after(b: Buyer, at: number, h = HORIZON): number { let v = 0; for (let i = b.days.length - 1; i >= 0 && b.days[i] > at; i--) if (b.days[i] <= at + h) v += b.values[i]; return v; }
 
 export function chance(m: Model, x: Moment): number {
   const base = m.all.n ? m.all.hits / m.all.n : 0, g = m.groups.get(x.group), group = g ? (g.hits + SHRINK * base) / (g.n + SHRINK) : base, c = m.cells.get(x.cell);
   // Situação com poucos casos no passado puxa para a média do grupo: não promete com base em 2 ou 3 clientes.
   return c ? (c.hits + SHRINK * group) / (c.n + SHRINK) : group;
 }
-/** Repete a foto da carteira em datas passadas e conta quem comprou nos 30 dias seguintes. */
-export function learn(buyers: Iterable<Buyer>, cuts: number[]): Model {
+/** Repete a foto da carteira em datas passadas e conta quem comprou nos dias seguintes (30, 60 ou 90). */
+export function learn(buyers: Iterable<Buyer>, cuts: number[], h = HORIZON): Model {
   const m: Model = { cells: new Map(), groups: new Map(), all: { n: 0, hits: 0 }, factor: 1 }, seen: [Moment, number][] = [];
   for (const b of buyers) for (const at of cuts) {
     const x = momentOf(b, at); if (!x) continue;
-    const got = after(b, at), hit = got > 0;
+    const got = after(b, at, h), hit = got > 0;
     add(m.cells, x.cell, hit); add(m.groups, x.group, hit); m.all.n++; if (hit) m.all.hits++;
     seen.push([x, got]);
   }
   let expected = 0, real = 0;
   for (const [x, got] of seen) { expected += chance(m, x) * x.ticket; real += got; }
   // Quem volta às vezes compra mais de uma vez ou mais que o normal: corrige pelo que aconteceu de verdade.
-  if (expected > 0 && real > 0) m.factor = Math.min(2, Math.max(0.5, real / expected));
+  if (expected > 0 && real > 0) m.factor = Math.min(2 * h / HORIZON, Math.max(0.5, real / expected));
   return m;
 }
 export const cutsUntil = (last: number, first: number): number[] => Array.from({ length: MAX_CUTS }, (_, i) => last - i * STEP).filter((d) => d - first >= MIN_HISTORY);
 
 export interface Backtest { months: number; expected: number; real: number; errorPct: number; buyers: number; topShare: number }
 /** Prova honesta: em cada um dos últimos meses fechados, prevê só com o passado e compara com o que aconteceu. */
-export function backtest(buyers: Buyer[], today: number, first: number): Backtest | null {
+export function backtest(buyers: Buyer[], today: number, first: number, h = HORIZON): Backtest | null {
   let expected = 0, real = 0, hits = 0, top = 0, months = 0, error = 0;
   for (let k = 1; k <= 3; k++) {
-    const at = today - k * HORIZON, cuts = cutsUntil(at - HORIZON, first);
+    const at = today - h - (k - 1) * HORIZON, cuts = cutsUntil(at - h, first);
     if (cuts.length < 2) break;
-    const m = learn(buyers, cuts);
-    const list = buyers.flatMap((b) => { const x = momentOf(b, at); return x ? [{ p: chance(m, x), e: chance(m, x) * x.ticket * m.factor, got: after(b, at) }] : []; });
+    const m = learn(buyers, cuts, h);
+    const list = buyers.flatMap((b) => { const x = momentOf(b, at); return x ? [{ p: chance(m, x), e: chance(m, x) * x.ticket * m.factor, got: after(b, at, h) }] : []; });
     if (list.length < 30) break;
     const e = list.reduce((a, x) => a + x.e, 0), r = list.reduce((a, x) => a + x.got, 0);
     if (r <= 0) break;
@@ -87,9 +87,9 @@ export function backtest(buyers: Buyer[], today: number, first: number): Backtes
 }
 
 export type Source = "carrinho" | "nao_pago" | "orcamento" | "ritmo" | "segunda";
-export interface OpenDeal { source: "carrinho" | "nao_pago" | "orcamento"; email: string; phone: string; name: string; date: string; value: number; seller?: string; sellerId?: string | null; what?: string; state?: "paid" | "closed" }
+export interface OpenDeal { source: "carrinho" | "nao_pago" | "orcamento"; email: string; phone: string; name: string; date: string; value: number; seller?: string; sellerId?: string | null; what?: string; skus?: string[]; state?: "paid" | "closed" }
 export interface Lead {
-  key: string; source: Source; name: string; phone: string; email: string; seller: string; sellerId?: string | null; product: string; what: string;
+  key: string; source: Source; name: string; phone: string; email: string; seller: string; sellerId?: string | null; product: string; what: string; skus: string[];
   value: number; p: number; expected: number; since: number; rhythm: number | null; orders: number; base: number;
 }
 /** Cliente de marketplace não é nosso para abordar: o contato é da plataforma. */
@@ -130,7 +130,7 @@ export function buildRecovery(rows: Purchase[], deals: OpenDeal[], now = new Dat
     future.expected += expected; future.buyers += p; future.people++;
     const source: Source | null = x.ratio !== null && x.ratio >= 1 ? "ritmo" : b.days.length === 1 && x.since >= 30 && x.since <= 180 ? "segunda" : null;
     if (!source || (!b.email && !b.phone) || MARKETPLACE.test(b.email) || today - (paid.get(b.key) ?? -Infinity) <= HORIZON) continue;
-    leads.set(b.key, { key: b.key, source, name: b.name, phone: b.phone, email: b.email, seller: b.seller, product: b.product, what: "", value: x.ticket, p, expected, since: x.since, rhythm: x.rhythm, orders: b.days.length, base: m.cells.get(x.cell)?.n || 0 });
+    leads.set(b.key, { key: b.key, source, name: b.name, phone: b.phone, email: b.email, seller: b.seller, product: b.product, what: "", skus: b.sku ? [b.sku] : [], value: x.ticket, p, expected, since: x.since, rhythm: x.rhythm, orders: b.days.length, base: m.cells.get(x.cell)?.n || 0 });
   }
   for (const source of ["orcamento", "nao_pago", "carrinho"] as const) {
     const mine = deals.filter((d) => d.source === source && d.value > 0).map((d) => ({ d, key: keyFor(d), day: dayOf(d.date) })).filter((x) => x.key && Number.isFinite(x.day)).sort((a, b) => b.day - a.day);
@@ -145,15 +145,54 @@ export function buildRecovery(rows: Purchase[], deals: OpenDeal[], now = new Dat
       if (had && had.source !== "ritmo" && had.source !== "segunda" && had.expected >= expected) continue;
       leads.set(key, {
         key, source, name: d.name || b?.name || "Cliente", phone: cleanPhone(d.phone) || b?.phone || "", email: d.email.trim().toLowerCase() || b?.email || "", seller: d.seller || b?.seller || "", sellerId: d.sellerId,
-        product: b?.product || "", what: d.what || "", value: d.value, p, expected, since: age, rhythm: null, orders: b?.days.length || 0, base: ready ? r.n : 0,
+        product: b?.product || "", what: d.what || "", skus: d.skus || [], value: d.value, p, expected, since: age, rhythm: null, orders: b?.days.length || 0, base: ready ? r.n : 0,
       });
     }
   }
   return { leads: [...leads.values()].sort((a, b) => b.expected - a.expected || b.value - a.value), future, test: o.test === false || !enough ? null : backtest(buyers, today, first), enough };
 }
 
+export interface Outlook { days: number; expected: number; buyers: number; errorPct: number | null }
+/** Vendas esperadas da carteira atual em 30, 60 e 90 dias, cada prazo com o erro do próprio teste, e a parte de cada vendedor em 30 dias. */
+export function outlook(rows: Purchase[], now = new Date()): { terms: Outlook[]; sellers: { seller: string; expected: number; clients: number }[] } {
+  const today = dayOf(now.toISOString()), buyers = [...buyersOf(rows).values()], first = buyers.reduce((a, b) => Math.min(a, b.days[0]), Infinity);
+  const terms: Outlook[] = [], by = new Map<string, { seller: string; expected: number; clients: number }>();
+  for (const h of [30, 60, 90]) {
+    const m = learn(buyers, cutsUntil(today - h, first), h);
+    if (m.all.n < 100 || m.all.hits < 20) continue;
+    const o: Outlook = { days: h, expected: 0, buyers: 0, errorPct: backtest(buyers, today, first, h)?.errorPct ?? null };
+    for (const b of buyers) {
+      const x = momentOf(b, today); if (!x) continue;
+      const p = chance(m, x), e = p * x.ticket * m.factor;
+      o.expected += e; o.buyers += p;
+      if (h !== HORIZON) continue;
+      const k = b.seller || "Sem vendedor", s = by.get(k) ?? { seller: k, expected: 0, clients: 0 };
+      s.expected += e; s.clients++; by.set(k, s);
+    }
+    terms.push(o);
+  }
+  return { terms, sellers: [...by.values()].sort((a, b) => b.expected - a.expected) };
+}
+
+export interface PairLike { sku: string; nome: string | null; sku_par: string; nome_par: string | null; pedidos: number; pedidos_sku: number; pedidos_par: number; total_pedidos: number }
+/** Produto que mais sai junto com o que o cliente levou, só quando o par se repete além do acaso. */
+export function offerFor(pairs: PairLike[], skus: string[]): { name: string; orders: number; pct: number } | null {
+  const key = (s: string) => String(s).trim().toLowerCase(), has = new Set(skus.map(key));
+  let best: { name: string; orders: number; pct: number } | null = null;
+  for (const r of pairs) for (const [a, na, b, name] of [[r.sku, r.pedidos_sku, r.sku_par, r.nome_par], [r.sku_par, r.pedidos_par, r.sku, r.nome]] as const) {
+    const n = Number(r.pedidos), lift = (n * Number(r.total_pedidos)) / Math.max(1, Number(r.pedidos_sku) * Number(r.pedidos_par)), pct = (n / Math.max(1, Number(na))) * 100;
+    if (!has.has(key(a)) || has.has(key(b)) || !name || n < 3 || lift <= 1) continue;
+    if (!best || pct > best.pct) best = { name, orders: n, pct };
+  }
+  return best;
+}
+
 /* ---------- Registro do contato e resultado ---------- */
 export const CONTACT_ACTION = "recuperacao_venda";
+export type How = "email" | "ligacao" | "sem_interesse" | "repassado";
+/** Motivo de não comprar e por quantos dias o cliente fica fora da lista. */
+export const REASONS = { depois: ["Vai comprar depois", 30], preco: ["Achou caro", 90], concorrente: ["Comprou em outro lugar", 90], sem_necessidade: ["Não precisa mais", 90], contato_errado: ["Contato errado", 365] } as const;
+export type Reason = keyof typeof REASONS;
 export const REST_DAYS = 15, NO_INTEREST_DAYS = 90;
 /** Código curto do cliente: o registro de atividades não guarda e-mail nem telefone. */
 export function leadCode(key: string): string {
@@ -162,14 +201,14 @@ export function leadCode(key: string): string {
   a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
-export interface Contact { code: string; source: Source; how: "email" | "ligacao" | "sem_interesse"; p: number; value: number; day: number; userId?: string }
-export const contactDetails = (l: Lead, how: Contact["how"]): string => JSON.stringify({ c: leadCode(l.key), s: l.source, h: how, p: Math.round(l.p * 1000) / 1000, v: Math.round(l.value) });
+export interface Contact { code: string; source: Source; how: How; reason?: Reason; p: number; value: number; day: number; userId?: string }
+export const contactDetails = (l: Lead, how: How, reason?: Reason): string => JSON.stringify({ c: leadCode(l.key), s: l.source, h: how, ...(reason ? { r: reason } : {}), p: Math.round(l.p * 1000) / 1000, v: Math.round(l.value) });
 export function readContact(row: { details?: string | null; created_at: string; user_id?: string }): Contact | null {
-  try { const d = JSON.parse(row.details || ""); return d?.c ? { code: String(d.c), source: d.s, how: d.h, p: Number(d.p) || 0, value: Number(d.v) || 0, day: dayOf(row.created_at), userId: row.user_id } : null; } catch { return null; }
+  try { const d = JSON.parse(row.details || ""); return d?.c ? { code: String(d.c), source: d.s, how: d.h, reason: d.r in REASONS ? d.r : undefined, p: Number(d.p) || 0, value: Number(d.v) || 0, day: dayOf(row.created_at), userId: row.user_id } : null; } catch { return null; }
 }
 export function resting(contacts: Contact[], now = new Date()): Set<string> {
   const today = dayOf(now.toISOString());
-  return new Set(contacts.filter((c) => today - c.day < (c.how === "sem_interesse" ? NO_INTEREST_DAYS : REST_DAYS)).map((c) => c.code));
+  return new Set(contacts.filter((c) => today - c.day < (c.how === "sem_interesse" ? (c.reason ? REASONS[c.reason][1] : NO_INTEREST_DAYS) : REST_DAYS)).map((c) => c.code));
 }
 export interface Outcome { contacted: number; bought: number; revenue: number; closed: number; closedBought: number; closedExpected: number }
 /** Venda em até 30 dias depois do contato. A comparação com o esperado só usa contatos com os 30 dias já completos. */
@@ -177,7 +216,7 @@ export function outcomes(contacts: Contact[], rows: Purchase[], now = new Date()
   const today = dayOf(now.toISOString()), byCode = new Map([...buyersOf(rows).values()].map((b) => [leadCode(b.key), b])), last = new Map<string, number>();
   const o: Outcome = { contacted: 0, bought: 0, revenue: 0, closed: 0, closedBought: 0, closedExpected: 0 };
   for (const c of [...contacts].sort((a, b) => a.day - b.day)) {
-    if (c.how === "sem_interesse") continue;
+    if (c.how !== "email" && c.how !== "ligacao") continue;
     const prev = last.get(c.code);
     if (prev !== undefined && c.day - prev <= HORIZON) continue; // insistência no mesmo cliente conta como um contato só
     last.set(c.code, c.day);
@@ -190,7 +229,7 @@ export function outcomes(contacts: Contact[], rows: Purchase[], now = new Date()
 }
 
 /* ---------- E-mail que o vendedor revisa e envia do e-mail dele ---------- */
-export function emailFor(l: Lead, sellerName: string): { subject: string; body: string } {
+export function emailFor(l: Lead, sellerName: string, offer = ""): { subject: string; body: string } {
   const first = /^(?:cliente|visitante)?$/i.test(l.name.trim()) ? "" : l.name.trim().split(/\s+/)[0], hi = `Olá${first ? `, ${first.charAt(0).toUpperCase()}${first.slice(1).toLowerCase()}` : ""}!`, bye = `\n\nQualquer dúvida, é só responder este e-mail.\n\n${sellerName || "Equipe de vendas"}`;
   const brl = l.value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const t: Record<Source, [string, string]> = {
@@ -200,6 +239,6 @@ export function emailFor(l: Lead, sellerName: string): { subject: string; body: 
     ritmo: ["Está precisando repor alguma coisa?", `Faz um tempo desde a sua última compra com a gente${l.product ? ` (${l.product})` : ""}.\n\nEstá precisando repor ou procurando outro produto? Me diga o que precisa que eu preparo um orçamento.`],
     segunda: ["Como está o produto que você comprou?", `Queria saber se deu tudo certo com a sua compra${l.product ? ` (${l.product})` : ""}.\n\nSe precisar de acessório, reposição ou outro produto, me responda que eu te ajudo a escolher.`],
   };
-  return { subject: t[l.source][0], body: `${hi}\n\n${t[l.source][1]}${bye}` };
+  return { subject: t[l.source][0], body: `${hi}\n\n${t[l.source][1]}${offer ? `\n\nQuem compra esse produto também costuma levar: ${offer}. Se fizer sentido para você, já incluo no orçamento.` : ""}${bye}` };
 }
 export const mailto = (to: string, m: { subject: string; body: string }): string => `mailto:${encodeURIComponent(to).replace(/%40/g, "@")}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body.replace(/\n/g, "\r\n"))}`;
