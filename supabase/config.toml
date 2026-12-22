@@ -153,3 +153,9 @@ verify_jwt = false
 
 [functions.carrier-tracking]
 verify_jwt = false
+
+[functions.customer-app]
+verify_jwt = false
+
+[functions.customer-app-admin]
+verify_jwt = false

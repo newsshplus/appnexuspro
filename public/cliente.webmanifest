@@ -1,0 +1,22 @@
+{
+  "id": "/cliente",
+  "name": "HF Multiferramentas",
+  "short_name": "HF Ferramentas",
+  "description": "Acompanhe seus pedidos e compre ferramentas pelo celular.",
+  "lang": "pt-BR",
+  "start_url": "/cliente",
+  "scope": "/cliente",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1c2126",
+  "theme_color": "#1c2126",
+  "icons": [
+    { "src": "/cliente-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/cliente-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/cliente-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Meus pedidos", "url": "/cliente/pedidos" },
+    { "name": "Carrinho", "url": "/cliente/carrinho" }
+  ]
+}

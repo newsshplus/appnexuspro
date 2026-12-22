@@ -17,6 +17,18 @@
     <link rel="apple-touch-icon" href="/nexus-icon-192.png" />
     <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#6366f1" />
+    <!-- /cliente é o aplicativo do cliente da loja: nome, ícone e instalação próprios. -->
+    <script>
+      if (/^\/cliente(\/|$)/.test(location.pathname)) {
+        document.title = "HF Multiferramentas";
+        var q = function (s) { return document.querySelector(s); };
+        q('link[rel="manifest"]').href = "/cliente.webmanifest";
+        q('link[rel="icon"]').href = "/cliente-192.png";
+        q('link[rel="apple-touch-icon"]').href = "/cliente-192.png";
+        q('meta[name="theme-color"]').content = "#1c2126";
+        q('meta[name="description"]').content = "Acompanhe seus pedidos e compre ferramentas pelo celular.";
+      }
+    </script>
     <!-- Sem selo de terceiros: oculta e remove o "Edit with ..." injetado pela hospedagem (não remover). -->
     <style id="no-lovable-badge-style">#lovable-badge,[id*="lovable" i],[class*="lovable" i],[id*="gptengineer" i],[class*="gptengineer" i],a[href*="lovable.dev" i],a[href*="lovable.app" i],a[href*="gptengineer" i],iframe[src*="lovable" i],iframe[src*="gpteng" i]{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important}</style>
     <script>

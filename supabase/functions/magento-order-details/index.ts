@@ -188,7 +188,7 @@ Deno.serve(withAuth("user", async (req: any) => {
         const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
         const w = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/order-status-watch`, { method: "POST", headers: { Authorization: `Bearer ${key}`, apikey: key, "Content-Type": "application/json" }, body: JSON.stringify({ increment_id: String(order.increment_id) }), signal: AbortSignal.timeout(40_000) });
         const d = await w.json().catch(() => ({}));
-        notice = d.sent || d.emails ? `Cliente avisado ${[d.sent && "no WhatsApp", d.emails && "por e-mail"].filter(Boolean).join(" e ")}.` : d.skipped ? `WhatsApp: ${d.skipped}.` : d.no_contact ? "WhatsApp: cliente sem conversa conosco e sem e-mail, aviso não enviado." : d.failed ? "WhatsApp: o envio falhou e será tentado de novo." : d.error ? `WhatsApp: ${d.error}` : "WhatsApp: nada novo para avisar.";
+        notice = d.sent || d.emails || d.app ? `Cliente avisado ${[d.sent && "no WhatsApp", d.emails && "por e-mail", d.app && "no aplicativo"].filter(Boolean).join(" e ")}.` : d.skipped ? `WhatsApp: ${d.skipped}.` : d.no_contact ? "WhatsApp: cliente sem conversa conosco e sem e-mail, aviso não enviado." : d.failed ? "WhatsApp: o envio falhou e será tentado de novo." : d.error ? `WhatsApp: ${d.error}` : "WhatsApp: nada novo para avisar.";
       } catch { notice = "WhatsApp: sem confirmação agora; o aviso sai na próxima conferência."; }
       return reply({ success: true, incrementId, status: order.status, onShipment, message: `${lines.length ? "Gravado no pedido do Magento." : "Essas informações já estavam no pedido."} ${notice}` });
     }

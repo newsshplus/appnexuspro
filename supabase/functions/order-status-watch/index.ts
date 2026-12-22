@@ -5,6 +5,7 @@ import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { loadConfig } from "../_shared/channel-bridge.ts";
+import { appConfig, pushToCustomer } from "../_shared/app-store.ts";
 import { deliverText, findTarget } from "../_shared/customer-target.ts";
 import { freightOf, loadCarriers, orderTrack } from "../_shared/freight-track.ts";
 import { magentoApi } from "../_shared/magento-orders.ts";
@@ -53,9 +54,10 @@ serve(withAuth("admin", async (req) => {
     const open = pending.length ? await api.orders([["entity_id", pending.map(([, w]) => w.i).join(","), "in"]], { size: 40 }) : [];
     const tracks = await api.tracks([...changed, ...open].filter((o) => !["aguardando_pagamento", "cancelado"].includes(String(stageOf(o)))).map((o) => Number(o.entity_id)));
 
+    const app = await appConfig(sb);
     const [freight, carriers] = await Promise.all([freightOf(sb, [...changed, ...open].map((o) => String(o.increment_id))), loadCarriers(sb)]);
 
-    const out = { checked: 0, sent: 0, emails: 0, cold: 0, no_contact: 0, failed: 0, preview: [] as unknown[] };
+    const out = { checked: 0, sent: 0, emails: 0, app: 0, cold: 0, no_contact: 0, failed: 0, preview: [] as unknown[] };
     let budgetOver = false;
     for (const o of [...changed, ...open]) {
       const fromCursor = seen.has(String(o.increment_id));
@@ -80,7 +82,12 @@ serve(withAuth("admin", async (req) => {
 
       const target = phone ? await findTarget(sb, inbox, phone, [o.customer_firstname, o.customer_lastname].filter(Boolean).join(" "), cfg, cfg.order_watch_cold === true && out.cold < MAX_COLD) : null;
       const mail = cfg.order_watch_email !== false && /@/.test(o.customer_email || "") && !prev?.em;
-      if (!target?.conversationId && !mail) { store.orders[number] = plan.next; delete plan.next.em; out.no_contact++; step(); continue; }
+      // Notificação do aplicativo, se o cliente instalou e permitiu.
+      const byApp = app.enabled && Number(o.customer_id) > 0 && !prev?.em
+        ? await pushToCustomer(sb, Number(o.customer_id), api.site, { title: `Pedido ${number}`, body: mailText(plan.text).split("\n").filter(Boolean).slice(2).join("\n").replace(/^Olá[^!]*!\s*/, "").replace(/Acompanhe por aqui: \S+/, "Toque para acompanhar.").slice(0, 300), url: `/cliente/pedido/${encodeURIComponent(number)}`, tag: `pedido-${number}` })
+        : null;
+      if (byApp) out.app++;
+      if (!target?.conversationId && !mail) { store.orders[number] = plan.next; delete plan.next.em; if (!byApp) out.no_contact++; step(); continue; }
       const hadChat = target?.conversationId ? (await sb.from("whatsapp_messages").select("id").eq("conversation_id", target.conversationId).limit(1)).data?.length : 1;
       // Grava ANTES de enviar: se o servidor cair no meio, o cliente deixa de receber um aviso, mas nunca recebe repetido.
       const done: WatchState = { ...plan.next, ...(target?.conversationId ? { v: target.conversationId } : {}) };
@@ -91,11 +98,11 @@ serve(withAuth("admin", async (req) => {
       const [byChat, byMail] = await Promise.all([target?.conversationId ? deliverText(sb, target, plan.text).catch(() => false) : null, mail ? api.emailCustomer(Number(o.entity_id), mailText(plan.text)) : null]);
       if (byChat) { out.sent++; if (!hadChat) out.cold++; }
       if (byMail) out.emails++;
-      if (byChat === false || (byChat === null && byMail === false)) {
+      if (byChat === false || (byChat === null && byMail === false && !byApp)) {
         out.failed++;
         const tries = (prev?.x || 0) + 1;
         // Volta ao estado anterior para tentar de novo (até 5 vezes), sem repetir o e-mail que já saiu.
-        if (tries < 5) store.orders[number] = { ...(prev || { i: plan.next.i, s: null, c: 0, m: started }), x: tries, m: started, ...(byMail || prev?.em ? { em: 1 as const } : {}) };
+        if (tries < 5) store.orders[number] = { ...(prev || { i: plan.next.i, s: null, c: 0, m: started }), x: tries, m: started, ...(byMail || byApp || prev?.em ? { em: 1 as const } : {}) };
       }
       step();
       if (!only) await new Promise((r) => setTimeout(r, 1200 + Math.random() * 1500));
