@@ -47,6 +47,17 @@ export function loadMagentoContacts(sb: any, days = 900, now = Date.now()): Prom
   return all((a, b) => sb.from("magento_orders").select(CONTACT_COLUMNS).gte("order_date", since).order("order_date", { ascending: false }).order("id").range(a, b), 60);
 }
 
+export type LastProducts = Map<string, { name: string; sku: string }>;
+const tail8 = (p: unknown) => { const d = t(p).replace(/\D/g, ""); return d.length >= 8 ? d.slice(-8) : ""; };
+export const productOf = (m: LastProducts, r: { email: string; phone: string }) => m.get(r.email) || m.get(tail8(r.phone));
+/** Último produto de cada cliente (por e-mail e telefone), da fonte única de vendas por produto. Vazio se o SQL ainda não rodou. */
+export async function loadLastProducts(sb: any, days = 900, now = Date.now()): Promise<LastProducts> {
+  const map: LastProducts = new Map(), since = new Date(now - days * 86_400_000).toISOString().slice(0, 10);
+  const rows = await all((a, b) => sb.from("vw_vendas_produto").select("id,sku,descricao,customer_email,customer_phone").gte("data_pedido", since).order("data_pedido", { ascending: false }).order("valor_faturavel", { ascending: false }).order("id").range(a, b), 30);
+  for (const r of rows) for (const k of [t(r.customer_email).toLowerCase(), tail8(r.customer_phone)]) if (k && t(r.descricao) && !map.has(k)) map.set(k, { name: t(r.descricao), sku: t(r.sku) });
+  return map;
+}
+
 /** Pedidos faturados pela regra oficial do banco (is_faturavel e valor_faturavel). Usado só no servidor; a tela lê por loadPurchaseRows. */
 export async function loadSales(sb: any, days = 900, now = Date.now()): Promise<Purchase[]> {
   const since = new Date(now - days * 86_400_000).toISOString().slice(0, 10);

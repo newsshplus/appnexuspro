@@ -1,3 +1,4 @@
+import { loadCartOwners, ownerForCart } from "../_shared/cart-owner.ts";
 import { applyEnvSecrets } from "../_shared/secrets.ts";
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
@@ -244,7 +245,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
     let partial = false
     const outOfTime = () => { if (Date.now() - startedAt > BUDGET_MS) { partial = true; return true } return false }
 
-    const { data: sellers } = await supabase.from('user_roles').select('user_id').eq('role', 'user')
+    const owners = await loadCartOwners(supabase)
     const syncedResults: any[] = []
     let quotesKept = 0, writeErrors = 0, writeError = ''; // gravação recusada não pode passar por sincronização concluída
 
@@ -301,7 +302,6 @@ serve(withAuth("user", withSyncGuard(adminClient, {
           return;
         }
         const isReturning = await checkIsReturning(customerEmail, customerId?.toString())
-        const assignedSellerId = (sellers && sellers.length > 0) ? sellers[Math.floor(Math.random() * sellers.length)].user_id : null;
 
         const cartData = {
           magento_quote_id: quote.id.toString(),
@@ -319,7 +319,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
         }
         
         const { data: existing } = await supabase.from('abandoned_carts').select('assigned_seller_id,total_value,items_count').eq('magento_quote_id', quote.id.toString()).maybeSingle()
-        if (!existing?.assigned_seller_id && assignedSellerId) (cartData as any).assigned_seller_id = assignedSellerId
+        if (!existing?.assigned_seller_id) { const id = await ownerForCart(supabase, owners, customerEmail); if (id) (cartData as any).assigned_seller_id = id }
         
         // O banco troca updated_at pela hora da gravação. Regravar carrinho igual apagaria há quanto tempo ele está parado.
         if (existing && Number(existing.total_value) === Number(cartData.total_value) && Number(existing.items_count) === Number(cartData.items_count)) { quotesKept++; return }
@@ -349,7 +349,6 @@ serve(withAuth("user", withSyncGuard(adminClient, {
 
         if (!customerEmail && !phone) return;
         const isReturning = await checkIsReturning(customerEmail, order.customer_id?.toString())
-        const assignedSellerId = (sellers && sellers.length > 0) ? sellers[Math.floor(Math.random() * sellers.length)].user_id : null;
 
         const orderData = {
           magento_quote_id: `ord-${order.increment_id || order.entity_id}`,
@@ -369,7 +368,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
         }
 
         const { data: existing } = await supabase.from('abandoned_carts').select('assigned_seller_id').eq('magento_quote_id', orderData.magento_quote_id).maybeSingle()
-        if (!existing?.assigned_seller_id && assignedSellerId) (orderData as any).assigned_seller_id = assignedSellerId
+        if (!existing?.assigned_seller_id) { const id = await ownerForCart(supabase, owners, customerEmail); if (id) (orderData as any).assigned_seller_id = id }
 
         const { data, error } = await supabase.from('abandoned_carts').upsert(orderData, { onConflict: 'magento_quote_id' }).select().single()
         if (!error) syncedResults.push(data)

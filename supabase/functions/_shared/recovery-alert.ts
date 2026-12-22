@@ -1,5 +1,5 @@
 // Aviso diário no sino do sistema: quantos clientes de cada vendedor valem contato hoje. Não envia nada a cliente.
-import { CONTACT_ACTION, buildRecovery, leadCode, readContact, resting, type Contact, type Lead } from "./recovery.ts";
+import { CONTACT_ACTION, buildRecovery, dayOf, leadCode, outcomes, readContact, resting, type Contact, type Lead, type Purchase } from "./recovery.ts";
 import { loadDeals, loadSales } from "./recovery-data.ts";
 
 export const DAILY = 5;
@@ -23,6 +23,23 @@ export function alertsFor(leads: Lead[], contacts: Contact[], sellers: Seller[],
 }
 export const TITLE = "Clientes para recuperar hoje";
 
+export interface Care { user_id: string; name: string; open: number; expected: number; week: number; last: number | null }
+/** Quem está cuidando da carteira: clientes esperando contato, valor esperado e contatos (e-mail ou ligação) nos últimos 7 dias. */
+export function careOf(leads: Lead[], contacts: Contact[], sellers: Seller[], now = new Date()): Care[] {
+  const rest = resting(contacts, now), today = dayOf(now.toISOString()), out = new Map<string, Care>();
+  for (const s of sellers) if (!out.has(s.user_id)) out.set(s.user_id, { user_id: s.user_id, name: s.seller_name, open: 0, expected: 0, week: 0, last: null });
+  for (const l of leads) { const c = rest.has(leadCode(l.key)) ? undefined : out.get(ownerOf(l, sellers)); if (c) { c.open++; c.expected += l.expected; } }
+  for (const x of contacts) { const c = out.get(x.userId || ""); if (!c || (x.how !== "email" && x.how !== "ligacao")) continue; if (today - x.day < 7) c.week++; c.last = c.last === null ? today - x.day : Math.min(c.last, today - x.day); }
+  return [...out.values()].filter((c) => c.open || c.last !== null).sort((a, b) => b.expected - a.expected);
+}
+export const WEEK_TITLE = "Recuperação de vendas: balanço da semana";
+/** Segunda-feira, só para o gestor. Compras contadas até 30 dias depois do contato, nos últimos 30 dias. */
+export function weekSummary(leads: Lead[], contacts: Contact[], sellers: Seller[], rows: Purchase[], now = new Date()): string {
+  const care = careOf(leads, contacts, sellers, now), today = dayOf(now.toISOString()), o = outcomes(contacts.filter((c) => today - c.day <= 30), rows, now);
+  const week = care.reduce((a, c) => a + c.week, 0), idle = care.filter((c) => c.open && !c.week);
+  return `${week === 0 ? "Nenhum cliente foi contatado" : `${week} contato${week === 1 ? " feito" : "s feitos"}`} nos últimos 7 dias.${o.contacted ? ` ${o.contacted === 1 ? "Do único cliente contatado" : `Dos ${o.contacted} clientes contatados`} em 30 dias, ${o.bought} ${o.bought === 1 ? "comprou" : "compraram"} depois, somando ${brl(o.revenue)}.` : ""}${idle.length ? ` Sem nenhum contato na semana: ${idle.map((c) => `${c.name} (${c.open} esperando)`).join(", ")}.` : ""} Detalhes em Vendas > Inteligência de Vendas > Recuperação e vendas futuras.`;
+}
+
 export async function sendRecoveryAlerts(sb: any, now = new Date()): Promise<{ sent: number; skipped?: string }> {
   const start = new Date(now.getTime() - 3 * 3600_000).toISOString().slice(0, 10) + "T03:00:00Z";
   const { data: had, error: e0 } = await sb.from("notifications").select("id").eq("title", TITLE).gte("created_at", start).limit(1);
@@ -37,8 +54,10 @@ export async function sendRecoveryAlerts(sb: any, now = new Date()): Promise<{ s
     sb.from("activity_logs").select("user_id,details,created_at").eq("action", CONTACT_ACTION).gte("created_at", new Date(now.getTime() - 100 * 86_400_000).toISOString()).order("created_at", { ascending: false }).limit(1000),
   ]);
   const contacts = (log || []).map(readContact).filter(Boolean) as Contact[];
+  const { leads } = buildRecovery(rows, deals, now, { test: false }), monday = new Date(now.getTime() - 3 * 3600_000).getUTCDay() === 1;
+  const week = monday && sellers?.length ? managers.map((user_id) => ({ user_id, title: WEEK_TITLE, message: weekSummary(leads, contacts, sellers, rows, now) })) : [];
   let sent = 0;
-  for (const a of alertsFor(buildRecovery(rows, deals, now, { test: false }).leads, contacts, sellers || [], now, managers)) {
+  for (const a of [...alertsFor(leads, contacts, sellers || [], now, managers), ...week]) {
     const { data: n, error } = await sb.from("notifications").insert({ sender_id: managers[0], title: a.title, message: a.message, target_type: "specific" }).select("id").single();
     if (error) throw error;
     const { error: e2 } = await sb.from("notification_targets").insert({ notification_id: n.id, user_id: a.user_id });

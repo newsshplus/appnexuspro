@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import RecoveryLeads, { SOURCE_LABEL, reason } from "@/components/RecoveryLeads";
+import RecoveryTeam from "@/components/RecoveryTeam";
 import { useOutlook, useRecovery } from "@/hooks/useRecovery";
 import { supabase } from "@/integrations/supabase/client";
 import { downloadCsv } from "@/lib/csv";
@@ -23,8 +24,8 @@ function cartsNote(raw?: string): string {
 
 /** Recuperação e vendas futuras: quem abordar, com a chance tirada do histórico da loja, e o que cada contato trouxe. */
 export default function RecoveryTab() {
-  const { leads, result, team, detail, rows, userId, register, isAdmin, loading, error, future, test, enough, share, failed, refresh } = useRecovery();
-  const out = useOutlook(rows, userId || "").data;
+  const { leads, result, team, detail, rows, contacts, mine, userId, register, isAdmin, loading, error, future, test, enough, share, failed, refresh } = useRecovery();
+  const fromRows = useOutlook(rows, userId || "").data, out = mine ?? fromRows;
   const [seller, setSeller] = useState("");
   const [source, setSource] = useState<Source | "">("");
   const [show, setShow] = useState(30);
@@ -78,7 +79,7 @@ export default function RecoveryTab() {
       </div>
 
       {out && out.terms.length > 0 && <Card className="p-3 space-y-2 text-xs">
-        <h3 className="text-sm font-black">Quanto a carteira atual deve comprar</h3>
+        <h3 className="text-sm font-black">{isAdmin ? "Quanto a carteira atual deve comprar" : "Quanto a sua carteira deve comprar"}</h3>
         <div className="grid grid-cols-3 gap-2">{out.terms.map((o) => <div key={o.days} className="min-w-0"><p className="text-muted-foreground">{o.days} dias</p><p className="text-sm sm:text-lg font-black">{brl(o.expected)}</p><p className="text-[11px] text-muted-foreground">{Math.round(o.buyers)} clientes{o.errorPct !== null && ` · erro ${Math.round(o.errorPct)}%`}</p></div>)}</div>
         {isAdmin && <details><summary className="cursor-pointer font-bold">Por vendedor, em 30 dias</summary><div className="mt-2 space-y-1">{out.sellers.slice(0, 15).map((s) => <div key={s.seller} className="flex justify-between gap-3"><span className="min-w-0 break-words">{s.seller}</span><span className="shrink-0 text-muted-foreground">{s.clients} clientes · {brl(s.expected)}</span></div>)}</div></details>}
         <p className="text-[11px] text-muted-foreground">O cliente conta para quem fez a última venda. O erro é a diferença média entre o previsto e o que aconteceu nos testes de cada prazo.</p>
@@ -86,7 +87,7 @@ export default function RecoveryTab() {
 
       <Card className="p-3 space-y-1.5 text-xs">
         <h3 className="text-sm font-black">Dá para confiar?</h3>
-        {test ? <p>A previsão foi testada nos últimos {test.months} período(s) de 30 dias usando só o que se sabia antes de cada um: previu {brl(test.expected)} por período e aconteceram {brl(test.real)}. Entre os 20% de clientes com maior chance estavam {Math.round(test.topShare)}% dos que compraram.</p> : <p>Ainda não há meses suficientes para testar a previsão contra o que aconteceu.</p>}
+        {test ? <p>A previsão foi testada nos últimos {test.months} período(s) de 30 dias usando só o que se sabia antes de cada um: previu {brl(test.expected)} por período e aconteceram {brl(test.real)}. Entre os 20% de clientes com maior chance estavam {Math.round(test.topShare)}% dos que compraram.</p> : <p>Ainda não há meses ou clientes suficientes para testar a previsão contra o que aconteceu.</p>}
         <p className="text-muted-foreground">Conta só clientes que já compraram, sem os novos. A meta e o faturamento não mudam: aqui eles são apenas lidos.</p>
       </Card>
 
@@ -101,6 +102,8 @@ export default function RecoveryTab() {
         {team.length > 0 && <p className="pt-1 font-bold">Por vendedor</p>}
         {team.map((r) => <div key={r.id} className="flex justify-between gap-3"><span className="min-w-0 break-words">{names[r.id] || "Usuário sem vendedor vinculado"}</span><span className="shrink-0 text-muted-foreground">{r.bought} de {r.contacted} compraram · {brl(r.revenue)}</span></div>)}
       </Card>
+
+      {isAdmin && sellers.length > 0 && contacts && <RecoveryTeam leads={leads} contacts={contacts} sellers={sellers} rows={rows || []} register={register} />}
 
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant={source ? "outline" : "default"} className="h-8 text-xs" onClick={() => { setSource(""); setShow(30); }}>Todos ({leads.length})</Button>

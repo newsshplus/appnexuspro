@@ -69,13 +69,13 @@ export const cutsUntil = (last: number, first: number): number[] => Array.from({
 
 export interface Backtest { months: number; expected: number; real: number; errorPct: number; buyers: number; topShare: number }
 /** Prova honesta: em cada um dos últimos meses fechados, prevê só com o passado e compara com o que aconteceu. */
-export function backtest(buyers: Buyer[], today: number, first: number, h = HORIZON): Backtest | null {
+export function backtest(buyers: Buyer[], today: number, first: number, h = HORIZON, mine?: (seller: string) => boolean): Backtest | null {
   let expected = 0, real = 0, hits = 0, top = 0, months = 0, error = 0;
   for (let k = 1; k <= 3; k++) {
     const at = today - h - (k - 1) * HORIZON, cuts = cutsUntil(at - h, first);
     if (cuts.length < 2) break;
     const m = learn(buyers, cuts, h);
-    const list = buyers.flatMap((b) => { const x = momentOf(b, at); return x ? [{ p: chance(m, x), e: chance(m, x) * x.ticket * m.factor, got: after(b, at, h) }] : []; });
+    const list = buyers.flatMap((b) => { if (mine && !mine(b.seller)) return []; const x = momentOf(b, at); return x ? [{ p: chance(m, x), e: chance(m, x) * x.ticket * m.factor, got: after(b, at, h) }] : []; });
     if (list.length < 30) break;
     const e = list.reduce((a, x) => a + x.e, 0), r = list.reduce((a, x) => a + x.got, 0);
     if (r <= 0) break;
@@ -113,7 +113,7 @@ export function dealRates(deals: { key: string; day: number }[], buyers: Map<str
 
 export interface Recovery { leads: Lead[]; future: { expected: number; buyers: number; people: number }; test: Backtest | null; enough: boolean }
 /** Junta tudo: quem abordar hoje, com a chance real, e quanto a carteira atual deve comprar nos próximos 30 dias. */
-export function buildRecovery(rows: Purchase[], deals: OpenDeal[], now = new Date(), o: { test?: boolean } = {}): Recovery {
+export function buildRecovery(rows: Purchase[], deals: OpenDeal[], now = new Date(), o: { test?: boolean; mine?: (seller: string) => boolean } = {}): Recovery {
   const today = dayOf(now.toISOString()), map = buyersOf(rows), buyers = [...map.values()];
   const first = buyers.reduce((a, b) => Math.min(a, b.days[0]), Infinity), cuts = cutsUntil(today - HORIZON, first);
   const m = learn(buyers, cuts), enough = m.all.n >= 100 && m.all.hits >= 20;
@@ -127,7 +127,7 @@ export function buildRecovery(rows: Purchase[], deals: OpenDeal[], now = new Dat
   if (enough) for (const b of buyers) {
     const x = momentOf(b, today); if (!x) continue;
     const p = chance(m, x), expected = p * x.ticket * m.factor;
-    future.expected += expected; future.buyers += p; future.people++;
+    if (!o.mine || o.mine(b.seller)) { future.expected += expected; future.buyers += p; future.people++; }
     const source: Source | null = x.ratio !== null && x.ratio >= 1 ? "ritmo" : b.days.length === 1 && x.since >= 30 && x.since <= 180 ? "segunda" : null;
     if (!source || (!b.email && !b.phone) || MARKETPLACE.test(b.email) || today - (paid.get(b.key) ?? -Infinity) <= HORIZON) continue;
     leads.set(b.key, { key: b.key, source, name: b.name, phone: b.phone, email: b.email, seller: b.seller, product: b.product, what: "", skus: b.sku ? [b.sku] : [], value: x.ticket, p, expected, since: x.since, rhythm: x.rhythm, orders: b.days.length, base: m.cells.get(x.cell)?.n || 0 });
@@ -149,19 +149,20 @@ export function buildRecovery(rows: Purchase[], deals: OpenDeal[], now = new Dat
       });
     }
   }
-  return { leads: [...leads.values()].sort((a, b) => b.expected - a.expected || b.value - a.value), future, test: o.test === false || !enough ? null : backtest(buyers, today, first), enough };
+  return { leads: [...leads.values()].sort((a, b) => b.expected - a.expected || b.value - a.value), future, test: o.test === false || !enough ? null : backtest(buyers, today, first, HORIZON, o.mine), enough };
 }
 
 export interface Outlook { days: number; expected: number; buyers: number; errorPct: number | null }
 /** Vendas esperadas da carteira atual em 30, 60 e 90 dias, cada prazo com o erro do próprio teste, e a parte de cada vendedor em 30 dias. */
-export function outlook(rows: Purchase[], now = new Date()): { terms: Outlook[]; sellers: { seller: string; expected: number; clients: number }[] } {
+export function outlook(rows: Purchase[], now = new Date(), mine?: (seller: string) => boolean): { terms: Outlook[]; sellers: { seller: string; expected: number; clients: number }[] } {
   const today = dayOf(now.toISOString()), buyers = [...buyersOf(rows).values()], first = buyers.reduce((a, b) => Math.min(a, b.days[0]), Infinity);
   const terms: Outlook[] = [], by = new Map<string, { seller: string; expected: number; clients: number }>();
   for (const h of [30, 60, 90]) {
     const m = learn(buyers, cutsUntil(today - h, first), h);
     if (m.all.n < 100 || m.all.hits < 20) continue;
-    const o: Outlook = { days: h, expected: 0, buyers: 0, errorPct: backtest(buyers, today, first, h)?.errorPct ?? null };
+    const o: Outlook = { days: h, expected: 0, buyers: 0, errorPct: backtest(buyers, today, first, h, mine)?.errorPct ?? null };
     for (const b of buyers) {
+      if (mine && !mine(b.seller)) continue;
       const x = momentOf(b, today); if (!x) continue;
       const p = chance(m, x), e = p * x.ticket * m.factor;
       o.expected += e; o.buyers += p;
@@ -226,6 +227,25 @@ export function outcomes(contacts: Contact[], rows: Purchase[], now = new Date()
     if (today - c.day >= HORIZON && c.p > 0) { o.closed++; o.closedExpected += c.p; if (sold > 0) o.closedBought++; }
   }
   return o;
+}
+
+export interface ContactDetail { how: ({ how: "email" | "ligacao" } & Outcome)[]; reasons: { label: string; n: number; value: number }[] }
+/** Resultado por canal e motivos de quem não vai comprar. */
+export function contactDetail(contacts: Contact[], rows: Purchase[], now = new Date()): ContactDetail {
+  const how = (["email", "ligacao"] as const).map((h) => ({ how: h, ...outcomes(contacts.filter((c) => c.how === h), rows, now) })).filter((x) => x.contacted);
+  const n = new Map<Reason, { n: number; value: number }>();
+  for (const c of contacts) if (c.how === "sem_interesse" && c.reason) { const x = n.get(c.reason) ?? { n: 0, value: 0 }; x.n++; x.value += c.value; n.set(c.reason, x); }
+  return { how, reasons: [...n].map(([r, x]) => ({ label: REASONS[r][0] as string, ...x })).sort((a, b) => b.n - a.n) };
+}
+
+/** Reparte os clientes de maior valor esperado: cada um vai para quem está com menos valor na mão, até `each` por pessoa. */
+export function splitLeads<T extends { user_id: string }>(leads: Lead[], sellers: T[], each: number): { seller: T; leads: Lead[] }[] {
+  const out = sellers.map((seller) => ({ seller, leads: [] as Lead[], sum: 0 }));
+  for (const l of leads.slice(0, sellers.length * each)) {
+    const free = out.filter((o) => o.leads.length < each).sort((a, b) => a.sum - b.sum || a.leads.length - b.leads.length)[0];
+    free.leads.push(l); free.sum += l.expected || l.value;
+  }
+  return out.filter((o) => o.leads.length).map(({ seller, leads: mine }) => ({ seller, leads: mine }));
 }
 
 /* ---------- E-mail que o vendedor revisa e envia do e-mail dele ---------- */

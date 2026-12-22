@@ -118,6 +118,9 @@ verify_jwt = false
 [functions.telephony-missed-sweep]
 verify_jwt = false
 
+[functions.recovery-list]
+verify_jwt = false
+
 [functions.daily-digest]
 verify_jwt = false
 

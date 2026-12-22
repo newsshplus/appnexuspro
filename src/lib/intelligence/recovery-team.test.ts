@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { loadCartOwners, ownerForCart } from "../../../supabase/functions/_shared/cart-owner";
+import { contactDetails, splitLeads, type Lead } from "../../../supabase/functions/_shared/recovery";
+import { careOf, sendRecoveryAlerts, WEEK_TITLE } from "../../../supabase/functions/_shared/recovery-alert";
+import { recoveryFor } from "../../../supabase/functions/_shared/recovery-mine";
+
+const now = new Date("2026-12-21T12:00:00Z"), DAY = 86_400_000; // segunda-feira
+const iso = (ago: number) => new Date(now.getTime() - ago * DAY).toISOString();
+/** Banco falso que aplica os filtros usados aqui e respeita range/limit. */
+function bank(db: Record<string, any[]>) {
+  const writes: [string, any][] = [];
+  const from = (t: string) => {
+    let rows = db[t] || [], one = false, ins = false; const q: any = {};
+    const f = (fn: (r: any) => boolean) => { rows = rows.filter(fn); return q; };
+    Object.assign(q, {
+      select: () => q, neq: () => q, limit: (n: number) => { rows = rows.slice(0, n); return q; }, order: () => q,
+      eq: (k: string, v: any) => f((r) => r[k] === v), in: (k: string, v: any[]) => f((r) => v.includes(r[k])), gte: (k: string, v: any) => f((r) => String(r[k]) >= String(v)),
+      not: (k: string, op: string, v: any) => f((r) => (op === "is" ? r[k] != null : !String(v).replace(/[()]/g, "").split(",").includes(r[k]))), ilike: (k: string, v: string) => f((r) => String(r[k]).toLowerCase() === v.replace(/\\/g, "").toLowerCase()),
+      range: (a: number, b: number) => { rows = rows.slice(a, b + 1); return q; }, single: () => { one = true; return q; },
+      insert: (v: any) => { ins = true; writes.push([t, v]); return q; },
+      then: (ok: any) => ok({ data: ins ? { id: `n${writes.length}` } : one ? rows[0] : rows, error: null }),
+    });
+    return q;
+  };
+  return { from, writes } as any;
+}
+const lead = (key: string, seller: string, value: number, sellerId?: string): Lead => ({ key, seller, sellerId, value, expected: value / 2, p: 0.5, source: "ritmo", name: key, phone: "", email: key, product: "", what: "", skus: [], since: 30, rhythm: 20, orders: 3, base: 50 });
+
+describe("vendedores e recuperação", () => {
+  it("carrinho vai para quem já atende; cliente novo, para quem recebeu menos", async () => {
+    const sb = bank({
+      user_roles: [{ user_id: "ana", role: "user" }, { user_id: "bia", role: "user" }, { user_id: "chefe", role: "admin" }], seller_assignments: [{ user_id: "ana", seller_name: "ANA" }, { user_id: "bia", seller_name: "Bia" }, { user_id: "chefe", seller_name: "x@x.com" }],
+      abandoned_carts: [1, 2, 3].map(() => ({ assigned_seller_id: "bia", updated_at: iso(2) })),
+      magento_orders: [{ increment_id: "000000123", customer_email: "Cliente_1@x.com" }], sales_orders: [{ requisicao_parceiro: "123", vendedora: "BIA " }],
+    });
+    const o = await loadCartOwners(sb, now.getTime());
+    expect(await ownerForCart(sb, o, "cliente_1@x.com")).toBe("bia");
+    expect([await ownerForCart(sb, o, "novo@x.com"), await ownerForCart(sb, o, ""), await ownerForCart(sb, o, "n2@x.com")]).toEqual(["ana", "ana", "ana"]);
+    expect(await ownerForCart(sb, { sellers: [], load: new Map() }, "a@x.com")).toBeNull();
+  });
+  it("reparte por valor e respeita o limite por pessoa", () => {
+    const s = splitLeads([100, 90, 20, 10, 5].map((v, i) => lead(`c${i}`, "", v)), [{ user_id: "a" }, { user_id: "b" }], 2);
+    expect(s.map((x) => x.leads.map((l) => l.value))).toEqual([[100, 10], [90, 20]]);
+    expect(splitLeads([lead("c", "", 1)], [], 5)).toEqual([]);
+  });
+
+  const S = [{ user_id: "ana", seller_name: "Ana" }, { user_id: "bia", seller_name: "BIA" }];
+  const sales: any[] = [], orders: any[] = []; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 400; i++) for (let d = 100 + Math.floor(rnd() * 600); d >= 0; d -= 25 + Math.floor(rnd() * 40)) {
+    const id = String(sales.length + 1);
+    sales.push({ id, requisicao_parceiro: id, data_pedido: iso(d).slice(0, 10), nome_cliente: `C ${i}`, vendedora: i < 40 ? "Bia" : "Ana", valor_faturavel: 100, is_faturavel: true });
+    orders.push({ id, increment_id: id.padStart(9, "0"), customer_email: `c${i}@x.com`, order_date: iso(d + 1), status: "complete" });
+  }
+  sales.sort((a, b) => b.data_pedido.localeCompare(a.data_pedido));
+  const db = () => ({ seller_assignments: S, sales_orders: sales, magento_orders: orders, activity_logs: [] as any[], user_roles: [{ user_id: "chefe", role: "admin" }] });
+  it("vendedor com poucos clientes tem previsão e recebe só o que é dele", async () => {
+    const r = (await recoveryFor(bank(db()), "bia", now))!, a = (await recoveryFor(bank(db()), "ana", now))!;
+    expect(r.enough).toBe(true); expect(r.leads.length).toBeGreaterThan(0); expect(r.leads.every((l) => l.seller === "Bia")).toBe(true);
+    expect(r.future.people).toBe(40); expect(a.future.people).toBe(360); expect(r.outlook.terms).toHaveLength(3);
+    expect(r.test!.real).toBeLessThan(a.test!.real / 5); expect(r.outlook.sellers).toEqual([]);
+    expect(await recoveryFor(bank(db()), "estranho", now)).toBeNull();
+    const d = db(); d.activity_logs = [{ id: 1, user_id: "ana", action: "recuperacao_venda", created_at: iso(1), details: contactDetails(r.leads[0], "ligacao") }];
+    const later = (await recoveryFor(bank(d), "bia", now))!;
+    expect(later.leads).toHaveLength(r.leads.length - 1); expect(later.result.contacted).toBe(0);
+  });
+  it("mostra quem parou de contatar e fecha a semana só para o gestor", async () => {
+    const d = db(); d.activity_logs = [{ id: 1, user_id: "ana", action: "recuperacao_venda", created_at: iso(1), details: contactDetails(lead("z", "Ana", 10), "email") }];
+    const c = careOf([lead("a", "Bia", 100), lead("b", "Ana", 10)], [], S, now); expect(c.map((x) => [x.name, x.open, x.week, x.last])).toEqual([["BIA", 1, 0, null], ["Ana", 1, 0, null]]);
+    const sb = bank(d); await sendRecoveryAlerts(sb, now);
+    const week = sb.writes.filter(([t, v]: any) => t === "notifications" && v.title === WEEK_TITLE);
+    expect(week).toHaveLength(1); expect(week[0][1].message).toMatch(/^1 contato feito nos últimos 7 dias\. Do único cliente contatado.*Sem nenhum contato na semana: BIA \(\d+ esperando\)/);
+    const tue = bank(d); await sendRecoveryAlerts(tue, new Date(now.getTime() + DAY)); expect(tue.writes.some(([, v]: any) => v.title === WEEK_TITLE)).toBe(false);
+  });
+});
