@@ -37,7 +37,7 @@ const withDates = (body: Record<string, unknown>) => {
   return JSON.parse(JSON.stringify(body).replace(/@FROM/g, ymd(new Date(now.getFullYear(), now.getMonth() - 1, 1))).replace(/@TO/g, ymd(now)));
 };
 
-const SYNC_JOBS: SyncJob[] = [
+export const SYNC_JOBS: SyncJob[] = [
   {
     label: "Planilha de vendas (Google Sheets)",
     needsUpload: true,
@@ -78,7 +78,14 @@ const SYNC_JOBS: SyncJob[] = [
   {
     label: "Magento — catálogo e estoque",
     fn: "magento-products",
-    body: { fetchAll: true, pageSize: 1000 },
+    // Uma página por chamada: o catálogo inteiro de uma vez passava dos 60 s do servidor.
+    body: { fetchAll: false, syncPage: true, page: 1, pageSize: 200 },
+    paginate: (data, prev) => (Number(data?.total_pages) > Number(prev.page) ? { ...prev, page: Number(prev.page) + 1 } : null),
+    summarize: (data) => {
+      if (!data?.total_count) return undefined;
+      const done = Math.min(Number(data.page) * Number(data.page_size), Number(data.total_count));
+      return `${done} de ${data.total_count} produtos${data.stock_unread ? ` (${data.stock_unread} deste lote mantiveram o estoque anterior)` : ""}`;
+    },
   },
   {
     label: "Sistema (atualização completa em lotes seguros)",
@@ -303,8 +310,7 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
           <DialogHeader>
             <DialogTitle>Log de Sincronização</DialogTitle>
             <DialogDescription>
-              Os pedidos são atualizados em pequenos lotes. Mantenha esta janela aberta até os lotes terminarem.
-              A etapa Sistema pode continuar em segundo plano quando o servidor confirmar o início.
+              Pedidos e catálogo são atualizados em lotes. Deixe esta janela aberta até terminar.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 max-h-[60vh] overflow-y-auto">
@@ -315,7 +321,7 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
               >
                 <div className="mt-0.5">{iconFor(log.status)}</div>
                 <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium text-foreground truncate">{log.label}</div>
+                  <div className="text-sm font-medium text-foreground break-words">{log.label}</div>
                   {log.message && (
                     <div
                       className={`text-xs mt-0.5 ${

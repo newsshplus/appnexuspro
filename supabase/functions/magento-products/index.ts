@@ -15,6 +15,9 @@ serve(withAuth("user", withResponseCache("magento_products", 60000, async (req) 
     return new Response(null, { headers: corsHeaders });
   }
 
+  // O gateway corta a chamada em 60 s: a leitura de estoque para antes disso e o que faltar usa o último valor salvo.
+  const DEADLINE = Date.now() + 40000;
+
   try {
     const url = new URL(req.url);
     let requestBody: Record<string, unknown> = {};
@@ -33,6 +36,8 @@ serve(withAuth("user", withResponseCache("magento_products", 60000, async (req) 
     const parsedPage = Number(url.searchParams.get("page") ?? requestBody.page ?? 1);
     const parsedPageSize = Number(url.searchParams.get("pageSize") ?? requestBody.pageSize ?? 1000);
     const fetchAll = url.searchParams.get("fetchAll") === "true" || requestBody.fetchAll === true;
+    // Sincronização em lotes: uma página do catálogo por chamada, com resposta enxuta (sem a lista de produtos).
+    const syncPage = requestBody.syncPage === true;
     const searchTerm = (url.searchParams.get("search_term") ?? (requestBody.search_term as string) ?? "").trim();
     const requestedSkus = Array.from(new Set(
       (Array.isArray(requestBody.sku_list) ? requestBody.sku_list : [])
@@ -209,20 +214,15 @@ serve(withAuth("user", withResponseCache("magento_products", 60000, async (req) 
 
     if (fetchAll) {
       console.log("Fetching all products in batches...");
-      let page = 1;
-      let hasMore = true;
-      while (hasMore) {
-        const pageData = await fetchProductsPage(page);
-        allProducts.push(...pageData.items);
-        totalCount = pageData.totalCount;
-        totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
-        console.log(`Fetched page ${page}/${totalPages} (${allProducts.length}/${totalCount})`);
-        
-        if (page >= totalPages || page >= 50) { // Safety limit increased to 50k products
-          hasMore = false;
-        } else {
-          page++;
-        }
+      // A 1ª página diz o total (e resolve o token); as demais vão de 3 em 3.
+      const first = await fetchProductsPage(1);
+      allProducts.push(...first.items);
+      totalCount = first.totalCount;
+      totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+      const lastPage = Math.min(totalPages, 50); // até 50 mil produtos
+      for (let page = 2; page <= lastPage; page += 3) {
+        const group = [page, page + 1, page + 2].filter((n) => n <= lastPage);
+        for (const r of await Promise.all(group.map(fetchProductsPage))) allProducts.push(...r.items);
       }
     } else {
       const productPage = await fetchProductsPage(currentPage);
@@ -283,16 +283,17 @@ serve(withAuth("user", withResponseCache("magento_products", 60000, async (req) 
       if (hasEmbedded) resolved.set(p.sku, { qty: embedded.qty, isInStock: embedded.isInStock, source: "produto" });
     }
 
-    if (!isInteractiveSearch) {
+    // No modo em lotes a página é pequena: ler SKU a SKU é mais rápido que varrer o estoque da loja inteira a cada página.
+    if (!isInteractiveSearch && !syncPage) {
       const idToSku = new Map<string, string>();
       for (const p of allProducts) if (p.id != null) idToSku.set(String(p.id), p.sku);
       const PAGE = 1000;
       let bulkApplied = 0;
       try {
-        for (let page = 1; page <= 60; page++) {
+        for (let page = 1; page <= 60 && Date.now() < DEADLINE; page++) {
           const resp = await fetch(
             `${magentoUrl}/V1/stockItems/lowStock?scopeId=0&qty=1000000000&pageSize=${PAGE}&currentPage=${page}`,
-            { headers },
+            { headers, signal: AbortSignal.timeout(Math.max(1000, DEADLINE - Date.now())) },
           );
           if (!resp.ok) { console.warn(`Estoque em massa indisponível (HTTP ${resp.status}) na página ${page}.`); break; }
           const data = await resp.json();
@@ -333,26 +334,28 @@ serve(withAuth("user", withResponseCache("magento_products", 60000, async (req) 
     let pending = allProducts.filter((p: any) => !resolved.has(p.sku));
     const failureReasons: Record<string, number> = {};
     let skuResolved = 0;
+    const lastKnown = new Map<string, { qty: number; isInStock: boolean }>();
     if (!isInteractiveSearch && pending.length > 0) {
       // Prioriza os SKUs com leitura mais antiga (ou nunca lida) para que execuções seguidas completem o catálogo.
       const ages = new Map<string, string>();
       for (let from = 0; from < 20000; from += 1000) {
-        const { data: ageRows, error: ageErr } = await supabase.from("magento_inventory").select("sku, updated_at").range(from, from + 999);
+        const { data: ageRows, error: ageErr } = await supabase.from("magento_inventory").select("sku, updated_at, qty, is_in_stock").order("sku").range(from, from + 999);
         if (ageErr || !ageRows || ageRows.length === 0) break;
-        for (const r of ageRows as any[]) ages.set(r.sku, r.updated_at);
+        for (const r of ageRows as any[]) {
+          ages.set(r.sku, r.updated_at);
+          if (r.qty != null) lastKnown.set(r.sku, { qty: Number(r.qty), isInStock: r.is_in_stock ?? Number(r.qty) > 0 });
+        }
         if (ageRows.length < 1000) break;
       }
       pending = pending.sort((x: any, y: any) => (ages.get(x.sku) ?? "").localeCompare(ages.get(y.sku) ?? ""));
 
-      const BUDGET_MS = 90000;
       const BATCH = 200;
       const CONCURRENCY = 16;
-      const startedAt = Date.now();
-      for (let i = 0; i < pending.length && Date.now() - startedAt < BUDGET_MS; i += BATCH) {
+      for (let i = 0; i < pending.length && Date.now() < DEADLINE; i += BATCH) {
         const batch = pending.slice(i, i + BATCH);
         let cursor = 0;
         const worker = async () => {
-          while (cursor < batch.length && Date.now() - startedAt < BUDGET_MS) {
+          while (cursor < batch.length && Date.now() < DEADLINE) {
             const product = batch[cursor++];
             const r = await fetchStockBySku(product.sku, 6000);
             if (r.ok) {
@@ -368,7 +371,7 @@ serve(withAuth("user", withResponseCache("magento_products", 60000, async (req) 
     }
 
     for (const p of allProducts) {
-      const r = resolved.get(p.sku);
+      const r = resolved.get(p.sku) ?? lastKnown.get(p.sku);
       stockMap[p.sku] = r?.qty ?? 0;
       stockStatusMap[p.sku] = r?.isInStock ?? false;
     }
@@ -484,7 +487,9 @@ serve(withAuth("user", withResponseCache("magento_products", 60000, async (req) 
         // imagem do produto, que vive em /media/catalog/product/.
         store_base_url: magentoUrl.replace(/\/rest\/?$/, "").replace(/\/$/, ""),
         summary,
-        products: analyzed,
+        products: syncPage ? [] : analyzed,
+        products_count: analyzed.length,
+        stock_unread: isInteractiveSearch ? 0 : unresolvedCount,
         page: currentPage,
         page_size: pageSize,
         total_count: totalCount,

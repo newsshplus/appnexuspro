@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { runJob } from "./DashboardHeader";
+import { runJob, SYNC_JOBS } from "./DashboardHeader";
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { functions: { invoke: mocks.invoke } } }));
@@ -39,5 +39,13 @@ describe("log de atualização Magento", () => {
     const update = vi.fn();
     await runJob({ label: "Pedidos", fn: "magento-sync-orders" }, update);
     expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ status: "error" }));
+  });
+
+  it("percorre o catálogo página a página até a última", async () => {
+    mocks.invoke.mockImplementation(async (_fn: string, { body }: any) => ({ data: { page: body.page, page_size: 200, total_count: 450, total_pages: 3 }, error: null }));
+    const update = vi.fn();
+    await runJob(SYNC_JOBS.find((j) => j.fn === "magento-products")!, update);
+    expect(mocks.invoke.mock.calls.map((c) => c[1].body.page)).toEqual([1, 2, 3]);
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ status: "ok", message: "450 de 450 produtos" }));
   });
 });

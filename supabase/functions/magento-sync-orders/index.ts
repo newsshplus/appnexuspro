@@ -108,7 +108,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
     };
     const today = new Date().toISOString().split('T')[0];
     // Orçamento de tempo: a função devolve o que conseguiu e indica a próxima página (o painel continua sozinho).
-    const DEADLINE = Date.now() + 100000;
+    const DEADLINE = Date.now() + 40000;
     const firstRun = !payload.currentPage || Number(payload.currentPage) <= 1;
     const fetchOnce = (url: string, ms: number) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return fetch(url, { headers, signal: c.signal }).finally(() => clearTimeout(t)); };
     const fetchT = async (url: string, ms = 30000) => {

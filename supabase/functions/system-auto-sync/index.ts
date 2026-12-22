@@ -69,7 +69,7 @@ const summarizePayload = (payload: any) => {
     total_pages: payload.total_pages,
     page: payload.page,
     page_size: payload.page_size,
-    products_count: Array.isArray(payload.products) ? payload.products.length : undefined,
+    products_count: payload.products_count ?? (Array.isArray(payload.products) ? payload.products.length : undefined),
     checked: Array.isArray(payload.results) ? payload.results.length : undefined,
     broken: Array.isArray(payload.results)
       ? payload.results.filter((r: any) => !r.ok).length
@@ -151,7 +151,7 @@ const runCurrentStep = async (supabase: any, step: StepName) => {
 
   if (step === "magento_catalog") {
     const currentPage = Math.max(1, Number(await getSetting(supabase, "system_auto_sync_magento_catalog_next_page") || "1") || 1);
-    const data: any = await invokeFunction("magento-products", { fetchAll: false, page: currentPage, pageSize: 1000, source: "system-auto-sync" });
+    const data: any = await invokeFunction("magento-products", { fetchAll: false, page: currentPage, pageSize: 200, syncPage: true, source: "system-auto-sync" });
     const totalPages = Math.max(1, Number(data?.total_pages || 1));
     const hasMore = currentPage < totalPages;
     await setSetting(supabase, "system_auto_sync_magento_catalog_next_page", hasMore ? String(currentPage + 1) : "1");
