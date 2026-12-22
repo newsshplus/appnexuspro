@@ -4,6 +4,7 @@ import { edgeAuthHeaders, edgeFunctionUrl } from "@/integrations/supabase/config
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CheckCircle2, XCircle, Loader2, RefreshCw, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DB_REQUIREMENTS, readProbe } from "@/lib/db-requirements";
 
 interface CheckResult {
   name: string;
@@ -163,6 +164,22 @@ export function HealthCheck() {
       setResults([...newResults]);
     }
 
+    // 3. Estrutura do banco: aponta qual SQL falta rodar (um recurso sem a tabela costuma falhar calado)
+    const probes = await Promise.all(DB_REQUIREMENTS.map(async (q): Promise<CheckResult> => {
+      const start = Date.now();
+      const { error } = q.rpc
+        ? await (supabase as any).rpc(q.rpc, q.args)
+        : await (supabase as any).from(q.table).select(q.columns).limit(1);
+      const st = readProbe(error);
+      return {
+        name: `Banco: ${q.feature}`, duration: Date.now() - start,
+        status: st === "ok" ? "ok" : st === "ausente" ? "error" : "warning",
+        message: st === "ok" ? "Estrutura pronta" : st === "ausente" ? `Falta rodar ${q.doc}` : error?.message || "Não foi possível verificar",
+      };
+    }));
+    newResults.push(...probes.sort((a, b) => Number(a.status === "ok") - Number(b.status === "ok")));
+    setResults([...newResults]);
+
     // Calculate summary
     const ok = newResults.filter((r) => r.status === "ok").length;
     const error = newResults.filter((r) => r.status === "error").length;
@@ -223,13 +240,13 @@ export function HealthCheck() {
           {results.map((r, i) => (
             <div
               key={i}
-              className="flex items-center justify-between p-2 rounded-md hover:bg-secondary/50 text-sm"
+              className="flex flex-wrap items-center justify-between gap-x-2 p-2 rounded-md hover:bg-secondary/50 text-sm"
             >
               <div className="flex items-center gap-2 min-w-0">
                 {getIcon(r.status)}
                 <span className="font-mono text-xs truncate">{r.name}</span>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex min-w-0 items-center gap-2 break-words">
                 <span className="text-xs text-muted-foreground">{r.message}</span>
                 {r.duration !== undefined && (
                   <span className="text-[10px] text-muted-foreground/60 font-mono">

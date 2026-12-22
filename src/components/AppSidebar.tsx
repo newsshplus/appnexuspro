@@ -16,8 +16,7 @@ import {
   TrendingUp, DollarSign, CreditCard, ShoppingCart,
   Layers, Grid, List, Filter, Sliders, Terminal,
   Code, Bug, Rocket, Flame, Landmark,
-  Sun, Moon, ShieldCheck, GripVertical, RotateCcw, ChevronUp, ChevronDown as ChevronDownIcon
-} from "lucide-react";
+  Sun, Moon, ShieldCheck, GripVertical, RotateCcw, ChevronUp, ChevronDown as ChevronDownIcon, Check, SlidersHorizontal } from "lucide-react";
 
 const iconMap: Record<string, LucideIcon> = {
   "external-link": ExternalLink, "link": Link, "globe": Globe, "file-text": FileText,
@@ -289,16 +288,16 @@ const MobileHeader = () => {
             <Menu className="w-5 h-5" />
           </Button>
         </SheetTrigger>
-        <SheetContent side="left" className="w-[280px] p-0 rounded-r-2xl border-r shadow-2xl [--sidebar-foreground:222_35%_16%] dark:[--sidebar-foreground:216_22%_88%] text-foreground flex h-dvh max-h-dvh flex-col overflow-hidden">
-          <div className="flex items-center gap-3 px-6 h-16 border-b border-border">
-            <div className="w-9 h-9 rounded-xl bg-primary shadow-sm flex items-center justify-center">
-              <Zap className="w-5 h-5 text-primary-foreground" />
+        <SheetContent side="left" onOpenAutoFocus={(event) => event.preventDefault()} className="w-[86vw] max-w-[320px] p-0 rounded-r-2xl border-r shadow-2xl [--sidebar-foreground:222_35%_16%] dark:[--sidebar-foreground:216_22%_88%] text-foreground flex h-dvh max-h-dvh flex-col gap-0 overflow-hidden">
+          <div className="flex h-12 shrink-0 items-center gap-2 px-4">
+            <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center">
+              <Zap className="w-4 h-4 text-primary-foreground" />
             </div>
-            <span className="font-sans font-bold text-lg text-foreground tracking-tight">NEXUS</span>
+            <span className="font-sans font-bold text-base text-foreground tracking-tight">NEXUS</span>
           </div>
 
-          <div className="border-b border-border px-3 py-3">
-            <div className="relative">
+          <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 pb-2">
+            <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <input
                 type="search"
@@ -306,13 +305,16 @@ const MobileHeader = () => {
                 onChange={(event) => setMenuSearch(event.target.value)}
                 placeholder="Pesquisar módulos..."
                 aria-label="Pesquisar módulos no menu"
-                className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"
+                className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-base text-foreground outline-none placeholder:text-sm placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"
               />
             </div>
+            <Button size="icon" variant={customizing ? "default" : "outline"} className="h-10 w-10 shrink-0" onClick={() => setCustomizing(value => !value)}
+              aria-label={customizing ? "Concluir personalização" : "Personalizar menu"} title={customizing ? "Concluir" : "Personalizar menu"}>
+              {customizing ? <Check className="h-4 w-4" /> : <SlidersHorizontal className="h-4 w-4" />}
+            </Button>
           </div>
-
-          <div className="flex gap-2 border-b border-border px-3 py-2"><Button size="sm" variant={customizing ? "default" : "outline"} className="flex-1" onClick={() => setCustomizing(value => !value)}>{customizing ? "Concluir" : "Personalizar menu"}</Button>{customizing && <Button size="sm" variant="outline" onClick={() => void restoreMenu()} disabled={saving}><RotateCcw className="mr-1 h-4 w-4" /> Restaurar</Button>}</div>
-          <nav className="flex-1 min-h-0 py-3 px-2 space-y-1 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch]">
+          {customizing && <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5 text-xs text-muted-foreground"><span>Use as setas para reordenar.</span><Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => void restoreMenu()} disabled={saving}><RotateCcw className="mr-1 h-3.5 w-3.5" /> Restaurar</Button></div>}
+          <nav className="flex-1 min-h-0 py-2 px-2 space-y-0.5 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch]">
             {orderedGroups.map(group => {
               const query = menuSearch.trim().toLocaleLowerCase();
               const visibleItems = orderedItems(group.key).filter(i => isAllowed(i.path) && (!i.adminOnly || isAdmin) && (!query || i.label.toLocaleLowerCase().includes(query) || group.label.toLocaleLowerCase().includes(query))).sort((a, b) => (layout.itemOrder[group.key] || group.items.map(item => item.path)).indexOf(a.path) - (layout.itemOrder[group.key] || group.items.map(item => item.path)).indexOf(b.path));
@@ -344,7 +346,7 @@ const MobileHeader = () => {
                   <div className="flex items-center gap-1">{customizing && <><GripVertical className="h-4 w-4 shrink-0 cursor-grab text-muted-foreground" /><div className="flex flex-col"><Button size="icon" variant="ghost" className="h-5 w-5" onClick={() => moveGroup(group.key, -1)} aria-label="Mover grupo para cima"><ChevronUp className="h-3 w-3" /></Button><Button size="icon" variant="ghost" className="h-5 w-5" onClick={() => moveGroup(group.key, 1)} aria-label="Mover grupo para baixo"><ChevronDownIcon className="h-3 w-3" /></Button></div></>}
                   <button onClick={() => toggleGroup(group.key)}
                     className={cn(
-                      "w-full flex items-center justify-between px-3 py-2 rounded-lg text-[12px] font-semibold uppercase tracking-wider transition-all duration-150",
+                      "w-full flex min-h-11 items-center justify-between px-3 py-2 rounded-lg text-[12px] font-semibold uppercase tracking-wider transition-all duration-150",
                       isGroupActive(group) ? "text-primary" : "text-muted-foreground hover:text-foreground"
                     )}>
                     <span className="flex items-center gap-2">
@@ -385,32 +387,24 @@ const MobileHeader = () => {
             )}
           </nav>
 
-          <div className="shrink-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-border space-y-2 bg-background">
+          <div className="flex shrink-0 items-center gap-1 border-t border-border bg-background px-3 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
             {user && (
-              <div className="flex items-center gap-2 px-2 py-1">
-                <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center">
-                  <span className="text-[9px] font-mono font-bold text-primary">{(user.email || "U")[0].toUpperCase()}</span>
+              <div className="flex min-w-0 flex-1 items-center gap-2" title={user.email}>
+                <div className="w-7 h-7 shrink-0 rounded-full bg-primary/10 flex items-center justify-center">
+                  <span className="text-[10px] font-mono font-bold text-primary">{(user.email || "U")[0].toUpperCase()}</span>
                 </div>
                 <span className="text-[11px] text-sidebar-foreground/80 truncate">{user.email}</span>
               </div>
             )}
-            <button
-              onClick={toggleTheme}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors">
-              {theme === "light" ? <Moon className="w-4 h-4 flex-shrink-0" /> : <Sun className="w-4 h-4 flex-shrink-0" />}
-              <span>{theme === "light" ? "Tema Escuro" : "Tema Claro"}</span>
-            </button>
+            <Button size="icon" variant="ghost" className="h-10 w-10 shrink-0 text-muted-foreground" onClick={toggleTheme} aria-label={theme === "light" ? "Tema escuro" : "Tema claro"} title={theme === "light" ? "Tema escuro" : "Tema claro"}>
+              {theme === "light" ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+            </Button>
             <ChangePasswordDialog>
-              <button className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors">
-                <KeyRound className="w-4 h-4 flex-shrink-0" />
-                <span>Alterar Senha</span>
-              </button>
+              <Button size="icon" variant="ghost" className="h-10 w-10 shrink-0 text-muted-foreground" aria-label="Alterar senha" title="Alterar senha"><KeyRound className="w-4 h-4" /></Button>
             </ChangePasswordDialog>
-            <button onClick={() => { signOut(); go("/login"); setOpen(false); }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] text-destructive hover:bg-destructive/10 transition-colors">
-              <LogOut className="w-4 h-4 flex-shrink-0" />
-              <span>Sair</span>
-            </button>
+            <Button variant="ghost" className="h-10 shrink-0 gap-1.5 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => { signOut(); go("/login"); setOpen(false); }}>
+              <LogOut className="w-4 h-4" /> Sair
+            </Button>
           </div>
         </SheetContent>
       </Sheet>

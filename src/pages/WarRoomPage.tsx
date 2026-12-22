@@ -671,8 +671,8 @@ const WarRoomPage = () => {
 
         const { data: carts } = await supabase.from("magento_abandoned_carts")
           .select("*")
-          .gte("created_at", fromStr)
-          .lte("created_at", toStr);
+          .gte("updated_at", fromStr)
+          .lte("updated_at", toStr);
         setAbandonedCarts(carts || []);
 
         const allInv: any[] = [];
@@ -1500,17 +1500,17 @@ const WarRoomPage = () => {
     <div className="nexus-page min-w-0 overflow-x-hidden p-3 sm:p-6 lg:p-8">
       <AnimatedPage>
         <DashboardHeader title="War Room" subtitle="Centro de comando comercial · vendas, equipa e operação" />
-        <section className="mb-5 rounded-2xl border border-border bg-gradient-to-r from-card via-card to-primary/5 p-4 sm:p-5">
+        <section className="hidden sm:block mb-5 rounded-2xl border border-border bg-gradient-to-r from-card via-card to-primary/5 p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
+            <div className="hidden sm:block">
               <p className="text-[10px] font-mono uppercase tracking-[0.22em] text-muted-foreground">Visão de gestão</p>
               <h2 className="mt-1 text-lg font-semibold text-foreground">A operação comercial, num só lugar</h2>
               <p className="mt-1 text-sm text-muted-foreground">Acompanha faturação, actividade diária, desempenho da equipa e sincronização das fontes.</p>
             </div>
-            <div className="flex flex-wrap gap-2 text-xs">
-              <span className="rounded-full border border-border bg-background px-3 py-1.5 text-muted-foreground">{rankingPeriodLabel}</span>
-              <span className="rounded-full border border-border bg-background px-3 py-1.5 text-muted-foreground">{selectedSeller === "__all__" ? "Todos os vendedores" : selectedSeller}</span>
-              <span className={cn("rounded-full border px-3 py-1.5", syncing || sheetSyncing || magentoSyncing ? "border-amber-500/30 bg-amber-500/10 text-amber-700" : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700")}>
+            <div className="flex flex-wrap gap-1.5 text-[11px] sm:gap-2 sm:text-xs">
+              <span className="rounded-full border border-border bg-background px-2.5 py-1 sm:px-3 sm:py-1.5 text-muted-foreground">{rankingPeriodLabel}</span>
+              <span className="rounded-full border border-border bg-background px-2.5 py-1 sm:px-3 sm:py-1.5 text-muted-foreground">{selectedSeller === "__all__" ? "Todos os vendedores" : selectedSeller}</span>
+              <span className={cn("rounded-full border px-2.5 py-1 sm:px-3 sm:py-1.5", syncing || sheetSyncing || magentoSyncing ? "border-amber-500/30 bg-amber-500/10 text-amber-700" : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700")}>
                 {syncing || sheetSyncing || magentoSyncing ? "Sincronização em curso" : "Dados carregados"}
               </span>
             </div>
@@ -1518,11 +1518,11 @@ const WarRoomPage = () => {
         </section>
 
         {/* Filters */}
-        <div className="flex flex-col md:flex-row gap-4 mb-6 items-end bg-card p-4 rounded-xl border border-border shadow-sm">
-          <div className="flex-1">
-            <Label className="text-xs text-muted-foreground uppercase tracking-widest mb-2 block">Vendedor</Label>
+        <div className="grid grid-cols-3 gap-2 mb-3 md:mb-6 md:flex md:flex-row md:gap-4 md:items-end bg-card p-3 md:p-4 rounded-xl border border-border shadow-sm">
+          <div className="col-span-3 min-w-0 flex-1">
+            <Label className="text-muted-foreground uppercase tracking-widest mb-1 md:mb-2 block text-[10px] md:text-xs">Vendedor</Label>
             <Select value={selectedSeller} onValueChange={setSelectedSeller}>
-              <SelectTrigger className="h-10">
+              <SelectTrigger className="h-9 px-2 text-[13px] md:h-10 md:px-3 md:text-sm">
                 <SelectValue placeholder="Selecione um vendedor" />
               </SelectTrigger>
               <SelectContent>
@@ -1534,10 +1534,10 @@ const WarRoomPage = () => {
             </Select>
           </div>
 
-          <div className="flex-1">
-            <Label className="text-xs text-muted-foreground uppercase tracking-widest mb-2 block">Período</Label>
+          <div className={cn("min-w-0 flex-1", filterMode !== "month" && "col-span-3")}>
+            <Label className="text-muted-foreground uppercase tracking-widest mb-1 md:mb-2 block text-[10px] md:text-xs">Período</Label>
             <Select value={filterMode} onValueChange={(v: any) => setFilterMode(v)}>
-              <SelectTrigger className="h-10">
+              <SelectTrigger className="h-9 px-2 text-[13px] md:h-10 md:px-3 md:text-sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -1549,10 +1549,10 @@ const WarRoomPage = () => {
 
           {filterMode === "month" ? (
             <>
-              <div className="flex-1">
-                <Label className="text-xs text-muted-foreground uppercase tracking-widest mb-2 block">Mês</Label>
+              <div className="min-w-0 flex-1">
+                <Label className="text-muted-foreground uppercase tracking-widest mb-1 md:mb-2 block text-[10px] md:text-xs">Mês</Label>
                 <Select value={selectedMonth.toString()} onValueChange={(v) => setSelectedMonth(parseInt(v))}>
-                  <SelectTrigger className="h-10">
+                  <SelectTrigger className="h-9 px-2 text-[13px] md:h-10 md:px-3 md:text-sm">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1562,10 +1562,10 @@ const WarRoomPage = () => {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex-1">
-                <Label className="text-xs text-muted-foreground uppercase tracking-widest mb-2 block">Ano</Label>
+              <div className="min-w-0 flex-1">
+                <Label className="text-muted-foreground uppercase tracking-widest mb-1 md:mb-2 block text-[10px] md:text-xs">Ano</Label>
                 <Select value={selectedYear.toString()} onValueChange={(v) => setSelectedYear(parseInt(v))}>
-                  <SelectTrigger className="h-10">
+                  <SelectTrigger className="h-9 px-2 text-[13px] md:h-10 md:px-3 md:text-sm">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1577,50 +1577,50 @@ const WarRoomPage = () => {
               </div>
             </>
           ) : (
-            <div className="flex-1 flex gap-2">
-              <div className="flex-1">
-                <Label className="text-xs text-muted-foreground uppercase tracking-widest mb-2 block">De</Label>
-                <Input type="date" value={format(customFrom, "yyyy-MM-dd")} onChange={(e) => setCustomFrom(parseISO(e.target.value))} className="h-10" />
+            <div className="col-span-3 flex-1 flex gap-2">
+              <div className="min-w-0 flex-1">
+                <Label className="text-muted-foreground uppercase tracking-widest mb-1 md:mb-2 block text-[10px] md:text-xs">De</Label>
+                <Input type="date" value={format(customFrom, "yyyy-MM-dd")} onChange={(e) => setCustomFrom(parseISO(e.target.value))} className="h-9 md:h-10" />
               </div>
-              <div className="flex-1">
-                <Label className="text-xs text-muted-foreground uppercase tracking-widest mb-2 block">Até</Label>
-                <Input type="date" value={format(customTo, "yyyy-MM-dd")} onChange={(e) => setCustomTo(parseISO(e.target.value))} className="h-10" />
+              <div className="min-w-0 flex-1">
+                <Label className="text-muted-foreground uppercase tracking-widest mb-1 md:mb-2 block text-[10px] md:text-xs">Até</Label>
+                <Input type="date" value={format(customTo, "yyyy-MM-dd")} onChange={(e) => setCustomTo(parseISO(e.target.value))} className="h-9 md:h-10" />
               </div>
             </div>
           )}
 
-          <div className="flex gap-2">
-            <Button onClick={() => loadData(true)} disabled={loading} variant="outline" className="h-10 gap-2">
+          <div className="col-span-3 flex gap-2">
+            <Button onClick={() => loadData(true)} disabled={loading} variant="outline" className="h-9 flex-1 gap-1.5 px-2 text-xs md:h-10 md:flex-none md:gap-2 md:px-4 md:text-sm">
               <RefreshCw className={cn("w-4 h-4", loading && "animate-spin")} />
-              <span className="hidden sm:inline">Atualizar</span>
+              <span>Atualizar</span>
             </Button>
-            <Button onClick={() => syncFromMagento()} disabled={magentoSyncing} className="h-10 gap-2 bg-[#f46f25] hover:bg-[#d85e1c] text-white">
+            <Button onClick={() => syncFromMagento()} disabled={magentoSyncing} className="h-9 flex-1 gap-1.5 px-2 text-xs md:h-10 md:flex-none md:gap-2 md:px-4 md:text-sm bg-[#f46f25] hover:bg-[#d85e1c] text-white">
               <ShoppingCart className={cn("w-4 h-4", magentoSyncing && "animate-spin")} />
-              <span className="hidden sm:inline">Magento</span>
+              <span>Magento</span>
             </Button>
             {canUpload && (
-              <Button onClick={() => syncFromSheet(false)} disabled={sheetSyncing} className="h-10 gap-2 bg-[#0f9d58] hover:bg-[#0b8043] text-white">
+              <Button onClick={() => syncFromSheet(false)} disabled={sheetSyncing} className="h-9 flex-1 gap-1.5 px-2 text-xs md:h-10 md:flex-none md:gap-2 md:px-4 md:text-sm bg-[#0f9d58] hover:bg-[#0b8043] text-white">
                 <RefreshCw className={cn("w-4 h-4", sheetSyncing && "animate-spin")} />
-                <span className="hidden sm:inline">Planilha</span>
+                <span>Planilha</span>
               </Button>
             )}
           </div>
         </div>
 
         {/* KPIs Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-4 relative overflow-hidden group">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4 mb-4 sm:mb-6">
+          <AnimatedCard delay={0.1} className="col-span-2 sm:col-span-1 rounded-xl border border-border bg-card p-3 sm:p-4 relative overflow-hidden group">
             <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
               <DollarSign className="w-16 h-16" />
             </div>
-            <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-2">Total Faturado</div>
-            <div className="text-3xl font-mono font-bold text-primary">{formatCurrency(totalFaturada)}</div>
+            <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-1 sm:mb-2">Total Faturado</div>
+            <div className="text-2xl sm:text-3xl font-mono font-bold text-primary">{formatCurrency(totalFaturada)}</div>
             <div className="text-xs text-muted-foreground mt-1">{numPedidos} pedidos • TM: {formatCurrency(ticketMedio)}</div>
             {semFreteFaltando > 0 && <div className="text-[10px] text-amber-600 mt-1">⚠ {semFreteFaltando} itens faturados sem valor sem frete (contam R$ 0)</div>}
           </AnimatedCard>
 
-          <AnimatedCard delay={0.15} className="rounded-xl border border-border bg-card p-4 relative group cursor-pointer hover:border-primary/50 transition-colors" onClick={() => setIsTodayModalOpen(true)}>
-            <div className="flex items-center justify-between mb-3">
+          <AnimatedCard delay={0.15} className="col-span-2 sm:col-span-1 rounded-xl border border-border bg-card p-3 sm:p-4 relative group cursor-pointer hover:border-primary/50 transition-colors" onClick={() => setIsTodayModalOpen(true)}>
+            <div className="flex items-center justify-between mb-1.5 sm:mb-3">
               <div className="flex items-center gap-2">
                 <span className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Vendas do Dia</span>
                 <Popover>
@@ -1646,7 +1646,7 @@ const WarRoomPage = () => {
                 <ShoppingCart className="w-4 h-4" />
               </div>
             </div>
-            <div className="text-2xl font-mono font-bold text-primary">{formatCurrency(vendaHoje)}</div>
+            <div className="text-xl sm:text-2xl font-mono font-bold text-primary">{formatCurrency(vendaHoje)}</div>
             <div className="text-xs text-foreground/80 font-medium mt-1 flex items-center gap-1">
               <span>{pedidosHoje} pedidos faturados</span>
               <Eye className="w-3 h-3 ml-auto opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -1654,21 +1654,21 @@ const WarRoomPage = () => {
             <div className="text-xs text-foreground/80 font-medium mt-1">Notas ligadas ao Magento: {splitHoje.magento.orders} de {splitHoje.total.orders} pedidos ({formatCurrency(splitHoje.magento.value)}) · Fora: {splitHoje.outside.orders}</div>
           </AnimatedCard>
 
-          <AnimatedCard delay={0.2} className="rounded-xl border border-border bg-card p-4 relative overflow-hidden group">
+          <AnimatedCard delay={0.2} className="rounded-xl border border-border bg-card p-3 sm:p-4 relative overflow-hidden group">
             <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
               <AlertTriangle className="w-16 h-16" />
             </div>
-            <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-2">Cancelamentos</div>
-            <div className="text-3xl font-mono font-bold text-destructive">{formatCurrency(totalCancelada)}</div>
+            <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-1 sm:mb-2">Cancelamentos</div>
+            <div className="text-base sm:text-3xl font-mono font-bold text-destructive">{formatCurrency(totalCancelada)}</div>
             <div className="text-xs text-muted-foreground mt-1">Impacto direto no faturamento</div>
           </AnimatedCard>
 
-          <AnimatedCard delay={0.25} className="rounded-xl border border-border bg-card p-4 relative overflow-hidden group">
+          <AnimatedCard delay={0.25} className="rounded-xl border border-border bg-card p-3 sm:p-4 relative overflow-hidden group">
             <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
               <RefreshCw className="w-16 h-16" />
             </div>
-            <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-2">Devoluções</div>
-            <div className="text-3xl font-mono font-bold text-orange-500">{formatCurrency(totalDevolvida)}</div>
+            <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-1 sm:mb-2">Devoluções</div>
+            <div className="text-base sm:text-3xl font-mono font-bold text-orange-500">{formatCurrency(totalDevolvida)}</div>
             <div className="text-xs text-muted-foreground mt-1">Produtos retornados</div>
           </AnimatedCard>
         </div>

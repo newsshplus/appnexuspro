@@ -10,9 +10,9 @@ export const pct = (v: number, d = 0) => `${v.toFixed(d)}%`;
 
 export function Kpi({ icon: Icon, label, value, sub, tone }: { icon: any; label: string; value: ReactNode; sub?: ReactNode; tone?: string }) {
   return (
-    <Card className="p-3">
+    <Card className="p-2.5 sm:p-3 min-w-0">
       <p className="text-[10px] uppercase tracking-widest text-muted-foreground flex items-center gap-1"><Icon className="h-3 w-3" /> {label}</p>
-      <p className={`text-2xl font-black mt-1 ${tone || ""}`}>{value}</p>
+      <p className={`text-lg sm:text-2xl font-black mt-1 ${tone || ""}`}>{value}</p>
       {sub && <p className="text-[11px] text-muted-foreground">{sub}</p>}
     </Card>
   );
@@ -38,6 +38,6 @@ export async function fetchAll<T = any>(build: (from: number, to: number) => Pro
   return out;
 }
 
-export function NeedsSql() {
-  return <Empty>Esta análise precisa do SQL <b>docs/ANALISES_PRODUTO_HORARIO.sql</b> no Supabase. Depois de rodar, atualize a página.</Empty>;
+export function NeedsSql({ file = "docs/ANALISES_PRODUTO_HORARIO.sql" }: { file?: string }) {
+  return <Empty>Esta análise precisa do SQL <b>{file}</b> no Supabase. Depois de rodar, atualize a página.</Empty>;
 }

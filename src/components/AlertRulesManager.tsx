@@ -21,6 +21,9 @@ const TIPO_HINTS: Record<string, string> = {
     "Alerta legado — gerenciado pelo monitor-cambio. Ativar/desativar aqui apenas registra a intenção; os disparos reais continuam usando os números configurados em Câmbio.",
   estoque_critico: "Verifica produtos com menos de 7 dias de cobertura (giro dos últimos 60 dias).",
   rfm_em_risco: "Verifica clientes que entraram em Em Risco / Não Posso Perdê-lo desde a última checagem.",
+  queda_vendas: "Compara os últimos 7 dias com a média semanal das 4 semanas anteriores, no total e por canal.",
+  integracao_parada: "Avisa quando uma caixa do WhatsApp desconecta ou uma sincronização fica mais de 24 h parada.",
+  proposta_grande: "Avisa quando uma proposta de valor alto passa de 1 dia sem pagamento.",
   reclamacao_nova: "Verifica novas reclamações no Reclame Aqui desde a última checagem.",
 };
 
@@ -74,9 +77,15 @@ export default function AlertRulesManager() {
       if (error) throw error;
       const report = (data as any)?.report || [];
       const fired = report.filter((r: any) => r.triggered).length;
+      const failed = report.filter((r: any) => r.triggered && r.delivered === false).length;
+      const errors = report.filter((r: any) => r.error);
       toast({
-        title: "Verificação concluída",
-        description: `${report.length} regra(s) verificada(s) · ${fired} disparo(s)`,
+        title: failed ? "Alerta gerado, mas não entregue" : errors.length ? "Alguma regra falhou" : "Verificação concluída",
+        description: failed
+          ? `${failed} aviso(s) sem entrega. Confira o destinatário e a caixa de envio em Resumo diário.`
+          : errors.length ? errors.map((r: any) => `${r.tipo}: ${r.error}`).join(" · ").slice(0, 300)
+          : `${report.length} regra(s) verificada(s) · ${fired} disparo(s)`,
+        variant: failed || errors.length ? "destructive" : undefined,
       });
       void load();
     } catch (e: any) {
@@ -162,7 +171,7 @@ export default function AlertRulesManager() {
                       </Button>
                     </div>
                     <p className="text-[10px] text-muted-foreground">
-                      Vazio = usa a lista global configurada em Câmbio.
+                      Vazio = usa a lista global de Câmbio ou, se ela estiver desligada, os telefones do resumo diário.
                     </p>
                   </div>
                 )}

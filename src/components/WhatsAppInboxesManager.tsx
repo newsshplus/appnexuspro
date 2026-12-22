@@ -66,7 +66,7 @@ export default function WhatsAppInboxesManager() {
     try {
       const [inboxRes, userRes, permRes, hookRes, wabaRes] = await Promise.all([
         (supabase as any).from("whatsapp_inboxes").select("id, name, instance_name, evolution_api_url, status, phone_number, qr_code, provider, bot_enabled, created_at").order("created_at"),
-        (supabase as any).from("users").select("id, email, full_name"),
+        (supabase as any).from("profiles").select("id, email, full_name"),
         (supabase as any).from("whatsapp_inbox_permissions").select("*"),
         // Segredos e identificadores privados são devolvidos apenas por RPCs administrativas.
         (supabase as any).rpc("list_whatsapp_inbox_webhooks"),

@@ -125,7 +125,7 @@ export default function BusinessHealthCard() {
         const carts = cartsRes.count || 0;
         const feed = (feedRes.data || []) as any[];
         const totalProducts = feed.length || feedRes.count || 0;
-        const outOfStock = feed.filter((f) => !String(f.availability || "").toLowerCase().includes("stock")).length;
+        const outOfStock = feed.filter((f) => !/^in[ _-]?stock$/i.test(String(f.availability || "").trim())).length;
         const checkoutRate = orders + carts > 0 ? (orders / (orders + carts)) * 100 : null;
         const stockOk = totalProducts > 0 ? ((totalProducts - outOfStock) / totalProducts) * 100 : null;
         const parts = [checkoutRate, stockOk].filter((v): v is number => v != null);

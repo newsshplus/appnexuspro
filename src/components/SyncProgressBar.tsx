@@ -23,8 +23,8 @@ const SyncProgressBar = () => {
         />
       </div>
 
-      {/* Subtle info pill - top right, doesn't block navigation */}
-      <div className="fixed inset-x-0 bottom-20 sm:bottom-auto sm:top-[3px] flex justify-center sm:justify-end px-3 sm:px-4 sm:pt-2 pointer-events-none">
+      {/* Subtle info pill - desktop only; on phones the thin top bar is enough */}
+      <div className="fixed inset-x-0 top-[3px] hidden sm:flex justify-end px-4 pt-2 pointer-events-none">
         <div className={cn(
           "bg-card/95 backdrop-blur-md border rounded-full shadow-lg flex items-center gap-2 px-3 py-1.5 max-w-[280px] transition-all duration-300",
           isComplete ? "border-chart-up/30" : "border-primary/30"

@@ -1,6 +1,7 @@
 import { Suspense, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
+import { useAuth } from "@/hooks/useAuth";
 import { Loading } from "@/pages/intelligence/shared";
 
 const BriefingTab = lazy(() => import("@/pages/intelligence/BriefingTab"));
@@ -15,9 +16,11 @@ const PairsTab = lazy(() => import("@/pages/intelligence/PairsTab"));
 const SeasonTab = lazy(() => import("@/pages/intelligence/SeasonTab"));
 const ContactTimeTab = lazy(() => import("@/pages/intelligence/ContactTimeTab"));
 const SearchMissesTab = lazy(() => import("@/pages/intelligence/SearchMissesTab"));
+const WinningRepliesTab = lazy(() => import("@/pages/intelligence/WinningRepliesTab"));
+const MarginTab = lazy(() => import("@/pages/intelligence/MarginTab"));
 const DemandStockTab = lazy(() => import("@/pages/intelligence/DemandStockTab"));
 
-const TABS = [
+const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.Element }[] = [
   { value: "briefing", label: "Briefing de hoje", render: () => <BriefingTab /> },
   { value: "previsao", label: "Previsão da meta", render: () => <ForecastTab /> },
   { value: "demanda", label: "Demanda × estoque", render: () => <DemandStockTab /> },
@@ -29,21 +32,25 @@ const TABS = [
   { value: "leads", label: "Leads quentes", render: () => <HotLeadsTab /> },
   { value: "carrinhos", label: "Carrinhos prioritários", render: () => <CartsPriorityTab /> },
   { value: "funil", label: "Funil e respostas", render: () => <FunnelTab /> },
+  { value: "respostas", label: "Respostas que vendem", render: () => <WinningRepliesTab /> },
   { value: "objecoes", label: "Perguntas e objeções", render: () => <ObjectionsTab /> },
+  { value: "margem", label: "Margem", admin: true, render: () => <MarginTab /> },
   { value: "descontos", label: "Descontos", render: () => <DiscountTab /> },
 ];
 
 /** Central de inteligência comercial: previsão, demanda × estoque, briefing, carrinhos, funil, descontos. */
 export default function InteligenciaVendasPage() {
   const [tab, setTab] = useState("briefing");
+  const { isAdmin } = useAuth();
+  const tabs = TABS.filter((t) => isAdmin || !t.admin);
   return (
     <Tabs value={tab} onValueChange={setTab} className="w-full">
       <div className="px-3 sm:px-6 pt-3">
         <TabsList className="flex flex-wrap h-auto">
-          {TABS.map((t) => <TabsTrigger key={t.value} value={t.value} className="text-xs">{t.label}</TabsTrigger>)}
+          {tabs.map((t) => <TabsTrigger key={t.value} value={t.value} className="text-xs">{t.label}</TabsTrigger>)}
         </TabsList>
       </div>
-      {TABS.map((t) => (
+      {tabs.map((t) => (
         <TabsContent key={t.value} value={t.value} className="mt-0">
           {tab === t.value && <Suspense fallback={<Loading />}>{t.render()}</Suspense>}
         </TabsContent>

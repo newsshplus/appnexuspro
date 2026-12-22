@@ -213,7 +213,7 @@ serve(withAuth("public", async req => {
     if (req.method === "GET" && /^\/contacts\/[^/]+\/conversations\/?$/.test(rest)) {
       const phone = digits(decodeURIComponent(rest.match(/^\/contacts\/([^/]+)/)![1]));
       const { data: conversations, error } = await sb.from("whatsapp_conversations")
-        .select("id, contact_phone, contact_name, status, last_message, last_message_at, unread_count")
+        .select("id, contact_phone, contact_name, status, last_message_preview, last_message_at, unread_count")
         .eq("inbox_id", inbox.id).eq("contact_phone", phone).limit(1);
       if (error) throw error;
       const conversation = conversations?.[0];
@@ -221,7 +221,7 @@ serve(withAuth("public", async req => {
         id: Number(phone), uuid: conversation.id, inbox_id: Number(secrets.chcallInboxId),
         status: conversation.status || "open", contact_id: phone,
         meta: { sender: { id: phone, name: conversation.contact_name || phone, phone_number: phone } },
-        last_message: conversation.last_message || "", timestamp: conversation.last_message_at || null,
+        last_message: conversation.last_message_preview || "", timestamp: conversation.last_message_at || null,
         unread_count: conversation.unread_count || 0,
       }] : [] });
     }

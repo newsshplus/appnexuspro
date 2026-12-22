@@ -260,17 +260,18 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
 
   return (
     <>
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between mb-8 sm:mb-10 gap-4">
+      <header className="flex items-center justify-between mb-4 sm:mb-10 gap-2 sm:gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">{title}</h1>
-          <p className="text-sm text-muted-foreground mt-1.5 font-medium">{subtitle}</p>
+          <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-foreground">{title}</h1>
+          <p className="hidden sm:block text-sm text-muted-foreground mt-1.5 font-medium">{subtitle}</p>
         </div>
-        <div className="flex items-center gap-3 bg-card border border-border p-1.5 rounded-2xl shadow-sm">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-3 sm:bg-card sm:border sm:border-border sm:p-1.5 rounded-2xl sm:shadow-sm">
           <button
             onClick={onRefresh}
             disabled={refreshing}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-medium tracking-tight hover:bg-primary/90 disabled:opacity-60 transition-all duration-200 hover-lift ${refreshing ? "animate-pulse-glow" : ""}`}
+            className={`flex items-center gap-2 px-3.5 py-3 sm:py-2 rounded-lg bg-primary text-primary-foreground text-xs font-medium tracking-tight hover:bg-primary/90 disabled:opacity-60 transition-all duration-200 hover-lift ${refreshing ? "animate-pulse-glow" : ""}`}
             title="Sincroniza todos os módulos do sistema"
+            aria-label="Atualizar tudo"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
             <span className="hidden sm:inline">{refreshing ? "Sincronizando..." : "Atualizar Tudo"}</span>
@@ -284,15 +285,15 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
               Log
             </button>
           )}
-          <div className="w-px h-6 bg-border mx-1" />
+          <div className="hidden sm:block w-px h-6 bg-border mx-1" />
           <button
             onClick={toggleTheme}
-            className="p-2.5 rounded-xl hover:bg-secondary transition-all duration-300 text-muted-foreground hover:text-primary active:scale-95"
+            className="hidden sm:block p-2.5 rounded-xl hover:bg-secondary transition-all duration-300 text-muted-foreground hover:text-primary active:scale-95"
             title={theme === "light" ? "Modo escuro" : "Modo claro"}
           >
             {theme === "light" ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />}
           </button>
-          <div className="w-px h-6 bg-border mx-1" />
+          <div className="hidden sm:block w-px h-6 bg-border mx-1" />
           <NotificationsPanel />
         </div>
       </header>

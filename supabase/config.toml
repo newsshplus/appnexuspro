@@ -135,3 +135,6 @@ verify_jwt = false
 
 [functions.objection-coach]
 verify_jwt = false
+
+[functions.check-alert-conditions]
+verify_jwt = false

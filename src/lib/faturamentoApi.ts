@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { PairRow } from "@/lib/intelligence/basketPairs";
 import type { SeasonData } from "@/lib/intelligence/seasonality";
+import type { MarginData } from "@/lib/intelligence/margin";
 import type { SlotRow } from "@/lib/intelligence/contactTime";
 
 /** Acesso às funções SQL oficiais de faturamento (única fonte; nada é recalculado no navegador). */
@@ -61,5 +62,14 @@ export const fetchProdutosJuntos = async (from: string, skus: string[] | null = 
 export const fetchSazonalidade = async (from: string): Promise<SeasonData> =>
   (await call("fn_sazonalidade_sku", { p_from: from })) || { geral: {}, produtos: [] };
 export const fetchMelhorHorario = async (days: number): Promise<SlotRow[]> => (await call("fn_melhor_horario", { p_days: days })) || [];
+export const fetchMargemProduto = async (from: string): Promise<MarginData> => {
+  const d = (await call("fn_margem_produto", { p_from: from })) || {};
+  const n = (v: any) => num(v);
+  return {
+    receita_total: n(d.receita_total), receita_com_custo: n(d.receita_com_custo),
+    produtos_sem_custo: (d.produtos_sem_custo || []).map((r: any) => ({ ...r, receita: n(r.receita) })),
+    produtos: (d.produtos || []).map((r: any) => ({ ...r, unidades: n(r.unidades), receita: n(r.receita), custo: n(r.custo) })),
+  };
+};
 /** Função ou tabela ainda não criada: a tela pede para rodar o SQL em vez de mostrar erro técnico. */
 export const isMissingSql = (e: any) => /PGRST202|PGRST205|42883|42P01/.test(String(e?.code || "")) || /could not find the|does not exist/i.test(String(e?.message || ""));

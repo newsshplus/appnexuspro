@@ -19,15 +19,15 @@ async function loadAbandonedCartSummary(days: number, includeRecovery = false, s
   const { data: rows, error } = await withAbortSignal(
     supabase
       .from("magento_abandoned_carts")
-      .select("id,quote_id,total_value,created_at,items,checkout_step")
-      .gte("created_at", since)
-      .lte("created_at", new Date().toISOString())
-      .order("created_at", { ascending: false }),
+      .select("id,magento_quote_id,total_value,updated_at,items,checkout_step")
+      .gte("updated_at", since)
+      .lte("updated_at", new Date().toISOString())
+      .order("updated_at", { ascending: false }),
     signal,
   );
   if (error) return { data: null, error };
   const carts = (rows || []).map((row: any) => ({
-    ...row, quoteId: row.quote_id ?? null, totalValue: Number(row.total_value) || 0, raw: row,
+    ...row, created_at: row.updated_at, quoteId: row.magento_quote_id ?? null, totalValue: Number(row.total_value) || 0, raw: row,
   }));
   const totalValue = carts.reduce((sum: number, cart: any) => sum + cart.totalValue, 0);
   const summary: any = { data: carts, count: carts.length, totalValue, avgValue: carts.length ? totalValue / carts.length : 0 };

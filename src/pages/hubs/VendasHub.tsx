@@ -1,5 +1,5 @@
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
-import { CalendarCheck, ContactRound, FileClock, Gauge, TrendingDown, MessageSquare, Phone, UserSearch } from "lucide-react";
+import { Briefcase, CalendarCheck, ContactRound, FileClock, Gauge, TrendingDown, MessageSquare, Phone, UserSearch } from "lucide-react";
 import { FileBarChart, Target, Banknote, ShoppingCart, Send, ShieldCheck, Sparkles } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { HubTabs } from "@/components/hubs/HubTabs";
@@ -17,6 +17,7 @@ const SellerPerformancePanel = lazy(() => import("@/components/SellerPerformance
 const ChurnRiskPanel = lazy(() => import("@/components/ChurnRiskPanel"));
 const CustomerQualityPanel = lazy(() => import("@/components/CustomerQualityPanel"));
 const QuoteChasePanel = lazy(() => import("@/components/QuoteChasePanel"));
+const OwnerPanel = lazy(() => import("@/components/OwnerPanel"));
 const MyDayPanel = lazy(() => import("@/components/MyDayPanel"));
 const TelephonyPage = lazy(() => import("@/pages/TelephonyPage"));
 
@@ -28,6 +29,7 @@ export default function VendasHub() {
       description="Relatórios, metas, comissão e clientes em um só lugar."
       tabs={[
         { value: "meu-dia", label: "Meu dia", description: "O que está pendente com você agora.", icon: CalendarCheck, render: () => <MyDayPanel /> },
+        { value: "painel-dono", label: "Painel do dono", description: "Mês, próximos meses e o que pede decisão, em uma tela.", icon: Briefcase, hidden: !isAdmin, render: () => <OwnerPanel /> },
         { value: "atendimento", label: "Mensagens", description: "Atenda os clientes pelo WhatsApp e outros canais.", icon: MessageSquare, render: () => <WhatsAppInboxPage /> },
         { value: "chamadas", label: "Chamadas", description: "Receba e efectue chamadas dos clientes.", icon: Phone, render: () => <TelephonyPage workspaceOnly /> },
         { value: "cliente-360", label: "Cliente 360", description: "Tudo sobre um cliente em uma tela.", icon: UserSearch, render: () => <Customer360Panel /> },

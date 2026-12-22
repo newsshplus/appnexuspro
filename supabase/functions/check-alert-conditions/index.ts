@@ -5,6 +5,8 @@ import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendWhatsAppMessage } from "../_shared/whatsapp.ts";
+import { sendToManagers } from "../_shared/channel-bridge.ts";
+import { bigStalled, coolDown, inStock, listComplaints, salesDrops, toWindow } from "../_shared/alert-rules.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
@@ -57,7 +59,7 @@ type Rule = {
   state: Record<string, any>;
 };
 
-async function checkEstoqueCritico(sb: any, _rule: Rule) {
+async function checkEstoqueCritico(sb: any, rule: Rule) {
   const since60 = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000)
     .toISOString()
     .split("T")[0];
@@ -87,8 +89,7 @@ async function checkEstoqueCritico(sb: any, _rule: Rule) {
     const sku = String(f.product_id);
     const i: any = invMap.get(sku) || {};
     const invQty = Number(i.qty || 0);
-    const isInStock =
-      (f.availability || "").toLowerCase().includes("stock") || i.is_in_stock === true;
+    const isInStock = inStock(f.availability, i.is_in_stock);
     const velocity = (sold[sku] || 0) / 60;
     if (velocity <= 0) continue;
     const effectiveQty = invQty > 0 ? invQty : isInStock ? 30 : 0;
@@ -100,7 +101,9 @@ async function checkEstoqueCritico(sb: any, _rule: Rule) {
   critical.sort((a, b) => a.daysLeft - b.daysLeft);
 
   const skusNow = critical.map((c) => c.sku);
-  return { critical, newState: { skus: skusNow } };
+  // Avisa só o que entrou em estado crítico desde a última checagem.
+  const before = new Set<string>(Array.isArray(rule.state?.skus) ? rule.state.skus : []);
+  return { critical: critical.filter((c) => !before.has(c.sku)), newState: { skus: skusNow } };
 }
 
 async function checkRfmEmRisco(sb: any, rule: Rule) {
@@ -162,24 +165,55 @@ async function checkRfmEmRisco(sb: any, rule: Rule) {
 }
 
 async function checkReclamacaoNova(sb: any, rule: Rule) {
-  const lastSeenId: string | null = rule.state?.last_seen_id || null;
-  const lastRunAt: string | null = rule.last_run_at;
-  const sinceIso = lastRunAt || new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-
   const { data, error } = await sb
     .from("reclame_aqui_complaints")
-    .select("id, titulo, empresa, created_at")
-    .gte("created_at", sinceIso)
-    .order("created_at", { ascending: false })
-    .limit(50);
-  if (error) return { newComplaints: [], newState: { last_seen_id: lastSeenId } };
+    .select("company_name, company_query, complaints, fetched_at")
+    .order("fetched_at", { ascending: false })
+    .limit(20);
+  if (error) throw error;
+  const all = listComplaints(data || []);
+  const seen: string[] | null = Array.isArray(rule.state?.seen) ? rule.state.seen : null;
+  const known = new Set(seen || []);
+  // Primeira execução só memoriza o que já existe, para não avisar reclamação antiga como nova.
+  const newComplaints = seen ? all.filter((c) => !known.has(c.key)) : [];
+  return { newComplaints, newState: { seen: [...new Set([...all.map((c) => c.key), ...known])].slice(0, 2000) } };
+}
 
-  const list = (data || []) as any[];
-  const fresh = lastSeenId ? list.filter((c) => c.id !== lastSeenId) : list;
-  return {
-    newComplaints: fresh,
-    newState: { last_seen_id: list[0]?.id || lastSeenId },
+const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+
+async function checkQuedaVendas(sb: any, rule: Rule) {
+  const now = new Date();
+  const day = (back: number) => new Date(now.getTime() - 3 * 3600_000 - back * 86400_000).toISOString().slice(0, 10);
+  const panel = async (from: string, to: string) => {
+    const { data, error } = await sb.rpc("fn_painel_vendas", { p_from: from, p_to: to, p_vendedor: null });
+    if (error) throw error;
+    return toWindow(data);
   };
+  const [last7, prev28] = await Promise.all([panel(day(7), day(1)), panel(day(35), day(8))]);
+  const { fresh, fired } = coolDown(salesDrops(last7, prev28), rule.state?.fired, now, 5);
+  return { fresh, newState: { fired } };
+}
+
+async function checkIntegracaoParada(sb: any, rule: Rule) {
+  const [inb, sync] = await Promise.all([
+    sb.from("whatsapp_inboxes").select("id,name,status"),
+    sb.from("system_settings").select("key,value").like("key", "sync_guard_%_last_at"),
+  ]);
+  if (inb.error) throw inb.error;
+  if (sync.error) throw sync.error;
+  const open: { key: string; text: string }[] = [];
+  for (const i of inb.data ?? []) if (i.status && i.status !== "connected") open.push({ key: `inbox:${i.id}`, text: `caixa WhatsApp "${i.name}" desconectada` });
+  for (const x of sync.data ?? []) if (x.value && Date.now() - Date.parse(x.value) > 24 * 3600_000) open.push({ key: x.key, text: `sincronização "${String(x.key).replace(/^sync_guard_|_last_at$/g, "")}" parada há mais de 24 h` });
+  const before = new Set<string>(Array.isArray(rule.state?.open) ? rule.state.open : []);
+  return { fresh: open.filter((o) => !before.has(o.key)), newState: { open: open.map((o) => o.key) } };
+}
+
+async function checkPropostaGrande(sb: any, rule: Rule) {
+  const now = new Date();
+  const orders = await fetchAll(() => sb.from("pdv_orders").select("id,customer_name,seller_name,total_value,status,created_at")
+    .gte("created_at", new Date(now.getTime() - 90 * 86400_000).toISOString()).order("id"));
+  const { fresh, fired } = coolDown(bigStalled(orders, now), rule.state?.fired, now, 7);
+  return { fresh, newState: { fired } };
 }
 
 function formatMessage(title: string, body: string) {
@@ -192,6 +226,11 @@ serve(withAuth("user", async (req) => {
 
   const sb = createClient(SUPABASE_URL, SERVICE_KEY);
   const report: any[] = [];
+  const reqBody = await req.json().catch(() => ({}));
+  const fromCron = reqBody?.source === "cron";
+  const { data: digestRow } = await sb.from("system_settings").select("value").eq("key", "daily_digest_config").maybeSingle();
+  let digest: any = {};
+  try { digest = JSON.parse(digestRow?.value || "{}"); } catch (_) { /* sem configuração */ }
 
   try {
     const { data: rules, error } = await sb
@@ -206,6 +245,11 @@ serve(withAuth("user", async (req) => {
         ? rule.destinatario.split(",").map((s) => s.trim()).filter(Boolean)
         : [];
       try {
+        // As duas regras pesadas (varrem um ano de pedidos ou todo o catálogo) rodam uma vez por dia no agendamento.
+        if (fromCron && ["estoque_critico", "rfm_em_risco"].includes(rule.tipo) && rule.last_run_at && Date.now() - Date.parse(rule.last_run_at) < 20 * 3600_000) {
+          report.push({ tipo: rule.tipo, skipped: true });
+          continue;
+        }
         let message: string | null = null;
         let newState: Record<string, any> = rule.state || {};
 
@@ -240,25 +284,45 @@ serve(withAuth("user", async (req) => {
           newState = ns;
           if (newComplaints.length > 0) {
             const top = newComplaints.slice(0, 5)
-              .map((c: any) => `• ${c.empresa ? `[${c.empresa}] ` : ""}${c.titulo || c.id}`)
+              .map((c: any) => `• ${c.empresa ? `[${c.empresa}] ` : ""}${c.titulo}`)
               .join("\n");
             message = formatMessage(
               "Novas Reclamações",
               `${newComplaints.length} nova(s) reclamação(ões) detectada(s):\n\n${top}`,
             );
           }
+        } else if (rule.tipo === "queda_vendas") {
+          const { fresh, newState: ns } = await checkQuedaVendas(sb, rule);
+          newState = ns;
+          if (fresh.length) message = formatMessage("Vendas em queda", `Últimos 7 dias contra a média semanal das 4 semanas anteriores:\n\n${fresh.slice(0, 8).map((d) => `• ${d.label}: ${brl(d.now)} (normal ${brl(d.usual)}, −${d.pct}%)`).join("\n")}`);
+        } else if (rule.tipo === "integracao_parada") {
+          const { fresh, newState: ns } = await checkIntegracaoParada(sb, rule);
+          newState = ns;
+          if (fresh.length) message = formatMessage("Integração parada", fresh.map((o) => `• ${o.text}`).join("\n"));
+        } else if (rule.tipo === "proposta_grande") {
+          const { fresh, newState: ns } = await checkPropostaGrande(sb, rule);
+          newState = ns;
+          if (fresh.length) message = formatMessage("Proposta grande parada", `Sem pagamento há mais de 1 dia:\n\n${fresh.slice(0, 10).map((o) => `• ${o.name}: ${brl(o.value)} há ${o.days} dia(s), com ${o.seller}`).join("\n")}`);
         }
 
         let sendResult: any = { skipped: true };
+        let delivered = true;
         if (message) {
           sendResult = await sendWhatsAppMessage(message, recipients);
+          delivered = Number(sendResult?.sent) > 0;
+          if (!delivered) {
+            // Sem a Evolution global, usa a caixa (e, se faltar destinatário, os telefones) do resumo diário do gestor.
+            const n = await sendToManagers(sb, { ...digest, phones: recipients.length ? recipients : digest.phones || [] }, message);
+            if (n > 0) { delivered = true; sendResult = { ok: true, sent: n, via: "resumo_diario" }; }
+          }
         }
 
+        // Aviso não entregue não é dado como visto: tenta de novo na próxima checagem.
         await sb.from("alert_rules")
-          .update({ last_run_at: new Date().toISOString(), state: newState })
+          .update({ last_run_at: new Date().toISOString(), ...(delivered ? { state: newState } : {}) })
           .eq("id", rule.id);
 
-        report.push({ tipo: rule.tipo, triggered: !!message, sendResult });
+        report.push({ tipo: rule.tipo, triggered: !!message, delivered: message ? delivered : null, reason: delivered ? undefined : sendResult?.reason });
       } catch (e: any) {
         console.error(`Rule ${rule.tipo} failed:`, e);
         report.push({ tipo: rule.tipo, error: e?.message || String(e) });
