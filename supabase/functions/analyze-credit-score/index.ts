@@ -2,7 +2,8 @@ import { applyEnvSecrets } from "../_shared/secrets.ts";
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { crossCheckDocuments, enforceDecision, evaluateCreditPolicy, extractBureauFromText, mergePolicyConfig, policyPromptBlock } from "../_shared/credit-policy.ts";
+import { READ_DOC_PROMPT, docTextFromVision, readCreditDocs } from "../_shared/credit-docs.ts";
+import { enforceDecision, evaluateCreditPolicy, mergePolicyConfig, policyPromptBlock } from "../_shared/credit-policy.ts";
 import { condenseSniperReport } from "../_shared/sniper-report.ts";
 import { resolveAiRoute, type AiRouteConfig } from "../_shared/ai-route.ts";
 
@@ -697,6 +698,18 @@ Deno.serve(withAuth("user", async (req: Request) => {
       `[analyze-credit-score] rota images -> provider=${route.provider} model=${route.model} max_tokens=${routeCap}`
     );
 
+    // Lê um documento em imagem (Serasa, QSA ou orçamento) antes da análise e devolve texto para as regras.
+    if (body.mode === "read_document") {
+      const pages = (Array.isArray(images) ? images : []).filter((x: unknown) => typeof x === "string" && x.startsWith("data:image/")).slice(0, MAX_IMAGES_PER_REQUEST);
+      const reply = (payload: unknown) => new Response(JSON.stringify(payload), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      if (!pages.length) return reply({ text: "", error: "Nenhuma imagem recebida." });
+      const r = await executeLLMTask(supabase, "vision_ocr", [{ role: "user", content: [{ type: "text", text: READ_DOC_PROMPT }, ...pages.map((url: string) => ({ type: "image_url", image_url: { url } }))] }], clientModel, s, 1200, route);
+      if (!r.ok) return reply({ text: "", error: r.status === 429 ? "A IA atingiu o limite de uso. Tente em 1 minuto." : "A IA não conseguiu ler o arquivo agora." });
+      const match = String((await readChatCompletion(r)).choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").match(/\{[\s\S]*\}/);
+      let text = ""; try { text = match ? docTextFromVision(JSON.parse(match[0])) : ""; } catch { /* resposta fora do formato */ }
+      return reply({ text, error: text ? undefined : "Não encontrei dados de crédito legíveis neste arquivo." });
+    }
+
     const { data: promptRows, error: promptError } = await supabase
       .from("system_settings")
       .select("key, value")
@@ -746,17 +759,25 @@ ${buildMandatoryRules(grantorName)}`;
       .gt("expires_at", new Date().toISOString());
     const exceptions = (excRows || []).map((e: any) => ({ code: e.rule_code, by: e.authorized_by_email || "administrador", reason: e.reason }));
     const extractTexts = Array.isArray(document_extracts) ? document_extracts.map((x: unknown) => String(x || "")) : [];
-    const bureau = extractBureauFromText(extractTexts);
-    const docChecks = crossCheckDocuments({ systemCnpj: String(document_number || ""), grantorCnpj, texts: extractTexts });
+    const inRange = (v: unknown, max: number) => (v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= max ? Number(v) : null);
+    const checked = body.confirmed_bureau || {};
+    const docs = readCreditDocs({
+      systemCnpj: String(document_number || ""), grantorCnpj, texts: extractTexts, amount: amountNum,
+      partners: Array.isArray((result_data as any)?.qsa) ? (result_data as any).qsa.map((q: any) => String(q?.nome_socio || q?.nome || "")).filter(Boolean) : [],
+      confirmed: { score: inRange(checked.score, 1000), limit: inRange(checked.limit, 1e9), restrictions: typeof checked.restrictions === "boolean" ? checked.restrictions : null },
+    });
     const policy = evaluateCreditPolicy({
       documentType: String(document_type || ""),
       amount: amountNum,
       entryPct,
       installments: installmentCount,
       systemScore: Number.isFinite(Number(score)) ? Number(score) : null,
-      bureauScore: bureau.score,
-      bureauLimit: bureau.limit,
-      docChecks,
+      bureauScore: docs.bureauScore,
+      bureauLimit: docs.bureauLimit,
+      hasRestrictions: docs.restrictions,
+      docChecks: docs.docChecks,
+      docAlerts: docs.docAlerts,
+      availableLimit: inRange(body.available_limit, 1e9),
       openedAt: (result_data as any)?.data_inicio_atividade || null,
       capital: Number((result_data as any)?.capital_social) || null,
       exceptions,

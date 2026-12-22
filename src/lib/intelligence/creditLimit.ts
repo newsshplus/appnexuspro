@@ -8,11 +8,12 @@ const MARKET = /mercado ?livre|amazon|shopee|magalu|magazine|americanas|b2w|tikt
 export const companyKey = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").replace(/\b(LTDA|ME|EPP|EIRELI|MEI|SA|S A|CIA)\b/g, " ").replace(/\s+/g, " ").trim();
 export const VALID_DAYS = 180;
 
-/** Quanto a última análise reduz o crédito. Reprovar só porque o pedido era menor que o mínimo fala do pedido, não da empresa. */
+const ORDER_ONLY = ["abaixo_do_piso", "sem_entrada", "prazo_acima_da_faixa", "sem_limite_disponivel", "acima_do_limite_bureau"];
+/** Quanto a última análise reduz o crédito. Barrar pelo valor, pela entrada ou pelo prazo fala daquele pedido, não da empresa. */
 export function verdictFactor(a: Analysis | null | undefined): number {
   if (!a) return 1;
-  const p = a.snapshot?.policy, codes = (p?.violations || []).map((v: any) => v?.code);
-  if (a.verdict === "reprovado" && codes.includes("abaixo_do_piso") && !codes.includes("restricoes") && !codes.includes("pessoa_fisica") && p?.riskClass !== "muito elevado") return 0.7;
+  const p = a.snapshot?.policy, codes = [...(p?.violations || []), ...(p?.alerts || [])].map((v: any) => v?.code);
+  if ((a.verdict === "reprovado" ? codes.includes("abaixo_do_piso") : a.verdict === "em_atencao" && codes.some((c) => ORDER_ONLY.includes(c))) && !codes.includes("restricoes") && !codes.includes("pessoa_fisica") && p?.riskClass !== "muito elevado") return 0.7;
   return FACTOR[a.verdict] ?? 1;
 }
 

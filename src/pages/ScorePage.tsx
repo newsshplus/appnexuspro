@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { AnimatedPage } from "@/components/AnimatedComponents";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -30,7 +30,8 @@ import {
 import ScoreGauge from "@/components/ScoreGauge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import CreditLimits from "@/components/score/CreditLimits";
-import CreditIdeaCard from "@/components/score/CreditIdeaCard";
+import CreditIdeaCard, { EMPTY_BUREAU, confirmedBureau, type BureauForm } from "@/components/score/CreditIdeaCard";
+import { readCreditDocs } from "../../supabase/functions/_shared/credit-docs";
 import CreditPolicyPanel from "@/components/score/CreditPolicyPanel";
 import ReactMarkdown from "react-markdown";
 
@@ -204,29 +205,32 @@ function readFileAsDataUrl(file: Blob): Promise<string> {
 
 async function processPdfAttachment(file: File): Promise<ProcessedAttachment> {
   const pdf = await getDocument({ data: await file.arrayBuffer() }).promise;
-  const pagesToProcess = Math.min(pdf.numPages, MAX_PDF_PAGES_FOR_ANALYSIS);
+  // O texto vai até 12 páginas (as restrições do Serasa ficam no fim); as imagens, só nas primeiras.
+  const pagesToProcess = Math.min(pdf.numPages, 12);
   const analysisImages: string[] = [];
   const extractedTextParts: string[] = [];
   let preview: string | null = null;
 
   for (let pageNumber = 1; pageNumber <= pagesToProcess; pageNumber += 1) {
     const page = await pdf.getPage(pageNumber);
-    const viewport = page.getViewport({ scale: PDF_RENDER_SCALE });
-    const canvas = document.createElement("canvas");
-    const context = canvas.getContext("2d");
+    if (pageNumber <= MAX_PDF_PAGES_FOR_ANALYSIS) {
+      const viewport = page.getViewport({ scale: PDF_RENDER_SCALE });
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d");
 
-    if (!context) {
-      throw new Error("Não foi possível renderizar o PDF para análise");
+      if (!context) {
+        throw new Error("Não foi possível renderizar o PDF para análise");
+      }
+
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+
+      await page.render({ canvas, canvasContext: context, viewport }).promise;
+
+      const imageUrl = canvas.toDataURL("image/jpeg", PDF_IMAGE_QUALITY);
+      if (!preview) preview = imageUrl;
+      analysisImages.push(imageUrl);
     }
-
-    canvas.width = Math.ceil(viewport.width);
-    canvas.height = Math.ceil(viewport.height);
-
-    await page.render({ canvas, canvasContext: context, viewport }).promise;
-
-    const imageUrl = canvas.toDataURL("image/jpeg", PDF_IMAGE_QUALITY);
-    if (!preview) preview = imageUrl;
-    analysisImages.push(imageUrl);
 
     const textContent = await page.getTextContent();
     const pageText = textContent.items
@@ -1138,6 +1142,36 @@ const ScorePage = () => {
   // File upload
   const [attachments, setAttachments] = useState<ProcessedAttachment[]>([]);
   const [processingAttachments, setProcessingAttachments] = useState(false);
+  // Leitura dos anexos para a avaliação de crédito: o que veio do arquivo e o que a pessoa corrigiu.
+  const [bureauForm, setBureauForm] = useState<BureauForm>(EMPTY_BUREAU);
+  const [readingDocs, setReadingDocs] = useState(false);
+  const available = useRef<number | null>(null);
+  const setAvailable = useCallback((value: number | null) => { available.current = value; }, []);
+  const docTexts = useMemo(() => attachments.filter((x) => x.extractedText).map((x) => `Arquivo: ${x.file.name}\n${x.extractedText}`), [attachments]);
+  const docNames = useMemo(() => attachments.map((x) => x.file.name), [attachments]);
+  const resultCnpj = String(result?.cnpj || result?.estabelecimento?.cnpj || "").replace(/\D/g, "");
+  const shownDoc = resultCnpj.length === 14 ? resultCnpj : docNumber.replace(/\D/g, "");
+  useEffect(() => { setBureauForm(EMPTY_BUREAU); }, [shownDoc]);
+  // Orçamento anexado preenche valor, entrada e parcelas que ainda estiverem vazios.
+  useEffect(() => {
+    if (!docTexts.length) return;
+    const d = readCreditDocs({ systemCnpj: "", grantorCnpj: "15718511000110", texts: docTexts });
+    if (!d.budget.found || !d.budget.total) return;
+    const pct = d.entryPct ?? (d.budget.entryHint ? Math.round((d.budget.entryHint / d.budget.total) * 10000) / 100 : null);
+    setRequestedAmount((v) => v || String(d.budget.total));
+    if (pct && pct < 100) setEntryPercentage((v) => v || String(pct));
+    if (d.installments) setInstallments((v) => (v && v !== "1" ? v : String(d.installments)));
+  }, [docTexts]);
+  const readImages = async () => {
+    setReadingDocs(true);
+    try {
+      for (const item of attachments.filter((x) => !x.extractedText && x.analysisImages.length)) {
+        const r = await invokeEdge<{ text: string; error?: string }>("analyze-credit-score", { body: { mode: "read_document", images: item.analysisImages.slice(0, 2), model: featureModel || undefined } });
+        if (r?.text) setAttachments((all) => all.map((x) => (x.file === item.file ? { ...x, extractedText: r.text } : x)));
+        else toast.error(`${item.file.name}: ${r?.error || "não foi possível ler."}`);
+      }
+    } catch (e: any) { toast.error(e?.message || "Não foi possível ler os arquivos."); } finally { setReadingDocs(false); }
+  };
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // History
@@ -1501,6 +1535,8 @@ const ScorePage = () => {
           attachment_names: attachments.map((attachment) => attachment.file.name),
           score_factors: docType === "cnpj" ? scoreCNPJ(result, deepScanData, includeReclameAqui).factors : undefined,
           images: analysisImages.length > 0 ? analysisImages : undefined,
+          confirmed_bureau: docType === "cnpj" ? confirmedBureau(bureauForm) : undefined,
+          available_limit: docType === "cnpj" ? available.current : undefined,
           document_extracts: documentExtracts.length > 0 ? documentExtracts : undefined,
           model: featureModel || undefined,
           reclame_aqui_data: includeReclameAqui && complaints.length > 0 ? complaints : undefined,
@@ -1834,7 +1870,6 @@ const ScorePage = () => {
               </CardContent>
             </Card>
 
-            {result && docType === "cnpj" && isAdmin && <CreditIdeaCard key={docNumber} company={result} document={docNumber} score={score} amount={parseFloat(requestedAmount) || 0} onUse={(order, entry, times) => { setRequestedAmount(String(order)); setEntryPercentage(String(entry)); setInstallments(String(times)); setPaymentMethod("boleto"); toast.success("Valores preenchidos na Análise de Risco."); }} />}
             {/* Risk Analysis Form */}
             {result && (
               <Card>
@@ -1972,6 +2007,7 @@ const ScorePage = () => {
                 </CardContent>
               </Card>
             )}
+            {result && docType === "cnpj" && isAdmin && <CreditIdeaCard key={shownDoc} company={result} document={shownDoc} score={score} amount={parseFloat(requestedAmount) || 0} entryPct={parseFloat(entryPercentage) || 0} installments={parseInt(installments) || 1} texts={docTexts} names={docNames} unread={attachments.filter((x) => !x.extractedText && x.analysisImages.length).length} reading={readingDocs} onRead={() => void readImages()} form={bureauForm} onForm={setBureauForm} onAvailable={setAvailable} onUse={(order, entry, times) => { setRequestedAmount(String(order)); setEntryPercentage(String(entry)); setInstallments(String(times)); setPaymentMethod("boleto"); toast.success("Valores preenchidos na Análise de Risco."); }} />}
           </div>
 
           {/* Right: Score + History */}

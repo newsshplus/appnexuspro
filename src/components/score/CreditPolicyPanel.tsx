@@ -3,7 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 
-const EXCEPTION_CODES = ["abaixo_do_piso", "sem_entrada", "prazo_acima_da_faixa", "acima_do_limite_bureau", "entrada_baixa"];
+const EXCEPTION_CODES = ["abaixo_do_piso", "sem_entrada", "prazo_acima_da_faixa", "acima_do_limite_bureau", "entrada_baixa", "sem_limite_disponivel"];
 
 const brl = (n: number) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 

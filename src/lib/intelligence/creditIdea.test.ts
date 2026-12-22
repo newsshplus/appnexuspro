@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { creditIdea, fitOrder, type IdeaInput } from "./creditIdea";
+import { evaluateCreditPolicy } from "../../../supabase/functions/_shared/credit-policy";
+import { creditIdea, creditVerdict, fitOrder, type IdeaInput } from "./creditIdea";
 import { creditLimits } from "./creditLimit";
 
 const now = new Date("2026-12-22T12:00:00Z"), ago = (n: number) => new Date(now.getTime() - n * 864e5).toISOString();
@@ -28,7 +29,25 @@ describe("ideia de crédito", () => {
     expect(creditLimits(buys, [{ ...a, company_name: "Alfa Ferr" }].map((x) => ({ ...x, company_name: "Alfa Ferr" })), {}, String, now)[0].limit).toBe(15000);
   });
   it("cliente de compras pequenas não recebe menos que uma empresa desconhecida", () => { const small = creditIdea({ ...base, sales: buys.map((b) => ({ ...b, value: 1000 })) }, undefined, now); expect(small.limit).toBe(6000); expect(small.why.join()).toContain("pelo histórico"); });
-  it("empresa com menos de 1 ano fica abaixo do mínimo e vai para à vista", () => expect(creditIdea({ ...base, openedAt: ago(100) }, undefined, now).limit).toBe(0));
+  it("limite pequeno sugere o menor pedido da política com entrada maior", () => { const r = creditIdea({ ...base, openedAt: ago(100) }, undefined, now); expect(r).toMatchObject({ limit: 3000, order: 5100, entryPct: 42 }); expect(r.order - r.entry).toBeLessThanOrEqual(3000); });
+  it("junta os scores sem deixar o cadastro melhorar o Serasa", () => {
+    const live = (score: number, system: number) => creditIdea({ ...base, systemScore: system, live: { score, limit: null, restrictions: false } }, undefined, now);
+    expect(live(659, 920)).toMatchObject({ scoreUsed: 659, risk: "baixo", limit: 8000 }); expect(live(720, 300)).toMatchObject({ scoreUsed: 594, risk: "baixo" });
+  });
+  it("desconta o que já deve e bloqueia quando não sobra", () => {
+    expect(creditIdea({ ...base, sales: buys, owed: 5000 }, undefined, now)).toMatchObject({ total: 15000, limit: 10000 });
+    expect(creditIdea({ ...base, owed: 6000 }, undefined, now)).toMatchObject({ limit: 0, order: 0 });
+  });
+  it("relatório novo substitui veredito antigo, mas a restrição só sai se for conferida", () => {
+    const old = analysis({ violations: [{ code: "restricoes" }] }, "reprovado"), live = { score: 800, limit: null, restrictions: null };
+    expect(creditIdea({ ...base, analysis: old, live }, undefined, now).limit).toBe(0);
+    const r = creditIdea({ ...base, analysis: old, live: { ...live, restrictions: false } }, undefined, now); expect(r.limit).toBe(10000); expect(r.warnings).toHaveLength(1);
+  });
+  it("veredito do pedido", () => {
+    const run = (amount: number, entryPct: number, x: Partial<IdeaInput> = {}) => { const live = { score: 780, limit: 50000, restrictions: false }, idea = creditIdea({ ...base, live, ...x }, undefined, now); return creditVerdict(idea, evaluateCreditPolicy({ documentType: "cnpj", amount, entryPct, installments: 3, bureauScore: 780, bureauLimit: 50000, systemScore: 900, openedAt: "2010-01-01", availableLimit: idea.limit, hasRestrictions: false }, undefined, now)); };
+    expect(run(10000, 30).tone).toBe("ok"); expect(run(20000, 30)).toMatchObject({ tone: "nao", title: "Sem limite disponível para este pedido" }); expect(run(20000, 30).tip).toContain("10.000,00");
+    expect(run(3000, 30).title).toBe("Não passou na política"); expect(run(10000, 30, { late: true }).title).toBe("Sem limite disponível"); expect(run(10000, 0).tone).toBe("aviso");
+  });
   it("encaixa o pedido pedindo mais entrada", () => {
     const r = creditIdea(base, undefined, now);
     expect(fitOrder(r, 8000)).toMatchObject({ kind: "ok", entryPct: 40 }); expect(fitOrder(r, 20000)).toMatchObject({ kind: "entrada", entryPct: 70, entry: 14000 }); expect(fitOrder(r, 3000)).toEqual({ kind: "vista" }); expect(fitOrder(r, 0)).toBeNull();

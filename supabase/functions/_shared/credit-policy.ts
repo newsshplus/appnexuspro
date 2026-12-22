@@ -3,7 +3,7 @@
 // Faixas e pisos são os da política comercial vigente (Admin > Regras de pagamento do Score) e podem
 // ser sobrescritos em system_settings `credit_policy_config` (JSON parcial de DEFAULT_POLICY_CONFIG).
 
-export const POLICY_VERSION = "2026-12-15.1";
+export const POLICY_VERSION = "2026-12-22.1";
 
 export type Decision = "APROVADO" | "APROVADO COM RESSALVAS" | "EM ATENÇÃO" | "REPROVADO";
 export const DECISION_RANK: Record<Decision, number> = { "APROVADO": 0, "APROVADO COM RESSALVAS": 1, "EM ATENÇÃO": 2, "REPROVADO": 3 };
@@ -48,9 +48,13 @@ export interface PolicyInput {
   exceptions?: { code: string; by: string; reason: string }[];
   /** Resultado do cruzamento de documentos (CNPJ e idade do orçamento). Divergências limitam a decisão a EM ATENÇÃO. */
   docChecks?: PolicyFinding[];
+  /** Divergências a informar, sem limitar a decisão. */
+  docAlerts?: PolicyFinding[];
+  /** Quanto ainda cabe a prazo para este cliente (limite sugerido menos o que já deve). Sem valor: não foi calculado. */
+  availableLimit?: number | null;
 }
 
-export const EXCEPTION_CODES = ["abaixo_do_piso", "sem_entrada", "prazo_acima_da_faixa", "acima_do_limite_bureau", "entrada_baixa"] as const;
+export const EXCEPTION_CODES = ["abaixo_do_piso", "sem_entrada", "prazo_acima_da_faixa", "acima_do_limite_bureau", "entrada_baixa", "sem_limite_disponivel"] as const;
 
 export interface PolicyFinding { code: string; text: string }
 
@@ -126,6 +130,7 @@ export function evaluateCreditPolicy(input: PolicyInput, cfg: PolicyConfig = DEF
     alerts.push({ code: "score_divergente", text: `Score do bureau (${bureauScore}) diverge do score estimado do sistema (${systemScore}). O score do documento é a referência.` });
   }
   for (const f of input.docChecks || []) { violations.push(f); cap("EM ATENÇÃO"); }
+  alerts.push(...(input.docAlerts || []));
   if (bureauScore === null) {
     alerts.push({ code: "sem_bureau", text: "Score de bureau não identificado automaticamente no texto dos documentos (PDFs em imagem são lidos só pela IA). Sem relatório Serasa/SPC válido, o score do sistema é só uma estimativa de menor confiança: conferir ou solicitar relatório atualizado." });
     cap("APROVADO COM RESSALVAS");
@@ -172,6 +177,13 @@ export function evaluateCreditPolicy(input: PolicyInput, cfg: PolicyConfig = DEF
     if (bureauLimit !== null && financedValue > bureauLimit) {
       rule("acima_do_limite_bureau", `Valor a prazo (${brl(financedValue)}) acima do limite sugerido pelo bureau (${brl(bureauLimit)}). Exige análise reforçada e comprovação de capacidade de pagamento; a entrada mitiga, mas não justifica aprovação automática.`, "EM ATENÇÃO", false);
       counter = counter || "Solicitar balanço, DRE e extratos para comprovar capacidade; ou reduzir o valor a prazo ao limite do bureau.";
+    }
+  }
+
+  const available = input.availableLimit ?? null;
+  if (faturado && available !== null && financedValue > available) {
+    if (rule("sem_limite_disponivel", available > 0 ? `Valor a prazo (${brl(financedValue)}) acima do limite disponível para o cliente (${brl(available)}).` : "O cliente não tem limite disponível para compra a prazo.", "EM ATENÇÃO", true)) {
+      counter = counter || (available > 0 && amount > cfg.minFaturamento ? `Aumentar a entrada para pelo menos ${brl(amount - available)}, ou reduzir o pedido.` : "Vender à vista (Pix/boleto) ou no cartão em até 10x.");
     }
   }
 
@@ -239,8 +251,10 @@ export function extractBureauFromText(texts: string[]): { score: number | null; 
       }
     }
     if (limit === null) {
-      const m = text.match(/limite[^\n]{0,60}?R\$\s*([\d.]+,\d{2})/i)
-        || text.match(/R\$\s*([\d.]+,\d{2})\s*\n?\s*Limite\s+(?:mensal\s+)?sugerido/i);
+      // O PDF chega em uma linha só: valor colado ao rótulo primeiro (depois ou antes dele), busca larga por último.
+      const m = text.match(/limite[^\n\d]{0,40}?sugerido\s*:?\s*(?:de\s*)?R\$\s*([\d.]+,\d{2})/i)
+        || text.match(/R\$\s*([\d.]+,\d{2})\s*Limite\s+(?:mensal\s+)?sugerido/i)
+        || text.match(/limite[^\n]{0,60}?R\$\s*([\d.]+,\d{2})/i);
       if (m) { const v = Number(m[1].replace(/\./g, "").replace(",", ".")); if (Number.isFinite(v) && v > 0) limit = v; }
     }
   }
@@ -274,7 +288,7 @@ export function extractBudgetDetails(texts: string[], grantorCnpj: string): { fo
     const dm = t.match(/Data:\s*(\d{2})\/(\d{2})\/(\d{4})/);
     const vm = t.match(/(?:v[aá]lid[ao]\s+por|validade[^\d]{0,20})\s*(\d{1,3})\s*dias?/i);
     const em = t.match(/entrada\s+(?:de\s+)?R\$\s*([\d.]+(?:,\d{2})?)/i);
-    const tm = t.match(/Total\s+Geral:?\s*([\d.]+,\d{2})/i);
+    const tm = t.match(/(?:Total\s+Geral|Valor\s+Total|Total\s+do\s+(?:Pedido|Or[cç]amento))\s*:?\s*(?:R\$\s*)?([\d.]+,\d{2})/i);
     const num = (x?: string) => (x ? Number(x.replace(/\./g, "").replace(",", ".")) : null);
     return { found: true, clientCnpj: cnpjs[0] || null, date: dm ? parseBrDate(dm[1], dm[2], dm[3]) : null, validityDays: vm ? Number(vm[1]) : null, entryHint: num(em?.[1]), total: num(tm?.[1]) };
   }
