@@ -1,6 +1,8 @@
 import { applyEnvSecrets } from "../_shared/secrets.ts";
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
+import { magentoApi } from "../_shared/magento-orders.ts";
+import { historiesOf, trackOf } from "../_shared/order-status.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 declare const Deno: any;
@@ -12,7 +14,7 @@ const corsHeaders = {
 
 // ──────────────────────────────────────────────────────────
 // PART 3: Sincronização Inversa (Nexus → Magento)
-// POST /magento-order-details { action: "push-status", incrementId, status, nfeKey?, trackingUrl? }
+// POST /magento-order-details { action: "push", incrementId, nfeKey?, trackingUrl?, comment? }
 // ──────────────────────────────────────────────────────────
 
 const COMMENT_KEY_RE = /(order[_\s-]?comment|checkout[_\s-]?comment|customer[_\s-]?(note|comment)|coment[aá]rio|observa[cç][aã]o|observacoes|observações|obs|comment|note)/i;
@@ -149,104 +151,46 @@ Deno.serve(withAuth("user", async (req: any) => {
     // ──────────────────────────────────────────────────────────
     // PART 3: Push Status (Nexus → Magento)
     // ──────────────────────────────────────────────────────────
-    if (action === "push-status" && incrementId) {
-      const supabase = createClient(
-        Deno.env.get("SUPABASE_URL")!,
-        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
-      );
+    if ((action === "push" || action === "push-status") && incrementId) {
+      const reply = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const nfeKey = String(payload.nfeKey || "").replace(/\D/g, "");
+      const tracking = String(payload.trackingUrl || "").trim().slice(0, 500);
+      const message = String(payload.comment || "").trim().slice(0, 600);
+      if (nfeKey && nfeKey.length !== 44) return reply({ error: "A chave da NF-e precisa ter 44 dígitos." }, 400);
+      if (!nfeKey && !tracking && !message) return reply({ error: "Informe a chave da NF-e, o rastreio ou um recado para o cliente." }, 400);
 
-      const { data: settings } = await supabase
-        .from("system_settings")
-        .select("key, value")
-        .in("key", [
-          "magento_url",
-          "magento_username",
-          "magento_password",
-          "magento_access_token",
-          "magento_consumer_key",
-          "magento_consumer_secret",
-          "magento_access_token_secret",
-        ]);
-      const cfg: Record<string, string> = {};
-      settings?.forEach((s: any) => { cfg[s.key] = s.value; });
-      applyEnvSecrets(cfg);
-      if (!cfg.magento_url) throw new Error("Magento URL não configurada");
-
-      // Idempotência: bloquear push duplo do mesmo pedido
-      const { data: existing } = await supabase
-        .from("magento_orders")
-        .select("status, updated_at, nfe_key, tracking_url")
-        .eq("increment_id", incrementId)
-        .maybeSingle();
-      if (existing?.nfe_key && existing.nfe_key === (payload.nfeKey || null)) {
-        return new Response(JSON.stringify({
-          success: false,
-          error: "Pedido já faturado (NFe registrada)",
-          locked: true,
-        }), { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-      }
-
-      const { url, headers } = await getMagentoAuth(cfg);
-
-      // 1. Buscar entity_id do pedido
-      const searchResp = await fetch(
-        `${url}/V1/orders?searchCriteria[filterGroups][0][filters][0][field]=increment_id&searchCriteria[filterGroups][0][filters][0][value]=${encodeURIComponent(incrementId)}`,
-        { headers }
-      );
-      if (!searchResp.ok) {
-        const errText = await searchResp.text();
-        if (errText.includes("<html") || searchResp.status === 403 || searchResp.status === 401) {
-          throw new Error(`Acesso negado pelo Magento (Erro ${searchResp.status}). Verifique bloqueios de firewall ou permissões do token.`);
-        }
-        throw new Error(`Magento erro: ${errText}`);
-      }
-      const searchData = await searchResp.json();
-      const order = searchData.items?.[0];
+      const api = await magentoApi(supabase);
+      const order = (await api.orders([["increment_id", String(incrementId), "eq"]], { size: 1 }))[0];
       if (!order) throw new Error(`Pedido ${incrementId} não encontrado no Magento`);
+      const notes = historiesOf(order).map((h) => h.text).join("\n");
+      // Repetir o clique não duplica o comentário no pedido.
+      const lines = [nfeKey && !notes.includes(nfeKey) ? `Chave NFe: ${nfeKey}` : "", tracking && !notes.includes(tracking) ? `Rastreio: ${tracking}` : "", message && !notes.includes(message) ? message : ""].filter(Boolean);
 
-      const entityId = order.entity_id;
-      const pushStatus = payload.status || "processing";
-      const nfeKey = payload.nfeKey || null;
-      const trackingUrl = payload.trackingUrl || null;
-
-      // 2. Adicionar comment no Magento
-      const commentParts: string[] = [];
-      if (nfeKey) commentParts.push(`Chave NFe: ${nfeKey}`);
-      if (trackingUrl) commentParts.push(`Rastreio: ${trackingUrl}`);
-      if (payload.comment) commentParts.push(payload.comment);
-
-      if (commentParts.length > 0) {
-        await fetch(`${url}/V1/orders/${entityId}/comments`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            statusHistory: {
-              comment: commentParts.join(" | "),
-              is_visible_on_front: true,
-              is_customer_notified: 0,
-            },
-            status: pushStatus,
-          }),
-        });
+      // Pedido já enviado no Magento: o rastreio entra também no envio. O status do pedido não é alterado aqui.
+      let onShipment = false;
+      if (tracking) {
+        const ship = (await api.shipments([Number(order.entity_id)])).pop();
+        if (ship && !(ship.tracks || []).some((t: any) => String(t.track_number) === tracking)) {
+          const r = await api.call("/V1/shipment/track", { method: "POST", body: { entity: { order_id: Number(order.entity_id), parent_id: Number(ship.entity_id), track_number: tracking, title: String(payload.carrier || order.shipping_description || "Transportadora").slice(0, 100), carrier_code: "custom", qty: 1, weight: 0, description: "" } } });
+          onShipment = r.ok;
+          if (!r.ok) console.error("[magento-order-details] rastreio no envio HTTP", r.status, (await r.text()).slice(0, 200));
+        } else onShipment = !!ship;
+      }
+      if (lines.length) {
+        const r = await api.call(`/V1/orders/${order.entity_id}/comments`, { method: "POST", body: { statusHistory: { comment: lines.join("\n"), status: order.status, parent_id: Number(order.entity_id), is_visible_on_front: 1, is_customer_notified: 0 } } });
+        if (!r.ok) throw new Error(`O Magento não aceitou o comentário (HTTP ${r.status}): ${(await r.text()).slice(0, 200)}`);
       }
 
-      // 3. Atualizar registro local
-      await supabase.from("magento_orders").update({
-        status: pushStatus,
-        nfe_key: nfeKey,
-        tracking_url: trackingUrl,
-        updated_at: new Date().toISOString(),
-      }).eq("increment_id", incrementId);
-
-      return new Response(JSON.stringify({
-        success: true,
-        incrementId,
-        entityId,
-        pushStatus,
-        message: "Status enviado para o Magento com sucesso",
-      }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      // Avisa o cliente agora; se o aviso estiver desligado ou fora do horário, explica o motivo.
+      let notice = "";
+      try {
+        const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+        const w = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/order-status-watch`, { method: "POST", headers: { Authorization: `Bearer ${key}`, apikey: key, "Content-Type": "application/json" }, body: JSON.stringify({ increment_id: String(order.increment_id) }), signal: AbortSignal.timeout(40_000) });
+        const d = await w.json().catch(() => ({}));
+        notice = d.sent || d.emails ? `Cliente avisado ${[d.sent && "no WhatsApp", d.emails && "por e-mail"].filter(Boolean).join(" e ")}.` : d.skipped ? `WhatsApp: ${d.skipped}.` : d.no_contact ? "WhatsApp: cliente sem conversa conosco e sem e-mail, aviso não enviado." : d.failed ? "WhatsApp: o envio falhou e será tentado de novo." : d.error ? `WhatsApp: ${d.error}` : "WhatsApp: nada novo para avisar.";
+      } catch { notice = "WhatsApp: sem confirmação agora; o aviso sai na próxima conferência."; }
+      return reply({ success: true, incrementId, status: order.status, onShipment, message: `${lines.length ? "Gravado no pedido do Magento." : "Essas informações já estavam no pedido."} ${notice}` });
     }
 
     // ──────────────────────────────────────────────────────────
@@ -439,14 +383,10 @@ Deno.serve(withAuth("user", async (req: any) => {
     let trackingNumbers: string[] = [];
     let trackingCarrier = order.shipping_description || null;
     try {
-      const tResp = await fetch(`${url}/V1/track/${order.entity_id}`, { headers });
-      if (tResp.ok) {
-        const tData = await tResp.json();
-        if (tData?.items) {
-          trackingNumbers = tData.items.map((t: any) => t.track_number).filter(Boolean);
-          if (tData.items[0]?.carrier_code) trackingCarrier = tData.items[0].carrier_code;
-        }
-      }
+      const tracks = (await (await magentoApi(supabaseClient)).tracks([Number(order.entity_id)])).get(Number(order.entity_id)) || [];
+      trackingNumbers = tracks.map((t: any) => t.track_number).filter(Boolean);
+      if (tracks[0]?.title) trackingCarrier = tracks[0].title;
+      if (!trackingNumbers.length) { const t = trackOf(order); if (t) trackingNumbers = [t.key]; }
     } catch (_) { /* ignore */ }
 
     // ── ENRIQUECIMENTO 3: Itens do pedido ──

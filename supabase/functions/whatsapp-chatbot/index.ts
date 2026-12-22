@@ -5,6 +5,9 @@ import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { HANDOFF_NOTICE, adImageUrl, audioNote, captionOf, cartSummary, changeCart, isMediaRead, lastBurst, photoHandoffReason, photoNote, pickCatalogText, searchableText, skuWasShown, withoutAdBlock } from "../_shared/chatbot-flow.ts";
+import { accessoriesFor, accessoriesText } from "../_shared/accessories.ts";
+import { answerAboutOrder } from "../_shared/order-lookup.ts";
+import { ORDER_ASK, asksAboutOrder } from "../_shared/order-status.ts";
 import { loadMedia, toDataUrl, transcribeAudio } from "../_shared/whatsapp-media.ts";
 import { isCatalogQuestion, searchMagentoCatalog } from "../_shared/whatsapp-magento-catalog.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
@@ -88,6 +91,18 @@ async function recordHandoff(sb: any, inboxId: string, conversation: any, runId:
     botRunId: runId, eventType: "bot_handoff", eventKey: "bot_handoff:" + runId,
     metadata: { reason: reason.slice(0, 500) },
   });
+}
+
+/** Envia um texto do robô e grava na conversa. Devolve o id da mensagem, ou null se o envio foi recusado. */
+async function say(sb: any, inbox: any, conversation: any, content: string): Promise<string | null> {
+  const r = await sendWhatsAppMessage({ provider: inbox.provider, inbox: { evolution_api_url: inbox.evolution_api_url, instance_name: inbox.instance_name }, secrets: await getInboxSecrets(sb, inbox), phone: conversation.contact_phone, content });
+  if (!r.ok) return null;
+  const d: any = await r.json().catch(() => ({}));
+  const { data } = await sb.from("whatsapp_messages").insert({
+    conversation_id: conversation.id, inbox_id: inbox.id, organization_id: inbox.organization_id, direction: "out", content, status: "sent",
+    external_message_id: String(d?.messages?.[0]?.id || d?.key?.id || d?.data?.key?.id || "") || null, sent_by: null,
+  }).select("id").single();
+  return data?.id || "";
 }
 
 /** Avisa o cliente que uma pessoa vai continuar (antes a conversa ficava em silêncio). Falha aqui não desfaz a transferência. */
@@ -229,6 +244,30 @@ serve(withAuth("user", async (req) => {
       customerAnswered = true;
       await tellHandoff(sb, inbox, conversation, sectorName, "Recebi sua imagem! ");
       return json({ ok: true, handoff: true, reason: "sensitive_photo" });
+    }
+    // "Cadê meu pedido?": status e trajeto direto do Magento, sem depender da IA.
+    const lastOut = [...messages].reverse().find((m) => m.direction === "out");
+    const wasAsked = String(lastOut?.content || "").includes(ORDER_ASK);
+    const typedContact = extractCustomerContact(burst.map((m) => String(m.content || "")));
+    if (asksAboutOrder(incomingText) || (wasAsked && (typedContact.email || /\d{5,}/.test(incomingText)))) {
+      const known = extractCustomerContact(messages.filter((m) => m.direction === "in").map((m) => withoutAdBlock(String(m.content || "")))).email || "";
+      // Número e e-mail podem vir em mensagens separadas.
+      const typed = wasAsked ? messages.filter((m) => m.direction === "in").slice(-4).map((m) => String(m.content || "")).join("\n") : incomingText;
+      const found = await answerAboutOrder(sb, conversation, typed, known, Math.max(5000, left() - 12_000));
+      if (found.kind === "found" || (found.kind === "ask" && !wasAsked)) {
+        const content = found.kind === "found" ? found.text : `${ORDER_ASK}, por favor. 😊`;
+        const id = await say(sb, inbox, conversation, content);
+        if (id === null) throw new Error("Falha ao enviar a resposta sobre o pedido.");
+        customerAnswered = true;
+        await markRun(sb, runId, "sent", id ? { response_message_id: id } : {});
+        return json({ ok: true, sent: true, order: found.kind });
+      }
+      const reason = found.kind === "ask" ? "Pedido não localizado com os dados informados pelo cliente." : "Consulta de pedido no Magento indisponível.";
+      await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText);
+      await markRun(sb, runId, "handoff", { handoff_reason: reason });
+      customerAnswered = true;
+      await tellHandoff(sb, inbox, conversation, "", "Vou pedir para a equipe conferir seu pedido. ");
+      return json({ ok: true, handoff: true, reason: "order_not_found" });
     }
     let transcript = messages.map((message: any) =>
       `${message.direction === "in" ? "CLIENTE" : "ATENDIMENTO"}: ${message.content || "[" + (message.media_type || "mídia") + "]"}`
@@ -397,7 +436,8 @@ serve(withAuth("user", async (req) => {
           decision.reason = "Stock insuficiente ou não confirmado pelo Magento.";
         } else {
           next = changeCart(cartItems, action, product, quantity);
-          decision.reply = `${action === "add_item" ? `Adicionei ${quantity}x ${product.name}.` : `Pronto, agora são ${quantity}x ${product.name}.`}\n\n${cartSummary(next)}\n\nQuer acrescentar mais algum produto ou posso montar o pedido?`;
+          const extras = action === "add_item" && left() > 22_000 ? accessoriesText(await accessoriesFor(sb, product.sku, next.map((i: any) => i.sku))) : "";
+          decision.reply = `${action === "add_item" ? `Adicionei ${quantity}x ${product.name}.` : `Pronto, agora são ${quantity}x ${product.name}.`}\n\n${cartSummary(next)}\n\n${extras}${extras ? "Quer incluir algum deles" : "Quer acrescentar mais algum produto"} ou posso montar o pedido?`;
           decision.showCards = false;
         }
       }

@@ -141,3 +141,15 @@ verify_jwt = false
 
 [functions.check-alert-conditions]
 verify_jwt = false
+
+[functions.order-status-watch]
+verify_jwt = false
+
+[functions.cart-recovery-whatsapp]
+verify_jwt = false
+
+[functions.chatbot-insights]
+verify_jwt = false
+
+[functions.carrier-tracking]
+verify_jwt = false

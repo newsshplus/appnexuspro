@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import VolumeCalculator from "./VolumeCalculator";
+import CarrierTrackingSettings from "./CarrierTrackingSettings";
 
 interface FreightRecord {
   id: string;
@@ -133,7 +134,7 @@ const mergeSheetRow = (current: SalesRow | undefined, next: SalesRow): SalesRow 
 const TransportadorasModule = () => {
   const { isAdmin, isFinanceiro, user, loading: authLoading } = useAuth();
   const canEdit = isAdmin || isFinanceiro;
-  const [activeTab, setActiveTab] = useState<"registro" | "auditoria" | "relatorio" | "logs" | "calculadora">("registro");
+  const [activeTab, setActiveTab] = useState<"registro" | "auditoria" | "relatorio" | "logs" | "calculadora" | "rastreamento">("registro");
   const [records, setRecords] = useState<FreightRecord[]>([]);
   const [editLogs, setEditLogs] = useState<EditLog[]>([]);
   const [loading, setLoading] = useState(true);
@@ -951,6 +952,7 @@ const TransportadorasModule = () => {
     { key: "relatorio" as const, label: "Relatório", icon: BarChart3 },
     { key: "logs" as const, label: "Histórico Edições", icon: History },
     { key: "calculadora" as const, label: "Calculadora Magento", icon: Calculator },
+    ...(isAdmin ? [{ key: "rastreamento" as const, label: "Rastreamento", icon: Truck }] : []),
   ];
 
   const inputClass = "w-full px-3 py-2.5 bg-secondary border border-border rounded-md text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary font-mono";
@@ -977,7 +979,7 @@ const TransportadorasModule = () => {
       </div>
 
       {/* Shared date/transport filters */}
-      {activeTab !== "calculadora" && (
+      {activeTab !== "calculadora" && activeTab !== "rastreamento" && (
         <>
           <div className="flex flex-wrap items-center gap-3 p-4 rounded-lg border border-border bg-card">
             <CalendarIcon className="w-4 h-4 text-primary" />
@@ -1396,6 +1398,12 @@ const TransportadorasModule = () => {
           </motion.div>
         )}
         
+        {activeTab === "rastreamento" && isAdmin && (
+          <motion.div key="rastreamento" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+            <CarrierTrackingSettings />
+          </motion.div>
+        )}
+
         {/* === CALCULADORA TAB === */}
         {activeTab === "calculadora" && (
           <motion.div key="calculadora" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>

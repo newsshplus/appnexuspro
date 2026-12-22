@@ -1,0 +1,21 @@
+const RULES: [RegExp, string][] = [
+  [/^pedido de atendimento humano/i, "Cliente pediu uma pessoa"],
+  [/pedido n[aã]o localizado|consulta de pedido/i, "Pedido não localizado"],
+  [/comprovante|nota fiscal|defeito/i, "Foto de comprovante, nota ou defeito"],
+  [/estoque|stock/i, "Estoque insuficiente ou não confirmado"],
+  [/n[aã]o localizado|n[aã]o encontrado|nenhum produto|n[aã]o identificado|cat[aá]logo|magento/i, "Produto não encontrado"],
+  [/n[aã]o conseguiu responder|indispon[ií]vel|erro/i, "Falha técnica do robô"],
+  [/desconto|negocia/i, "Desconto ou negociação"],
+  [/confian/i, "Robô sem certeza da resposta"],
+];
+/** Junta os motivos escritos em texto livre em poucos grupos, do mais comum ao menos. */
+export function groupReasons(reasons: (string | null | undefined)[]): { label: string; count: number; example: string }[] {
+  const m = new Map<string, { label: string; count: number; example: string }>();
+  for (const raw of reasons) {
+    const r = String(raw || "").trim();
+    const label = RULES.find(([re]) => re.test(r))?.[1] || "Outros assuntos";
+    const cur = m.get(label) || { label, count: 0, example: r.slice(0, 140) };
+    cur.count++; m.set(label, cur);
+  }
+  return [...m.values()].sort((a, b) => b.count - a.count);
+}

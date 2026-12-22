@@ -187,6 +187,9 @@ export function skuWasShown(sku: string, transcript: string, items: CartItem[] =
 /** Aviso de que uma pessoa vai continuar: quem recebeu isto está esperando NÓS, não deve receber cobrança de retorno. */
 export const HANDOFF_NOTICE = "Já estou passando seu atendimento para a nossa equipe";
 
+/** Primeira linha do lembrete de carrinho do site. */
+export const CART_NOTICE_MARK = "🛒 *Seu carrinho no site*";
+
 /* ---------- Recuperação de carrinho e de lead ---------- */
 
 export type FollowupContext = { items?: CartItem[]; checkoutUrl?: string | null; product?: { name: string; link?: string | null } | null };

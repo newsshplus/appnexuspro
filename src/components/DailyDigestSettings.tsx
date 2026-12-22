@@ -4,15 +4,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { edgeErrorMessage } from "@/lib/edgeError";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 
 const db = supabase as any;
-type Cfg = { enabled: boolean; inbox_id: string; phones: string[]; missed_call_inbox_id: string; slow_reply_minutes: number; slow_reply_notify_manager: boolean; postsale_days: number; postsale_inbox_id: string; quote_chase_days: number; quote_chase_inbox_id: string; bridge_enabled: boolean; bridge_direct_inbox_id: string; bridge_official_number: string; bridge_max_per_hour: number; quote_chase_step2_days: number; quote_chase_step2_text: string };
+type Cfg = { enabled: boolean; inbox_id: string; phones: string[]; missed_call_inbox_id: string; slow_reply_minutes: number; slow_reply_notify_manager: boolean; postsale_days: number; postsale_inbox_id: string; quote_chase_days: number; quote_chase_inbox_id: string; bridge_enabled: boolean; bridge_direct_inbox_id: string; bridge_official_number: string; bridge_max_per_hour: number; quote_chase_step2_days: number; quote_chase_step2_text: string; order_watch_enabled: boolean; order_watch_inbox_id: string; order_watch_cold: boolean; order_watch_email: boolean; cart_recovery_hours: number; cart_recovery_inbox_id: string };
 
 /** Configura o resumo diário do gestor no WhatsApp e o aviso automático ao cliente que ligou e não foi atendido. */
 export default function DailyDigestSettings() {
-  const [cfg, setCfg] = useState<Cfg>({ enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "", quote_chase_days: 0, quote_chase_inbox_id: "", bridge_enabled: false, bridge_direct_inbox_id: "", bridge_official_number: "", bridge_max_per_hour: 20, quote_chase_step2_days: 0, quote_chase_step2_text: "" });
+  const [cfg, setCfg] = useState<Cfg>({ enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "", quote_chase_days: 0, quote_chase_inbox_id: "", bridge_enabled: false, bridge_direct_inbox_id: "", bridge_official_number: "", bridge_max_per_hour: 20, quote_chase_step2_days: 0, quote_chase_step2_text: "", order_watch_enabled: false, order_watch_inbox_id: "", order_watch_cold: false, order_watch_email: true, cart_recovery_hours: 0, cart_recovery_inbox_id: "" });
   const [phones, setPhones] = useState("");
   const [inboxes, setInboxes] = useState<{ id: string; name: string; provider: string | null }[]>([]);
   const [busy, setBusy] = useState("");
@@ -26,12 +27,20 @@ export default function DailyDigestSettings() {
     return data as any;
   }, []);
 
+  const [samples, setSamples] = useState<Record<string, string>>({});
+  const showPreview = async (fn: string) => {
+    const { data, error } = await supabase.functions.invoke(fn, { body: { dry_run: true } });
+    if (error) throw new Error(await edgeErrorMessage(error));
+    const list = ((data as any)?.preview || []) as { to: string; email?: boolean; text: string }[];
+    setSamples((s) => ({ ...s, [fn]: (data as any)?.skipped || (list.length ? list.map((p) => `Para ${p.to}${p.email ? " e e-mail" : ""}\n${p.text}`).join("\n\n———\n\n") : "Nada para enviar agora.") }));
+  };
+
   useEffect(() => {
     void (async () => {
       const { data } = await db.from("whatsapp_inboxes").select("id,name,provider").order("name");
       setInboxes(data || []);
       try { const { data: b } = await db.from("whatsapp_channel_bridges").select("id,contact_name,phone_tail,introduced_at").order("introduced_at", { ascending: false }).limit(10); setBridges(b || []); } catch { /* tabela ainda não criada */ }
-      try { const r = await call({ action: "get_config" }); const c = { enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "", quote_chase_days: 0, quote_chase_inbox_id: "", bridge_enabled: false, bridge_direct_inbox_id: "", bridge_official_number: "", bridge_max_per_hour: 20, quote_chase_step2_days: 0, quote_chase_step2_text: "", ...(r.config || {}) }; setCfg(c); setPhones((c.phones || []).join(", ")); } catch { /* sem configuração */ }
+      try { const r = await call({ action: "get_config" }); const c = { enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "", quote_chase_days: 0, quote_chase_inbox_id: "", bridge_enabled: false, bridge_direct_inbox_id: "", bridge_official_number: "", bridge_max_per_hour: 20, quote_chase_step2_days: 0, quote_chase_step2_text: "", order_watch_enabled: false, order_watch_inbox_id: "", order_watch_cold: false, order_watch_email: true, cart_recovery_hours: 0, cart_recovery_inbox_id: "", ...(r.config || {}) }; setCfg(c); setPhones((c.phones || []).join(", ")); } catch { /* sem configuração */ }
     })();
   }, [call]);
 
@@ -78,6 +87,30 @@ export default function DailyDigestSettings() {
           <div className="flex items-center gap-2"><Label>Limite (minutos)</Label><Input type="number" min={0} max={120} className="w-24" value={cfg.slow_reply_minutes} onChange={(e) => setCfg({ ...cfg, slow_reply_minutes: Math.max(0, Math.min(120, Number(e.target.value) || 0)) })} /></div>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cfg.slow_reply_notify_manager} onChange={(e) => setCfg({ ...cfg, slow_reply_notify_manager: e.target.checked })} /> Avisar o gestor por WhatsApp</label>
           <Button onClick={() => void save()} disabled={!!busy}>Salvar</Button>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader><CardTitle className="text-base">Status do pedido e rastreio para o cliente</CardTitle>
+          <p className="text-sm text-muted-foreground">O robô confere os pedidos do site no Magento a cada 10 minutos (8h–20h) e avisa o cliente quando o status muda, quando entra um rastreio e quando a loja escreve um recado marcado como "visível na loja" ou "notificar cliente". Com o link da transportadora, ele também consulta o trajeto a cada 3 horas, quando a página permite leitura (Correios não permite). Pedidos de marketplace ficam de fora. Pedidos anteriores à ativação só recebem as próximas mudanças.</p></CardHeader>
+        <CardContent className="space-y-3">
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cfg.order_watch_enabled} onChange={(e) => setCfg({ ...cfg, order_watch_enabled: e.target.checked })} /> Avisar o cliente sobre o pedido</label>
+          {sel(cfg.order_watch_inbox_id, (v) => setCfg({ ...cfg, order_watch_inbox_id: v }), "Escolher caixa principal")}
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={cfg.order_watch_email} onChange={(e) => setCfg({ ...cfg, order_watch_email: e.target.checked })} /> <span>Enviar também por e-mail. Quem tem os dois recebe pelos dois; quem não tem conversa no WhatsApp recebe só o e-mail. Quem envia é o Magento, com o remetente da loja: em Lojas › Configuração › Vendas › E-mails de vendas, "Comentários do pedido" precisa estar ativo.</span></label>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={cfg.order_watch_cold} onChange={(e) => setCfg({ ...cfg, order_watch_cold: e.target.checked })} /> <span>Avisar também quem comprou no site e nunca conversou conosco (até 5 clientes novos por rodada, sempre pelo número direto). Aumenta o risco de bloqueio do número.</span></label>
+          <div className="flex flex-wrap gap-2"><Button onClick={() => void save()} disabled={!!busy}>Salvar</Button>
+            <Button variant="outline" disabled={!!busy} onClick={() => void run("order", () => showPreview("order-status-watch"))}>{busy === "order" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Ver prévia (não envia)</Button></div>
+          {samples["order-status-watch"] && <pre className="whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm">{samples["order-status-watch"]}</pre>}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader><CardTitle className="text-base">Carrinho abandonado no site</CardTitle>
+          <p className="text-sm text-muted-foreground">Uma única mensagem com os itens deixados no carrinho do site, só para quem já conversa conosco e não está em atendimento. Antes de enviar, o sistema confere no Magento se o carrinho continua aberto e se o cliente não comprou. 9h–19h, máx. 15 por rodada e 1 lembrete por cliente a cada 15 dias.</p></CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex items-center gap-2"><Label>Enviar após (horas)</Label><Input type="number" min={0} max={72} className="w-24" value={cfg.cart_recovery_hours} onChange={(e) => setCfg({ ...cfg, cart_recovery_hours: Math.max(0, Math.min(72, Number(e.target.value) || 0)) })} /><span className="text-xs text-muted-foreground">0 = desligado · sugestão: 3</span></div>
+          {sel(cfg.cart_recovery_inbox_id, (v) => setCfg({ ...cfg, cart_recovery_inbox_id: v }), "Escolher caixa principal")}
+          <div className="flex flex-wrap gap-2"><Button onClick={() => void save()} disabled={!!busy}>Salvar</Button>
+            <Button variant="outline" disabled={!!busy} onClick={() => void run("cart", () => showPreview("cart-recovery-whatsapp"))}>{busy === "cart" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Ver prévia (não envia)</Button></div>
+          {samples["cart-recovery-whatsapp"] && <pre className="whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm">{samples["cart-recovery-whatsapp"]}</pre>}
         </CardContent>
       </Card>
       <Card>

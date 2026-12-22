@@ -91,7 +91,16 @@ serve(withAuth("admin", async (req) => {
   if (action === "get_config") return json({ config: await readConfig(sb) });
   if (action === "save_config") {
     const c = body?.config || {};
+    const before = await readConfig(sb);
     const cfg = {
+      order_watch_enabled: c.order_watch_enabled === true && !!c.order_watch_inbox_id,
+      order_watch_inbox_id: c.order_watch_inbox_id ? String(c.order_watch_inbox_id) : "",
+      order_watch_email: c.order_watch_email !== false,
+      order_watch_cold: c.order_watch_cold === true,
+      // Só pedidos feitos depois de ligar recebem o aviso desde o começo.
+      order_watch_since: before.order_watch_enabled && before.order_watch_since ? before.order_watch_since : new Date().toISOString(),
+      cart_recovery_hours: Math.max(0, Math.min(72, Number(c.cart_recovery_hours) || 0)),
+      cart_recovery_inbox_id: c.cart_recovery_inbox_id ? String(c.cart_recovery_inbox_id) : "",
       enabled: c.enabled === true,
       inbox_id: c.inbox_id ? String(c.inbox_id) : "",
       phones: (Array.isArray(c.phones) ? c.phones : String(c.phones || "").split(/[,;\s]+/)).map((p: string) => digitsOnly(p)).filter((p: string) => p.length >= 10).slice(0, 10),

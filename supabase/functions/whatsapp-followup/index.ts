@@ -6,7 +6,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
-import { HANDOFF_NOTICE, followupText, type FollowupContext } from "../_shared/chatbot-flow.ts";
+import { ORDER_NOTICE_MARK } from "../_shared/order-status.ts";
+import { CART_NOTICE_MARK, HANDOFF_NOTICE, followupText, type FollowupContext } from "../_shared/chatbot-flow.ts";
 import { bridgeFor, loadConfig } from "../_shared/channel-bridge.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -75,6 +76,7 @@ serve(withAuth("admin", async (req) => {
         .eq("conversation_id", c.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (!last || last.direction !== "out" || last.status === "failed") continue; // cliente respondeu ou nunca falamos
       if (String(last.content || "").includes(HANDOFF_NOTICE)) continue; // o cliente espera a nossa equipe
+      if ([ORDER_NOTICE_MARK, CART_NOTICE_MARK].some((m) => String(last.content || "").startsWith(m))) continue; // aviso automático não pede resposta
       const { count: inbound } = await supabase.from("whatsapp_messages").select("id", { count: "exact", head: true })
         .eq("conversation_id", c.id).eq("direction", "in");
       if (!inbound) continue; // nunca fale primeiro: só reativa quem já conversou

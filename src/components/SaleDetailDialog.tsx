@@ -102,6 +102,7 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
   const [pushing, setPushing] = useState(false);
   const [nfeKey, setNfeKey] = useState("");
   const [trackingUrl, setTrackingUrl] = useState("");
+  const [customerMsg, setCustomerMsg] = useState("");
   const [whatsappOpen, setWhatsappOpen] = useState(false);
 
   // Painel laranja: busca o pedido direto no Magento quando não há vínculo local
@@ -198,16 +199,19 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
     if (!incrementId) return;
     setPushing(true);
     try {
-      await invokeEdge("magento-order-details", {
-        body: { incrementId, action: "push", nfeKey, trackingUrl },
+      const data = await invokeEdge<any>("magento-order-details", {
+        body: { incrementId, action: "push", nfeKey, trackingUrl, comment: customerMsg },
       });
+      if (data?.error) throw new Error(data.error);
+      toast({ title: "Pedido atualizado", description: data?.message || "Enviado ao Magento." });
+      setNfeKey(""); setTrackingUrl(""); setCustomerMsg("");
       await fetchMagento();
-    } catch (e) {
-      console.warn("[sale-detail] pushToMagento:", e);
+    } catch (e: any) {
+      toast({ title: "Não foi possível enviar ao Magento", description: e?.message, variant: "destructive" });
     } finally {
       setPushing(false);
     }
-  }, [incrementId, nfeKey, trackingUrl, fetchMagento]);
+  }, [incrementId, nfeKey, trackingUrl, customerMsg, fetchMagento]);
 
   useEffect(() => {
     let cancel = false;
@@ -668,13 +672,13 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
                 </div>
               )}
 
-              {/* Sincronização Inversa: Enviar NF + Rastreio para Magento */}
+              {/* Sincronização Inversa: Gravar no Magento e avisar o cliente */}
               {magento && magentoNotes.totals && (
                 <div className="mt-3 pt-3 border-t border-border">
                   <p className="text-xs font-mono uppercase text-muted-foreground mb-2 flex items-center gap-1.5">
-                    <FileText className="w-3 h-3" /> Sincronização Inversa (NEXUS → Magento)
+                    <FileText className="w-3 h-3" /> Rastreio e recado para o cliente
                   </p>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Input
                       placeholder="Chave NFe (44 dígitos)"
                       className="text-xs"
@@ -682,20 +686,28 @@ export default function SaleDetailDialog({ sale, onClose }: { sale: SaleLike | n
                       value={nfeKey}
                     />
                     <Input
-                      placeholder="Link Rastreio / Código"
+                      placeholder="Link ou código de rastreio"
                       className="text-xs"
                       onChange={(e) => setTrackingUrl(e.target.value)}
                       value={trackingUrl}
                     />
                   </div>
+                  <Input
+                    placeholder="Recado para o cliente (opcional)"
+                    className="text-xs mt-2"
+                    maxLength={600}
+                    onChange={(e) => setCustomerMsg(e.target.value)}
+                    value={customerMsg}
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">Fica gravado no pedido do Magento, sem mudar o status. Com o aviso de pedido ligado, o cliente recebe no WhatsApp e por e-mail.</p>
                   <Button
                     size="sm"
                     className="w-full mt-2 bg-primary hover:bg-primary/90"
                     onClick={pushToMagento}
-                    disabled={pushing}
+                    disabled={pushing || !(nfeKey.trim() || trackingUrl.trim() || customerMsg.trim())}
                   >
                     {pushing ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <FileText className="w-3 h-3 mr-1" />}
-                    Enviar NF + Rastreio para Magento
+                    Gravar no Magento e avisar o cliente
                   </Button>
                 </div>
               )}
