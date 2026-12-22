@@ -5,9 +5,33 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
+import { createBroadcastDraft, filterRecipients, type Recipient } from "@/lib/broadcast-draft";
+import { buildCustomers, campaignSegments } from "@/lib/customer-segments";
+import { loadPurchaseRows } from "@/lib/purchase-rows";
 
 type Inbox = { id: string; name: string };
 type Campaign = { id: string; name: string; status: string; inbox_id: string; message: string; counts?: Record<string, number> };
+
+const SEGMENT_OPTIONS = [...campaignSegments([]).map((s) => ({ id: s.id, label: s.label })), { id: "propostas", label: "Orçamento enviado e não pago (3 a 30 dias)" }];
+const MAX_SEGMENT = 300;
+const QUOTE_MESSAGE = "Olá {nome}! Ainda tem interesse no orçamento que enviamos? Se algo travou, me conta que eu ajudo. Se não quiser receber mensagens, responda SAIR.";
+
+/** Contatos e mensagem sugerida do segmento, do maior valor para o menor. */
+async function loadSegment(id: string): Promise<{ list: Recipient[]; message: string }> {
+  if (id === "propostas") {
+    const db = supabase as any, ago = (d: number) => new Date(Date.now() - d * 86400000).toISOString();
+    const { data, error } = await db.from("pdv_orders").select("id,customer_name,customer_phone,total_value").in("status", ["sent", "awaiting_payment"])
+      .gte("created_at", ago(30)).lte("created_at", ago(3)).order("total_value", { ascending: false }).limit(1000);
+    if (error) throw error;
+    // Quem já recebeu a cobrança automática fica de fora.
+    const { data: chased } = await db.from("pdv_quote_chases").select("order_id").gte("sent_at", ago(40)).limit(1000);
+    const done = new Set((chased || []).map((c: any) => c.order_id));
+    return { message: QUOTE_MESSAGE, list: (data || []).filter((o: any) => o.customer_phone && !done.has(o.id)).map((o: any) => ({ phone: o.customer_phone, name: o.customer_name || null })) };
+  }
+  const all = buildCustomers((await loadPurchaseRows()).rows);
+  const seg = campaignSegments(all).find((s) => s.id === id)!;
+  return { message: seg.message, list: all.filter((c) => c.phone && seg.match(c)).map((c) => ({ phone: c.phone, name: c.name })) };
+}
 
 const LABEL: Record<string, string> = { draft: "Rascunho", running: "Enviando", paused: "Pausada", done: "Concluída", cancelled: "Cancelada" };
 
@@ -20,6 +44,7 @@ export default function BroadcastPanel({ inboxes }: { inboxes: Inbox[] }) {
   const [message, setMessage] = useState("");
   const [numbers, setNumbers] = useState("");
   const [saving, setSaving] = useState(false);
+  const [segBusy, setSegBusy] = useState(false);
 
   const load = useCallback(async () => {
     const { data, error } = await (supabase as any).from("whatsapp_broadcasts").select("id,name,status,inbox_id,message").order("created_at", { ascending: false }).limit(20);
@@ -43,15 +68,28 @@ export default function BroadcastPanel({ inboxes }: { inboxes: Inbox[] }) {
     const rec = lines.map((l) => { const [phone, ...n] = l.split(/[;,\t]/); return { phone: (phone || "").replace(/\D/g, ""), name: n.join(" ").trim() || null }; }).filter((r) => r.phone.length >= 10);
     if (!name.trim() || !message.trim() || !inboxId || !rec.length) { toast.error("Preencha nome, caixa, mensagem e ao menos um telefone válido."); return; }
     setSaving(true);
-    const { data: u } = await supabase.auth.getUser();
-    const { data: b, error } = await (supabase as any).from("whatsapp_broadcasts").insert({ inbox_id: inboxId, name: name.trim(), message: message.trim(), created_by: u.user?.id ?? null }).select("id").single();
-    if (error || !b) { setSaving(false); toast.error(error?.message ?? "Erro ao criar"); return; }
     const uniq = Array.from(new Map(rec.map((r) => [r.phone, r])).values());
-    const { error: e2 } = await (supabase as any).from("whatsapp_broadcast_recipients").insert(uniq.map((r) => ({ broadcast_id: b.id, ...r })));
-    setSaving(false);
-    if (e2) { toast.error(e2.message); return; }
+    try { await createBroadcastDraft({ inboxId, name, message, recipients: uniq }); }
+    catch (e: any) { toast.error(e?.message ?? "Erro ao criar"); return; }
+    finally { setSaving(false); }
     toast.success(`Campanha criada com ${uniq.length} contato(s). Revise e clique em Iniciar.`);
     setName(""); setMessage(""); setNumbers(""); void load();
+  };
+
+  const fillSegment = async (id: string) => {
+    if (!id) return;
+    setSegBusy(true);
+    try {
+      const seg = await loadSegment(id);
+      const { recipients, removed } = await filterRecipients(seg.list);
+      const chosen = recipients.slice(0, MAX_SEGMENT);
+      setNumbers(chosen.map((r) => `${r.phone};${(r.name || "").replace(/[;,\t\r\n]/g, " ")}`).join("\n"));
+      setMessage((m) => m.trim() || seg.message);
+      setName((n) => n.trim() || `${SEGMENT_OPTIONS.find((s) => s.id === id)?.label} · ${new Date().toLocaleDateString("pt-BR")}`);
+      if (chosen.length) toast.success(`${chosen.length} contato(s) carregado(s)${removed ? `; ${removed} retirado(s) por repetição, descanso de 15 dias ou pedido de saída` : ""}.`);
+      else toast.info("Nenhum contato disponível neste segmento agora.");
+    } catch (e: any) { toast.error("Não foi possível carregar o segmento: " + (e?.message || e)); }
+    finally { setSegBusy(false); }
   };
 
   const setStatus = async (id: string, status: string) => {
@@ -63,6 +101,12 @@ export default function BroadcastPanel({ inboxes }: { inboxes: Inbox[] }) {
     <Card className="mt-6">
       <CardHeader><CardTitle className="text-sm">Disparo em massa</CardTitle></CardHeader>
       <CardContent className="space-y-4 text-xs">
+        <label className="flex flex-wrap items-center gap-2">Preencher com um segmento:
+          <select defaultValue="" disabled={segBusy} onChange={(e) => { const v = e.target.value; e.target.value = ""; void fillSegment(v); }} className="h-9 rounded-md border bg-background px-2">
+            <option value="">{segBusy ? "Carregando…" : "Escolher…"}</option>
+            {SEGMENT_OPTIONS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+        </label>
         <div className="grid gap-2 md:grid-cols-2">
           <Input placeholder="Nome da campanha" value={name} onChange={(e) => setName(e.target.value)} />
           <select value={inboxId} onChange={(e) => setInboxId(e.target.value)} className="h-9 rounded-md border bg-background px-2">

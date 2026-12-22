@@ -1,5 +1,5 @@
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
-import { CalendarCheck, FileClock, Gauge, TrendingDown, MessageSquare, Phone, UserSearch } from "lucide-react";
+import { CalendarCheck, ContactRound, FileClock, Gauge, TrendingDown, MessageSquare, Phone, UserSearch } from "lucide-react";
 import { FileBarChart, Target, Banknote, ShoppingCart, Send, ShieldCheck, Sparkles } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { HubTabs } from "@/components/hubs/HubTabs";
@@ -15,6 +15,7 @@ const WhatsAppInboxPage = lazy(() => import("@/pages/WhatsAppInboxPage"));
 const Customer360Panel = lazy(() => import("@/components/Customer360Panel"));
 const SellerPerformancePanel = lazy(() => import("@/components/SellerPerformancePanel"));
 const ChurnRiskPanel = lazy(() => import("@/components/ChurnRiskPanel"));
+const CustomerQualityPanel = lazy(() => import("@/components/CustomerQualityPanel"));
 const QuoteChasePanel = lazy(() => import("@/components/QuoteChasePanel"));
 const MyDayPanel = lazy(() => import("@/components/MyDayPanel"));
 const TelephonyPage = lazy(() => import("@/pages/TelephonyPage"));
@@ -32,6 +33,7 @@ export default function VendasHub() {
         { value: "cliente-360", label: "Cliente 360", description: "Tudo sobre um cliente em uma tela.", icon: UserSearch, render: () => <Customer360Panel /> },
         { value: "desempenho", label: "Desempenho", description: "Ligações, resposta e leads perdidos por vendedor.", icon: Gauge, hidden: !isAdmin, render: () => <SellerPerformancePanel /> },
         { value: "clientes-risco", label: "Clientes em risco", description: "Clientes que pararam de comprar.", icon: TrendingDown, render: () => <ChurnRiskPanel /> },
+        { value: "cadastros", label: "Cadastros", description: "Clientes sem contato, com telefone inválido ou duplicados.", icon: ContactRound, hidden: !isAdmin, render: () => <CustomerQualityPanel /> },
         { value: "cobrar-orcamentos", label: "Cobrar orçamentos", description: "Propostas enviadas e sem pagamento.", icon: FileClock, render: () => <QuoteChasePanel /> },
         { value: "relatorios", label: "Relatórios", description: "Acompanhe resultados e desempenho.", icon: FileBarChart, render: () => <RelatoriosPage /> },
         { value: "metas", label: "Metas", description: "Consulte objectivos e evolução.", icon: Target, render: () => <MetasPage /> },

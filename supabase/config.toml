@@ -132,3 +132,6 @@ verify_jwt = false
 
 [functions.whatsapp-conversation-summary]
 verify_jwt = false
+
+[functions.objection-coach]
+verify_jwt = false

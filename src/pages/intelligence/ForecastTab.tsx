@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { fetchFaturamentoDiaVendedor } from "@/lib/faturamentoApi";
+import { fetchFaturamentoDiaVendedor, fetchFaturamentoSemanal, fetchFaturamentoVendedorCanal } from "@/lib/faturamentoApi";
 import { saleValue } from "@/lib/salesRules";
 import { Target, TrendingUp, CalendarDays, Gauge } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { forecastMonth, normalizeName, type PaceStatus } from "@/lib/intelligence/forecast";
+import { currentWeekGoals, ordersNeeded, samePointLastMonth, ticketBySeller, type WeekGoal } from "@/lib/intelligence/goalInsights";
 import { useSellerScope } from "@/lib/intelligence/useSellerScope";
 import { Empty, Kpi, Loading, brl, fetchAll, pct } from "./shared";
 
@@ -19,6 +20,10 @@ const STATUS: Record<PaceStatus, { label: string; cls: string }> = {
   risco: { label: "Em risco", cls: "bg-rose-500/15 text-rose-600" },
   sem_meta: { label: "Sem meta", cls: "bg-muted text-muted-foreground" },
 };
+
+interface Extras { weeks: WeekGoal[]; ticket: Map<string, number>; prev: { seller: string; date: string; value: number }[] | null; proposals: Map<string, number> }
+const NO_EXTRAS: Extras = { weeks: [], ticket: new Map(), prev: null, proposals: new Map() };
+const dm = (iso: string) => iso.slice(0, 10).split("-").reverse().slice(0, 2).join("/");
 
 interface Row { seller: string; goal: number; sales: { date: string; value: number }[] }
 
@@ -57,6 +62,32 @@ export default function ForecastTab() {
     return () => { alive = false; };
   }, [year, month]);
 
+  // Apoio à meta (mês atual): só leitura das funções oficiais. Se algo falhar, a previsão acima continua igual.
+  const isCurrent = year === now.getFullYear() && month === now.getMonth() + 1;
+  const [extras, setExtras] = useState<Extras>(NO_EXTRAS);
+  useEffect(() => {
+    let alive = true;
+    setExtras(NO_EXTRAS);
+    if (!isCurrent) return;
+    (async () => {
+      const py = month === 1 ? year - 1 : year, pm = month === 1 ? 12 : month - 1, p2 = (n: number) => String(n).padStart(2, "0");
+      const [w, t, p, o] = await Promise.allSettled([
+        fetchFaturamentoSemanal(year, month), fetchFaturamentoVendedorCanal(year, month),
+        fetchFaturamentoDiaVendedor(`${py}-${p2(pm)}-01`, `${py}-${p2(pm)}-${p2(new Date(py, pm, 0).getDate())}`),
+        fetchAll<any>((a, b) => (supabase as any).from("pdv_orders").select("id, seller_name, total_value").in("status", ["sent", "awaiting_payment"]).gte("created_at", new Date(Date.now() - 30 * 86400000).toISOString()).order("id").range(a, b), 5000),
+      ]);
+      if (!alive) return;
+      const t0 = new Date(), today = `${t0.getFullYear()}-${p2(t0.getMonth() + 1)}-${p2(t0.getDate())}`;
+      const proposals = new Map<string, number>();
+      if (o.status === "fulfilled") o.value.forEach((x: any) => { const k = normalizeName(x.seller_name); if (k) proposals.set(k, (proposals.get(k) || 0) + Number(x.total_value || 0)); });
+      setExtras({
+        weeks: w.status === "fulfilled" ? currentWeekGoals(w.value, today) : [], ticket: t.status === "fulfilled" ? ticketBySeller(t.value) : new Map(),
+        prev: p.status === "fulfilled" ? p.value.map((x) => ({ seller: x.vendedor, date: x.dia, value: x.faturado })) : null, proposals,
+      });
+    })();
+    return () => { alive = false; };
+  }, [year, month, isCurrent]);
+
   const results = useMemo(() => rows
     .filter((r) => scope.canSee(r.seller))
     .map((r) => ({ seller: r.seller, f: forecastMonth({ year, month, today: now, goal: r.goal, sales: r.sales }) }))
@@ -67,6 +98,12 @@ export default function ForecastTab() {
     return forecastMonth({ year, month, today: now, goal: all.reduce((a, r) => a + r.goal, 0), sales: all.flatMap((r) => r.sales) });
   }, [rows, year, month, scope.sellerName, scope.isAdmin]);
 
+  const weeks = extras.weeks.filter((w) => scope.canSee(w.vendedor));
+  const lastMonth = extras.prev ? samePointLastMonth(extras.prev.filter((s) => scope.canSee(s.seller)), year, month, team.elapsedBizDays) : null;
+  const plan = results.filter((r) => r.f.goal > 0 && r.f.gap > 0).map((r) => {
+    const k = normalizeName(r.seller);
+    return { seller: r.seller, gap: r.f.gap, orders: ordersNeeded(r.f.gap, extras.ticket.get(k)), ticket: extras.ticket.get(k), open: extras.proposals.get(k) || 0 };
+  });
   const atRisk = results.filter((r) => r.f.status === "risco" || r.f.status === "atencao");
 
   return (
@@ -94,6 +131,28 @@ export default function ForecastTab() {
           {atRisk.length > 0 && (
             <Card className="p-3 border-amber-500/40 text-xs">
               <b>Atenção:</b> {atRisk.map((r) => `${r.seller} (${pct(r.f.projectedPct)} da meta)`).join(" · ")}
+            </Card>
+          )}
+
+          {isCurrent && lastMonth != null && lastMonth > 0 && (
+            <Card className="p-3 text-xs">Neste mesmo ponto do mês passado ({team.elapsedBizDays} dias úteis) as vendas somavam <b>{brl(lastMonth)}</b>. Agora: <b className={team.realized >= lastMonth ? "text-emerald-600" : "text-rose-600"}>{brl(team.realized)} ({team.realized >= lastMonth ? "+" : ""}{pct((team.realized / lastMonth - 1) * 100)})</b>.</Card>
+          )}
+          {isCurrent && weeks.length > 0 && (
+            <Card className="p-3 space-y-2 text-xs">
+              <h3 className="text-sm font-black">Meta desta semana ({dm(weeks[0].ini)} a {dm(weeks[0].fim)})</h3>
+              {weeks.map((w) => (
+                <div key={`${w.vendedor}|${w.canal}`} className="flex flex-wrap justify-between gap-2 border-b pb-1 last:border-0">
+                  <span><b>{w.vendedor}</b>{w.canal && ` · ${w.canal}`}</span>
+                  <span className="font-mono">{brl(w.faturado)} de {brl(w.meta)}</span>
+                  <span className={w.bateu ? "text-emerald-600 font-bold" : ""}>{w.bateu ? "Batida" : `Faltam ${brl(w.falta)}`}{w.bonus > 0 && ` · bônus ${brl(w.bonus)}`}</span>
+                </div>))}
+            </Card>
+          )}
+          {isCurrent && plan.length > 0 && (
+            <Card className="p-3 space-y-2 text-xs">
+              <h3 className="text-sm font-black">O que falta para cada um chegar na meta</h3>
+              {plan.map((p) => (
+                <p key={p.seller}><b>{p.seller}</b>: faltam {brl(p.gap)}{p.orders != null && p.ticket ? `, cerca de ${p.orders} pedido(s) no ticket atual de ${brl(p.ticket)}` : ""}. {p.open > 0 ? `Tem ${brl(p.open)} em propostas abertas (${pct((p.open / p.gap) * 100)} do que falta)${p.open < p.gap ? ": precisa de novas oportunidades além delas" : ": fechar as propostas já resolve"}.` : "Sem propostas abertas no PDV."}</p>))}
             </Card>
           )}
 

@@ -10,6 +10,7 @@ const FunnelTab = lazy(() => import("@/pages/intelligence/FunnelTab"));
 const DiscountTab = lazy(() => import("@/pages/intelligence/DiscountTab"));
 const AbcTab = lazy(() => import("@/pages/intelligence/AbcTab"));
 const HotLeadsTab = lazy(() => import("@/pages/intelligence/HotLeadsTab"));
+const ObjectionsTab = lazy(() => import("@/pages/intelligence/ObjectionsTab"));
 const DemandStockTab = lazy(() => import("@/pages/intelligence/DemandStockTab"));
 
 const TABS = [
@@ -20,6 +21,7 @@ const TABS = [
   { value: "leads", label: "Leads quentes", render: () => <HotLeadsTab /> },
   { value: "carrinhos", label: "Carrinhos prioritários", render: () => <CartsPriorityTab /> },
   { value: "funil", label: "Funil e respostas", render: () => <FunnelTab /> },
+  { value: "objecoes", label: "Perguntas e objeções", render: () => <ObjectionsTab /> },
   { value: "descontos", label: "Descontos", render: () => <DiscountTab /> },
 ];
 
