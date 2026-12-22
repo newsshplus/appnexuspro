@@ -8,12 +8,16 @@ const ForecastTab = lazy(() => import("@/pages/intelligence/ForecastTab"));
 const CartsPriorityTab = lazy(() => import("@/pages/intelligence/CartsPriorityTab"));
 const FunnelTab = lazy(() => import("@/pages/intelligence/FunnelTab"));
 const DiscountTab = lazy(() => import("@/pages/intelligence/DiscountTab"));
+const AbcTab = lazy(() => import("@/pages/intelligence/AbcTab"));
+const HotLeadsTab = lazy(() => import("@/pages/intelligence/HotLeadsTab"));
 const DemandStockTab = lazy(() => import("@/pages/intelligence/DemandStockTab"));
 
 const TABS = [
   { value: "briefing", label: "Briefing de hoje", render: () => <BriefingTab /> },
   { value: "previsao", label: "Previsão da meta", render: () => <ForecastTab /> },
   { value: "demanda", label: "Demanda × estoque", render: () => <DemandStockTab /> },
+  { value: "abc", label: "Curva ABC", render: () => <AbcTab /> },
+  { value: "leads", label: "Leads quentes", render: () => <HotLeadsTab /> },
   { value: "carrinhos", label: "Carrinhos prioritários", render: () => <CartsPriorityTab /> },
   { value: "funil", label: "Funil e respostas", render: () => <FunnelTab /> },
   { value: "descontos", label: "Descontos", render: () => <DiscountTab /> },

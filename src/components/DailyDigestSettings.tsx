@@ -8,11 +8,11 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 
 const db = supabase as any;
-type Cfg = { enabled: boolean; inbox_id: string; phones: string[]; missed_call_inbox_id: string; slow_reply_minutes: number; slow_reply_notify_manager: boolean; postsale_days: number; postsale_inbox_id: string; quote_chase_days: number; quote_chase_inbox_id: string; bridge_enabled: boolean; bridge_direct_inbox_id: string; bridge_official_number: string; bridge_max_per_hour: number };
+type Cfg = { enabled: boolean; inbox_id: string; phones: string[]; missed_call_inbox_id: string; slow_reply_minutes: number; slow_reply_notify_manager: boolean; postsale_days: number; postsale_inbox_id: string; quote_chase_days: number; quote_chase_inbox_id: string; bridge_enabled: boolean; bridge_direct_inbox_id: string; bridge_official_number: string; bridge_max_per_hour: number; quote_chase_step2_days: number; quote_chase_step2_text: string };
 
 /** Configura o resumo diário do gestor no WhatsApp e o aviso automático ao cliente que ligou e não foi atendido. */
 export default function DailyDigestSettings() {
-  const [cfg, setCfg] = useState<Cfg>({ enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "", quote_chase_days: 0, quote_chase_inbox_id: "", bridge_enabled: false, bridge_direct_inbox_id: "", bridge_official_number: "", bridge_max_per_hour: 20 });
+  const [cfg, setCfg] = useState<Cfg>({ enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "", quote_chase_days: 0, quote_chase_inbox_id: "", bridge_enabled: false, bridge_direct_inbox_id: "", bridge_official_number: "", bridge_max_per_hour: 20, quote_chase_step2_days: 0, quote_chase_step2_text: "" });
   const [phones, setPhones] = useState("");
   const [inboxes, setInboxes] = useState<{ id: string; name: string; provider: string | null }[]>([]);
   const [busy, setBusy] = useState("");
@@ -31,7 +31,7 @@ export default function DailyDigestSettings() {
       const { data } = await db.from("whatsapp_inboxes").select("id,name,provider").order("name");
       setInboxes(data || []);
       try { const { data: b } = await db.from("whatsapp_channel_bridges").select("id,contact_name,phone_tail,introduced_at").order("introduced_at", { ascending: false }).limit(10); setBridges(b || []); } catch { /* tabela ainda não criada */ }
-      try { const r = await call({ action: "get_config" }); const c = { enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "", quote_chase_days: 0, quote_chase_inbox_id: "", bridge_enabled: false, bridge_direct_inbox_id: "", bridge_official_number: "", bridge_max_per_hour: 20, ...(r.config || {}) }; setCfg(c); setPhones((c.phones || []).join(", ")); } catch { /* sem configuração */ }
+      try { const r = await call({ action: "get_config" }); const c = { enabled: false, inbox_id: "", phones: [], missed_call_inbox_id: "", slow_reply_minutes: 0, slow_reply_notify_manager: true, postsale_days: 0, postsale_inbox_id: "", quote_chase_days: 0, quote_chase_inbox_id: "", bridge_enabled: false, bridge_direct_inbox_id: "", bridge_official_number: "", bridge_max_per_hour: 20, quote_chase_step2_days: 0, quote_chase_step2_text: "", ...(r.config || {}) }; setCfg(c); setPhones((c.phones || []).join(", ")); } catch { /* sem configuração */ }
     })();
   }, [call]);
 
@@ -91,10 +91,12 @@ export default function DailyDigestSettings() {
       </Card>
       <Card>
         <CardHeader><CardTitle className="text-base">Cobrança de orçamento esquecido</CardTitle>
-          <p className="text-sm text-muted-foreground">Proposta do PDV enviada e sem pagamento há N dias recebe UM lembrete no WhatsApp (com o link de pagamento), só se o cliente já tem conversa na caixa e não falou conosco depois da proposta. 9h–19h, máx. 20 por rodada. Não funciona na API oficial.</p></CardHeader>
+          <p className="text-sm text-muted-foreground">Proposta do PDV enviada e sem pagamento há N dias recebe um lembrete no WhatsApp (e, se configurado, uma 2ª cobrança com incentivo) (com o link de pagamento), só se o cliente já tem conversa na caixa e não falou conosco depois da proposta. 9h–19h, máx. 20 por rodada. Não funciona na API oficial.</p></CardHeader>
         <CardContent className="space-y-3">
           <div className="flex items-center gap-2"><Label>Cobrar após (dias)</Label><Input type="number" min={0} max={60} className="w-24" value={cfg.quote_chase_days} onChange={(e) => setCfg({ ...cfg, quote_chase_days: Math.max(0, Math.min(60, Number(e.target.value) || 0)) })} /><span className="text-xs text-muted-foreground">0 = desligado · sugestão: 3</span></div>
           {sel(cfg.quote_chase_inbox_id, (v) => setCfg({ ...cfg, quote_chase_inbox_id: v }), "Escolher caixa Evolution")}
+          <div className="flex items-center gap-2"><Label>2ª cobrança após mais (dias, 0 = sem)</Label><Input type="number" min={0} max={60} className="w-24" value={cfg.quote_chase_step2_days} onChange={(e) => setCfg({ ...cfg, quote_chase_step2_days: Math.max(0, Math.min(60, Number(e.target.value) || 0)) })} /></div>
+          <div><Label>Incentivo na 2ª cobrança (opcional)</Label><Input value={cfg.quote_chase_step2_text} onChange={(e) => setCfg({ ...cfg, quote_chase_step2_text: e.target.value })} placeholder="Ex.: Fechando até amanhã, o frete é por nossa conta." /></div>
           <Button onClick={() => void save()} disabled={!!busy}>Salvar</Button>
         </CardContent>
       </Card>

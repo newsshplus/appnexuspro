@@ -99,6 +99,8 @@ serve(withAuth("admin", async (req) => {
       slow_reply_minutes: Math.max(0, Math.min(120, Number(c.slow_reply_minutes) || 0)),
       slow_reply_notify_manager: c.slow_reply_notify_manager !== false,
       postsale_days: Math.max(0, Math.min(60, Number(c.postsale_days) || 0)),
+      quote_chase_step2_days: Math.min(60, Math.max(0, Number(c.quote_chase_step2_days) || 0)),
+      quote_chase_step2_text: String(c.quote_chase_step2_text || "").slice(0, 400),
       bridge_enabled: c.bridge_enabled === true,
       bridge_direct_inbox_id: c.bridge_direct_inbox_id ? String(c.bridge_direct_inbox_id) : "",
       bridge_max_per_hour: Math.min(200, Math.max(1, Number(c.bridge_max_per_hour) || 20)),
