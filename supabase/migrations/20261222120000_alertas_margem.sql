@@ -7,6 +7,7 @@ ALTER TABLE public.magento_orders
   ADD COLUMN IF NOT EXISTS tracking_url TEXT;
 
 -- 2) Novos alertas. Entram desligados: ligue os que quiser em Admin > Alertas.
+ALTER TABLE public.alert_rules ALTER COLUMN state SET DEFAULT '{}'::jsonb;
 INSERT INTO public.alert_rules (tipo, nome, descricao, ativo)
 SELECT v.tipo, v.nome, v.descricao, false FROM (VALUES
   ('queda_vendas', 'Vendas em queda', 'Últimos 7 dias 30% ou mais abaixo da média semanal das 4 semanas anteriores, no total ou em um canal.'),
