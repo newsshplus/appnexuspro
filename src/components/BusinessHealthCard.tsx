@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { subDays } from "date-fns";
 import { cn } from "@/lib/utils";
+import { fetchFaturamentoVendedorCanal } from "@/lib/faturamentoApi";
 import { startOfMonth, endOfMonth, format } from "date-fns";
 
 type HealthItem = {
@@ -76,7 +77,7 @@ export default function BusinessHealthCard() {
     const results = await Promise.allSettled([
       // 1. Comercial: sum(realizado Faturada) / sum(meta_valor)
       (async () => {
-        const [salesRes, goalsRes] = await Promise.all([
+        const [salesRes, officialGoals] = await Promise.all([
           fetchAll<any>(() =>
             supabase
               .from("sales_orders")
@@ -85,9 +86,10 @@ export default function BusinessHealthCard() {
               .lte("data_pedido", mEnd)
               .eq("is_faturavel", true)
           ),
-          supabase.from("seller_goals").select("vendedor, meta_valor").eq("mes", month).eq("ano", year),
+          fetchFaturamentoVendedorCanal(year, month),
         ]);
-        const goals = (goalsRes.data || []) as any[];
+        // Metas pela função oficial: uma por vendedor e canal, sem somar cadastro repetido (igual ao Painel do dono).
+        const goals = officialGoals.filter((g) => g.tem_meta);
         const totalMeta = goals.reduce((a, g) => a + Number(g.meta_valor || 0), 0);
         const realizadoPorVendedor: Record<string, number> = {};
         salesRes.forEach((s: any) => {
@@ -102,7 +104,7 @@ export default function BusinessHealthCard() {
         const score = Math.max(0, Math.min(100, pct));
         return {
           score,
-          detail: `${pct.toFixed(0)}% da meta do mês (${goals.length} vendedores)`,
+          detail: `${pct.toFixed(0)}% da meta do mês (${new Set(goals.map((g) => g.vendedor)).size} vendedores)`,
         };
       })(),
 
