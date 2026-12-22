@@ -200,7 +200,7 @@ Deno.serve(withAuth("user", async (req: Request) => {
       } else if (sort === "sales_desc") {
         const agg: Record<string, number> = {};
         for (let from = 0; from < 50000; from += 1000) {
-          const { data: rows } = await supabase.from("sales_orders").select("sku, quantidade").range(from, from + 999);
+          const { data: rows } = await supabase.rpc("fn_demanda_sku", { p_from: "2000-01-01" }).order("quantidade", { ascending: false }).order("sku").range(from, from + 999);
           if (!rows?.length) break;
           for (const r of rows as any[]) if (r.sku) agg[r.sku] = (agg[r.sku] || 0) + Number(r.quantidade || 1);
           if (rows.length < 1000) break;

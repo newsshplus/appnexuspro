@@ -49,6 +49,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT sku, nome, sku_par, nome_par, n, na, nb, total FROM melhor ORDER BY n DESC, sku, sku_par LIMIT LEAST(GREATEST(p_limit, 1), 1000);
 $$;
 
+-- ATENÇÃO: docs/VENDAS_PRODUTO.sql substitui a função abaixo (fonte Magento). Se rodar este arquivo de novo, rode aquele em seguida.
 -- 2) Unidades por produto e mês (mesma regra oficial da fn_demanda_sku). Uma linha JSON, para não esbarrar no limite de linhas da API.
 CREATE OR REPLACE FUNCTION public.fn_sazonalidade_sku(p_from DATE, p_limit INT DEFAULT 800)
 RETURNS JSONB

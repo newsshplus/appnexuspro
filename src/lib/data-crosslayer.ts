@@ -203,9 +203,10 @@ export async function crossMatchData(
     let from = 0;
     while (from < 20000) {
       const { data, error } = await runQuery(supabase
-        .from("sales_orders")
-        .select("sku,quantidade,valor_total,valor_sem_frete,data_pedido,status,categoria")
+        .from("vw_vendas_produto" as any)
+        .select("id,sku,quantidade,valor_sem_frete,is_faturavel,data_pedido,status,categoria")
         .gte("data_pedido", sinceStr)
+        .order("data_pedido", { ascending: false }).order("id")
         .range(from, from + 999));
       if (error) break;
       const rows = (data || []) as any[];

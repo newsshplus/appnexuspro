@@ -57,7 +57,7 @@ serve(withAuth("user", async (req) => {
     const [carts, props, sales] = await Promise.all([
       sb.from("abandoned_carts").select("customer_name, total_value, items, updated_at").ilike("phone", `%${key}`).is("recovered_at", null).order("updated_at", { ascending: false }).limit(2),
       sb.from("pdv_orders").select("total_value, status, items, created_at, payment_link").ilike("customer_phone", `%${key}`).order("created_at", { ascending: false }).limit(3),
-      sb.from("sales_orders").select("descricao, valor_total, data_pedido").ilike("customer_phone", `%${key}`).eq("status", "Faturada").order("data_pedido", { ascending: false }).limit(5),
+      sb.from("vw_vendas_produto").select("descricao, valor_total, data_pedido, customer_phone").ilike("customer_phone", `%${key.slice(0, 4)}%${key.slice(4)}%`).order("data_pedido", { ascending: false }).limit(5),
     ]);
     const ctx: string[] = [];
     (carts.data || []).forEach((c: any) => ctx.push(`Carrinho aberto ${brl(c.total_value)}: ${(c.items || []).slice(0, 4).map((i: any) => `${i.qty || 1}x ${i.name}`).join(", ")}`));

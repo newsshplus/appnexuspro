@@ -6,6 +6,7 @@ export const DB_REQUIREMENTS: DbRequirement[] = [
   { feature: "Vendem juntos", doc: "docs/ANALISES_PRODUTO_HORARIO.sql", rpc: "fn_produtos_juntos", args: { p_from: "2999-01-01", p_skus: null, p_min: 2, p_limit: 1 } },
   { feature: "Buscas sem resultado", doc: "docs/ANALISES_PRODUTO_HORARIO.sql", table: "catalog_search_misses", columns: "id,term" },
   { feature: "Alertas novos e margem", doc: "docs/ALERTAS_MARGEM.sql", rpc: "fn_margem_produto", args: { p_from: "2999-01-01" } },
+  { feature: "Vendas por produto (Curva ABC, demanda, recompra)", doc: "docs/VENDAS_PRODUTO.sql", table: "vw_vendas_produto", columns: "sku,quantidade,fonte" },
   { feature: "Nota fiscal e rastreio do pedido", doc: "docs/ALERTAS_MARGEM.sql", table: "magento_orders", columns: "nfe_key,tracking_url" },
   { feature: "Atendimento humano e robô", doc: "supabase/migrations/20261213200000_whatsapp_human_handoff.sql", table: "whatsapp_conversations", columns: "handoff_status,handoff_requested_at" },
   { feature: "Setores do WhatsApp", doc: "docs/SETORES_WHATSAPP.sql", table: "whatsapp_teams", columns: "id,name" },

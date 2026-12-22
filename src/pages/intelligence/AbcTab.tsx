@@ -7,6 +7,7 @@ import { fetchDemandaSku } from "@/lib/faturamentoApi";
 import { buildAbc, type AbcRow } from "@/lib/intelligence/abc";
 import { Empty, Kpi, Loading, pct } from "./shared";
 import { fetchAll } from "./shared";
+import ProductSource from "./ProductSource";
 
 const CLS_TONE = { A: "bg-emerald-500/15 text-emerald-700", B: "bg-amber-500/15 text-amber-700", C: "bg-muted text-muted-foreground" } as const;
 
@@ -15,6 +16,7 @@ export default function AbcTab() {
   const [days, setDays] = useState(30);
   const [rows, setRows] = useState<AbcRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reload, setReload] = useState(0);
   const [only, setOnly] = useState<"todos" | "alertas">("todos");
 
   useEffect(() => {
@@ -38,7 +40,7 @@ export default function AbcTab() {
       finally { if (alive) setLoading(false); }
     })();
     return () => { alive = false; };
-  }, [days]);
+  }, [days, reload]);
 
   const shown = useMemo(() => (only === "alertas" ? rows.filter((r) => r.flags.length) : rows).slice(0, 150), [rows, only]);
   const count = (c: string) => rows.filter((r) => r.cls === c).length;
@@ -50,6 +52,7 @@ export default function AbcTab() {
         <div>
           <h2 className="text-lg font-black flex items-center gap-2"><BarChart3 className="h-5 w-5 text-primary" /> Curva ABC de produtos</h2>
           <p className="text-xs text-muted-foreground">A = itens que somam 80% das unidades vendidas; B = até 95%; C = o resto. A tendência compara com o período anterior do mesmo tamanho.</p>
+          <ProductSource onChange={() => setReload((n) => n + 1)} />
         </div>
         <div className="flex gap-2">{[30, 60, 90].map((d) => <button key={d} onClick={() => setDays(d)} className={`h-8 px-3 text-xs rounded border ${days === d ? "bg-primary text-primary-foreground" : "bg-card"}`}>{d} dias</button>)}</div>
       </div>

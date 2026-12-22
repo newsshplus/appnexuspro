@@ -174,12 +174,13 @@ export async function generateCommercialIntelligence(
   const salesData: any[] = [];
   while (true) {
     const { data, error } = await runQuery(supabase
-      .from("sales_orders")
-      .select("sku,quantidade,valor_total,valor_sem_frete,data_pedido,status,categoria,cliente")
+      .from("vw_vendas_produto" as any)
+      .select("id,sku,quantidade,valor_faturavel,is_faturavel,data_pedido,categoria,cliente")
       .gte("data_pedido", stockHistorySinceStr)
+      .order("data_pedido", { ascending: false }).order("id")
       .range(from, from + 999));
     if (error) {
-      throw new Error(`Não foi possível carregar as vendas para a análise comercial: ${error.message}`);
+      throw new Error(`Não foi possível carregar as vendas por produto (se for a primeira vez, rode docs/VENDAS_PRODUTO.sql): ${error.message}`);
     }
     if (!data || data.length === 0) break;
     salesData.push(...data);
@@ -602,7 +603,7 @@ export function formatIntelligenceReport(report: CommercialIntelligenceReport): 
   reportText += `Total de Produtos: ${report.summary.totalProducts}\n`;
   reportText += `Com Vendas: ${report.summary.productsWithSales}\n`;
   reportText += `Sem Vendas: ${report.summary.productsWithoutSales}\n`;
-  reportText += `Faturamento Total: ${formatBrl(report.summary.totalRevenue)}\n`;
+  reportText += `Total vendido em produtos: ${formatBrl(report.summary.totalRevenue)}\n`;
   reportText += `Margem Média: ${report.marginAnalysis.length ? `${report.summary.averageMarginPct.toFixed(1)}%` : "Não disponível (custo completo não conciliado)"}\n\n`;
   
   reportText += `Top Product: ${report.summary.topProduct.sku} - ${formatBrl(report.summary.topProduct.value)}\n\n`;

@@ -7,11 +7,13 @@ ALTER TABLE public.magento_orders
   ADD COLUMN IF NOT EXISTS tracking_url TEXT;
 
 -- 2) Novos alertas. Entram desligados: ligue os que quiser em Admin > Alertas.
-INSERT INTO public.alert_rules (tipo, nome, descricao, ativo) VALUES
-  ('queda_vendas', 'Vendas em queda', 'Últimos 7 dias 30% ou mais abaixo da média semanal das 4 semanas anteriores, no total ou em um canal.', false),
-  ('integracao_parada', 'Integração parada', 'Caixa do WhatsApp desconectada ou sincronização sem rodar há mais de 24 h.', false),
-  ('proposta_grande', 'Proposta grande parada', 'Proposta com valor 3x acima do normal, sem pagamento há mais de 1 dia.', false)
-ON CONFLICT (tipo) DO NOTHING;
+INSERT INTO public.alert_rules (tipo, nome, descricao, ativo)
+SELECT v.tipo, v.nome, v.descricao, false FROM (VALUES
+  ('queda_vendas', 'Vendas em queda', 'Últimos 7 dias 30% ou mais abaixo da média semanal das 4 semanas anteriores, no total ou em um canal.'),
+  ('integracao_parada', 'Integração parada', 'Caixa do WhatsApp desconectada ou sincronização sem rodar há mais de 24 h.'),
+  ('proposta_grande', 'Proposta grande parada', 'Proposta com valor 3x acima do normal, sem pagamento há mais de 1 dia.')
+) AS v(tipo, nome, descricao)
+WHERE NOT EXISTS (SELECT 1 FROM public.alert_rules r WHERE r.tipo = v.tipo);
 
 -- 3) Margem bruta por produto. Usa o custo gravado no pedido do Magento e, se faltar, o custo da última compra importada.
 --    Produto sem custo fica fora da conta e aparece numa lista à parte. Só administrador recebe dados.

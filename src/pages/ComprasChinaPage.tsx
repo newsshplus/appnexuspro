@@ -811,8 +811,8 @@ async function loadSalesAgg(warnings: string[] = []): Promise<Record<string, Sal
     const cutoff90 = Date.now() - 90 * 24 * 60 * 60 * 1000;
     while (from < 20000) {
       const { data, error } = await supabase
-        .from("sales_orders")
-        .select("sku,quantidade,valor_sem_frete,valor_faturavel,is_faturavel,status_class,data_pedido,status,categoria")
+        .from("vw_vendas_produto" as any)
+        .select("id,sku,quantidade,valor_sem_frete,valor_faturavel,is_faturavel,status_class,data_pedido,status,categoria")
         .gte("data_pedido", sinceStr)
         .order("id", { ascending: true })
         .range(from, from + 999);

@@ -199,8 +199,8 @@ const INTENT_MAPPING: Partial<Record<IntentType, {
     query_builder: (context) => {
       return withAbortSignal(
         supabase
-          .from("sales_orders")
-          .select("sku,quantidade,valor_sem_frete,status,categoria,data_pedido")
+          .from("vw_vendas_produto" as any)
+          .select("sku,quantidade,valor_faturavel,is_faturavel,data_pedido")
           .gte("data_pedido", daysAgo(30).toISOString())
           .order("data_pedido", { ascending: false })
           .limit(5000),

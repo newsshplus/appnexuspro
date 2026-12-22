@@ -13,7 +13,7 @@ export default function RepurchaseHint({ phone }: { phone: string }) {
     if (!pat) return;
     void (async () => {
       try {
-        const { data } = await (supabase as any).from("sales_orders").select("numero_pedido,data_pedido,descricao,sku,quantidade,customer_phone,status,status_class,is_faturavel,categoria")
+        const { data } = await (supabase as any).from("vw_vendas_produto").select("numero_pedido,data_pedido,descricao,sku,quantidade,customer_phone,is_faturavel")
           .ilike("customer_phone", pat).order("data_pedido", { ascending: false }).limit(300);
         if (!alive) return;
         const lines = (data || []).filter((r: any) => samePhone(r.customer_phone, phone) && isCountableSale(r))

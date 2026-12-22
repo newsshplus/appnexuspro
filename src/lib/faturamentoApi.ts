@@ -36,8 +36,22 @@ const call = async (fn: string, args: Record<string, unknown>) => {
 export const fetchFaturamentoDiaVendedor = async (from: string, to: string): Promise<{ vendedor: string; dia: string; faturado: number }[]> =>
   ((await call("fn_faturamento_dia_vendedor", { p_from: from, p_to: to })) || []).map((r: any) => ({ ...r, faturado: num(r.faturado) }));
 
-export const fetchDemandaSku = async (from: string): Promise<{ sku: string; quantidade: number; pedidos: number }[]> =>
-  ((await call("fn_demanda_sku", { p_from: from })) || []).map((r: any) => ({ sku: r.sku, quantidade: num(r.quantidade), pedidos: num(r.pedidos) }));
+/** Vendas por produto (docs/VENDAS_PRODUTO.sql): Magento hoje; notas quando a planilha por produto existir. */
+export type FonteProduto = "magento" | "notas";
+export const fetchFonteProduto = async (): Promise<FonteProduto> => ((await call("fn_fonte_vendas_produto", {})) === "notas" ? "notas" : "magento");
+export const setFonteProduto = (fonte: FonteProduto) => call("fn_definir_fonte_vendas_produto", { p_fonte: fonte });
+
+/** Lê em páginas: a API corta em 1.000 linhas e o catálogo vendido pode passar disso. */
+export const fetchDemandaSku = async (from: string): Promise<{ sku: string; quantidade: number; pedidos: number }[]> => {
+  const out: { sku: string; quantidade: number; pedidos: number }[] = [];
+  for (let at = 0; at < 50000; at += 1000) {
+    const { data, error } = await (supabase as any).rpc("fn_demanda_sku", { p_from: from }).order("quantidade", { ascending: false }).order("sku").range(at, at + 999);
+    if (error) throw error;
+    out.push(...(data || []).map((r: any) => ({ sku: r.sku, quantidade: num(r.quantidade), pedidos: num(r.pedidos) })));
+    if ((data || []).length < 1000) break;
+  }
+  return out;
+};
 
 export interface ClienteRecompra { chave: string; nome: string; telefone: string | null; vendedor: string; dias: string[]; total: number }
 export const fetchClientesRecompra = async (from: string): Promise<ClienteRecompra[]> =>
