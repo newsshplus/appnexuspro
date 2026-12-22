@@ -12,6 +12,14 @@ import { Empty, Kpi, Loading, brl } from "./shared";
 
 const one = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
+/** Aviso só quando há problema: carrinho que não chega faria a lista parecer completa sem estar. */
+function cartsNote(raw?: string): string {
+  let s: any; try { s = JSON.parse(raw || ""); } catch { return "Os carrinhos ainda não foram conferidos. Toque em Atualizar Tudo para buscar do Magento."; }
+  if (s.error) return s.error;
+  if (Date.now() - Date.parse(s.at) > 2 * 86_400_000) return `Os carrinhos não são atualizados desde ${new Date(s.at).toLocaleDateString("pt-BR")}. Toque em Atualizar Tudo.`;
+  return s.found ? "" : "O Magento respondeu sem nenhum carrinho com e-mail.";
+}
+
 /** Recuperação e vendas futuras: quem abordar, com a chance tirada do histórico da loja, e o que cada contato trouxe. */
 export default function RecoveryTab() {
   const { leads, result, team, register, isAdmin, loading, error, future, test, enough, share, failed, refresh } = useRecovery();
@@ -19,8 +27,10 @@ export default function RecoveryTab() {
   const [show, setShow] = useState(30);
   const [busy, setBusy] = useState(false);
   const [names, setNames] = useState<Record<string, string>>({});
+  const [carts, setCarts] = useState("");
   useEffect(() => {
     if (!isAdmin) return;
+    void (supabase as any).from("system_settings").select("value").eq("key", "magento_carts_status").maybeSingle().then(({ data, error: e }: any) => { if (!e) setCarts(cartsNote(data?.value)); });
     void (supabase as any).from("seller_assignments").select("user_id,seller_name").then(({ data }: any) => setNames(Object.fromEntries((data || []).map((s: any) => [s.user_id, s.seller_name]))));
   }, [isAdmin]);
   const counts = useMemo(() => { const m: Partial<Record<Source, number>> = {}; leads.forEach((l) => { m[l.source] = (m[l.source] || 0) + 1; }); return m; }, [leads]);
@@ -51,6 +61,7 @@ export default function RecoveryTab() {
         </div>
       </div>
       {failed.length > 0 && <p className="text-xs text-amber-600">Não foi possível ler: {failed.join(", ")}. A lista pode estar incompleta.</p>}
+      {carts && <p className="text-xs text-amber-600 break-words">{carts}</p>}
       {share !== undefined && <p className={`text-xs ${share < 50 ? "text-amber-600" : "text-muted-foreground"}`}>{Math.round(share)}% das vendas têm e-mail ou telefone do cliente. A planilha não traz contato: ele vem do pedido do Magento ligado à venda.{share < 50 && " As demais entram na previsão, mas não na lista. Use Importar histórico em Curva ABC para trazer os pedidos antigos."}</p>}
       {!enough && <p className="text-xs text-amber-600">O histórico de vendas ainda é curto para prever recompra. São precisos pelo menos 7 meses de pedidos com e-mail ou telefone do cliente.</p>}
 

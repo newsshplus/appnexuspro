@@ -79,11 +79,11 @@ describe("recuperação de vendas", () => {
   it("carrinho pago, marketplace e falha de leitura", async () => {
     const data: Record<string, any> = {
       abandoned_carts: [{ customer_email: "a@x.com", total_value: 100, updated_at: iso(today - 1), recovered_at: iso(today) }, { customer_email: "b@x.com", customer_name: "Bia", total_value: 100, updated_at: iso(today - 1), items: [{ qty: 2, name: "Broca" }] }, { customer_email: "z@mail.mercadolivre.com", total_value: 9, updated_at: iso(today - 1) }],
-      magento_orders: [{ increment_id: "1", customer_email: "ml@x.com", total_amount: 50, order_date: iso(today - 1), shipping_method: "mercadolivre" }, { increment_id: "2", customer_email: "a@x.com", total_amount: 50, order_date: iso(today - 2) }],
+      magento_orders: [{ increment_id: "3", customer_email: "pago@x.com", total_amount: 70, order_date: iso(today - 3) }, { increment_id: "1", customer_email: "ml@x.com", total_amount: 50, order_date: iso(today - 1), shipping_method: "mercadolivre" }, { increment_id: "2", customer_email: "a@x.com", total_amount: 50, order_date: iso(today - 2) }],
     };
-    const sb = { from: (t: string) => { const q: any = new Proxy({}, { get: (_, k) => (k === "range" ? async () => (data[t] ? { data: data[t], error: null } : { data: null, error: { message: "x" } }) : () => q) }); return q; } };
+    const sb = { from: (t: string) => { let paid = false; const q: any = new Proxy({}, { get: (_, k) => (k === "not" ? () => { paid = true; return q; } : k === "range" && paid ? async () => ({ data: [{ customer_email: "pago@x.com", order_date: iso(today) }], error: null }) : k === "range" ? async () => (data[t] ? { data: data[t], error: null } : { data: null, error: { message: "x" } }) : () => q) }); return q; } };
     const { deals, failed } = await loadDeals(sb, now.getTime());
-    expect(failed).toEqual(["orçamentos"]); expect(deals).toHaveLength(4);
+    expect(failed).toEqual(["orçamentos"]); expect(deals).toHaveLength(6);
     const r = buildRecovery([], deals, now).leads;
     expect(r.map((l) => l.key)).toEqual(["b@x.com"]); expect(r[0].what).toBe("2x Broca");
   });

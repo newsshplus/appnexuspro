@@ -152,20 +152,26 @@ serve(withAuth("user", withSyncGuard(adminClient, {
       'searchCriteria[sortOrders][0][direction]': 'DESC',
       'searchCriteria[pageSize]': '120'
     })
+    // Só carrinho com e-mail serve para contato: sem este filtro, visitantes anônimos ocupam a página inteira.
+    const withEmail = new URLSearchParams(quoteCriteria)
+    withEmail.set('searchCriteria[filter_groups][2][filters][0][field]', 'customer_email')
+    withEmail.set('searchCriteria[filter_groups][2][filters][0][value]', '1')
+    withEmail.set('searchCriteria[filter_groups][2][filters][0][condition_type]', 'notnull')
     
     console.log(`Fetching quotes from: ${magentoUrl}/V1/carts/search?${quoteCriteria.toString()}`);
     
     const fetchQuotes = async (tk: string) => {
-      const resp = await fetch(`${magentoUrl}/V1/carts/search?${quoteCriteria.toString()}`, {
-        headers: { 'Authorization': `Bearer ${tk}`, 'Content-Type': 'application/json' }
-      });
-      return resp;
+      const headers = { 'Authorization': `Bearer ${tk}`, 'Content-Type': 'application/json' };
+      const resp = await fetch(`${magentoUrl}/V1/carts/search?${withEmail.toString()}`, { headers });
+      if (resp.ok || resp.status === 401 || resp.status === 403) return resp;
+      await resp.text();
+      return await fetch(`${magentoUrl}/V1/carts/search?${quoteCriteria.toString()}`, { headers });
     }
 
     let quotesResponse = await fetchQuotes(token)
 
     // Admin token fallback if initial token (integration) fails
-    if (!quotesResponse.ok && (quotesResponse.status === 401 || quotesResponse.status === 403)) {
+    if (!quotesResponse.ok && hasAdminCreds && (quotesResponse.status === 401 || quotesResponse.status === 403)) {
       try {
         console.warn("Quotes fetch unauthorized with integration token. Trying with fresh admin token...");
         const adminToken = await fetchAdminToken();
@@ -222,7 +228,8 @@ serve(withAuth("user", withSyncGuard(adminClient, {
     if (!quotesResponse.ok) {
       const err = await quotesResponse.text();
       console.error("Magento Quotes API error:", err);
-      quotesWarning = `Carrinhos (quotes) indisponíveis: o token do Magento não possui a permissão "Magento_Cart::manage". Sincronizando apenas pedidos. Detalhe: ${err.slice(0, 160)}`;
+      const denied = quotesResponse.status === 401 || quotesResponse.status === 403;
+      quotesWarning = `Carrinhos não atualizados: ${denied ? 'o acesso do Magento não tem permissão para ler carrinhos (Magento_Cart::manage)' : `o Magento respondeu erro ${quotesResponse.status}`}. Os pedidos seguem normais. Detalhe: ${err.slice(0, 160)}`;
     } else {
       quotesData = await quotesResponse.json();
     }
@@ -241,7 +248,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
 
     const { data: sellers } = await supabase.from('user_roles').select('user_id').eq('role', 'user')
     const syncedResults: any[] = []
-    let writeErrors = 0, writeError = ''; // gravação recusada não pode passar por sincronização concluída
+    let quotesKept = 0, writeErrors = 0, writeError = ''; // gravação recusada não pode passar por sincronização concluída
 
     // Run tasks with limited concurrency to stay inside the worker resource budget
     async function runPool<T>(items: T[], limit: number, worker: (item: T) => Promise<void>) {
@@ -313,9 +320,11 @@ serve(withAuth("user", withSyncGuard(adminClient, {
           is_returning: isReturning
         }
         
-        const { data: existing } = await supabase.from('abandoned_carts').select('assigned_seller_id').eq('magento_quote_id', quote.id.toString()).maybeSingle()
+        const { data: existing } = await supabase.from('abandoned_carts').select('assigned_seller_id,total_value,items_count').eq('magento_quote_id', quote.id.toString()).maybeSingle()
         if (!existing?.assigned_seller_id && assignedSellerId) (cartData as any).assigned_seller_id = assignedSellerId
         
+        // O banco troca updated_at pela hora da gravação. Regravar carrinho igual apagaria há quanto tempo ele está parado.
+        if (existing && Number(existing.total_value) === Number(cartData.total_value) && Number(existing.items_count) === Number(cartData.items_count)) { quotesKept++; return }
         const { data, error } = await supabase.from('abandoned_carts').upsert(cartData, { onConflict: 'magento_quote_id' }).select().single()
         if (!error) syncedResults.push(data)
         else { writeErrors++; writeError ||= error.message }
@@ -370,6 +379,8 @@ serve(withAuth("user", withSyncGuard(adminClient, {
       }
     })
 
+    // A tela de recuperação mostra quando os carrinhos entraram pela última vez e o motivo de uma falha.
+    await supabase.from('system_settings').upsert({ key: 'magento_carts_status', value: JSON.stringify({ at: new Date().toISOString(), ok: !quotesWarning, found: quotes.length, kept: quotesKept, write_errors: writeErrors, error: quotesWarning || writeError || '' }) }, { onConflict: 'key' })
     if (writeErrors) console.error(`Carrinhos/pedidos não gravados: ${writeErrors}. Primeiro erro: ${writeError}`)
     return new Response(JSON.stringify({ 
       message: 'Sincronização concluída.', 

@@ -25,15 +25,18 @@ export async function loadDeals(sb: any, now = Date.now()): Promise<{ deals: Ope
   const parts = await Promise.allSettled([
     all((a, b) => sb.from("abandoned_carts").select("id,customer_name,customer_email,phone,total_value,items,updated_at,recovered_at,assigned_seller_id").eq("source_type", "quote").gte("updated_at", since).order("updated_at", { ascending: false }).order("id").range(a, b), 20),
     all((a, b) => sb.from("magento_orders").select("id,increment_id,customer_name,customer_email,customer_phone,ship_phone,total_amount,status,order_date,payment_method,shipping_method,source_platform").in("status", ["new", "pending", "pending_payment", "payment_review", "canceled", "cancelled"]).gte("order_date", since).order("order_date", { ascending: false }).order("id").range(a, b), 20),
+    all((a, b) => sb.from("magento_orders").select("id,customer_email,customer_phone,ship_phone,order_date").not("status", "in", "(new,pending,pending_payment,payment_review,canceled,cancelled,closed,fraud,holded)").gte("order_date", new Date(now - 60 * 86_400_000).toISOString()).order("order_date", { ascending: false }).order("id").range(a, b), 20),
     all((a, b) => sb.from("pdv_orders").select("id,customer_name,customer_email,customer_phone,total_value,items,status,created_at,seller_id,seller_name").neq("status", "draft").gte("created_at", since).order("created_at", { ascending: false }).order("id").range(a, b), 20),
   ]);
   const got = (i: number): any[] => { const p = parts[i]; return p.status === "fulfilled" ? p.value : []; };
   const deals: OpenDeal[] = [
     ...got(0).map((c): OpenDeal => ({ source: "carrinho", name: t(c.customer_name), email: t(c.customer_email), phone: t(c.phone), date: c.updated_at, value: Number(c.total_value) || 0, sellerId: c.assigned_seller_id, what: itemsText(c.items), state: c.recovered_at ? "paid" : undefined })),
     ...got(1).filter((o) => magentoPlatformOf(o) === "Site").map((o): OpenDeal => ({ source: "nao_pago", name: t(o.customer_name), email: t(o.customer_email), phone: t(o.customer_phone) || t(o.ship_phone), date: o.order_date, value: Number(o.total_amount) || 0, what: t(o.increment_id) })),
-    ...got(2).map((q): OpenDeal => ({ source: "orcamento", name: t(q.customer_name), email: t(q.customer_email), phone: t(q.customer_phone), date: q.created_at, value: Number(q.total_value) || 0, seller: t(q.seller_name), sellerId: q.seller_id, what: itemsText(q.items), state: q.status === "paid" ? "paid" : ["sent", "awaiting_payment"].includes(q.status) ? undefined : "closed" })),
+    // Pedido já pago no site e ainda não faturado na planilha: valor zero, só tira o cliente da lista.
+    ...got(2).map((o): OpenDeal => ({ source: "nao_pago", name: "", email: t(o.customer_email), phone: t(o.customer_phone) || t(o.ship_phone), date: o.order_date, value: 0, state: "paid" })),
+    ...got(3).map((q): OpenDeal => ({ source: "orcamento", name: t(q.customer_name), email: t(q.customer_email), phone: t(q.customer_phone), date: q.created_at, value: Number(q.total_value) || 0, seller: t(q.seller_name), sellerId: q.seller_id, what: itemsText(q.items), state: q.status === "paid" ? "paid" : ["sent", "awaiting_payment"].includes(q.status) ? undefined : "closed" })),
   ];
-  return { deals, failed: ["carrinhos", "pedidos sem pagamento", "orçamentos"].filter((_, i) => parts[i].status === "rejected") };
+  return { deals, failed: ["carrinhos", "pedidos sem pagamento", "pedidos pagos", "orçamentos"].filter((_, i) => parts[i].status === "rejected") };
 }
 
 /** Contato dos pedidos do Magento, com folga para o pedido feito antes do faturamento. */
