@@ -7,6 +7,7 @@ import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { asksHours, cartEdit, hoursText, plainAnswer, wantsNotice } from "../_shared/bot-cart.ts";
 import { freshCart } from "../_shared/bot-cart-run.ts";
+import { helpAnswer } from "../_shared/bot-help.ts";
 import { productAnswer } from "../_shared/bot-product-run.ts";
 import { shownSkus } from "../_shared/bot-product.ts";
 import { asksContact, CONTACT_ASK, leadText, NOTICE_ASK, noticeText, phoneIn, serviceText, withContact } from "../_shared/bot-lead.ts";
@@ -152,6 +153,8 @@ serve(async (req) => {
     if (wanted) return await answer("Claro! Vou chamar uma pessoa da nossa equipe.", { handoff: true, reason: `Pediu atendimento (${wanted})` });
     if (isUpset(message)) return await answer("Sinto muito por isso. Vou passar para uma pessoa da nossa equipe resolver com você.", { handoff: true, reason: "🔴 Cliente irritado", sector: "SAC" });
     if (missedIt(message)) return history.some((h) => h.content === MISS_TEXT) ? await answer("Desculpe por não ter entendido. Vou chamar uma pessoa da nossa equipe.", { handoff: true, reason: MISS_REASON }) : await answer(MISS_TEXT);
+    const help = faq.sure ? null : helpAnswer(message, { remind: false, bot: history.filter((h) => h.role === "assistant").map((h) => h.content) });
+    if (help) return await answer(help.reply.trim(), help.handoff ? { handoff: true, reason: help.handoff, sector: help.sector } : {});
     if (isCourtesy(message, said)) return await answer(BYE);
 
     const cartAsk = cartCommand(message), fix = emailFix(message);

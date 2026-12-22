@@ -8,6 +8,7 @@ import { cartSummary, changeCart, photoHandoffReason, skuWasShown } from "../_sh
 import { isUpset, missedIt, MISS_TEXT } from "../_shared/bot-care.ts";
 import { afterSale, asksDiscount, cartCommand, DISCOUNT_MARK, discountText, skuIn } from "../_shared/bot-sale.ts";
 import { asksHours, cartEdit, hoursText, plainAnswer } from "../_shared/bot-cart.ts";
+import { helpAnswer } from "../_shared/bot-help.ts";
 import { productAnswer } from "../_shared/bot-product-run.ts";
 import { shownSkus } from "../_shared/bot-product.ts";
 import { asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, skuToFollow } from "../_shared/bot-close.ts";
@@ -86,6 +87,8 @@ const guardedHandler = withAuth("admin", async (req) => {
       if (fix && !said.includes(fix.typed)) return direct(emailAsk(fix));
       if (asksBusiness(message)) return direct(businessText);
       if (math && !math.quantity && simCart.length && simCart.every((i) => i.unit_price > 0)) return direct(mathText("Seu carrinho", simCart.reduce((s, i) => s + i.unit_price * i.quantity, 0), 1, math.times, false));
+      const help = helpAnswer(message, { remind: true, bot: history.filter((h: TestMessage) => h.role === "assistant").map((h: TestMessage) => h.content) });
+      if (help && !matchFaq(await loadFaq(sb), message).sure) return direct(help.handoff ? `${help.reply}(O atendimento real passaria para uma pessoa: ${help.handoff})` : help.reply, !!help.handoff);
       const about = matchFaq(await loadFaq(sb), message).sure ? null : await productAnswer(sb, { text: message, said, waitlist: true, clientSaid: [...history.filter((h: TestMessage) => h.role !== "assistant").map((h: TestMessage) => h.content), message], botSaid: history.filter((h: TestMessage) => h.role === "assistant").map((h: TestMessage) => h.content), sku: async () => skuIn([...history].reverse().find((h: TestMessage) => h.role === "assistant" && /\bSKU\b/.test(h.content))?.content), shown: async () => shownSkus(said), cart: async () => simCart });
       if (about?.cart) simCart = about.cart as typeof simCart;
       if (about) return direct(about.handoff ? `(${about.handoff} O atendimento real passaria para um vendedor.)` : about.reply, !!about.handoff);

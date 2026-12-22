@@ -15,6 +15,7 @@ import { asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, si
 import { productUrl, siblingInVoltage } from "../_shared/bot-sibling.ts";
 import { asksHours, cartEdit, hoursText, plainAnswer, wantsNotice } from "../_shared/bot-cart.ts";
 import { freshCart } from "../_shared/bot-cart-run.ts";
+import { helpAnswer } from "../_shared/bot-help.ts";
 import { productAnswer } from "../_shared/bot-product-run.ts";
 import { photoText, shownSkus } from "../_shared/bot-product.ts";
 import { assignHandoff } from "../_shared/handoff-assign.ts";
@@ -402,8 +403,8 @@ serve(withAuth("user", async (req) => {
       }, { onConflict: "conversation_id" });
       if (error) throw new Error("Não foi possível guardar o carrinho: " + error.message);
     };
-    const sellerHandoff = async (reason: string, kind: string, prefix: string) => {
-      const sectorName = matchSector(await loadSectors(sb, inbox_id), "vendas")?.name || "";
+    const sellerHandoff = async (reason: string, kind: string, prefix: string, sector = "vendas") => {
+      const sectorName = matchSector(await loadSectors(sb, inbox_id), sector)?.name || "";
       await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText, sectorName);
       await markRun(sb, runId, "handoff", { handoff_reason: reason.slice(0, 500) });
       customerAnswered = true;
@@ -457,6 +458,12 @@ serve(withAuth("user", async (req) => {
     }
     // "Não foi isso que perguntei".
     if (!photo && missedIt(incomingText)) return messages.filter((m) => m.direction === "out").slice(-6).some((m) => m.content === MISS_TEXT) ? await sellerHandoff(MISS_REASON, "missed", "Desculpe por não ter entendido. ") : await answerNow(MISS_TEXT, "missed");
+    // Problema para pagar, "vou pensar", preço de outra loja, confiança e "é robô?".
+    const help = helpAnswer(incomingText, { photo: !!photo, remind: true, bot: messages.filter((m) => m.direction === "out").map((m) => String(m.content || "")) });
+    // Com um link criado pelo robô, quem responde é a conferência do pedido, logo abaixo.
+    const ownLink = help && ["link_broken", "new_payment"].includes(help.kind) && asksPayLink(incomingText, lastOut?.content)
+      ? (await sb.from("whatsapp_shopping_carts").select("checkout_order_id").eq("conversation_id", conversation_id).maybeSingle()).data?.checkout_order_id : null;
+    if (help && !ownLink && !matchFaq(await loadFaq(sb), incomingText).sure) return help.handoff ? await sellerHandoff(help.handoff, help.kind, help.reply, help.sector) : await answerNow(help.reply, help.kind);
     // "Tira a broca", "mais uma", "muda para 3": direto no carrinho.
     if (!photo && !quotedLast && /\b(?:tir|rem|ret|exclu|mud|alter|deix|corri|aument|diminu|mais)/i.test(incomingText)) {
       const { data: saved } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();

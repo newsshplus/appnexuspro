@@ -1,4 +1,4 @@
-import { asksCheaper, asksPhoto, asksStock, asksWhichVoltage, buysNow, cheaperText, cheaperThan, NO_CHEAPER, pickedMany, photoText, stockText, voltageNote, voltageText } from "./bot-product.ts";
+import { asksCheaper, asksPhoto, asksSpec, asksStock, asksWhichVoltage, buysNow, cheaperText, cheaperThan, NO_CHEAPER, pickedMany, photoText, specText, stockText, voltageNote, voltageText } from "./bot-product.ts";
 import { parseOffer } from "./bot-pick.ts";
 import { voltageAsk } from "./bot-price.ts";
 import { skuIn } from "./bot-sale.ts";
@@ -41,10 +41,11 @@ export async function productAnswer(sb: any, o: { text: string; sku: () => Promi
     const done = await acceptQuote(sb, [{ sku: buySku, quantity: buy }], cart, Date.now() + 12_000);
     return done ? { kind: "add", reply: done.reply, cart: done.cart } : null;
   }
-  const cheap = asksCheaper(o.text), photo = asksPhoto(o.text), stock = asksStock(o.text), volt = asksWhichVoltage(o.text);
-  if (!cheap && !photo && !stock && !volt) return null;
+  const cheap = asksCheaper(o.text), photo = asksPhoto(o.text), stock = asksStock(o.text), volt = asksWhichVoltage(o.text), spec = cheap || photo || stock || volt ? null : asksSpec(o.text);
+  if (!cheap && !photo && !stock && !volt && spec === null) return null;
   const sku = await o.sku(), p = sku ? (await searchMagentoCatalog(sb, sku)).products.find((x) => x.sku === sku) : null;
   if (!p?.price) return null;
+  if (spec !== null) { const reply = specText(p, spec); return reply ? { kind: "spec", reply } : null; }
   if (cheap) {
     if (o.said.includes(NO_CHEAPER)) return null;
     const list = await cheaper(sb, p);

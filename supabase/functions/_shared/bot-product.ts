@@ -60,6 +60,35 @@ export function voltageText(p: Item): string | null {
   return /\bbi\s*-?\s*volt/.test(plain(p.name)) ? `${p.name} (SKU ${p.sku}) é *bivolt*: funciona em 110V/127V e em 220V.\n\nQuer que eu coloque 1 no seu carrinho?` : null;
 }
 
+/* ---------- Ficha técnica: só o que está escrito no Magento ---------- */
+const SPECS: [string, RegExp, RegExp, boolean][] = [
+  ["Peso", /\b(?:qual (?:e )?o peso|peso|pesa)\b/, /\bpeso\b|\bpesa\b/, true],
+  ["Garantia", /\b(?:quanto tempo de garantia|garantia)\b/, /\bgarantia\b/, true],
+  ["O que acompanha", /\b(?:(?:vem|acompanha|inclui|tem) (?:junto|incluso|na caixa|no kit)|que (?:vem|acompanha|inclui)(?: junto| na caixa| com el[ea])?|(?:itens|acessorios) inclus[oa]s)\b/, /\b(?:acompanha\w*|itens inclusos|inclui|incluso|conteudo da (?:embalagem|caixa))\b/, false],
+  ["Potência", /\b(?:potencia|quantos (?:watts|w))\b/, /\bpotencia\b/, true],
+  ["Rotação", /\b(?:rotacao|rotacoes|quantos rpm|rpm)\b/, /\b(?:rotac\w+|rpm)\b/, true],
+  ["Medidas", /\b(?:medidas?|dimensoes|dimensao|tamanho)\b/, /\b(?:medidas?|dimens\w+)\b/, true],
+];
+export function asksSpec(text: string): number | null {
+  const t = bare(text), at = SPECS.findIndex(([, ask]) => ask.test(t));
+  return at >= 0 && !/\b(?:cobre|cobrir|acionar|usar|defeito|venceu|frete|outr[oa])\b/.test(t) && only(t.replace(SPECS[at][1], " ").replace(/\b(?:qual|quais|quanto|quantos|quantas|tempo|vem|junto|ele|ela|produto|maquina|sao)\b/g, " ").replace(/\s+/g, " ").trim(), 6) ? at : null;
+}
+/** null = não está na descrição: segue para a IA, que não inventa. */
+export function specText(p: { sku: string; name: string; details?: string }, at: number): string | null {
+  const [label, , find, number] = SPECS[at], lines = String(p.details || "").split("\n").map((l) => l.trim()).filter(Boolean);
+  for (let i = 0; i < lines.length; i++) {
+    if (!find.test(bare(lines[i]))) continue;
+    // Título sozinho ("Itens inclusos:"): a informação está nas linhas seguintes.
+    const title = bare(lines[i]).split(" ").length <= 5 && (/:$/.test(lines[i]) || (!/\d/.test(lines[i]) && !/:/.test(lines[i])));
+    const next: string[] = [];
+    if (title) for (const l of lines.slice(i + 1, i + (number ? 2 : 9))) { if (/:$/.test(l) || l.length > 120) break; next.push(l); }
+    const body = title ? next.map((l) => (number ? l : `• ${l.replace(/^[-•*]\s*/, "")}`)).join("\n") : lines[i].split(/(?<=[.!?])\s+(?=[^\d\s])/).filter((s) => find.test(bare(s))).join(" ");
+    if (!body || body.length > 500 || (number && !/\d/.test(body))) continue;
+    return `*${p.name}* (SKU ${p.sku})\n\n${label}, conforme o site:\n${body}\n\nFicou alguma dúvida?`;
+  }
+  return null;
+}
+
 /* ---------- "Vou levar 2" ---------- */
 /** Compra do produto que acabou de ser mostrado. "Quero" sozinho não basta: pode ser resposta a outra pergunta. */
 export function buysNow(text: string): number | null {
