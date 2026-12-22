@@ -9,14 +9,14 @@ export const sizeOf = (p: any) => { const [l, w, h] = ["length", "width", "heigh
 async function getJson(url: string): Promise<any> {
   try { const r = await fetch(url, { signal: AbortSignal.timeout(4000), headers: { Accept: "application/json" } }); return r.ok ? JSON.parse(await r.text()) : null; } catch { return null; }
 }
-/** O que as pessoas digitam no Google e no Mercado Livre para este tipo de produto. Vai só o começo do nome. */
+/** O que as pessoas digitam no Google e no Google Shopping para este tipo de produto. Vai só o começo do nome. */
 export async function searchTerms(name: string): Promise<{ found: string[]; sources: string[] }> {
   const found: string[] = [], sources: string[] = [];
   const add = (from: string, l: unknown[]) => { const t = l.map((x) => String(x || "").trim()).filter((x) => x && x.length < 70); if (t.length && !sources.includes(from)) sources.push(from); for (const x of t) if (!found.some((f) => f.toLowerCase() === x.toLowerCase())) found.push(x); };
-  await Promise.all(seeds(name).flatMap((q) => [
-    getJson(`https://suggestqueries.google.com/complete/search?client=firefox&hl=pt-BR&gl=br&ie=utf-8&oe=utf-8&q=${encodeURIComponent(q)}`).then((j) => { if (Array.isArray(j?.[1])) add("Google", j[1]); }),
-    getJson(`https://http2.mlstatic.com/resources/sites/MLB/autosuggest?limit=10&q=${encodeURIComponent(q)}`).then((j) => { if (Array.isArray(j?.suggested_queries)) add("Mercado Livre", j.suggested_queries.map((x: any) => x?.q)); }),
-  ]));
+  const ask = (q: string, shop: string) => getJson(`https://suggestqueries.google.com/complete/search?client=firefox${shop}&hl=pt-BR&gl=br&ie=utf-8&oe=utf-8&q=${encodeURIComponent(q)}`);
+  const jobs = seeds(name).flatMap((q) => [["Google", ask(q, "")], ["Google Shopping", ask(q, "&ds=sh")]] as [string, Promise<any>][]);
+  // Na ordem das perguntas, não da chegada: o mesmo produto dá sempre os mesmos termos.
+  for (const [from, job] of jobs) { const j = await job; if (Array.isArray(j?.[1])) add(from, j[1]); }
   return { found, sources };
 }
 

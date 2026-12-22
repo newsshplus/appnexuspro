@@ -39,7 +39,7 @@ export default function MagentoSeoAuditor() {
   return (
     <div className="space-y-5 pt-2">
       <div className="max-w-2xl"><h2 className="flex items-center gap-2 text-lg font-black"><Bot className="h-5 w-5 text-primary" /> Auditoria de SEO</h2>
-        <p className="text-sm text-muted-foreground">Pesquisa o que as pessoas digitam no Google e no Mercado Livre, reescreve os textos só com dados reais do produto e mostra quanto cada um melhorou. Nada muda no site antes de você aprovar.</p></div>
+        <p className="text-sm text-muted-foreground">Pesquisa o que as pessoas digitam no Google, no Google Shopping e na busca da loja, reescreve os textos só com dados reais do produto e mostra quanto cada um melhorou. Nada muda no site antes de você aprovar.</p></div>
       <Card className="space-y-3 p-3 sm:p-4">
         <div className="flex flex-wrap gap-2">{MODES.map(([k, l]) => <Button key={k} size="sm" variant={mode === k ? "default" : "outline"} disabled={running} onClick={() => setMode(k)}>{l}</Button>)}</div>
         <p className="text-xs text-muted-foreground">{MODES.find(([k]) => k === mode)![2]}{mode !== "sku" && " Os que você já melhorou ficam de fora."}</p>

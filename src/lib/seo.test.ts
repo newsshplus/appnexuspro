@@ -16,6 +16,9 @@ describe("texto do produto", () => {
     expect(seeds(name)).toEqual(["alicate corte diagonal evolv", "alicate corte diagonal", "alicate corte"]);
     expect(sortTerms(["alicate de corte diagonal", "alicate corte tramontina", "alicate corte diagonal preço", "Alicates de Corte"], source)).toEqual({ use: ["alicate de corte diagonal", "Alicates de Corte"], related: ["alicate corte tramontina"] });
   });
+  it("outra medida não serve e o tipo do produto sozinho serve", () => {
+    expect(sortTerms(["alicate corte diagonal 8", "alicate corte", "alicate corte diagonal", "alicate", "corte"], source)).toEqual({ use: ["alicate corte diagonal", "alicate"], related: ["alicate corte diagonal 8", "corte"] });
+  });
   it("não aceita dado inventado e avisa o que sumiu", () => {
     expect(invented("Aço temperado, 7,5 pol, 10053", source)).toEqual([]); expect(invented("Pesa 300 g e tem garantia", source)).toEqual(["300", "garantia"]);
     expect(dropInvented("<h2>Uso</h2><p>Corta fios. Tem garantia de 2 anos.</p><ul><li>Aço temperado</li><li>Mede 190 mm</li></ul>", source)).toBe("<h2>Uso</h2><p>Corta fios.</p><ul><li>Aço temperado</li></ul>");

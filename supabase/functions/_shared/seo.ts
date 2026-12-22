@@ -49,12 +49,15 @@ export function seeds(name: string): string[] {
 const ASK = new Set("preco comprar onde barato melhor valor usado olx mercado livre amazon shopee magalu qual como que serve usar tipos fotos imagem desenho".split(" "));
 /** Separa o que as pessoas pesquisam e descreve este produto do que fala de outra marca, medida ou variação. */
 export function sortTerms(found: string[], source: string): { use: string[]; related: string[] } {
-  const own = stems(source), use: string[] = [], related: string[] = [];
+  const own = stems(source), sizes = numbers(source), kind = seeds(source.split("\n")[0])[0]?.split(" ")[0] || "", use: string[] = [], related: string[] = [];
   for (const f of found) {
     const t = fold(f).trim(), w = wordsOf(t); if (!w.length || w.some((x) => ASK.has(x)) || use.includes(f.trim()) || related.includes(f.trim())) continue;
-    (w.length > 1 && covers(own, t) ? use : related).push(f.trim());
+    // Outra medida é outro produto. Palavra sozinha só vale quando é o próprio tipo do produto.
+    ((w.length > 1 || fold(kind) === t) && covers(own, t) && [...numbers(t)].every((x) => sizes.has(x)) ? use : related).push(f.trim());
   }
-  return { use: use.slice(0, 8), related: related.slice(0, 8) };
+  // "torquímetro de alta" é só o começo de "torquímetro de alta precisão".
+  const full = use.filter((x) => !x.includes(" ") || !use.some((y) => y !== x && y.startsWith(`${x} `)));
+  return { use: full.slice(0, 8), related: related.slice(0, 8) };
 }
 
 const has = (missing: string[], ok: boolean, pts: number, tip: string) => { if (ok) return pts; missing.push(tip); return 0; };
