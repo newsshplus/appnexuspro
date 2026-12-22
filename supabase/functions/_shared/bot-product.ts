@@ -73,6 +73,33 @@ export function asksSpec(text: string): number | null {
   const t = bare(text), at = SPECS.findIndex(([, ask]) => ask.test(t));
   return at >= 0 && !/\b(?:cobre|cobrir|acionar|usar|defeito|venceu|frete|outr[oa])\b/.test(t) && only(t.replace(SPECS[at][1], " ").replace(/\b(?:qual|quais|quanto|quantos|quantas|tempo|vem|junto|ele|ela|produto|maquina|sao)\b/g, " ").replace(/\s+/g, " ").trim(), 6) ? at : null;
 }
+/* ---------- "Qual a diferença?" e "trabalha com Makita?" ---------- */
+export const asksDifference = (text: string): boolean => /\b(?:diferenca|compar\w+)\b/.test(bare(text));
+const value = (details: string | undefined, at: number): string | null => {
+  const line = String(details || "").split("\n").find((l) => SPECS[at][2].test(bare(l)) && /\d/.test(l) && l.length <= 90);
+  return line ? line.replace(/^[^:]{0,40}:\s*/, "").trim() : null;
+};
+/** Lado a lado, só com dados do site. null = as descrições não trazem nada para comparar. */
+export function differenceText(list: (Item & { inStock?: boolean | null; details?: string })[]): string | null {
+  let facts = 0;
+  const blocks = list.map((p, i) => {
+    const rows = [3, 4, 0, 5, 1].map((at) => [SPECS[at][0], value(p.details, at)] as const).filter((r) => r[1]), volt = productVoltage(p.name);
+    facts += rows.length;
+    return `*${i + 1}. ${p.name}* (SKU ${p.sku})\n• ${brl(p.price!)} a prazo, ${conditions(p.price!)}${volt ? `\n• Voltagem: ${volt}` : ""}${rows.map((r) => `\n• ${r[0]}: ${r[1]}`).join("")}${p.inStock === false ? "\n• Sem estoque no momento" : ""}`;
+  });
+  return facts >= list.length * 2 ? `Comparei pelo que está no site:\n\n${blocks.join("\n\n")}\n\nPara qual uso você precisa? Assim te digo qual combina mais.` : null;
+}
+const BRANDS = ["makita", "bosch", "dewalt", "stanley", "black decker", "skil", "einhell", "vonder", "tramontina", "gedore", "milwaukee", "metabo", "hikoki", "hitachi", "stihl", "husqvarna", "karcher", "wap", "toyama", "branco", "schulz", "chiaperini", "motomil", "vulcan", "nagano", "buffalo", "worker", "mondial", "philco", "electrolux", "norton", "irwin", "starrett", "belzer", "robust", "beta", "sata", "wurth", "lynus", "esab", "boxer", "ingco", "tekna", "garthen", "intech", "hammer", "dremel", "ryobi", "festool", "hilti"];
+/** Marca perguntada sozinha ("vocês têm Bosch?"). Com o tipo do produto junto, a busca normal resolve. */
+export function asksBrand(text: string): string | null {
+  const t = bare(text).replace("black and decker", "black decker").replace("de walt", "dewalt"), brand = BRANDS.find((b) => new RegExp(`\\b${b}\\b`).test(t));
+  if (!brand || !/\b(?:trabalha\w*|vende\w*|tem|teem|possu\w+|marca|linha)\b/.test(t)) return null;
+  return only(t.replace(brand, " ").replace(/\b(?:trabalha\w*|vende\w*|possu\w+|marca|linha|produtos?|ferramentas?|algum|alguma|coisa|equipamentos?)\b/g, " ").replace(/\s+/g, " ").trim(), 6) ? brand : null;
+}
+export function brandText(brand: string, list: Item[]): string {
+  const name = brand === "black decker" ? "Black+Decker" : brand === "dewalt" ? "DeWalt" : brand[0].toUpperCase() + brand.slice(1);
+  return list.length ? `Temos sim! Alguns produtos ${name} em estoque:\n\n${list.map((p) => `• *${p.name}* (SKU ${p.sku})\n${brl(p.price!)} a prazo, ${conditions(p.price!)}`).join("\n\n")}\n\nQual tipo de produto ${name} você procura?` : `Não localizei agora produtos ${name} em estoque. 😕\n\nMe diga qual produto você precisa que eu procuro opções de outras marcas.`;
+}
 /** null = não está na descrição: segue para a IA, que não inventa. */
 export function specText(p: { sku: string; name: string; details?: string }, at: number): string | null {
   const [label, , find, number] = SPECS[at], lines = String(p.details || "").split("\n").map((l) => l.trim()).filter(Boolean);

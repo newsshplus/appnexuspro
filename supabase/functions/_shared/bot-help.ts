@@ -19,12 +19,31 @@ function trouble(t: string): Help | null {
     return { kind: "checkout_error", reply: `Vamos resolver! Atualize a página, confira o endereço e o CEP, escolha a entrega e só depois o pagamento. Se estiver dentro do WhatsApp, abrir no navegador costuma ajudar.\n\nEm qual parte parou: login, endereço, entrega ou pagamento? Se aparecer uma mensagem de erro, me mande.${end}` };
   return null;
 }
+/** Só uma saudação, sem pedido junto. */
+export const isGreeting = (text: string): boolean => /^(?:(?:oi+e?|ola|opa|e ai|bom dia|boa tarde|boa noite|tudo bem|tudo bom|como vai|voltei|pessoal|gente|amig[oa])\s*)+$/.test(bare(text));
+/** Cliente que volta com produtos no carrinho: continua de onde parou. */
+export const welcomeBack = (summary: string): string => `Olá, que bom te ver de volta! 😊 Guardei seu carrinho:\n\n${summary}\n\nQuer continuar e montar o pedido ou procura outro produto?`;
+function offTopic(t: string): Help | null {
+  if (t.split(" ").length > 18) return null;
+  if (/\bpag\w*\b.*\b(?:na entrega|quando (?:chegar|receber|entregar)|ao receber|para o (?:entregador|motorista))\b/.test(t) && !/\b(?:frete|paguei)\b/.test(t))
+    return { kind: "pay_on_delivery", reply: "O pagamento é feito no site, ao finalizar o pedido: cartão em até 10x, ou Pix e boleto com *10% de desconto*. O frete aparece lá quando você informa o CEP.\n\nQuer que eu te ajude a montar o pedido?" };
+  if (/\b(?:vagas? (?:de |para )?(?:emprego|trabalho|estagio|vendedor\w*)|(?:tem|teria|ha|abert[oa]s?) vagas?|curriculo|(?:estao|esta) contratando|trabalhar (?:com voces|ai|na loja|na empresa))\b/.test(t) || /\b(?:(?:ser|sou|somos|virar) (?:um |seu |seus )?(?:fornecedor\w*|representante\w*)|setor de compras|falar com (?:o |a )?(?:comprador\w*|compras)|trabalho com representacao|oferecer (?:nossos|meus|um|os nossos) (?:produtos?|servicos?))\b/.test(t))
+    return { kind: "not_customer", reply: "Obrigado pelo contato! Por aqui eu cuido do atendimento a clientes e não tenho essa informação.\n\nSe quiser deixar um recado para a equipe, escreva *atendente*." };
+  if (/\b(?:voces|vcs|ai|loja) (?:consertam?|arrumam?|fazem (?:conserto|manutencao|assistencia|reparo))\b|\b(?:tem|fazem|preciso de|servico de|quero|onde fica|qual) (?:a |uma )?(?:assistencia(?: tecnica)?|manutencao|conserto)\b|^assistencia tecnica$/.test(t))
+    return { kind: "repair", reply: "Vou passar para a equipe, que confirma a assistência. Para adiantar, me diga qual é o produto, o que aconteceu e se comprou aqui. ", handoff: "Cliente pergunta sobre conserto ou assistência técnica.", sector: "SAC" };
+  return null;
+}
 /** Resposta direta. `bot` = últimas falas do robô; `remind` = o canal consegue chamar o cliente depois. */
 export function helpAnswer(text: string, o: { bot: string[]; remind: boolean; photo?: boolean }): Help | null {
   const t = bare(text), said = o.bot.at(-1) || "";
   // O cliente mandou o preço da outra loja: quem avalia é um vendedor.
   if (said.includes(MATCH_ASK) && (o.photo || /https?:\/\/|\d{2,}/.test(text))) return { kind: "price_match", reply: "Recebi! Um vendedor vai avaliar para você. ", handoff: `Cliente encontrou preço menor em outra loja: ${String(text).trim().slice(0, 250) || "enviou uma imagem"}`, sector: "vendas" };
   if (o.photo || !t || t.split(" ").length > 25) return null;
+  // "Não" depois de uma oferta: não insiste.
+  if (/^(?:(?:nao|agora|hoje|por enquanto|ainda|quero|precisa|preciso|vou querer|esse|essa|esta|este|e|ta bom|desse|dessa)\s*)+$/.test(t) && /\bnao\b/.test(t) && /Quer que eu coloque|posso montar o pedido\?|montar o pedido ou/.test(said))
+    return { kind: "declined", reply: /carrinho:|montar o pedido/.test(said) ? "Tudo bem! Seu carrinho fica guardado por aqui. 🛒\n\nQuer mudar alguma coisa ou procurar outro produto?" : "Sem problema! O que não serviu: preço, voltagem ou modelo?\n\nMe diga que eu procuro outra opção para você." };
+  const other = offTopic(t);
+  if (other) return other;
   const pay = trouble(t);
   if (pay) return !pay.handoff && o.bot.slice(-6).some((b) => b.includes(HELP_MARK)) ? { kind: pay.kind, reply: "Entendi, vou pedir para uma pessoa te ajudar a concluir. ", handoff: `Cliente não consegue concluir a compra: ${String(text).trim().slice(0, 200)}`, sector: "vendas" } : pay;
   if (/\bnao deu certo\b|\b(?:continua|ainda) (?:nao|sem|com|dando)\b/.test(t) && said.includes(HELP_MARK)) return { kind: "checkout_help", reply: "Entendi, vou pedir para uma pessoa te ajudar a concluir. ", handoff: `Cliente não consegue concluir a compra: ${String(text).trim().slice(0, 200)}`, sector: "vendas" };

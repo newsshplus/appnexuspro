@@ -1,4 +1,5 @@
-import { asksCheaper, asksPhoto, asksSpec, asksStock, asksWhichVoltage, buysNow, cheaperText, cheaperThan, NO_CHEAPER, pickedMany, photoText, specText, stockText, voltageNote, voltageText } from "./bot-product.ts";
+import { comparedIndexes } from "./bot-price.ts";
+import { asksBrand, asksDifference, brandText, differenceText, asksCheaper, asksPhoto, asksSpec, asksStock, asksWhichVoltage, buysNow, cheaperText, cheaperThan, NO_CHEAPER, pickedMany, photoText, specText, stockText, voltageNote, voltageText } from "./bot-product.ts";
 import { parseOffer } from "./bot-pick.ts";
 import { voltageAsk } from "./bot-price.ts";
 import { skuIn } from "./bot-sale.ts";
@@ -29,6 +30,21 @@ export async function productAnswer(sb: any, o: { text: string; sku: () => Promi
     if (!at) return null;
     const skus = at.map((i) => seen[i]), done = await acceptQuote(sb, skus.map((sku) => ({ sku, quantity: 1 })), await o.cart(), Date.now() + 15_000);
     return done ? { kind: "pick_many", reply: voltageNote(done.cart, skus) + done.reply, cart: done.cart } : null;
+  }
+  if (asksDifference(o.text)) {
+    const seen = await o.shown(), at = comparedIndexes(o.text, seen.length);
+    if (!at) return null;
+    const list = (await Promise.all(at.map(async (i) => (await searchMagentoCatalog(sb, seen[i])).products.find((x) => x.sku === seen[i])))).filter((p): p is MagentoCatalogProduct => !!p?.price);
+    const reply = list.length === at.length ? differenceText(list) : null;
+    return reply ? { kind: "difference", reply } : null;
+  }
+  const brand = asksBrand(o.text);
+  if (brand) {
+    const r = await searchMagentoCatalog(sb, brand);
+    if (!r.available) return null;
+    const own = r.products.filter((p) => p.name.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "").includes(brand.replace(" ", ""))), list = own.filter((p) => p.inStock === true && Number(p.price) > 0).slice(0, 3);
+    // Achou a marca mas nada confirmado em estoque nos primeiros: pode haver mais, segue para a IA.
+    return own.length && !list.length ? null : { kind: "brand", reply: brandText(brand, list), shown: list.map((p) => p.sku) };
   }
   // Só vale para o produto da última fala do robô; oferta feita ("Quer que eu coloque 2?") tem caminho próprio.
   const buy = parseOffer(o.said).length ? null : buysNow(o.text), buySku = buy ? await o.sku() : "";

@@ -7,7 +7,7 @@ import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { asksHours, cartEdit, hoursText, plainAnswer, wantsNotice } from "../_shared/bot-cart.ts";
 import { freshCart } from "../_shared/bot-cart-run.ts";
-import { helpAnswer } from "../_shared/bot-help.ts";
+import { helpAnswer, isGreeting, welcomeBack } from "../_shared/bot-help.ts";
 import { productAnswer } from "../_shared/bot-product-run.ts";
 import { shownSkus } from "../_shared/bot-product.ts";
 import { asksContact, CONTACT_ASK, leadText, NOTICE_ASK, noticeText, phoneIn, serviceText, withContact } from "../_shared/bot-lead.ts";
@@ -98,7 +98,7 @@ serve(async (req) => {
     const said = String([...history].reverse().find((h) => h.role === "assistant")?.content || "");
     let cartNow: any[] = Array.isArray(session.cart) ? session.cart : [], cartNote = "";
     const aboutCart = !!cartCommand(message) || !!asksDiscount(message) || !!asksMath(message) || asksPayment(message) || wantsCheckout(message, said, !!extractCustomerContact([message]).email, history.filter((h) => h.role === "assistant").map((h) => h.content));
-    if (cartNow.length && aboutCart) { const fresh = await freshCart(sb, cartNow); cartNow = fresh.items; session.cart = cartNow; cartNote = fresh.note ? `${fresh.note}\n\n` : ""; }
+    if (cartNow.length && (aboutCart || isGreeting(message))) { const fresh = await freshCart(sb, cartNow); cartNow = fresh.items; session.cart = cartNow; cartNote = fresh.note ? `${fresh.note}\n\n` : ""; }
     const cartTotal = cartNow.length && cartNow.every((i) => Number(i.unit_price) > 0) ? cartNow.reduce((s, i) => s + Number(i.unit_price) * Number(i.quantity), 0) : 0;
     const orgOf = async (): Promise<string | null> => store.organization_id || (await sb.from("whatsapp_inboxes").select("organization_id").limit(1).maybeSingle()).data?.organization_id || null;
     const lastReason = String([...history].reverse().find((h) => h.role === "assistant" && h.meta?.handoff)?.meta?.reason || "");
@@ -153,6 +153,7 @@ serve(async (req) => {
     if (wanted) return await answer("Claro! Vou chamar uma pessoa da nossa equipe.", { handoff: true, reason: `Pediu atendimento (${wanted})` });
     if (isUpset(message)) return await answer("Sinto muito por isso. Vou passar para uma pessoa da nossa equipe resolver com você.", { handoff: true, reason: "🔴 Cliente irritado", sector: "SAC" });
     if (missedIt(message)) return history.some((h) => h.content === MISS_TEXT) ? await answer("Desculpe por não ter entendido. Vou chamar uma pessoa da nossa equipe.", { handoff: true, reason: MISS_REASON }) : await answer(MISS_TEXT);
+    if (isGreeting(message) && cartNow.length && !/carrinho/i.test(said)) return await answer(welcomeBack(`${cartNote}${cartSummary(cartNow)}`));
     const help = faq.sure ? null : helpAnswer(message, { remind: false, bot: history.filter((h) => h.role === "assistant").map((h) => h.content) });
     if (help) return await answer(help.reply.trim(), help.handoff ? { handoff: true, reason: help.handoff, sector: help.sector } : {});
     if (isCourtesy(message, said)) return await answer(BYE);

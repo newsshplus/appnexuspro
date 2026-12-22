@@ -15,7 +15,7 @@ import { asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, si
 import { productUrl, siblingInVoltage } from "../_shared/bot-sibling.ts";
 import { asksHours, cartEdit, hoursText, plainAnswer, wantsNotice } from "../_shared/bot-cart.ts";
 import { freshCart } from "../_shared/bot-cart-run.ts";
-import { helpAnswer } from "../_shared/bot-help.ts";
+import { helpAnswer, isGreeting, welcomeBack } from "../_shared/bot-help.ts";
 import { productAnswer } from "../_shared/bot-product-run.ts";
 import { photoText, shownSkus } from "../_shared/bot-product.ts";
 import { assignHandoff } from "../_shared/handoff-assign.ts";
@@ -458,6 +458,11 @@ serve(withAuth("user", async (req) => {
     }
     // "Não foi isso que perguntei".
     if (!photo && missedIt(incomingText)) return messages.filter((m) => m.direction === "out").slice(-6).some((m) => m.content === MISS_TEXT) ? await sellerHandoff(MISS_REASON, "missed", "Desculpe por não ter entendido. ") : await answerNow(MISS_TEXT, "missed");
+    // "Oi" de quem voltou depois de um tempo com produtos no carrinho.
+    if (!photo && isGreeting(incomingText) && lastOut && Date.now() - Date.parse(lastOut.created_at) > 3 * 3600_000) {
+      const cart = await storedCart();
+      if (cart.items.length && cart.status === "active") return await answerNow(welcomeBack(`${cartNote}${cartSummary(cart.items)}`), "welcome_back");
+    }
     // Problema para pagar, "vou pensar", preço de outra loja, confiança e "é robô?".
     const help = helpAnswer(incomingText, { photo: !!photo, remind: true, bot: messages.filter((m) => m.direction === "out").map((m) => String(m.content || "")) });
     // Com um link criado pelo robô, quem responde é a conferência do pedido, logo abaixo.
