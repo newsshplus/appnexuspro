@@ -1,5 +1,5 @@
 import { comparedIndexes } from "./bot-price.ts";
-import { asksBrand, asksDifference, brandText, differenceText, asksCheaper, asksPhoto, asksSpec, asksStock, asksWhichVoltage, buysNow, cheaperText, cheaperThan, NO_CHEAPER, pickedMany, photoText, specText, stockText, voltageNote, voltageText } from "./bot-product.ts";
+import { asksPrice, priceText, asksBrand, asksDifference, brandText, differenceText, asksCheaper, asksPhoto, asksSpec, asksStock, asksWhichVoltage, buysNow, cheaperText, cheaperThan, NO_CHEAPER, pickedMany, photoText, specText, stockText, voltageNote, voltageText } from "./bot-product.ts";
 import { parseOffer } from "./bot-pick.ts";
 import { voltageAsk } from "./bot-price.ts";
 import { skuIn } from "./bot-sale.ts";
@@ -57,8 +57,8 @@ export async function productAnswer(sb: any, o: { text: string; sku: () => Promi
     const done = await acceptQuote(sb, [{ sku: buySku, quantity: buy }], cart, Date.now() + 12_000);
     return done ? { kind: "add", reply: done.reply, cart: done.cart } : null;
   }
-  const cheap = asksCheaper(o.text), photo = asksPhoto(o.text), stock = asksStock(o.text), volt = asksWhichVoltage(o.text), spec = cheap || photo || stock || volt ? null : asksSpec(o.text);
-  if (!cheap && !photo && !stock && !volt && spec === null) return null;
+  const cheap = asksCheaper(o.text), photo = asksPhoto(o.text), stock = asksStock(o.text), volt = asksWhichVoltage(o.text), spec = cheap || photo || stock || volt ? null : asksSpec(o.text), price = cheap || photo || stock || volt || spec !== null ? null : asksPrice(o.text);
+  if (!cheap && !photo && !stock && !volt && spec === null && !price) return null;
   const sku = await o.sku(), p = sku ? (await searchMagentoCatalog(sb, sku)).products.find((x) => x.sku === sku) : null;
   if (!p?.price) return null;
   if (spec !== null) { const reply = specText(p, spec); return reply ? { kind: "spec", reply } : null; }
@@ -68,8 +68,9 @@ export async function productAnswer(sb: any, o: { text: string; sku: () => Promi
     if (!list || (!list.length && p.inStock !== true)) return null;
     return { kind: "cheaper", reply: cheaperText(p, list), shown: list.map((x) => x.sku) };
   }
-  if (p.inStock === false) return stock ? { kind: "stock", reply: `${p.name} (SKU ${p.sku}) está sem estoque no momento.\n\n${o.waitlist ? "Se quiser, escreva *me avisa* que eu te chamo quando voltar. Ou me diga o que precisa" : "Me diga o que você precisa"} que eu procuro uma opção parecida.` } : null;
+  if (p.inStock === false) return stock || price ? { kind: "stock", reply: `${p.name} (SKU ${p.sku}) está sem estoque no momento.\n\n${o.waitlist ? "Se quiser, escreva *me avisa* que eu te chamo quando voltar. Ou me diga o que precisa" : "Me diga o que você precisa"} que eu procuro uma opção parecida.` } : null;
   if (p.inStock !== true) return null;
+  if (price) return { kind: "price", reply: priceText(p, price.freight) };
   if (stock) {
     if (stock.quantity && (p.stockQty === null || p.stockQty < stock.quantity)) return { kind: "large_quantity", reply: "Vou confirmar essa quantidade com um vendedor. ", handoff: `Quantidade grande: ${stock.quantity}x ${p.name} (SKU ${p.sku}). Confirmar disponibilidade.` };
     return { kind: "stock", reply: stockText(p, stock.quantity) };

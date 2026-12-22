@@ -54,7 +54,7 @@ export function discountText(what: string, price: number): string {
 export function cartCommand(text: string): "show" | "clear" | null {
   const t = bare(text);
   if (t.split(" ").length > 12 || /\bnao\b/.test(t)) return null;
-  if (/\b(?:limp\w+|esvazi\w+|zer(?:a|ar|e)|apag\w+|cancel\w+|exclu\w+)\b.{0,12}\bcarrinho\b|^(?:pode |quero )?(?:tira|tirar|remove|remover|apaga|apagar) tudo\b(?! ?\?)/.test(t)) return "clear";
+  if (/\b(?:limp\w+|esvazi\w+|zer(?:a|ar|e)|apag\w+|cancel\w+|exclu\w+)\b.{0,20}\bcarrinho\b|^(?:pode |quero )?(?:tira|tirar|remove|remover|apaga|apagar) tudo\b(?! ?\?)/.test(t)) return "clear";
   if (/\b(?:adicion\w*|coloc\w*|bota\w*|poe|tira\w*|remov\w*|separ\w*|finaliz\w*|fech\w*|link|site|frete|recuper\w*)\b/.test(t)) return null;
   if (/\b(?:o que (?:tem|esta|ficou)|(?:me )?(?:mostra|mostre|manda|ver)|quero ver|como (?:esta|ficou)|qual|quanto)\b.{0,25}\bcarrinho(?= ?\??$| ate agora| agora| hoje)|^(?:meu )?carrinho ?\??$/.test(t)) return "show";
   if (/^(?:e )?quanto (?:deu|ficou|fica|da|esta|vai dar|vai ficar) (?:o total|tudo|no total|ao todo|ate agora)\b|^qual (?:o|e o) (?:valor )?total\b/.test(t)) return "show";

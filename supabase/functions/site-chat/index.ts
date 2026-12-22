@@ -16,7 +16,8 @@ import { isUpset, missedIt, MISS_REASON, MISS_TEXT } from "../_shared/bot-care.t
 import { asksInvoice, BYE, isCourtesy } from "../_shared/bot-talk.ts";
 import { answerAboutOrder, answerInvoice } from "../_shared/order-lookup.ts";
 import { asksAboutOrder, ORDER_ASK, orderNumbers } from "../_shared/order-status.ts";
-import { asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage } from "../_shared/bot-close.ts";
+import { unslang } from "../_shared/chatbot-flow.ts";
+import { asksDeadline, asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage } from "../_shared/bot-close.ts";
 import { productUrl, siblingInVoltage } from "../_shared/bot-sibling.ts";
 import { asksPayment, conditions, guardPrices, paymentText, voltageAsk } from "../_shared/bot-price.ts";
 import { asksBusiness, asksMath, businessData, BUSINESS_ASK, businessText, clientTexts, emailAsk, emailFix, mathText, parseOffer } from "../_shared/bot-pick.ts";
@@ -71,7 +72,7 @@ serve(async (req) => {
     };
     if (body?.action === "config") return reply({ ok: true, config: widgetConfig }, 200, origin);
 
-    const message = String(body?.message || "").trim().slice(0, MAX_MESSAGE);
+    const typed0 = String(body?.message || "").trim().slice(0, MAX_MESSAGE), message = unslang(typed0);
     if (!message) return reply({ error: "Escreva uma mensagem." }, 400, origin);
     const sessionId = isUuid(body?.session_id) ? String(body.session_id) : crypto.randomUUID();
     const page = body?.page && typeof body.page === "object" ? body.page : {};
@@ -91,7 +92,7 @@ serve(async (req) => {
 
     const { data: past } = await sb.from("site_chat_messages").select("role, content, meta").eq("session_id", sessionId).order("id", { ascending: false }).limit(12);
     const history = (past || []).reverse() as { role: "user" | "assistant"; content: string; meta?: any }[];
-    await sb.from("site_chat_messages").insert({ session_id: sessionId, store_id: store.id, role: "user", content: message, meta: { page_url: pageUrl, sku: pageSku || null } });
+    await sb.from("site_chat_messages").insert({ session_id: sessionId, store_id: store.id, role: "user", content: typed0, meta: { page_url: pageUrl, sku: pageSku || null } });
 
     // Mesmas respostas diretas do WhatsApp: contas e condições feitas pelo sistema, sem depender da IA.
     const faqList = await loadFaq(sb), faq = matchFaq(faqList, message);
@@ -213,7 +214,7 @@ serve(async (req) => {
       const about = await productAnswer(sb, { text: message, sku: async () => lastSku, said, waitlist: true, clientSaid: [...history.filter((h) => h.role === "user").map((h) => h.content), message], botSaid: history.filter((h) => h.role === "assistant").map((h) => h.content), shown: async () => shownSkus(said), cart: async () => cartNow });
       if (about?.handoff) return await answer(`Preciso confirmar essa quantidade. ${seller}`, { handoff: true, reason: about.handoff });
       if (about) return await answer(about.reply, { cart: about.cart });
-      if ((asksFreeFreight(message) || (asksFreight(message) && !said.includes(FREIGHT_NOTE)))) return await answer(freightText(cartNow.length ? { cart: true, free: asksFreeFreight(message) } : { free: asksFreeFreight(message), link: await productUrl(sb, lastSku) }));
+      if ((asksFreeFreight(message) || (asksFreight(message) && !said.includes(FREIGHT_NOTE)))) return await answer(freightText(cartNow.length ? { cart: true, date: asksDeadline(message), free: asksFreeFreight(message) } : { free: asksFreeFreight(message), date: asksDeadline(message), link: await productUrl(sb, lastSku) }));
       if (asksPayment(message)) { const p = cartTotal ? null : await lastProduct(); return await answer(cartNote + paymentText(p ? `${p.name} (SKU ${p.sku})` : "Seu carrinho", p?.price || cartTotal || null)); }
     }
     const offered = [...parseQuote(said), ...parseOffer(said), ...skuToFollow(said)], list = parseShoppingList(message), until = Date.now() + 20_000;

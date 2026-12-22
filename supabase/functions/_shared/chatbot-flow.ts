@@ -94,13 +94,17 @@ export function photoNote(caption: string, label: string, details: string): stri
 export const audioNote = (transcript: string): string => `[áudio transcrito] ${squash(transcript, 1500)}`;
 export const isMediaRead = (text: unknown): boolean => PHOTO.test(String(text ?? "")) || AUDIO.test(String(text ?? ""));
 /** Texto para busca no catálogo: a foto já lida vira o nome do produto e o áudio vira a fala. */
-export function searchableText(text: unknown): string {
+const SLANG: Record<string, string> = { qto: "quanto", qnto: "quanto", qnt: "quanto", qts: "quantos", qtos: "quantos", qtas: "quantas", qdo: "quando", qnd: "quando", hj: "hoje", amnh: "amanhã", vlr: "valor", prc: "preço", estoq: "estoque", estq: "estoque", pgto: "pagamento", pagto: "pagamento", desct: "desconto", dsct: "desconto", tbm: "também", ñ: "não", naum: "não", entrg: "entrega", garant: "garantia", q: "que" };
+/** Abreviação de conversa vira a palavra inteira. Não mexe em código nem em medida ("Q 10", "qnt-20"). */
+export const unslang = (text: string): string => String(text || "").replace(/(?<![\p{L}\p{N}@./-])(\p{L}{1,6})(?![\p{L}\p{N}@/-]|\s?\d|\.\p{L})/gu, (w) => (w === w.toUpperCase() && w.length === 1 ? w : SLANG[w.toLowerCase()] || w));
+function searchable(text: unknown): string {
   const t = String(text ?? "").replace(AUDIO, "");
   const photo = t.match(PHOTO);
   if (!photo) return t;
   const label = photo[1].trim();
   return label && label !== "não identificada" ? `quanto custa ${label}` : captionOf(t);
 }
+export const searchableText = (text: unknown): string => unslang(searchable(text));
 
 /* ---------- Mensagens em sequência ---------- */
 

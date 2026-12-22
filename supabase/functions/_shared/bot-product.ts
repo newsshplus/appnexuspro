@@ -26,6 +26,18 @@ export function cheaperText(base: Item, list: Item[]): string {
   return list.length === 1 ? `Tem sim, esta opção sai mais em conta:\n\n${line(list[0])}\n\nQuer que eu coloque 1 no seu carrinho?` : `Tem sim, estas opções saem mais em conta:\n\n${list.map((p) => `• ${line(p)}`).join("\n\n")}\n\nQual delas você prefere?`;
 }
 
+/* ---------- "Quanto custa?" ---------- */
+/** `freight`: na mesma pergunta quis saber do frete. */
+export function asksPrice(text: string): { freight: boolean } | null {
+  const t = bare(text), hit = /\b(?:quanto (?:custa|e|eh|ta|esta|sai|fica|vale)|(?:qual (?:e )?(?:o )?)?(?:valor|preco)|quanto)\b/;
+  if (!hit.test(t) || /\b(?:menor|total|mais|tudo|pedido|minimo|carrinho)\b/.test(t)) return null;
+  // "Valor do frete", "quanto fica o frete": é só o frete.
+  if (/\b(?:valor|preco|quanto(?: \w+)?) (?:do |de |o |da )?(?:frete|entrega)\b/.test(t) || /\bfrete (?:e |eh |fica |custa |sai )?(?:quanto|qual)\b/.test(t)) return null;
+  const freight = /\bfrete\b/.test(t);
+  return only(t.replace(hit, " ").replace(/\b(?:frete|com|valor|preco|quanto|custa|fica|sai|ele|ela|produto|saber|me|passa|diz|manda)\b/g, " ").replace(/\s+/g, " ").trim(), 7) ? { freight } : null;
+}
+export const priceText = (p: Item, freight: boolean): string => `${p.name} (SKU ${p.sku}) está por *${brl(p.price!)}* a prazo, ${conditions(p.price!)}.${freight ? "\n\nO valor do frete e o prazo aparecem no site quando você informa o CEP. 🚚" : ""}\n\nQuer que eu coloque 1 no seu carrinho?`;
+
 /* ---------- "Tem em estoque?" ---------- */
 export function asksStock(text: string): { quantity: number | null } | null {
   const t = bare(text);

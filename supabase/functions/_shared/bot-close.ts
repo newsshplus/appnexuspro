@@ -72,18 +72,26 @@ export const asksFreeFreight = (text: string): boolean => {
   return t.split(" ").length <= 14 && !/\b(?:pedido|comprei|quanto custa|preco)\b/.test(t) && /\b(?:frete|entrega|envio) (?:e |eh |sai |fica |seria )?(?:gratis|gratuit[oa]|de graca)\b|\bsem (?:cobrar |pagar |custo de )?frete\b|\b(?:frete|entrega) por conta (?:de voces|da loja)\b/.test(t);
 };
 /** "Quanto fica o frete?", "entregam em Joinville?", "qual o prazo de entrega?". Junto com pergunta de produto, segue para a IA. */
+/** "Entrega hoje?", "preciso pra amanhã", "qual transportadora?": o prazo só o site sabe. "Quando chega?" sozinho pode ser de um pedido feito. */
+export function asksDeadline(text: string): boolean {
+  const t = bare(text), day = "(?:hoje|amanha|essa semana|esta semana|segunda|terca|quarta|quinta|sexta|sabado|domingo)";
+  if (!t || t.split(" ").length > 12 || /\b(?:pedido|compr(?:ei|amos|ou)|rastre\w*|atras\w*|nao chegou|ainda|estoque|lig(?:a|ar|ue)|cham\w+|abert\w*|abre\w*|atend\w*|orcamento|resposta|nota)\b/.test(t)) return false;
+  return new RegExp(`\\b(?:entregam?|enviam?|mandam?|chega|despacham?)\\b.{0,25}\\b${day}\\b|\\b(?:preciso|quero|precisava)\\b.{0,20}\\b(?:para|pra|ate) ${day}$`).test(t)
+    || /\b(?:qual|quais|que) (?:e )?(?:a |as )?transportadoras?\b|\b(?:chega|entregam?) em quantos dias\b|\bquando chega se (?:eu )?(?:comprar|pedir)\b|\bqual (?:e )?(?:o )?(?:prazo|tempo de entrega)\b/.test(t);
+}
 export function asksFreight(text: string): boolean {
   const t = bare(text);
+  if (asksDeadline(text)) return true;
   if (!t || t.split(" ").length > 16 || /\b(?:pedido|compr(?:ei|amos|ou)|rastre\w*|atras\w*|quanto custa|preco|tem|vende\w*|procuro|preciso|quero|nao chegou|ainda)\b/.test(t)) return false;
   return /\bfrete\b|\bprazo (?:de|da|para|pra) (?:a )?entrega\b|\b(?:voces |vcs )?(?:entregam?|enviam?|mandam?) (?:em|para|pra|no|na|pro|aqui|ate|todo)\b|\bfaz(?:em)? entregas?\b|\bem quantos dias (?:chega|entrega\w*)\b|\bquanto tempo (?:demora|leva)(?: (?:para|pra) (?:chegar|entregar)| a entrega)\b/.test(t);
 }
-export function freightText(o: { name?: string; link?: string | null; cart?: boolean; free?: boolean }): string {
+export function freightText(o: { name?: string; link?: string | null; cart?: boolean; free?: boolean; date?: boolean }): string {
   const how = o.cart
     ? "Eu deixo seu carrinho pronto na loja; lá você informa o CEP e já vê o valor e o prazo para o seu endereço, antes de pagar.\n\nQuer que eu monte o pedido?"
     : o.link
     ? `É só abrir o produto, colocar no carrinho e informar o CEP:\n${o.link}\n\nQuer que eu ajude com mais alguma coisa ${o.name ? `sobre ${o.name}` : "desse produto"}?`
     : "É só colocar o produto no carrinho e informar o CEP.\n\nQual produto você quer? Eu te mando o link.";
-  return `${o.free ? "Não temos frete grátis. " : ""}${FREIGHT_NOTE} 🚚\n\n${how}`;
+  return `${o.free ? "Não temos frete grátis. " : ""}${o.date ? "A data depende do seu endereço e da transportadora, então não consigo prometer um dia por aqui. " : ""}${FREIGHT_NOTE} 🚚\n\n${how}`;
 }
 
 /* ---------- "Preciso em 110V" ---------- */

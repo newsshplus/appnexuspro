@@ -23,8 +23,18 @@ function trouble(t: string): Help | null {
 export const isGreeting = (text: string): boolean => /^(?:(?:oi+e?|ola|opa|e ai|bom dia|boa tarde|boa noite|tudo bem|tudo bom|como vai|voltei|pessoal|gente|amig[oa])\s*)+$/.test(bare(text));
 /** Cliente que volta com produtos no carrinho: continua de onde parou. */
 export const welcomeBack = (summary: string): string => `Olá, que bom te ver de volta! 😊 Guardei seu carrinho:\n\n${summary}\n\nQuer continuar e montar o pedido ou procura outro produto?`;
+const HOW = "1. Me diga o produto e a quantidade\n2. Eu monto o carrinho e te mando o link do site\n3. Você entra com o seu login, informa o CEP e vê o frete\n4. Paga no cartão em até 10x, ou no Pix ou boleto com *10% de desconto*";
 function offTopic(t: string): Help | null {
   if (t.split(" ").length > 18) return null;
+  if (/^(?:oi |ola |por favor |entao |voces |vcs |voce |vc |alguem |tem como |quero que |queria que |gostaria que )*(?:pode(?:m|ria|riam)? |consegue(?:m)? )?(?:me )(?:lig(?:a|ar|ue|uem|am)|telefona\w*)\b/.test(t) || /\b(?:quero|prefiro|queria|posso) (?:falar )?(?:uma ligacao|por (?:telefone|ligacao)|ser atendid[oa] por telefone)\b/.test(t))
+    return { kind: "call_me", reply: "Combinado, vou pedir para um vendedor te ligar. ", handoff: `📞 Cliente pediu uma ligação: ${t.slice(0, 150)}`, sector: "vendas" };
+  if (/\b(?:manda|envia|passa|qual|me da|quero|tem|cade)\b.*\b(?:chave (?:do |de )?pix|pix de voces)\b|^(?:me )?(?:passa|manda|envia) (?:o |a )?(?:pix|chave)$/.test(t))
+    return { kind: "pix_key", reply: `Para sua segurança, não passamos chave Pix pelo chat: o código é gerado no site, no nome da loja, ao finalizar o pedido.\n\nÉ assim:\n${HOW}\n\nQual produto você quer?` };
+  if (/\bcomo (?:eu )?(?:faco|faz|funciona|posso fazer)\b.*\b(?:comprar|compra|pedido|pedir)\b|^como (?:eu )?(?:compro|comprar|peco)\b/.test(t))
+    return { kind: "how_to_buy", reply: `É simples: 🛒\n${HOW}\n\nQual produto você quer?` };
+  const many = t.match(/\b(\d{2}) ?(?:x|vezes|parcelas)\b/);
+  if ((many && Number(many[1]) > 10 && Number(many[1]) <= 48 && /\b(?:parcel\w*|divid\w*|cartao|faz(?:em)?|pag\w*|quero|pode|da|em)\b/.test(t) && t.split(" ").length <= 9) || (/\b(?:tem|com|sem|cobra\w*|qual)\b.*\bjuros\b/.test(t) && t.split(" ").length <= 9))
+    return { kind: "installments", reply: `No cartão parcelamos em até *10x*${many && Number(many[1]) > 10 ? `, então ${many[1]}x não está disponível` : ""}. As parcelas somam o valor a prazo que aparece no site.\n\nNo Pix ou boleto você tem *10% de desconto* sobre esse valor.\n\nQuer que eu calcule para algum produto?` };
   if (/\bpag\w*\b.*\b(?:na entrega|quando (?:chegar|receber|entregar)|ao receber|para o (?:entregador|motorista))\b/.test(t) && !/\b(?:frete|paguei)\b/.test(t))
     return { kind: "pay_on_delivery", reply: "O pagamento é feito no site, ao finalizar o pedido: cartão em até 10x, ou Pix e boleto com *10% de desconto*. O frete aparece lá quando você informa o CEP.\n\nQuer que eu te ajude a montar o pedido?" };
   if (/\b(?:vagas? (?:de |para )?(?:emprego|trabalho|estagio|vendedor\w*)|(?:tem|teria|ha|abert[oa]s?) vagas?|curriculo|(?:estao|esta) contratando|trabalhar (?:com voces|ai|na loja|na empresa))\b/.test(t) || /\b(?:(?:ser|sou|somos|virar) (?:um |seu |seus )?(?:fornecedor\w*|representante\w*)|setor de compras|falar com (?:o |a )?(?:comprador\w*|compras)|trabalho com representacao|oferecer (?:nossos|meus|um|os nossos) (?:produtos?|servicos?))\b/.test(t))

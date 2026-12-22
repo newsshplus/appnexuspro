@@ -11,7 +11,7 @@ import { asksInvoice, BYE, callbackAt, isCourtesy, isSticker, isUnreadable, know
 import { afterSale, afterSaleReply, asksDiscount, cartCommand, DISCOUNT_MARK, discountText, pointedText, quotedNote, skuIn } from "../_shared/bot-sale.ts";
 import { asksBusiness, asksMath, businessData, BUSINESS_ASK, businessText, clientTexts, emailAsk, emailFix, mathText, parseOffer, pickedIndex, productLink, withLink } from "../_shared/bot-pick.ts";
 import { asksPayment, comparedIndexes, conditions, guardPrices, paymentText, voltageAsk } from "../_shared/bot-price.ts";
-import { asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage } from "../_shared/bot-close.ts";
+import { asksDeadline, asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage } from "../_shared/bot-close.ts";
 import { productUrl, siblingInVoltage } from "../_shared/bot-sibling.ts";
 import { asksHours, cartEdit, hoursText, plainAnswer, wantsNotice } from "../_shared/bot-cart.ts";
 import { freshCart } from "../_shared/bot-cart-run.ts";
@@ -559,7 +559,7 @@ serve(withAuth("user", async (req) => {
     // Frete e prazo: o site calcula. Se o cliente insistir, segue para a IA.
     if (!photo && (asksFreeFreight(incomingText) || (asksFreight(incomingText) && !lastSaid.includes(FREIGHT_NOTE))) && !matchFaq(await loadFaq(sb), incomingText).sure) {
       const cart = await storedCart();
-      return await answerNow(freightText(Array.isArray(cart?.items) && cart.items.length ? { cart: true, free: asksFreeFreight(incomingText) } : { free: asksFreeFreight(incomingText), link: await productUrl(sb, await currentSku()) }), "freight");
+      return await answerNow(freightText(Array.isArray(cart?.items) && cart.items.length ? { cart: true, date: asksDeadline(incomingText), free: asksFreeFreight(incomingText) } : { date: asksDeadline(incomingText), free: asksFreeFreight(incomingText), link: await productUrl(sb, await currentSku()) }), "freight");
     }
     // "Quais as formas de pagamento?": a condição do site, com o valor do que está em conversa.
     if (!photo && asksPayment(incomingText) && !matchFaq(await loadFaq(sb), incomingText).sure) {

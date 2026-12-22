@@ -11,7 +11,8 @@ import { asksHours, cartEdit, hoursText, plainAnswer } from "../_shared/bot-cart
 import { helpAnswer } from "../_shared/bot-help.ts";
 import { productAnswer } from "../_shared/bot-product-run.ts";
 import { shownSkus } from "../_shared/bot-product.ts";
-import { asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, skuToFollow } from "../_shared/bot-close.ts";
+import { unslang } from "../_shared/chatbot-flow.ts";
+import { asksDeadline, asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, skuToFollow } from "../_shared/bot-close.ts";
 import { asksPayment, conditions, guardPrices, paymentText, voltageAsk } from "../_shared/bot-price.ts";
 import { asksBusiness, asksMath, businessText, emailAsk, emailFix, mathText, parseOffer } from "../_shared/bot-pick.ts";
 import { asksInvoice, BYE, callbackAt, isCourtesy, wantsOut } from "../_shared/bot-talk.ts";
@@ -35,7 +36,7 @@ const guardedHandler = withAuth("admin", async (req) => {
   try {
     const body = await req.json();
     const imageData = typeof body?.image === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(body.image) && body.image.length < 6_000_000 ? body.image : "";
-    const message = String(body?.message || "").trim().slice(0, 2000) || (imageData ? "[imagem enviada pelo cliente]" : "");
+    const message = unslang(String(body?.message || "").trim().slice(0, 2000)) || (imageData ? "[imagem enviada pelo cliente]" : "");
     const systemPrompt = String(body?.system_prompt || "").trim().slice(0, 8000);
     let simCart: any[] = (Array.isArray(body?.cart) ? body.cart : []).slice(0, 30)
       .map((i: any) => ({ sku: String(i?.sku || ""), name: String(i?.name || ""), quantity: Number(i?.quantity) || 0, unit_price: Number(i?.unit_price) || 0 }))
@@ -92,7 +93,7 @@ const guardedHandler = withAuth("admin", async (req) => {
       const about = matchFaq(await loadFaq(sb), message).sure ? null : await productAnswer(sb, { text: message, said, waitlist: true, clientSaid: [...history.filter((h: TestMessage) => h.role !== "assistant").map((h: TestMessage) => h.content), message], botSaid: history.filter((h: TestMessage) => h.role === "assistant").map((h: TestMessage) => h.content), sku: async () => skuIn([...history].reverse().find((h: TestMessage) => h.role === "assistant" && /\bSKU\b/.test(h.content))?.content), shown: async () => shownSkus(said), cart: async () => simCart });
       if (about?.cart) simCart = about.cart as typeof simCart;
       if (about) return direct(about.handoff ? `(${about.handoff} O atendimento real passaria para um vendedor.)` : about.reply, !!about.handoff);
-      if ((asksFreeFreight(message) || (asksFreight(message) && !said.includes(FREIGHT_NOTE))) && !matchFaq(await loadFaq(sb), message).sure) return direct(freightText({ free: asksFreeFreight(message), cart: simCart.length > 0 }));
+      if ((asksFreeFreight(message) || (asksFreight(message) && !said.includes(FREIGHT_NOTE))) && !matchFaq(await loadFaq(sb), message).sure) return direct(freightText({ free: asksFreeFreight(message), date: asksDeadline(message), cart: simCart.length > 0 }));
       if (asksPayment(message) && !matchFaq(await loadFaq(sb), message).sure) return direct(paymentText("Seu carrinho", simCart.length && simCart.every((i) => i.unit_price > 0) ? simCart.reduce((s, i) => s + i.unit_price * i.quantity, 0) : null));
       if (asksDiscount(message) && history.some((h: TestMessage) => h.role === "assistant" && h.content.includes(DISCOUNT_MARK))) return direct("(Insistiu no desconto: o atendimento real passaria para um vendedor.)", true);
       if (asksDiscount(message) && simCart.length && simCart.every((i) => i.unit_price > 0)) return direct(discountText("seu carrinho", simCart.reduce((s, i) => s + i.unit_price * i.quantity, 0)));
