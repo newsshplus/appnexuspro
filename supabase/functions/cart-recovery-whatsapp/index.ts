@@ -3,6 +3,7 @@ import { withAuth } from "../_shared/guard.ts";
 // Config em daily_digest_config: cart_recovery_hours (0 = desligado) e cart_recovery_inbox_id. Cron a cada 30 min, 9h–19h.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { appRound } from "../_shared/app-round.ts";
 import { loadConfig } from "../_shared/channel-bridge.ts";
 import { CART_NOTICE_MARK } from "../_shared/chatbot-flow.ts";
 import { conversationsOf, deliverText, findTarget, optedOut } from "../_shared/customer-target.ts";
@@ -16,6 +17,12 @@ const LOCK = "cart_recovery_lock";
 serve(withAuth("admin", async (req) => {
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const body = await req.json().catch(() => ({}));
+  // O mesmo cron cuida dos avisos do aplicativo do cliente; um não depende do outro.
+  const [r] = await Promise.all([recover(sb, body), body?.dry_run === true ? null : appRound(sb).then((x) => console.log("[app-round]", JSON.stringify(x)), (e) => console.error("[app-round]", e))]);
+  return r;
+}));
+
+async function recover(sb: any, body: any): Promise<Response> {
   const dryRun = body?.dry_run === true;
   const cfg = await loadConfig(sb);
   const hours = Number(cfg.cart_recovery_hours) || 0;
@@ -73,4 +80,4 @@ serve(withAuth("admin", async (req) => {
     console.error("[cart-recovery-whatsapp]", e);
     return json({ error: e instanceof Error ? e.message : String(e) }, 500);
   } finally { if (!dryRun) await freeLock(sb, LOCK); }
-}));
+}

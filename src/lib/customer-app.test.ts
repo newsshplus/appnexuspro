@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { campaignUrl, favoriteAlert } from "../../supabase/functions/_shared/app-alerts";
 import { readSession, signSession, unb64u, b64u } from "../../supabase/functions/_shared/app-session";
 import { encrypt, parseSubscription, pushHostAllowed } from "../../supabase/functions/_shared/web-push";
 import { card, orderPage, productPage } from "../../supabase/functions/_shared/app-catalog";
@@ -35,4 +36,20 @@ it("não expõe custo nem dados internos", () => {
   expect(card(p, "https://loja")).toMatchObject({ cash: 90, installment: 10, was: null, image: "https://loja/media/catalog/product/s/e.jpg" });
   const o = orderPage({ increment_id: "1", status: "complete", created_at: "2026-12-01 10:00:00", grand_total: 5, items: [{ sku: "1", name: "S", qty_ordered: 2, price: 1, base_cost: 41.77 }], status_histories: [{ entity_id: 1, comment: "interno", is_visible_on_front: 0, created_at: "2026-12-02 10:00:00" }] }, { key: "k", link: "javascript:alert(1)", code: "", carrier: "X" }, { i: 1, c: 0, m: 0, e: "entregue", ev: "ENTREGUE" });
   expect(o).toMatchObject({ step: 4, label: "entregue", notes: [], track: { link: "" } }); expect(JSON.stringify(o)).not.toMatch(/41\.77|interno/);
+});
+describe("aviso de favorito", () => {
+  const T = Date.parse("2026-12-20T12:00:00Z"), fav = { sku: "1", p: 100, s: true, at: "2026-12-01T00:00:00Z" };
+  it("avisa queda real e volta ao estoque, sem repetir", () => {
+    expect(favoriteAlert(fav, undefined, { price: 99, stock: true, name: "Serra" }, T).text).toBeNull();
+    const a = favoriteAlert(fav, undefined, { price: 80, stock: true, name: "Serra" }, T);
+    expect(a.text).toMatch(/Baixou de R\$\s100,00 para R\$\s80,00: Serra/);
+    expect(favoriteAlert(fav, a.next, { price: 80, stock: true, name: "Serra" }, T + 1).text).toBeNull();
+    expect(favoriteAlert(fav, a.next, { price: 60, stock: true, name: "Serra" }, T + 86400_000).text).toBeNull();
+    expect(favoriteAlert(fav, undefined, { price: 50, stock: false, name: "Serra" }, T).text).toBeNull();
+    expect(favoriteAlert({ ...fav, s: false }, undefined, { price: 100, stock: true, name: "Serra" }, T).text).toMatch(/^Voltou ao estoque por/);
+    expect(favoriteAlert({ ...fav, s: false }, undefined, { price: 100, stock: null, name: "Serra" }, T)).toMatchObject({ text: null, next: { s: false } });
+  });
+  it("monta só destinos do aplicativo", () => {
+    expect(campaignUrl("busca", "serra & disco")).toBe("/cliente/buscar?q=serra%20%26%20disco"); expect(campaignUrl("produto", "")).toBeNull(); expect(campaignUrl("x", "https://mal.com")).toBe("/cliente");
+  });
 });

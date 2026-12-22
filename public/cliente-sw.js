@@ -19,7 +19,7 @@ self.addEventListener("notificationclick", (e) => {
   const target = url.origin === self.location.origin && mine(url.href) ? url.href : self.location.origin + "/cliente";
   e.waitUntil(self.clients.matchAll({ type: "window" }).then(async (all) => {
     const open = all.find((c) => mine(c.url));
-    if (open) { await open.focus(); open.postMessage({ go: new URL(target).pathname.replace(/^\/cliente/, "") || "/" }); return; }
+    if (open) { await open.focus(); open.postMessage({ go: (new URL(target).pathname.replace(/^\/cliente/, "") || "/") + new URL(target).search }); return; }
     return self.clients.openWindow(target);
   }));
 });

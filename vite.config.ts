@@ -73,7 +73,7 @@ export default defineConfig(() => ({
         manualChunks: {
           // Base comum: precisa vir primeiro, para o aplicativo do cliente (/cliente) não baixar telas internas.
           'base': ['\0vite/preload-helper.js', 'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', 'react-router-dom', '@tanstack/react-query', '@tanstack/react-virtual', 'src/lib/lazy-with-retry.ts', 'src/integrations/supabase/config.ts',
-            ...['arrow-left', 'bell', 'external-link', 'house', 'message-circle', 'minus', 'package', 'plus', 'search', 'share', 'shopping-cart', 'trash-2', 'user'].map((i) => `lucide-react/dist/esm/icons/${i}.js`)],
+            ...['arrow-left', 'bell', 'external-link', 'heart', 'house', 'message-circle', 'minus', 'package', 'plus', 'search', 'share', 'shopping-cart', 'trash-2', 'user'].map((i) => `lucide-react/dist/esm/icons/${i}.js`)],
           // Heavy vendor libs - split from main index chunk
           'vendor-charts': ['recharts', 'recharts-scale'],
           'vendor-pdf': ['jspdf', 'jspdf-autotable', 'pdfjs-dist'],

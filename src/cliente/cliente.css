@@ -17,6 +17,8 @@ main { padding: 16px; } main > section { margin-top: 24px; } main > section:firs
 .top { display: flex; align-items: center; gap: 6px; min-height: 56px; position: sticky; top: 0; z-index: 5; } .top .icon { margin-left: -10px; color: #fff; }
 .top h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hero .brand { font-weight: 800; font-size: 22px; letter-spacing: -.01em; margin-bottom: 12px; padding-left: 12px; border-left: 5px solid var(--accent); line-height: 1.15; }
+.brandrow { display: flex; justify-content: space-between; align-items: flex-start; } .brandrow .icon { color: #fff; margin: -8px -10px 0 0; } .top .fav { margin: 0 -10px 0 auto; flex: none; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 8px 0; } .check input { width: 20px; height: 20px; flex: none; accent-color: var(--ink); }
 .search { display: flex; align-items: center; gap: 10px; background: #fff; color: var(--ink); border-radius: 10px; padding: 0 12px; } .search:focus-within { box-shadow: 0 0 0 3px var(--accent); }
 .search input { flex: 1; min-width: 0; height: 48px; border: 0; background: none; outline: none; box-shadow: none; } .search svg { color: var(--soft); }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 10px 18px; border: 1px solid transparent; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-weight: 650; text-decoration: none; text-align: center; }

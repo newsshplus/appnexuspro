@@ -4,6 +4,7 @@ import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { card, flatCategories, orderPage, orderSummary, productPage, PRODUCT_FIELDS } from "../_shared/app-catalog.ts";
+import { productsBySku, stockOf } from "../_shared/app-round.ts";
 import { readSession, signSession } from "../_shared/app-session.ts";
 import { appConfig, customerFile, saveCustomer, vapid } from "../_shared/app-store.ts";
 import { freightOf, loadCarriers, orderTrack } from "../_shared/freight-track.ts";
@@ -136,6 +137,24 @@ serve(withAuth("public", async (req) => {
       }));
     }
 
+    if (action === "cards") {
+      const skus = (Array.isArray(body.skus) ? body.skus : []).map((x: unknown) => String(x).slice(0, 80)).slice(0, 12);
+      const found = new Map((await cached(`c:${skus.join("|")}`, 5 * 60_000, () => productsBySku(api, skus))).map((p: any) => [String(p.sku), card(p, api.site)]));
+      return json({ items: skus.map((s: string) => found.get(s)).filter(Boolean) });
+    }
+    if (action === "related") {
+      const sku = String(body.sku || "").slice(0, 80);
+      return json(await cached(`r:${sku}`, 30 * 60_000, async () => {
+        // Primeiro o que a loja cadastrou como venda cruzada/relacionado; sem isso, a mesma categoria.
+        const links = (await Promise.all(["crosssell", "related"].map(async (t) => { const r = await api.call(`/V1/products/${encodeURIComponent(sku)}/links/${t}`, { timeoutMs: 8000 }).catch(() => null); return r?.ok ? (await r.json() || []).map((l: any) => String(l.linked_product_sku || "")) : []; }))).flat().filter((s: string) => s && s !== sku).slice(0, 12);
+        const linked = links.length ? (await productsBySku(api, links)).map((p) => card(p, api.site)) : [];
+        if (linked.length) return { title: "Combina com este produto", items: linked };
+        const p = await api.call(`/V1/products/${encodeURIComponent(sku)}`), d = p.ok ? await p.json() : null;
+        const category = Number((d?.extension_attributes?.category_links || []).slice(-1)[0]?.category_id) || 0;
+        return { title: "Da mesma categoria", items: category ? (await products(api, [[["category_id", String(category), "eq"]]], 1, SORTS.novidades, 10)).items.filter((x: any) => x.sku !== sku) : [] };
+      }));
+    }
+
     if (action === "login") {
       const email = String(body.email || "").trim().toLowerCase().slice(0, 200), password = String(body.password || "").slice(0, 200);
       if (!/^\S+@\S+\.\S+$/.test(email) || !password) throw new Say("Informe o e-mail e a senha da sua conta no site.");
@@ -160,6 +179,24 @@ serve(withAuth("public", async (req) => {
     if (!session || !mine || mine.v !== session.v) throw new Say("Entre na sua conta para continuar.", 401);
     const id = session.c;
 
+    if (action === "me") return json({ promo: mine.promo === true, favs: (mine.favs || []).map((f) => f.sku) });
+    if (action === "promo") { await saveCustomer(sb, id, { ...mine, promo: body.on === true }); return json({ ok: true }); }
+    if (action === "favorites") {
+      const favs = mine.favs || [], found = new Map((favs.length ? await productsBySku(api, favs.map((f) => f.sku)) : []).map((p: any) => [String(p.sku), card(p, api.site)]));
+      return json({ items: favs.map((f) => found.get(f.sku)).filter(Boolean) });
+    }
+    if (action === "favorite") {
+      const sku = String(body.sku || "").slice(0, 80), rest = (mine.favs || []).filter((f) => f.sku !== sku);
+      if (body.on === true) {
+        if (rest.length >= 40) throw new Say("Você já tem 40 favoritos. Retire algum para adicionar outro.");
+        const p = (await productsBySku(api, [sku])).find((x) => x.sku === sku);
+        if (!p) throw new Say("Não foi possível favoritar este produto.", 404);
+        rest.unshift({ sku, p: card(p, api.site).price, s: await stockOf(api, sku), at: new Date().toISOString() });
+      }
+      await saveCustomer(sb, id, { ...mine, favs: rest });
+      return json({ favs: rest.map((f) => f.sku) });
+    }
+
     if (action === "push_on") {
       const sub = parseSubscription(body.subscription);
       if (!sub) throw new Say("Este aparelho não permitiu as notificações.");
@@ -167,7 +204,7 @@ serve(withAuth("public", async (req) => {
       return json({ ok: true });
     }
     if (action === "push_off") { await saveCustomer(sb, id, { ...mine, subs: mine.subs.filter((s) => s.endpoint !== body.endpoint) }); return json({ ok: true }); }
-    if (action === "logout_all") { await saveCustomer(sb, id, { v: mine.v + 1, subs: [] }); return json({ ok: true }); }
+    if (action === "logout_all") { await saveCustomer(sb, id, { ...mine, v: mine.v + 1, subs: [] }); return json({ ok: true }); }
 
     if (action === "orders") {
       const page = Math.max(1, Math.min(100, Math.floor(Number(body.page) || 1)));

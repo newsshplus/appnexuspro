@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Bell, ExternalLink, Home, MessageCircle, Minus, Package, Plus, Search, Share, ShoppingCart, Trash2, User } from "lucide-react";
+import { ArrowLeft, Bell, ExternalLink, Heart, Home, MessageCircle, Minus, Package, Plus, Search, Share, ShoppingCart, Trash2, User } from "lucide-react";
 import { account, api, brl, day, setAccount, type Account, type Card, type Cart, type Category, type Config, type Order, type OrderCard, type Product } from "./api";
 import { currentPush, installed, isIos, pushSupport, turnOffPush, turnOnPush } from "./push";
 
 type InstallEvent = Event & { prompt: () => Promise<void> };
-type Shop = { cfg: Config; me: Account | null; count: number; setCart: (c: Cart) => void; say: (m: string) => void; install: InstallEvent | null };
+type Shop = { cfg: Config; me: Account | null; count: number; favs: string[]; promo: boolean; setPromo: (on: boolean) => Promise<void>; toggleFav: (sku: string) => Promise<void>; setCart: (c: Cart) => void; say: (m: string) => void; install: InstallEvent | null };
 const Ctx = createContext<Shop>(null as unknown as Shop);
 const useShop = () => useContext(Ctx);
 
@@ -37,9 +37,22 @@ function Price({ p }: { p: Card }) {
 }
 const Tile = ({ p }: { p: Card }) => <Link to={`/produto/${encodeURIComponent(p.sku)}`} className="tile"><Photo src={p.image} /><span className="name">{p.name}</span><Price p={p} /></Link>;
 
-function Top({ title }: { title: string }) {
+function Shelf({ title, items }: { title: string; items: Card[] }) { return items.length ? <section><h2>{title}</h2><div className="shelf">{items.map((p) => <Tile key={p.sku} p={p} />)}</div></section> : null; }
+function FavButton({ sku }: { sku: string }) {
+  const { me, favs, toggleFav, say } = useShop(), nav = useNavigate(), [busy, setBusy] = useState(false), on = favs.includes(sku);
+  const go = async () => {
+    if (!me) { nav("/entrar", { state: { back: `/produto/${encodeURIComponent(sku)}` } }); return; }
+    setBusy(true); try { await toggleFav(sku); say(on ? "Retirado dos favoritos." : "Nos favoritos. Com as notificações ativas, avisamos se o preço baixar ou se voltar ao estoque."); } catch (e) { say(message(e)); } finally { setBusy(false); }
+  };
+  return <button className="icon fav" aria-pressed={on} aria-label={on ? "Retirar dos favoritos" : "Favoritar"} disabled={busy} onClick={() => void go()}><Heart fill={on ? "currentColor" : "none"} /></button>;
+}
+const SEEN = "cliente-vistos";
+const seen = (): string[] => { try { const l = JSON.parse(localStorage.getItem(SEEN) || "[]"); return Array.isArray(l) ? l : []; } catch { return []; } };
+const remember = (sku: string) => { try { localStorage.setItem(SEEN, JSON.stringify([sku, ...seen().filter((s) => s !== sku)].slice(0, 12))); } catch { /* sem histórico */ } };
+
+function Top({ title, action }: { title: string; action?: ReactNode }) {
   const nav = useNavigate(), loc = useLocation();
-  return <header className="top"><button className="icon" aria-label="Voltar" onClick={() => (loc.key !== "default" ? nav(-1) : nav("/"))}><ArrowLeft /></button><h1>{title}</h1></header>;
+  return <header className="top"><button className="icon" aria-label="Voltar" onClick={() => (loc.key !== "default" ? nav(-1) : nav("/"))}><ArrowLeft /></button><h1>{title}</h1>{action}</header>;
 }
 function SearchBox({ start = "" }: { start?: string }) {
   const nav = useNavigate(), [q, setQ] = useState(start);
@@ -61,15 +74,17 @@ const Ticket = ({ o }: { o: OrderCard }) => <Link to={`/pedido/${encodeURICompon
 </Link>;
 
 function NotifyCard() {
-  const { cfg, say } = useShop();
-  const [state, setState] = useState<"?" | "on" | "off">("?"), [busy, setBusy] = useState(false);
+  const { cfg, say, promo, setPromo } = useShop();
+  const [state, setState] = useState<"?" | "on" | "off" | "ask">("?"), [busy, setBusy] = useState(false);
   useEffect(() => { currentPush().then((s) => setState(s ? "on" : "off"), () => setState("off")); }, []);
   const support = pushSupport();
   if (state === "?" || support === "nao" || state === "on") return null;
+  if (state === "ask") return <div className="notify"><Bell aria-hidden /><div><b>Notificações ativadas</b><p>Quer receber também ofertas e lembrete do carrinho? Dá para desligar em Conta.</p>
+    <div className="pair"><button className="btn small" disabled={busy} onClick={async () => { setBusy(true); try { await setPromo(true); setState("on"); say("Pronto, ofertas ativadas."); } catch (e) { say(message(e)); } finally { setBusy(false); } }}>Quero receber</button><button className="btn small ghost" onClick={() => setState("on")}>Só pedidos</button></div></div></div>;
   if (support === "instalar") return <div className="notify"><Bell aria-hidden /><div><b>Receba o aviso quando o pedido andar</b><p>No iPhone, instale primeiro: toque em <Share className="inline" aria-label="Compartilhar" /> e em Adicionar à Tela de Início.</p></div></div>;
   return <div className="notify"><Bell aria-hidden /><div><b>Receba o aviso quando o pedido andar</b>
     {support === "bloqueado" ? <p>As notificações estão bloqueadas neste aparelho. Libere nas configurações do navegador.</p>
-      : <button className="btn small" disabled={busy} onClick={async () => { setBusy(true); try { await turnOnPush(cfg.push_key); setState("on"); say("Notificações ativadas."); } catch (e) { say(message(e)); } finally { setBusy(false); } }}>{busy ? "Ativando…" : "Ativar notificações"}</button>}</div></div>;
+      : <button className="btn small" disabled={busy} onClick={async () => { setBusy(true); try { await turnOnPush(cfg.push_key); setState(promo ? "on" : "ask"); if (promo) say("Notificações ativadas."); } catch (e) { say(message(e)); } finally { setBusy(false); } }}>{busy ? "Ativando…" : "Ativar notificações"}</button>}</div></div>;
 }
 
 function Orders() {
@@ -125,13 +140,15 @@ function HomePage() {
   const { cfg, me } = useShop();
   const { data, error, retry } = useLoad("home", () => api<{ categories: Category[]; offers: Card[]; news: Card[] }>("home"));
   const last = useLoad(`last${me?.email || ""}`, async () => (me ? (await api<{ orders: OrderCard[] }>("orders")).orders.find((o) => !o.closed && o.step < 4) || null : null));
-  return <><header className="hero"><div className="brand">{cfg.name}</div><SearchBox /></header><main>
+  const viewed = useLoad("vistos", async () => { const skus = seen(); return skus.length ? (await api<{ items: Card[] }>("cards", { skus })).items : []; });
+  return <><header className="hero"><div className="brandrow"><div className="brand">{cfg.name}</div><Link className="icon" to="/favoritos" aria-label="Favoritos"><Heart /></Link></div><SearchBox /></header><main>
     <InstallBar />
     {last.data ? <section><h2>{me?.name ? `${me.name}, seu pedido` : "Seu pedido"}</h2><Ticket o={last.data} /></section> : !me && <section className="welcome"><h2>Já comprou no site?</h2><p>Entre com o mesmo e-mail e senha para ver onde está seu pedido.</p><Link className="btn" to="/entrar">Entrar</Link></section>}
     {cfg.highlight && <p className="highlight">{cfg.highlight}</p>}
     {error ? <Fail text={error} retry={retry} /> : !data ? <Loading /> : <>
       {data.categories.length > 0 && <section><h2>Categorias</h2><div className="chips">{data.categories.map((c) => <Link key={c.id} to={`/buscar?c=${c.id}&n=${encodeURIComponent(c.name)}`}>{c.name}</Link>)}</div></section>}
-      {data.offers.length > 0 && <section><h2>Em promoção</h2><div className="shelf">{data.offers.map((p) => <Tile key={p.sku} p={p} />)}</div></section>}
+      <Shelf title="Vistos por você" items={viewed.data || []} />
+      <Shelf title="Em promoção" items={data.offers} />
       <section><h2>Chegaram agora</h2><div className="grid">{data.news.map((p) => <Tile key={p.sku} p={p} />)}</div></section>
     </>}
   </main></>;
@@ -161,22 +178,32 @@ function Qty({ value, onChange, disabled }: { value: number; onChange: (n: numbe
 function ProductPage() {
   const { sku = "" } = useParams(), nav = useNavigate(), { me, say, setCart, cfg } = useShop();
   const { data: p, error, retry } = useLoad(`p${sku}`, () => api<Product>("product", { sku }));
+  const related = useLoad(`r${sku}`, () => api<{ title: string; items: Card[] }>("related", { sku }));
+  useEffect(() => { if (p) remember(p.sku); }, [p]);
+  useEffect(() => setQty(1), [sku]);
   const [qty, setQty] = useState(1), [busy, setBusy] = useState(false);
   const add = async () => {
     if (!me) { nav("/entrar", { state: { back: `/produto/${encodeURIComponent(sku)}` } }); return; }
     setBusy(true); try { setCart(await api<Cart>("cart_add", { sku, qty })); say("Adicionado ao carrinho."); } catch (e) { say(message(e)); } finally { setBusy(false); }
   };
-  return <><Top title="Produto" /><main className={p ? "withbar" : ""}>
+  return <><Top title="Produto" action={p && <FavButton sku={p.sku} />} /><main className={p ? "withbar" : ""}>
     {error ? <Fail text={error} retry={retry} /> : !p ? <Loading /> : <>
       <div className="gallery">{(p.images.length ? p.images : [""]).map((i, k) => <Photo key={k} src={i} alt={k ? "" : p.name} />)}</div>
       <h1 className="pname">{p.name}</h1><p className="soft num">Código {p.sku}</p><Price p={p} />
-      {p.in_stock === false && <p className="warn">Sem estoque no momento.</p>}
+      {p.in_stock === false && <p className="warn">Sem estoque no momento. Toque no coração para ser avisado quando voltar.</p>}
       <p className="soft">O frete é calculado no carrinho, com o seu CEP.</p>
       {p.description && <section><h2>Descrição</h2><p className="desc">{p.description}</p></section>}
+      {related.data && <Shelf title={related.data.title} items={related.data.items} />}
       {cfg.whatsapp && <a className="btn ghost wide" href={`https://wa.me/${cfg.whatsapp}?text=${encodeURIComponent(`Olá! Tenho uma dúvida sobre ${p.name} (código ${p.sku}).`)}`} target="_blank" rel="noreferrer"><MessageCircle aria-hidden /> Tirar dúvida</a>}
       <div className="buybar">{p.simple && p.price ? (p.in_stock === false ? <span className="soft">Indisponível</span> : <><Qty value={qty} onChange={setQty} /><button className="btn" disabled={busy} onClick={() => void add()}>{busy ? "Adicionando…" : "Adicionar ao carrinho"}</button></>) : <a className="btn" href={p.url} target="_blank" rel="noreferrer">Escolher opções no site <ExternalLink aria-hidden /></a>}</div>
     </>}
   </main></>;
+}
+function Favorites() {
+  const { favs } = useShop();
+  const { data, error, retry } = useLoad("favs", () => api<{ items: Card[] }>("favorites"));
+  const items = (data?.items || []).filter((p) => favs.includes(p.sku));
+  return <><Top title="Favoritos" /><main><NotifyCard />{error ? <Fail text={error} retry={retry} /> : !data ? <Loading /> : !items.length ? <div className="blank"><p>Toque no coração de um produto para guardar aqui e saber quando o preço baixar ou ele voltar ao estoque.</p><Link className="btn" to="/buscar">Ver produtos</Link></div> : <div className="grid">{items.map((p) => <Tile key={p.sku} p={p} />)}</div>}</main></>;
 }
 function CartPage() {
   const { setCart, say } = useShop();
@@ -212,14 +239,15 @@ function Login() {
   </form></main></>;
 }
 function AccountPage() {
-  const { me, cfg, say, install } = useShop(), nav = useNavigate(), [push, setPush] = useState(false), [busy, setBusy] = useState(false);
+  const { me, cfg, say, install, promo, setPromo } = useShop(), nav = useNavigate(), [push, setPush] = useState(false), [busy, setBusy] = useState(false);
   useEffect(() => { currentPush().then((s) => setPush(!!s), () => undefined); }, []);
   const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); } catch (e) { say(message(e)); } finally { setBusy(false); } };
   const leave = (all: boolean) => run(async () => { if (all) await api("logout_all"); await turnOffPush().catch(() => undefined); setAccount(null); nav("/", { replace: true }); });
   return <><header className="top"><h1>Minha conta</h1></header><main className="stack">
     <section className="panel"><b>{me!.name}</b><p className="soft">{me!.email}</p><a href={`${cfg.site}/customer/account/`} target="_blank" rel="noreferrer">Alterar dados e endereços no site</a></section>
     <NotifyCard key={String(push)} />
-    {push && <section className="panel"><p>As notificações dos seus pedidos estão ativas neste aparelho.</p><button className="btn ghost" disabled={busy} onClick={() => void run(async () => { await turnOffPush(); setPush(false); })}>Desativar notificações</button></section>}
+    {push && <section className="panel"><p>As notificações dos seus pedidos estão ativas neste aparelho.</p><label className="check"><input type="checkbox" checked={promo} disabled={busy} onChange={(e) => { const on = e.target.checked; void run(() => setPromo(on)); }} /> Receber também ofertas e lembrete do carrinho</label><button className="btn ghost" disabled={busy} onClick={() => void run(async () => { await turnOffPush(); setPush(false); })}>Desativar notificações</button></section>}
+    <Link className="btn ghost" to="/favoritos"><Heart aria-hidden /> Meus favoritos</Link>
     {install && !installed() && <button className="btn" onClick={() => void install.prompt()}>Instalar aplicativo</button>}
     {cfg.whatsapp && <a className="btn ghost" href={`https://wa.me/${cfg.whatsapp}`} target="_blank" rel="noreferrer"><MessageCircle aria-hidden /> Falar com a loja</a>}
     <button className="btn ghost" disabled={busy} onClick={() => void leave(false)}>Sair</button><button className="link" disabled={busy} onClick={() => void leave(true)}>Sair de todos os aparelhos</button>
@@ -230,13 +258,16 @@ const Private = ({ children }: { children: ReactNode }) => { const { me } = useS
 
 export default function App() {
   const [cfg, setCfg] = useState<Config | null>(null), [error, setError] = useState(""), [me, setMe] = useState(account), [count, setCount] = useState(0), [toast, setToast] = useState(""), [install, setInstall] = useState<InstallEvent | null>(null);
+  const [favs, setFavs] = useState<string[]>([]), [promo, setPromoOn] = useState(false);
   const nav = useNavigate(), loc = useLocation(), timer = useRef(0);
   const load = useCallback(() => { setError(""); api<Config>("config").then(setCfg, (e) => setError(message(e))); }, []);
   const say = useCallback((m: string) => { setToast(m); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setToast(""), 4500); }, []);
   const setCart = useCallback((c: Cart) => setCount(c.items.reduce((n, i) => n + i.qty, 0)), []);
+  const toggleFav = async (sku: string) => setFavs((await api<{ favs: string[] }>("favorite", { sku, on: !favs.includes(sku) })).favs);
+  const setPromo = async (on: boolean) => { await api("promo", { on }); setPromoOn(on); };
   useEffect(load, [load]);
   useEffect(() => {
-    const conta = () => { const a = account(); setMe(a); if (!a) setCount(0); };
+    const conta = () => { const a = account(); setMe(a); if (!a) { setCount(0); setFavs([]); setPromoOn(false); } };
     const inst = (e: Event) => { e.preventDefault(); setInstall(e as InstallEvent); };
     const done = () => setInstall(null);
     const open = (e: MessageEvent) => { if (typeof e.data?.go === "string") nav(e.data.go); };
@@ -244,7 +275,7 @@ export default function App() {
     return () => { window.removeEventListener("conta", conta); window.removeEventListener("beforeinstallprompt", inst); window.removeEventListener("appinstalled", done); navigator.serviceWorker?.removeEventListener("message", open); };
   }, [nav]);
   useEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
-  useEffect(() => { if (me && cfg?.enabled) api<Cart>("cart").then(setCart, () => undefined); }, [me, cfg?.enabled, setCart]);
+  useEffect(() => { if (me && cfg?.enabled) { api<Cart>("cart").then(setCart, () => undefined); api<{ promo: boolean; favs: string[] }>("me").then((d) => { setFavs(d.favs); setPromoOn(d.promo); }, () => undefined); } }, [me, cfg?.enabled, setCart]);
   useEffect(() => {
     if (!cfg) return;
     document.title = cfg.name;
@@ -257,10 +288,10 @@ export default function App() {
   if (!cfg) return <div className="cover" aria-label="Carregando"><div className="spin" /></div>;
   if (!cfg.enabled) return <div className="cover"><div className="blank"><h1>{cfg.name}</h1><p>Nosso aplicativo está quase pronto. Volte em breve.</p></div></div>;
   const tab = (to: string, icon: ReactNode, text: string, badge = 0) => <NavLink to={to} end={to === "/"}>{icon}{badge > 0 && <em>{badge > 99 ? "99+" : badge}</em>}<span>{text}</span></NavLink>;
-  return <Ctx.Provider value={{ cfg, me, count, setCart, say, install }}>
+  return <Ctx.Provider value={{ cfg, me, count, favs, promo, setPromo, toggleFav, setCart, say, install }}>
     <Routes>
       <Route path="/" element={<HomePage />} /><Route path="/buscar" element={<SearchPage />} /><Route path="/produto/:sku" element={<ProductPage />} /><Route path="/entrar" element={<Login />} />
-      <Route path="/pedidos" element={<Private><Orders /></Private>} /><Route path="/pedido/:number" element={<Private><OrderPage /></Private>} /><Route path="/carrinho" element={<Private><CartPage /></Private>} /><Route path="/conta" element={<Private><AccountPage /></Private>} />
+      <Route path="/pedidos" element={<Private><Orders /></Private>} /><Route path="/pedido/:number" element={<Private><OrderPage /></Private>} /><Route path="/carrinho" element={<Private><CartPage /></Private>} /><Route path="/favoritos" element={<Private><Favorites /></Private>} /><Route path="/conta" element={<Private><AccountPage /></Private>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
     <div className="toast" role="status">{toast && <p>{toast}</p>}</div>

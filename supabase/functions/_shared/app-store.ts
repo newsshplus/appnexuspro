@@ -1,15 +1,16 @@
 // Dados do aplicativo do cliente em um espaço privado de arquivos (sem tabela nova): aparelhos com notificação e chave do servidor.
+import type { Fav } from "./app-alerts.ts";
 import { newVapid, sendPush, type Subscription, type Vapid } from "./web-push.ts";
 
 export const APP_BUCKET = "customer-app", APP_KEY = "customer_app_config";
-export type AppConfig = { enabled: boolean; name: string; color: string; whatsapp: string; highlight: string };
+export type AppConfig = { enabled: boolean; name: string; color: string; whatsapp: string; highlight: string; cart_hours: number };
 export type Device = Subscription & { at: string };
-type CustomerFile = { v: number; subs: Device[] };
+type CustomerFile = { v: number; subs: Device[]; promo?: boolean; favs?: Fav[] };
 
 export async function appConfig(sb: any): Promise<AppConfig> {
   const { data } = await sb.from("system_settings").select("value").eq("key", APP_KEY).maybeSingle();
   let c: any = {}; try { c = JSON.parse(data?.value || "{}"); } catch { /* padrão */ }
-  return { enabled: c.enabled === true, name: c.name || "HF Multiferramentas", color: /^#[0-9a-f]{6}$/i.test(c.color || "") ? c.color : "#f2b705", whatsapp: String(c.whatsapp || ""), highlight: String(c.highlight || "") };
+  return { enabled: c.enabled === true, name: c.name || "HF Multiferramentas", color: /^#[0-9a-f]{6}$/i.test(c.color || "") ? c.color : "#f2b705", whatsapp: String(c.whatsapp || ""), highlight: String(c.highlight || ""), cart_hours: Math.max(0, Math.min(72, Number(c.cart_hours) || 0)) };
 }
 
 async function read<T>(sb: any, path: string): Promise<T | null> {
@@ -34,6 +35,19 @@ export async function saveCustomer(sb: any, id: number, value: CustomerFile): Pr
   if (!(await write(sb, file(id), value))) throw new Error("Não foi possível salvar. Tente de novo.");
 }
 
+export { read as readFile, write as writeFile };
+/** Clientes que têm algo guardado no aplicativo. */
+export async function customerIds(sb: any): Promise<number[]> {
+  const out: number[] = [];
+  for (let offset = 0; offset < 50_000; offset += 1000) {
+    const { data, error } = await sb.storage.from(APP_BUCKET).list("customers", { limit: 1000, offset, sortBy: { column: "name", order: "asc" } });
+    if (error) { if (/not found/i.test(error.message || "")) return out; throw new Error("Armazenamento do aplicativo indisponível."); }
+    for (const f of data || []) { const id = parseInt(f.name, 10); if (id > 0) out.push(id); }
+    if ((data || []).length < 1000) break;
+  }
+  return out;
+}
+
 export async function vapid(sb: any): Promise<Vapid> {
   const found = await read<Vapid>(sb, "vapid.json");
   if (found) return found;
@@ -45,10 +59,10 @@ export async function vapid(sb: any): Promise<Vapid> {
 }
 
 /** Envia aos aparelhos do cliente e retira os que desinstalaram. null = não tem aparelho com notificação. */
-export async function pushToCustomer(sb: any, id: number, contact: string, message: { title: string; body: string; url: string; tag?: string }): Promise<boolean | null> {
+export async function pushToCustomer(sb: any, id: number, contact: string, message: { title: string; body: string; url: string; tag?: string }, promo = false): Promise<boolean | null> {
   try {
     const c = await customerFile(sb, id);
-    if (!c.subs.length) return null;
+    if (!c.subs.length || (promo && !c.promo)) return null; // oferta só para quem autorizou
     const key = await vapid(sb);
     const res = await Promise.all(c.subs.map((s) => sendPush(s, key, contact, message)));
     const gone = c.subs.filter((_s, i) => res[i] === "gone").map((s) => s.endpoint);
