@@ -208,7 +208,7 @@ export const EXTRA_TOPICS: HelpTopic[] = [
     howTo: "Menu → Centro de Oportunidades (/opportunities) e Relatórios → Google Analytics 4 (/ga4).",
     steps: ["Abra o Centro de Oportunidades e trabalhe a lista de cima para baixo.", "No GA4, escolha o período.", "Compare canais e páginas de entrada."],
     filters: ["Período", "Canal / campanha"],
-    troubleshooting: [{ problem: "GA4 sem dados", solution: "Confirme a propriedade GA4 conectada em Configurações." }],
+    troubleshooting: [{ problem: "GA4 sem dados", solution: "Na própria tela do GA4, envie o arquivo da conta de serviço e o ID da propriedade." }],
     supportTip: "Compare sempre períodos do mesmo tamanho.",
     routes: ["/opportunities", "/ga4"],
   },

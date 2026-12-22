@@ -38,19 +38,28 @@ const CashFlowTab = lazy(() => import("@/pages/intelligence/CashFlowTab"));
 const PriceTestTab = lazy(() => import("@/pages/intelligence/PriceTestTab"));
 const DecisionLogTab = lazy(() => import("@/pages/intelligence/DecisionLogTab"));
 
+const AnomalyTab = lazy(() => import("@/pages/intelligence/AnomalyTab"));
+const AgendaTab = lazy(() => import("@/pages/intelligence/AgendaTab"));
+const DollarTab = lazy(() => import("@/pages/intelligence/DollarTab"));
+const LaunchTab = lazy(() => import("@/pages/intelligence/LaunchTab"));
+
 const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.Element }[] = [
   { value: "briefing", label: "Briefing de hoje", render: () => <BriefingTab /> },
+  { value: "anormal", label: "Fora do normal", admin: true, render: () => <AnomalyTab /> },
+  { value: "pauta", label: "Pauta da semana", admin: true, render: () => <AgendaTab /> },
   { value: "recuperacao", label: "Recuperação e vendas futuras", render: () => <RecoveryTab /> },
   { value: "previsao", label: "Previsão da meta", render: () => <ForecastTab /> },
   { value: "crescimento", label: "Crescimento", admin: true, render: () => <GrowthTab /> },
   { value: "previsao-produtos", label: "Previsão por produto", render: () => <ProductForecastTab /> },
   { value: "lucro", label: "Lucro real", admin: true, render: () => <RealProfitTab /> },
   { value: "caixa", label: "Caixa 90 dias", admin: true, render: () => <CashFlowTab /> },
+  { value: "dolar", label: "Dólar", admin: true, render: () => <DollarTab /> },
   { value: "simulador", label: "Simulador", admin: true, render: () => <SimulatorTab /> },
   { value: "teste-preco", label: "Teste de preço", admin: true, render: () => <PriceTestTab /> },
   { value: "diario", label: "Diário de decisões", admin: true, render: () => <DecisionLogTab /> },
   { value: "demanda", label: "Demanda × estoque", render: () => <DemandStockTab /> },
   { value: "parado", label: "Estoque parado", render: () => <IdleStockTab /> },
+  { value: "lancamentos", label: "Lançamentos", render: () => <LaunchTab /> },
   { value: "queda", label: "Produtos em queda", render: () => <LosingProductsTab /> },
   { value: "abc", label: "Curva ABC", render: () => <AbcTab /> },
   { value: "juntos", label: "Vendem juntos", render: () => <PairsTab /> },

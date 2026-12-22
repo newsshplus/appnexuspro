@@ -1,5 +1,7 @@
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
+import { getSecret } from "../_shared/secrets.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 const corsHeaders = {
@@ -50,7 +52,8 @@ async function getAccessToken(account: ServiceAccount): Promise<string> {
     throw new Error("A conta de serviço Google está incompleta.");
   }
 
-  const tokenUri = account.token_uri || "https://oauth2.googleapis.com/token";
+  // Endereço fixo: o arquivo enviado não escolhe para onde a assinatura vai.
+  const tokenUri = "https://oauth2.googleapis.com/token";
   if (tokenUri !== "https://oauth2.googleapis.com/token") {
     throw new Error("Endpoint OAuth da conta de serviço não permitido.");
   }
@@ -104,9 +107,16 @@ type Ga4Configuration =
   | { configured: false; missing: string[] }
   | { configured: true; account: ServiceAccount; propertyId: string };
 
-function readConfiguration(): Ga4Configuration {
-  const rawAccount = Deno.env.get("GA4_SERVICE_ACCOUNT_JSON") || "";
-  const propertyId = Deno.env.get("GA4_PROPERTY_ID") || "";
+const admin = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+/** Variável do servidor tem prioridade; sem ela, vale o que o administrador salvou na tela do GA4. */
+async function readConfiguration(): Promise<Ga4Configuration> {
+  const sb = admin();
+  const [rawAccount = "", savedId = ""] = await Promise.all([getSecret(sb, "ga4_service_account_json"), getSecret(sb, "ga4_property_id")]);
+  return parseConfiguration(rawAccount, String(savedId).trim());
+}
+
+function parseConfiguration(rawAccount: string, propertyId: string): Ga4Configuration {
   if (!rawAccount || !propertyId) {
     return { configured: false, missing: [
       ...(!rawAccount ? ["GA4_SERVICE_ACCOUNT_JSON"] : []),
@@ -117,10 +127,10 @@ function readConfiguration(): Ga4Configuration {
   try {
     account = JSON.parse(rawAccount);
   } catch {
-    throw new Error("GA4_SERVICE_ACCOUNT_JSON não contém JSON válido.");
+    throw new Error("O arquivo da conta de serviço não é um JSON válido.");
   }
-  if (!/^\d+$/.test(propertyId)) throw new Error("GA4_PROPERTY_ID deve conter apenas o ID numérico da propriedade.");
-  if (!account.client_email || !account.private_key) throw new Error("JSON da conta de serviço sem client_email ou private_key.");
+  if (!/^\d+$/.test(propertyId)) throw new Error("O ID da propriedade tem só números. O código que começa com G- é outro.");
+  if (!account.client_email || !account.private_key) throw new Error("Este não é o arquivo da conta de serviço: faltam client_email e private_key.");
   return { configured: true, account, propertyId };
 }
 
@@ -220,7 +230,7 @@ async function requestRealtime(propertyId: string, accessToken: string) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     console.error("[ga4] runRealtimeReport falhou:", response.status, data?.error?.message || "sem detalhe");
-    throw new Error("Não foi possível consultar os utilizadores em tempo real do GA4.");
+    throw new Error(response.status === 403 ? "O Google recusou: dê acesso de Leitor ao e-mail da conta de serviço na propriedade do GA4 e ative a Google Analytics Data API." : "Não foi possível consultar o GA4 em tempo real. Confira o ID da propriedade.");
   }
   const value = Number(data.rows?.[0]?.metricValues?.[0]?.value ?? 0);
   return { activeUsers: Number.isFinite(value) ? value : 0, windowMinutes: 30 };
@@ -275,7 +285,20 @@ serve(withAuth("admin", async (req) => {
   if (req.method !== "POST") return json({ error: "Método não permitido." }, 405);
   try {
     const body = await req.json().catch(() => ({})) as Record<string, unknown>;
-    const config = readConfiguration();
+    // Testa no Google antes de guardar. A chave nunca volta para a tela.
+    if (body.action === "save-config") {
+      const raw = String(body.account || "").trim(), id = String(body.propertyId || "").trim();
+      if (raw.length > 20_000) throw new Error("Arquivo grande demais para uma conta de serviço.");
+      const next = parseConfiguration(raw, id);
+      if (!next.configured) throw new Error("Envie o arquivo JSON e o ID da propriedade.");
+      cachedToken = null;
+      await requestRealtime(id, await getAccessToken(next.account));
+      const now = new Date().toISOString();
+      const { error } = await admin().from("system_settings").upsert([{ key: "ga4_service_account_json", value: raw, updated_at: now }, { key: "ga4_property_id", value: id, updated_at: now }], { onConflict: "key" });
+      if (error) throw new Error(`O Google aceitou, mas não consegui salvar: ${error.message}`);
+      return json({ configured: true, saved: true, propertyId: id });
+    }
+    const config = await readConfiguration();
     if (!config.configured) return json(config);
     if (body.action === "status") return json({ configured: true, propertyId: config.propertyId });
 

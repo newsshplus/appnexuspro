@@ -6,7 +6,7 @@ import { withAuth } from "../_shared/guard.ts";
 // Actions: list | generate | preview | bulk-update
 // ============================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { resolveAiRoute } from "../_shared/ai-route.ts";
+import { storeTerms, suggestSeo } from "../_shared/seo-run.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
@@ -72,64 +72,6 @@ function makeFetcher(cfg: any, headers: Record<string, string>) {
   };
 }
 
-async function getAiConfig(supabase: any) {
-  // Grade do Admin (aba IA): caso de uso "Documentos / Análise Extensa".
-  const route = await resolveAiRoute(supabase, "docs", "groq/compound-mini");
-  return {
-    model: route.model,
-    apiUrl: route.apiUrl,
-    apiKey: route.apiKey,
-    maxTokens: route.maxTokens,
-  };
-}
-
-async function generateAI(api: any, product: any): Promise<{ seo_score: number; seo_diagnosis: string; name: string; description: string; short_description: string; meta_title: string; meta_description: string; }> {
-  const prompt = `Você é um Arquiteto Sênior de SEO e Especialista em E-commerce. Sua missão é diagnosticar e otimizar o produto abaixo para máxima conversão e rankeamento no Google.
-
-PRODUTO ATUAL:
-- Nome (Título): ${product.name}
-- Descrição atual: ${product.description || "(vazia)"}
-- Descrição curta atual: ${product.short_description || "(vazia)"}
-- Meta Title: ${product.meta_title || "(vazio)"}
-- Meta Description: ${product.meta_description || "(vazia)"}
-
-REQUISITOS OBRIGATÓRIOS:
-1. seo_score: Nota de 0 a 100 avaliando o SEO do texto original (0 se vazio ou ruim).
-2. seo_diagnosis: Diagnóstico de 2-3 frases sobre o texto original e o que foi melhorado.
-3. name: Título REESCRITO, atraente, com palavras-chave de busca. Máx. 100 caracteres.
-4. description: Descrição HTML completa com tags <h1>, <p>, <ul>, <li>, <strong>. Inclua 3-5 benefícios, especificações técnicas e palavras-chave de conversão. Min. 400 caracteres.
-5. short_description: Resumo focado em conversão, estritamente em HTML com tags <ul> e <li> (bullets). NUNCA use texto corrido nesta seção, apenas bullets diretos.
-6. meta_title: Máx. 60 caracteres, focado em SEO.
-7. meta_description: Máx. 160 caracteres, com call-to-action.
-8. REGRA ESTRITA: Você NÃO DEVE alterar ou sugerir mudanças para o SKU ou URL. Apenas otimize os textos.
-
-Responda APENAS em JSON válido com as seguintes chaves exatas:
-{"seo_score":0,"seo_diagnosis":"","name":"","description":"","short_description":"","meta_title":"","meta_description":""}`;
-
-  const resp = await fetch(api.apiUrl, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${api.apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: api.model,
-      messages: [
-        { role: "system", content: "Você é um Arquiteto Sênior de SEO. Sempre responda em JSON válido." },
-        { role: "user", content: prompt },
-      ],
-      response_format: { type: "json_object" },
-      max_tokens: api.maxTokens,
-    }),
-  });
-
-  if (!resp.ok) {
-    const err = await resp.text();
-    throw new Error(`AI error: ${resp.status} - ${err.substring(0, 200)}`);
-  }
-
-  const data = await resp.json();
-  const content = data.choices?.[0]?.message?.content || "{}";
-  return JSON.parse(content);
-}
-
 Deno.serve(withAuth("user", async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
@@ -166,7 +108,6 @@ Deno.serve(withAuth("user", async (req: Request) => {
 
     const { url, headers } = await getMagentoAuth(cfg);
     const magentoFetch = makeFetcher(cfg, headers);
-    const ai = await getAiConfig(supabase);
 
     const json = (o: unknown) => new Response(JSON.stringify(o), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     const storeBase = cfg.magento_url.trim().replace(/\/+$/, "").replace(/\/rest$/, "");
@@ -197,6 +138,9 @@ Deno.serve(withAuth("user", async (req: Request) => {
         const { data: inv } = await supabase.from("magento_inventory").select("sku, qty")
           .order("qty", { ascending: sort === "stock_asc" }).range((currentPage - 1) * pageSize, currentPage * pageSize - 1);
         skuOrder = (inv || []).map((r: any) => { metrics[r.sku] = { stock: Number(r.qty) }; return r.sku; });
+      } else if (Array.isArray(body.skus)) {
+        // Página já ordenada pela tela (mais vendidos, menos vendidos, pararam de vender).
+        skuOrder = body.skus.slice(0, 50).map((x: unknown) => String(x));
       } else if (sort === "sales_desc") {
         const agg: Record<string, number> = {};
         for (let from = 0; from < 50000; from += 1000) {
@@ -309,19 +253,10 @@ Deno.serve(withAuth("user", async (req: Request) => {
         throw new Error(`Magento product ${resp.status}: ${detail.substring(0, 200)}`);
       }
       const p = await resp.json();
-      const ca: Record<string, string> = {};
-      (p.custom_attributes || []).forEach((a: any) => { ca[a.attribute_code] = a.value; });
-      const original = {
-        name: p.name,
-        description: ca.description || "",
-        short_description: ca.short_description || "",
-        meta_title: ca.meta_title || "",
-        meta_description: ca.meta_description || "",
-      };
-      const generated = await generateAI(ai, original);
-      return new Response(JSON.stringify({ success: true, original, generated }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      const r = await suggestSeo(supabase, p, await storeTerms(supabase, p.name || ""));
+      // Campo que a IA não conseguiu melhorar fica com o texto atual.
+      const generated = Object.fromEntries(Object.entries(r.generated).map(([k, v]) => [k, v || (r.original as any)[k]]));
+      return json({ success: true, original: r.original, generated });
     }
 
     // ─── BULK UPDATE ───

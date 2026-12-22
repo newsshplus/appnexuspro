@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import Ga4Setup from "@/components/Ga4Setup";
+import { edgeErrorMessage } from "@/lib/edgeError";
 import { useAuth } from "@/hooks/useAuth";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { AnimatedCard, AnimatedPage } from "@/components/AnimatedComponents";
@@ -66,6 +68,8 @@ export default function Ga4AnalyticsPage() {
     return { startDate: dateString(start), endDate: dateString(end) };
   }, [range]);
 
+  const [editing, setEditing] = useState(false);
+
   const load = useCallback(async () => {
     if (!isAdmin) return;
     setLoading(true);
@@ -75,7 +79,7 @@ export default function Ga4AnalyticsPage() {
         body: { action: "dashboard", ...period },
       });
       if (invokeError) {
-        setError(invokeError.message || "Não foi possível consultar a Google Analytics.");
+        setError(await edgeErrorMessage(invokeError));
         setData(null);
       } else if (result?.error) {
         setError(result.error);
@@ -158,16 +162,8 @@ export default function Ga4AnalyticsPage() {
           </div>
         )}
 
-        {data?.configured === false && (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-5">
-            <div className="flex items-center gap-2 font-semibold"><AlertCircle className="h-5 w-5 text-amber-500" /> Integração ainda não configurada</div>
-            <p className="mt-2 text-sm text-muted-foreground">Configure os seguintes secrets nas Edge Functions do projecto Supabase. Os valores nunca devem ser colocados no frontend ou no GitHub.</p>
-            <ul className="mt-3 list-disc space-y-1 pl-5 text-sm">
-              {(data.missing || ["GA4_SERVICE_ACCOUNT_JSON", "GA4_PROPERTY_ID"]).map((name) => <li key={name}><code>{name}</code></li>)}
-            </ul>
-            <p className="mt-3 text-xs text-muted-foreground">A conta de serviço também precisa de acesso de leitura à propriedade GA4 e a Google Analytics Data API deve estar activada no projecto Google Cloud.</p>
-          </div>
-        )}
+        {(data?.configured === false || editing) && <Ga4Setup onSaved={() => { setEditing(false); void load(); }} />}
+        {data?.configured !== false && !editing && !loading && <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setEditing(true)}>Trocar a conta ou a propriedade do GA4</button>}
 
         {data?.configured && (
           <>

@@ -7,12 +7,15 @@ import { toast } from "sonner";
 import { downloadCsv } from "@/lib/csv";
 import { fetchProdutosJuntos, isMissingSql } from "@/lib/faturamentoApi";
 import { buildPairs, type Pair } from "@/lib/intelligence/basketPairs";
+import KitBuilder from "@/components/KitBuilder";
+import { useAuth } from "@/hooks/useAuth";
 import { useCrossSell } from "@/hooks/useCrossSell";
 import { suggestFor } from "@/lib/intelligence/crossSell";
 import { Empty, Loading, brl, NeedsSql, pct } from "./shared";
 
 /** Produtos que saem no mesmo pedido: base para combo, vitrine e oferta na conversa. */
 export default function PairsTab() {
+  const { isAdmin } = useAuth();
   const [days, setDays] = useState(365);
   const [pairs, setPairs] = useState<Pair[]>([]);
   const [state, setState] = useState<"loading" | "ok" | "sql">("loading");
@@ -45,6 +48,7 @@ export default function PairsTab() {
         </div>
       </div>
       <CrossCard />
+      {isAdmin && state === "ok" && pairs.length > 0 && <KitBuilder pairs={pairs} days={days} />}
       {state === "loading" ? <Loading /> : state === "sql" ? <NeedsSql /> : pairs.length === 0 ? (
         <Empty>Nenhum par se repetiu em 2 pedidos ou mais neste período. Se a planilha traz só uma linha por nota, os pares vêm apenas dos pedidos do Magento.</Empty>
       ) : (

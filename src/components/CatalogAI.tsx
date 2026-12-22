@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -12,6 +12,12 @@ import { Separator } from "@/components/ui/separator";
 import { AlertCircle, CheckCircle2, Loader2, Sparkles, Trash2, Eye, ChevronLeft, ChevronRight, Play, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { invokeEdge } from "@/lib/edge-functions";
+import { useQuery } from "@tanstack/react-query";
+import SeoReview from "@/components/SeoReview";
+import { useCrossSell } from "@/hooks/useCrossSell";
+import { stockQuery } from "@/lib/intelligence/queries";
+import { salesRank, type RankMode } from "@/lib/intelligence/salesRank";
+import { betterFields, mainView, pool, saveSeo, suggestSeo, toSave, viewQuery, type SeoResult } from "@/lib/seo-client";
 
 interface MagentoProduct {
   sku: string;
@@ -26,19 +32,12 @@ interface MagentoProduct {
   short_description: string;
 }
 
-interface GeneratedContent {
-  name: string;
-  description: string;
-  short_description: string;
-  meta_title: string;
-  meta_description: string;
-  url_key?: string;
-}
-
 type RowStatus = "idle" | "generating" | "preview" | "updating" | "success" | "error";
 
 interface ProductRow extends MagentoProduct {
-  generated?: GeneratedContent;
+  seo?: SeoResult;
+  stock?: number | null;
+  sold?: number | null;
   aiStatus: RowStatus;
   error?: string;
 }
@@ -51,6 +50,8 @@ interface LogEntry {
   message: string;
 }
 
+const RANK: Record<string, RankMode> = { sales_desc: "mais", sales_asc: "menos", stopped: "parou" };
+const avgGain = (r: SeoResult) => { const n = betterFields(r).length; return n ? `${n} ${n === 1 ? "campo melhor" : "campos melhores"}` : "Já está bom"; };
 const catalogFetch = (body: Record<string, unknown>) => invokeEdge("catalog-ai", { body });
 
 export function CatalogAI() {
@@ -75,7 +76,14 @@ export function CatalogAI() {
     catalogFetch({ action: "categories" }).then((d: any) => setCategories(d?.categories || [])).catch(() => {});
   }, []);
   const [showPreview, setShowPreview] = useState(false);
-  const [previewData, setPreviewData] = useState<{ product: ProductRow; generated: GeneratedContent } | null>(null);
+  const [previewSku, setPreviewSku] = useState("");
+  const rank = RANK[sort], sold = useCrossSell(!!rank), stock = useQuery({ ...stockQuery, enabled: !!rank }), views = useQuery(viewQuery), view = mainView(views.data || []);
+  const order = useMemo(() => {
+    if (!rank || !sold.data) return null;
+    const t = debouncedSearch.trim().toLowerCase();
+    return salesRank(sold.data.rows, stock.data?.bySku || new Map(), rank).filter((x) => !t || `${x.sku} ${x.name}`.toLowerCase().includes(t));
+  }, [rank, sold.data, stock.data, debouncedSearch]);
+  const waiting = !!rank && !order && !sold.isError;
 
   const addLog = useCallback((sku: string, status: RowStatus, message: string) => {
     setLogs((prev) => [
@@ -85,12 +93,16 @@ export function CatalogAI() {
   }, []);
 
   const loadProducts = useCallback(async () => {
+    if (waiting) return;
     setLoading(true);
     try {
-      const data = await catalogFetch({ action: "list", pageSize, currentPage, sort, categoryId: categoryId || undefined, status: statusFilter, search: debouncedSearch });
+      const page = order?.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+      if (page && !page.length) { setProducts([]); setTotalProducts(0); return; }
+      const data = await catalogFetch({ action: "list", pageSize, currentPage, sort: page ? "default" : sort, skus: page?.map((x) => x.sku), categoryId: categoryId || undefined, status: statusFilter, search: page ? "" : debouncedSearch });
       if (data.success) {
-        setProducts((data.items || []).map((p: MagentoProduct) => ({ ...p, aiStatus: "idle" as RowStatus })));
-        setTotalProducts(data.total || 0);
+        // Atualização automática não pode apagar sugestões já geradas.
+        setProducts((prev) => (data.items || []).map((p: ProductRow) => { const old = prev.find((x) => x.sku === p.sku); return { ...p, sold: page?.find((x) => x.sku === p.sku)?.year ?? p.sold, seo: old?.seo, error: old?.error, aiStatus: old?.aiStatus ?? ("idle" as RowStatus) }; }));
+        setTotalProducts(order ? order.length : data.total || 0);
       } else {
         addLog("list", "error", data.error || "Erro ao carregar produtos");
       }
@@ -99,7 +111,7 @@ export function CatalogAI() {
     } finally {
       setLoading(false);
     }
-  }, [currentPage, pageSize, addLog, sort, categoryId, statusFilter, debouncedSearch]);
+  }, [currentPage, pageSize, addLog, sort, categoryId, statusFilter, debouncedSearch, order, waiting]);
 
   useEffect(() => { loadProducts(); }, [loadProducts]);
 
@@ -123,85 +135,47 @@ export function CatalogAI() {
 
   const selectedProducts = useMemo(() => products.filter((p) => selected.has(p.sku)), [products, selected]);
 
-  const fetchGenerated = async (sku: string): Promise<{ original: MagentoProduct; generated: GeneratedContent }> => {
-    const data = await catalogFetch({ action: "preview", sku });
-    if (!data.success) throw new Error(data.error || "Erro ao gerar conteúdo");
-    return { original: data.original, generated: data.generated };
-  };
-
-  const openPreview = useCallback(async (product: ProductRow) => {
-    setProducts((prev) => prev.map((p) => (p.sku === product.sku ? { ...p, aiStatus: "generating" } : p)));
+  const patch = useCallback((sku: string, x: Partial<ProductRow>) => setProducts((prev) => prev.map((p) => (p.sku === sku ? { ...p, ...x } : p))), []);
+  const generate = useCallback(async (sku: string): Promise<boolean> => {
+    patch(sku, { aiStatus: "generating", error: undefined });
     try {
-      const { generated } = await fetchGenerated(product.sku);
-      setPreviewData({ product, generated });
-      setShowPreview(true);
-      setProducts((prev) => prev.map((p) => (p.sku === product.sku ? { ...p, generated, aiStatus: "preview" } : p)));
+      const seo = await suggestSeo(sku, view);
+      patch(sku, { seo, aiStatus: "preview" }); addLog(sku, "success", `Sugestão pronta: ${avgGain(seo)}`); return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Erro ao gerar";
-      setProducts((prev) => prev.map((p) => (p.sku === product.sku ? { ...p, aiStatus: "error", error: message } : p)));
-      addLog(product.sku, "error", message);
+      patch(sku, { aiStatus: "error", error: message }); addLog(sku, "error", message); return false;
     }
-  }, [addLog]);
+  }, [patch, addLog, view]);
 
-  const bulkGenerate = useCallback(async () => {
-    const targets = products.filter((p) => selected.has(p.sku));
-    if (targets.length === 0) return;
-    setBulkRunning(true);
-    setBulkProgress({ current: 0, total: targets.length });
+  const openPreview = async (p: ProductRow) => { if (p.seo || await generate(p.sku)) { setPreviewSku(p.sku); setShowPreview(true); } };
+  const previewData = products.find((p) => p.sku === previewSku);
 
-    for (let i = 0; i < targets.length; i++) {
-      const sku = targets[i]?.sku;
-      if (!sku) continue;
-      
-      setProducts((prev) => prev.map((p) => (p.sku === sku ? { ...p, aiStatus: "generating" } : p)));
-      addLog(sku, "generating", "Gerando conteúdo com IA...");
+  const inBulk = async (targets: ProductRow[], size: number, run: (p: ProductRow) => Promise<unknown>) => {
+    if (!targets.length) return;
+    setBulkRunning(true); setBulkProgress({ current: 0, total: targets.length });
+    try { await pool(targets, size, async (p) => { await run(p); setBulkProgress((b) => ({ ...b, current: b.current + 1 })); }); } finally { setBulkRunning(false); }
+  };
+  const bulkGenerate = () => inBulk(selectedProducts, 2, (p) => generate(p.sku));
+  const toWrite = selectedProducts.filter((p) => p.seo && p.aiStatus === "preview" && betterFields(p.seo).length > 0);
+  const bulkUpdate = () => {
+    if (!window.confirm(`Gravar no site os textos melhores de ${toWrite.length} produto(s)? O que já estava melhor não muda.`)) return;
+    void inBulk(toWrite, 1, async (p) => {
+      patch(p.sku, { aiStatus: "updating" });
       try {
-        const { generated } = await fetchGenerated(sku);
-        setProducts((prev) => prev.map((p) => (p.sku === sku ? { ...p, generated, aiStatus: "preview" } : p)));
-        addLog(sku, "success", "Conteúdo gerado com sucesso");
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "Erro ao gerar";
-        setProducts((prev) => prev.map((p) => (p.sku === sku ? { ...p, aiStatus: "error", error: message } : p)));
-        addLog(sku, "error", message);
-      }
-      setBulkProgress({ current: i + 1, total: targets.length });
-    }
-    addLog("bulk", "success", "Geração em lote concluída");
-    setBulkRunning(false);
-  }, [products, selected, addLog]);
-
-  const bulkUpdate = useCallback(async () => {
-    const toUpdate = products.filter((p) => selected.has(p.sku) && p.generated);
-    if (toUpdate.length === 0) return;
-    setBulkRunning(true);
-    setBulkProgress({ current: 0, total: toUpdate.length });
-    try {
-      const data = await catalogFetch({
-        action: "bulk-update",
-        products: toUpdate.map((p) => ({ sku: p.sku, generated: p.generated })),
-      });
-      if (!data.success) throw new Error(data.error || "Erro no update em lote");
-      (data.results || []).forEach((r: { sku: string; success: boolean; error?: string }) => {
-        setProducts((prev) => prev.map((p) => (p.sku === r.sku ? { ...p, aiStatus: r.success ? "success" : "error", error: r.error } : p)));
-        addLog(r.sku, r.success ? "success" : "error", r.error || "Atualizado no Magento");
-      });
-      addLog("bulk", "success", `Bulk update: ${data.ok}/${data.total} OK`);
-    } catch (err) {
-      addLog("bulk", "error", err instanceof Error ? err.message : "Erro no update em lote");
-    } finally {
-      setBulkProgress({ current: toUpdate.length, total: toUpdate.length });
-      setBulkRunning(false);
-    }
-  }, [products, selected, addLog]);
+        const res = await saveSeo(p.sku, view, toSave(p.seo!, p.seo!.generated, betterFields(p.seo!))), ok = !res.pending.length;
+        patch(p.sku, { aiStatus: ok ? "success" : "error", error: ok ? undefined : "O Magento aceitou, mas parte do texto não mudou no site." }); addLog(p.sku, ok ? "success" : "error", ok ? "Gravado e conferido no Magento" : "Parte do texto não mudou");
+      } catch (err) { const message = err instanceof Error ? err.message : "Erro ao gravar"; patch(p.sku, { aiStatus: "error", error: message }); addLog(p.sku, "error", message); }
+    });
+  };
 
   const totalPages = Math.max(1, Math.ceil(totalProducts / pageSize));
 
   return (
     <Card className="h-full flex flex-col">
-      <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle className="text-lg font-mono">Catálogo Magento + IA</CardTitle>
+      <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
+        <CardTitle className="text-lg">Catálogo Magento + IA</CardTitle>
         <div className="flex items-center gap-2">
-          <Input placeholder="Buscar SKU/Nome..." value={search} onChange={(e) => setSearch(e.target.value)} className="w-64" />
+          <Input placeholder="Buscar SKU/Nome..." value={search} onChange={(e) => setSearch(e.target.value)} className="w-full sm:w-64" />
           <Button variant="outline" size="sm" onClick={loadProducts} disabled={loading}>
             <RefreshCw className={cn("w-4 h-4 mr-1", loading && "animate-spin")} /> Atualizar
           </Button>
@@ -214,7 +188,9 @@ export function CatalogAI() {
             <option value="default">Ordem padrão</option>
             <option value="stock_desc">Maior estoque</option>
             <option value="stock_asc">Menor estoque</option>
-            <option value="sales_desc">Mais vendidos</option>
+            <option value="sales_desc">Mais vendidos (12 meses)</option>
+            <option value="sales_asc">Menos vendidos, com estoque</option>
+            <option value="stopped">Vendiam bem e pararam</option>
             <option value="price_desc">Maior preço</option>
             <option value="price_asc">Menor preço</option>
             <option value="newest">Mais recentes</option>
@@ -242,8 +218,8 @@ export function CatalogAI() {
           <Button variant="outline" size="sm" onClick={bulkGenerate} disabled={bulkRunning || selected.size === 0}>
             <Sparkles className="w-3.5 h-3.5 mr-1" /> Gerar IA ({selected.size})
           </Button>
-          <Button variant="outline" size="sm" onClick={bulkUpdate} disabled={bulkRunning || selectedProducts.filter((p) => p.generated).length === 0}>
-            <Play className="w-3.5 h-3.5 mr-1" /> Atualizar Magento ({selectedProducts.filter((p) => p.generated).length})
+          <Button variant="outline" size="sm" onClick={bulkUpdate} disabled={bulkRunning || toWrite.length === 0}>
+            <Play className="w-3.5 h-3.5 mr-1" /> Atualizar Magento ({toWrite.length})
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
             <Trash2 className="w-3.5 h-3.5 mr-1" /> Limpar
@@ -279,7 +255,7 @@ export function CatalogAI() {
               {visibleProducts.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={9} className="text-center py-12 text-muted-foreground">
-                    {loading ? "Carregando produtos..." : "Nenhum produto encontrado"}
+                    {rank && sold.isError ? "Não consegui ler as vendas agora." : loading || waiting ? "Carregando produtos..." : "Nenhum produto encontrado"}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -293,14 +269,14 @@ export function CatalogAI() {
                     </TableCell>
                     <TableCell className="max-w-xs">
                       <p className="font-medium line-clamp-2 whitespace-normal">{p.name}</p>
-                      <p className="text-xs text-muted-foreground font-mono">{p.sku}{(p as any).sold ? ` · ${(p as any).sold} vendidos` : ""}</p>
+                      <p className="text-xs text-muted-foreground font-mono">{p.sku}{p.sold != null ? ` · ${p.sold} vendidos` : ""}</p>
                     </TableCell>
-                    <TableCell className="font-mono text-right">{p.price ? `R$ ${Number(p.price).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}` : "-"}</TableCell>
-                    <TableCell className="font-mono text-right">{(p as any).stock != null ? Number((p as any).stock).toLocaleString("pt-BR") : "—"}</TableCell>
+                    <TableCell className="font-mono text-right">{p.price ? `R$ ${Number(p.price).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "-"}</TableCell>
+                    <TableCell className="font-mono text-right">{p.stock != null ? Number(p.stock).toLocaleString("pt-BR") : "—"}</TableCell>
                     <TableCell><Badge variant={p.status === "Enabled" ? "default" : "secondary"}>{p.status === "Enabled" ? "Ativo" : "Inativo"}</Badge></TableCell>
                     <TableCell>
-                      {p.aiStatus === "generating" && <Loader2 className="w-4 h-4 animate-spin mx-auto text-primary" />}
-                      {p.aiStatus === "preview" && <span className="text-xs text-amber-600">Preview</span>}
+                      {(p.aiStatus === "generating" || p.aiStatus === "updating") && <Loader2 className="w-4 h-4 animate-spin mx-auto text-primary" />}
+                      {p.aiStatus === "preview" && <span className="text-xs text-amber-600">{p.seo ? avgGain(p.seo) : "Pronto"}</span>}
                       {p.aiStatus === "success" && <CheckCircle2 className="w-4 h-4 text-green-500 mx-auto" />}
                       {p.aiStatus === "error" && <AlertCircle className="w-4 h-4 text-destructive mx-auto" />}
                       {p.aiStatus === "idle" && <span className="text-xs text-muted-foreground">—</span>}
@@ -312,7 +288,7 @@ export function CatalogAI() {
                       </div>
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button variant="ghost" size="icon" onClick={() => openPreview(p)} disabled={p.aiStatus === "generating"} title="Preview IA">
+                      <Button variant="ghost" size="icon" onClick={() => openPreview(p)} disabled={p.aiStatus === "generating"} title="Comparar antigo e novo" aria-label="Comparar antigo e novo">
                         <Eye className="w-4 h-4" />
                       </Button>
                     </TableCell>
@@ -367,87 +343,12 @@ export function CatalogAI() {
       <Dialog open={showPreview} onOpenChange={setShowPreview}>
         <DialogContent className="max-w-5xl max-h-[90vh] overflow-hidden flex flex-col">
           <DialogHeader className="shrink-0">
-            <DialogTitle className="flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-primary" /> 
-              Preview de Otimização: {previewData?.product.name}
-            </DialogTitle>
-            <DialogDescription>
-              SKU: <span className="font-mono text-foreground">{previewData?.product.sku}</span> — Compare a versão atual do Magento com a sugestão gerada pela IA.
-            </DialogDescription>
+            <DialogTitle>Antigo e novo</DialogTitle>
+            <DialogDescription>Ajuste o que quiser e aprove. Só os campos marcados vão para o site.</DialogDescription>
           </DialogHeader>
-          
-          <div className="flex-1 overflow-y-auto py-2">
-            {previewData && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Original */}
-                <Card className="bg-muted/30 border-muted flex flex-col h-full">
-                  <CardHeader className="pb-3 border-b bg-muted/20">
-                    <CardTitle className="text-sm font-semibold flex items-center gap-2 text-muted-foreground">
-                      <Eye className="w-4 h-4" />
-                      Texto Original (Magento)
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4 pt-4 text-sm flex-1">
-                    <div>
-                      <span className="font-semibold text-xs uppercase tracking-wider text-muted-foreground block mb-1">Título</span>
-                      <p className="leading-snug">{previewData.product.name}</p>
-                    </div>
-                    <div>
-                      <span className="font-semibold text-xs uppercase tracking-wider text-muted-foreground block mb-1">Meta Title</span>
-                      <p className="font-mono text-xs p-2 bg-background rounded border">{previewData.product.meta_title || "—"}</p>
-                    </div>
-                    <div>
-                      <span className="font-semibold text-xs uppercase tracking-wider text-muted-foreground block mb-1">Meta Descrição</span>
-                      <p className="p-2 bg-background rounded border leading-snug">{previewData.product.meta_description || "—"}</p>
-                    </div>
-                    <div className="flex flex-col flex-1">
-                      <span className="font-semibold text-xs uppercase tracking-wider text-muted-foreground block mb-1">Descrição Curta / Detalhada</span>
-                      <div className="flex-1 p-3 bg-background rounded border whitespace-pre-wrap text-muted-foreground/80 leading-relaxed overflow-x-hidden">
-                        {previewData.product.description || "—"}
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                {/* Sugestão IA */}
-                <Card className="border-primary/40 bg-primary/5 shadow-sm shadow-primary/10 flex flex-col h-full ring-1 ring-primary/20">
-                  <CardHeader className="pb-3 border-b border-primary/20 bg-primary/10">
-                    <CardTitle className="text-sm font-bold flex items-center gap-2 text-primary">
-                      <Sparkles className="w-4 h-4" />
-                      Sugestão Otimizada com IA
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4 pt-4 text-sm flex-1">
-                    <div>
-                      <span className="font-semibold text-xs uppercase tracking-wider text-primary/70 block mb-1">Título Aprimorado</span>
-                      <p className="leading-snug font-medium text-foreground">{previewData.generated.name}</p>
-                    </div>
-                    <div>
-                      <span className="font-semibold text-xs uppercase tracking-wider text-primary/70 block mb-1">Meta Title Focado em SEO</span>
-                      <p className="font-mono text-xs font-semibold p-2 bg-background/50 rounded border border-primary/20 text-primary">
-                        {previewData.generated.meta_title}
-                    </p>
-                    </div>
-                    <div>
-                      <span className="font-semibold text-xs uppercase tracking-wider text-primary/70 block mb-1">Meta Descrição (Alta Conversão)</span>
-                      <p className="font-medium text-foreground/90 p-2 bg-background/50 rounded border border-primary/20 leading-snug">
-                        {previewData.generated.meta_description}
-                      </p>
-                    </div>
-                    <div className="flex flex-col flex-1">
-                      <span className="font-semibold text-xs uppercase tracking-wider text-primary/70 block mb-1">Descrição Detalhada Persuasiva</span>
-                      <div className="flex-1 p-3 bg-background/50 rounded border border-primary/20 whitespace-pre-wrap text-foreground/90 leading-relaxed overflow-x-hidden">
-                        {previewData.generated.description}
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
-            )}
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {previewData?.seo && <SeoReview result={previewData.seo} view={view} onSaved={(sku) => { patch(sku, { aiStatus: "success" }); addLog(sku, "success", "Gravado no Magento"); }} />}
           </div>
-          <DialogFooter className="shrink-0 pt-4 mt-2 border-t">
-            <Button variant="outline" onClick={() => setShowPreview(false)}>Fechar Preview</Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
     </Card>
