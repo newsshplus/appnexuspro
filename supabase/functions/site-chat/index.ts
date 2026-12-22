@@ -7,7 +7,7 @@ import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { asksHours, cartEdit, hoursText, plainAnswer, wantsNotice } from "../_shared/bot-cart.ts";
 import { freshCart } from "../_shared/bot-cart-run.ts";
-import { helpAnswer, isGreeting, welcomeBack } from "../_shared/bot-help.ts";
+import { helpAnswer, isGreeting, missingFact, welcomeBack } from "../_shared/bot-help.ts";
 import { productAnswer } from "../_shared/bot-product-run.ts";
 import { shownSkus } from "../_shared/bot-product.ts";
 import { asksContact, CONTACT_ASK, leadText, NOTICE_ASK, noticeText, phoneIn, serviceText, withContact } from "../_shared/bot-lead.ts";
@@ -157,6 +157,8 @@ serve(async (req) => {
     if (isGreeting(message) && cartNow.length && !/carrinho/i.test(said)) return await answer(welcomeBack(`${cartNote}${cartSummary(cartNow)}`));
     const help = faq.sure ? null : helpAnswer(message, { remind: false, bot: history.filter((h) => h.role === "assistant").map((h) => h.content) });
     if (help) return await answer(help.reply.trim(), help.handoff ? { handoff: true, reason: help.handoff, sector: help.sector } : {});
+    const missing = faq.sure ? null : missingFact(message, [String(store.system_prompt || ""), ...faqList.map((f) => `${f.q} ${f.a}`)].join("\n"));
+    if (missing) return await answer(missing.reply, { reason: missing.reason });
     if (isCourtesy(message, said)) return await answer(BYE);
 
     const cartAsk = cartCommand(message), fix = emailFix(message);

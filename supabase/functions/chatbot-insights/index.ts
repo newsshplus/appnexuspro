@@ -4,6 +4,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { FAQ_KEY, FAQ_MAX, matchFaq, scrub, type Faq } from "../_shared/bot-knowledge.ts";
 import { readJson, saveJson } from "../_shared/setting-lock.ts";
+import { MISSING } from "../_shared/bot-help.ts";
 import { groupReasons } from "../_shared/chatbot-insights.ts";
 import { CART_NOTICE_MARK, isPlaceholder, searchableText, withoutAdBlock } from "../_shared/chatbot-flow.ts";
 import { ORDER_NOTICE_MARK } from "../_shared/order-status.ts";
@@ -14,7 +15,11 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 async function toTeach(sb: any, faq: Faq[]) {
   const { data: runs } = await sb.from("whatsapp_bot_runs").select("inbound_message_id, conversation_id, handoff_reason, created_at").eq("status", "handoff")
     .gte("created_at", new Date(Date.now() - 30 * 86400_000).toISOString()).order("created_at", { ascending: false }).limit(300);
-  const unsure = (runs || []).filter((r: any) => ["Robô sem certeza da resposta", "Outros assuntos"].includes(groupReasons([r.handoff_reason])[0].label) && !/^LIGAR AGORA|^Lista grande/i.test(r.handoff_reason || "")).slice(0, 40);
+  // Dado da loja que o cliente pediu e ninguém cadastrou: vem primeiro, um de cada assunto.
+  const { data: facts } = await sb.from("whatsapp_bot_runs").select("inbound_message_id, conversation_id, handoff_reason, created_at").eq("status", "sent").like("handoff_reason", `${MISSING}%`)
+    .gte("created_at", new Date(Date.now() - 30 * 86400_000).toISOString()).order("created_at", { ascending: false }).limit(100);
+  const firstOf = (facts || []).filter((r: any, i: number, all: any[]) => all.findIndex((x) => x.handoff_reason === r.handoff_reason) === i);
+  const unsure = firstOf.concat((runs || []).filter((r: any) => ["Robô sem certeza da resposta", "Outros assuntos"].includes(groupReasons([r.handoff_reason])[0].label) && !/^LIGAR AGORA|^Lista grande/i.test(r.handoff_reason || ""))).slice(0, 40);
   const { data: asked } = !unsure.length ? { data: [] } : await sb.from("whatsapp_messages").select("id, content").in("id", unsure.map((r: any) => r.inbound_message_id));
   const out: { q: string; a: string; reason: string }[] = [];
   for (const r of unsure) {
@@ -28,7 +33,7 @@ async function toTeach(sb: any, faq: Faq[]) {
   // Chat do site: a pergunta é a mensagem do cliente logo antes da passagem para uma pessoa.
   try {
     const { data: site } = await sb.from("site_chat_messages").select("id, session_id, meta").eq("role", "assistant").gte("created_at", new Date(Date.now() - 30 * 86400_000).toISOString()).order("id", { ascending: false }).limit(400);
-    const lost = (site || []).filter((m: any) => m.meta?.handoff && !m.meta.direct && groupReasons([m.meta.reason])[0]?.label === "Robô sem certeza da resposta").slice(0, 15);
+    const lost = (site || []).filter((m: any) => String(m.meta?.reason || "").startsWith(MISSING) || m.meta?.handoff && !m.meta.direct && groupReasons([m.meta.reason])[0]?.label === "Robô sem certeza da resposta").slice(0, 15);
     for (const m of lost) {
       if (out.length >= 14) break;
       const { data: before } = await sb.from("site_chat_messages").select("content").eq("session_id", m.session_id).eq("role", "user").lt("id", m.id).order("id", { ascending: false }).limit(1).maybeSingle();

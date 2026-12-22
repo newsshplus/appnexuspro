@@ -40,6 +40,10 @@ const FILLER = /^(?:tem|tens|teria|voce|voces|vcs?|algum|alguma|um|uma|mais|da|d
 /** Pedido de desconto sobre o que já está na conversa. Citou um produto, segue para o catálogo. `offer` = valor que propôs. */
 export function asksDiscount(text: string): { offer: number | null } | null {
   const t = bare(text).replace(/\?/g, " ").replace(/\s+/g, " ").trim();
+  // "Me vê um desconto aí", "dá pra fazer 280 à vista?", "fecho por 250".
+  const cash = t.match(/^(?:(?:e|se|entao|da|pra|para|consegue|voces?|vcs?|pode|eu|te)\s)*(?:fazer|faz|fazem|fecho|pago|fecha|fechamos|levo por) (?:por |em |a |r )*(?:\d{2,6}|\d{1,3}(?: \d{2,3})+)(?: \d{2})?(?: (?:reais|a vista|no pix|avista|no dinheiro|hoje|agora|nela|nele|nessa|nesse))*$/);
+  if (cash && !/\b(?:unidades?|x|vezes)\b/.test(t)) { const v = plain(text).match(/(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?/)!; return { offer: Number(v[1].replace(/\./g, "") + "." + (v[2] || "0")) }; }
+  if (/^(?:(?:e|ai|entao|por favor|voces?|vcs?|nao|consegue|consegue[mn]?|pode|da|pra|para)\s)*(?:me )?(?:ve|da|arruma|arrumar|consegue|consegue[mn]?|rola|tem como|faz) (?:um |uma |algum )?(?:desconto|descontinho|precinho|chorinho)(?: (?:ai|pra mim|para mim|nela|nele|nisso|por favor|bom|legal|camarada))*$/.test(t)) return { offer: null };
   if (!/\b(?:descont\w+|cupo(?:m|ns)|negocia\w*|(?:abaixa|abaixar|baixar|melhora|melhorar) (?:o |esse |um pouco o )?(?:preco|valor)|(?:faz|fazem|fazer|consegue|deixa|sai) (?:um pouco )?mais barato|faz(?:em|er)? por (?:r )?\d+|faz(?:em|er)? (?:um )?(?:preco|precinho) (?:melhor|bom)|melhor preco|ultimo preco)\b/.test(t)) return null;
   if (t.split(" ").some((w) => !FILLER.test(w))) return null;
   const m = plain(text).match(/\bpor\s*(?:r\$\s*)?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?/);

@@ -15,7 +15,7 @@ import { asksDeadline, asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, 
 import { productUrl, siblingInVoltage } from "../_shared/bot-sibling.ts";
 import { asksHours, cartEdit, hoursText, plainAnswer, wantsNotice } from "../_shared/bot-cart.ts";
 import { freshCart } from "../_shared/bot-cart-run.ts";
-import { helpAnswer, isGreeting, welcomeBack } from "../_shared/bot-help.ts";
+import { helpAnswer, isGreeting, missingFact, welcomeBack } from "../_shared/bot-help.ts";
 import { productAnswer } from "../_shared/bot-product-run.ts";
 import { photoText, shownSkus } from "../_shared/bot-product.ts";
 import { assignHandoff } from "../_shared/handoff-assign.ts";
@@ -245,11 +245,11 @@ serve(withAuth("user", async (req) => {
     const marked = await loadQuoted(sb, conversation_id, burst.map((m) => m.id));
     const quotedLast = marked.get(burst[burst.length - 1].id) || "";
     const lastSaid = String([...messages].reverse().find((m) => m.direction === "out")?.content || "");
-    const answerNow = async (content: string, kind: string) => {
+    const answerNow = async (content: string, kind: string, note = "") => {
       const id = await say(sb, inbox, conversation, content);
       if (id === null) throw new Error("Falha ao enviar a resposta.");
       customerAnswered = true;
-      await markRun(sb, runId, "sent", id ? { response_message_id: id } : {});
+      await markRun(sb, runId, "sent", { ...(id ? { response_message_id: id } : {}), ...(note ? { handoff_reason: note } : {}) });
       return json({ ok: true, sent: true, kind });
     };
     const staySilent = async (reason: string) => { await markRun(sb, runId, "skipped", { handoff_reason: reason }); return json({ ok: true, skipped: "nothing_to_answer" }); };
@@ -469,6 +469,9 @@ serve(withAuth("user", async (req) => {
     const ownLink = help && ["link_broken", "new_payment"].includes(help.kind) && asksPayLink(incomingText, lastOut?.content)
       ? (await sb.from("whatsapp_shopping_carts").select("checkout_order_id").eq("conversation_id", conversation_id).maybeSingle()).data?.checkout_order_id : null;
     if (help && !ownLink && !matchFaq(await loadFaq(sb), incomingText).sure) return help.handoff ? await sellerHandoff(help.handoff, help.kind, help.reply, help.sector) : await answerNow(help.reply, help.kind);
+    // Endereço, retirada, Instagram ou CNPJ que ninguém cadastrou: não inventa e aparece na tela de ensinar.
+    const storeFaq = await loadFaq(sb), missing = photo || matchFaq(storeFaq, incomingText).sure ? null : missingFact(incomingText, [String(inbox.bot_system_prompt || ""), ...storeFaq.map((f) => `${f.q} ${f.a}`)].join("\n"));
+    if (missing) return await answerNow(missing.reply, "missing_fact", missing.reason);
     // "Tira a broca", "mais uma", "muda para 3": direto no carrinho.
     if (!photo && !quotedLast && /\b(?:tir|rem|ret|exclu|mud|alter|deix|corri|aument|diminu|mais)/i.test(incomingText)) {
       const { data: saved } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();

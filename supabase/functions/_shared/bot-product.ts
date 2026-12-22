@@ -38,6 +38,50 @@ export function asksPrice(text: string): { freight: boolean } | null {
 }
 export const priceText = (p: Item, freight: boolean): string => `${p.name} (SKU ${p.sku}) está por *${brl(p.price!)}* a prazo, ${conditions(p.price!)}.${freight ? "\n\nO valor do frete e o prazo aparecem no site quando você informa o CEP. 🚚" : ""}\n\nQuer que eu coloque 1 no seu carrinho?`;
 
+/* ---------- "Tem um mais potente?", "tem outro modelo?" ---------- */
+export function asksBetter(text: string): "power" | "other" | null {
+  const t = bare(text), power = /\b(?:mais (?:potentes?|fortes?|robust[oa]s?|profissiona(?:l|is)|complet[oa]s?)|(?:tem|teria) (?:um |uma )?(?:melhor|superior))\b/, other = /\b(?:outr[oa]s? (?:modelos?|opc(?:ao|oes)|marcas?)|mais (?:modelos|opcoes)|quais (?:os )?(?:modelos|opcoes))\b/;
+  const hit = power.test(t) ? power : other.test(t) ? other : null;
+  return hit && only(t.replace(hit, " ").replace(/\s+/g, " ").trim(), 7) ? (hit === power ? "power" : "other") : null;
+}
+const watts = (p: { name: string; details?: string }): number | null => {
+  const m = plain(p.name).match(/\b(\d{2,5}) ?w\b/) || plain(value(p.details, 3) || "").match(/\b(\d{2,5}) ?w/);
+  return m ? Number(m[1]) : null;
+};
+/** Mesmo tipo e voltagem. "power": só o que tem potência maior escrita no site. */
+export function betterThan<T extends Item & { inStock: boolean | null; details?: string }>(base: T, found: T[], kind: "power" | "other"): T[] {
+  const volt = productVoltage(base.name), type = plain(base.name).split(/\s+/)[0], top = watts(base);
+  if (kind === "power" && !top) return [];
+  return found.filter((p) => p.sku !== base.sku && p.inStock === true && Number(p.price) > 0 && plain(p.name).split(/\s+/)[0] === type
+    && (!volt || !productVoltage(p.name) || productVoltage(p.name) === volt) && (kind === "other" || (watts(p) || 0) > top!)).slice(0, 3);
+}
+export function betterText<T extends Item & { details?: string }>(base: T, list: T[], kind: "power" | "other"): string {
+  const w = (p: T) => (kind === "power" ? ` com ${watts(p)} W` : "");
+  return `${kind === "power" ? `Tem sim! ${base.name} tem ${watts(base)} W. Com mais potência:` : "Tem sim, estas são outras opções do mesmo tipo:"}\n\n${list.map((p) => `• *${p.name}*${w(p)} (SKU ${p.sku})\n${brl(p.price!)} a prazo, ${conditions(p.price!)}`).join("\n\n")}\n\n${list.length === 1 ? "Quer que eu coloque 1 no seu carrinho?" : "Qual delas você prefere?"}`;
+}
+
+/* ---------- Duas perguntas numa mensagem só ---------- */
+/** "Tem em estoque e qual a garantia?" → cada parte precisa ser uma pergunta conhecida; senão a IA responde o conjunto. */
+export function askedParts(text: string): string[] | null {
+  const parts = String(text || "").split(/[?,;\n]+|\s+e\s+(?=(?:qual|quais|quanto|quantos|tem|o que|que|vem|a|o|se)\b)/i).map((x) => x.trim()).filter((x) => bare(x));
+  if (parts.length < 2 || parts.length > 4) return null;
+  return parts.every((x) => (asksStock(x) && !asksStock(x)!.quantity) || asksSpec(x) !== null || asksPrice(x) || asksWhichVoltage(x)) ? parts : null;
+}
+/** null = alguma resposta não está no site. */
+export function partsText(p: Item & { inStock: boolean | null; details?: string }, parts: string[]): string | null {
+  const out: string[] = [];
+  let offer = p.inStock === true;
+  for (const x of parts) {
+    const at = asksSpec(x);
+    if (asksStock(x)) out.push(p.inStock ? "Está em estoque ✅" : "Está sem estoque no momento");
+    else if (at !== null) { const full = specText(p, at); if (!full) return null; const [head, ...body] = full.split("\n\n").slice(1, -1).join("\n").replace(", conforme o site", "").split("\n"); out.push(body.length > 1 ? [head, ...body].join("\n") : body[0].includes(":") ? body[0] : `${head} ${body[0]}`); }
+    else if (asksPrice(x)) out.push(`${brl(p.price!)} a prazo, ${conditions(p.price!)}`);
+    else { const v = productVoltage(p.name); if (!v) return null; out.push(`Voltagem: ${v}`); }
+  }
+  if (!p.inStock) offer = false;
+  return `Sobre *${p.name}* (SKU ${p.sku}):\n\n${[...new Set(out)].map((l) => (l.includes("\n") ? l : `• ${l}`)).join("\n")}\n\n${offer ? "Quer que eu coloque 1 no seu carrinho?" : "Quer que eu procure uma opção parecida?"}`;
+}
+
 /* ---------- "Tem em estoque?" ---------- */
 export function asksStock(text: string): { quantity: number | null } | null {
   const t = bare(text);

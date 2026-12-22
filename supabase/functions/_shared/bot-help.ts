@@ -19,6 +19,19 @@ function trouble(t: string): Help | null {
     return { kind: "checkout_error", reply: `Vamos resolver! Atualize a página, confira o endereço e o CEP, escolha a entrega e só depois o pagamento. Se estiver dentro do WhatsApp, abrir no navegador costuma ajudar.\n\nEm qual parte parou: login, endereço, entrega ou pagamento? Se aparecer uma mensagem de erro, me mande.${end}` };
   return null;
 }
+export const MISSING = "Falta cadastrar:";
+const FACTS: [string, RegExp, RegExp][] = [
+  ["endereço ou loja física", /\b(?:onde (?:voces |vcs )?(?:ficam?|estao)|onde (?:fica|e) a loja|(?:qual (?:e )?(?:o )?)?endereco (?:da loja|de voces)|(?:tem|teem|possuem?) lojas? fisicas?|loja fisica)\b/, /\b(?:rua|avenida|av|rodovia|loja fisica|endereco)\b/],
+  ["retirada na loja", /\b(?:retir(?:ar|o|ada|a)|buscar|pegar)\b.*\b(?:loja|local|ai|pessoalmente|balcao)\b/, /\bretir\w+\b/],
+  ["Instagram ou redes sociais", /\b(?:instagram|insta|facebook|redes? socia(?:l|is))\b/, /\b(?:instagram|facebook)\b/],
+  ["CNPJ da loja", /\bcnpj (?:da loja|de voces|da empresa)\b|\bqual (?:e )?(?:o )?cnpj\b/, /\d{2}\.?\d{3}\.?\d{3}\/?\d{4}/],
+];
+/** Dado da loja que ninguém escreveu nas instruções nem nas respostas: não inventa e avisa a equipe para cadastrar. */
+export function missingFact(text: string, written: string): { reply: string; reason: string } | null {
+  const t = bare(text), fact = t.split(" ").length <= 12 && !/\b(?:quero saber do|anuncio|vi no|vi n[ao])\b/.test(t) ? FACTS.find(([, ask]) => ask.test(t)) : null;
+  if (!fact || fact[2].test(fact[0].startsWith("CNPJ") ? written : bare(written))) return null;
+  return { reason: `${MISSING} ${fact[0]}.`, reply: "Essa informação eu não tenho confirmada por aqui, e prefiro não te passar algo errado.\n\nSe quiser, escreva *atendente* que a nossa equipe te responde. Enquanto isso, posso ajudar com algum produto?" };
+}
 /** Só uma saudação, sem pedido junto. */
 export const isGreeting = (text: string): boolean => /^(?:(?:oi+e?|ola|opa|e ai|bom dia|boa tarde|boa noite|tudo bem|tudo bom|como vai|voltei|pessoal|gente|amig[oa])\s*)+$/.test(bare(text));
 /** Cliente que volta com produtos no carrinho: continua de onde parou. */
@@ -28,6 +41,8 @@ function offTopic(t: string): Help | null {
   if (t.split(" ").length > 18) return null;
   if (/^(?:oi |ola |por favor |entao |voces |vcs |voce |vc |alguem |tem como |quero que |queria que |gostaria que )*(?:pode(?:m|ria|riam)? |consegue(?:m)? )?(?:me )(?:lig(?:a|ar|ue|uem|am)|telefona\w*)\b/.test(t) || /\b(?:quero|prefiro|queria|posso) (?:falar )?(?:uma ligacao|por (?:telefone|ligacao)|ser atendid[oa] por telefone)\b/.test(t))
     return { kind: "call_me", reply: "Combinado, vou pedir para um vendedor te ligar. ", handoff: `📞 Cliente pediu uma ligação: ${t.slice(0, 150)}`, sector: "vendas" };
+  if (t.split(" ").length <= 10 && /\b(?:aceita\w*|posso|pode|da (?:pra|para)|consigo|pag\w*|passa\w*|tem)\b/.test(t) && (/\b(?:debito|dinheiro|especie|cheque|crediario|carne|fiado)\b/.test(t) || /\b(?:dois|2|mais de um|varios) cartoes\b|\bmetade\b.*\b(?:pix|cartao|boleto)\b/.test(t)))
+    return { kind: "other_payment", reply: "As formas de pagamento são as do site: cartão de crédito em até 10x, ou Pix e boleto com *10% de desconto*. O que não aparecer na tela de pagamento eu não consigo confirmar por aqui.\n\nSe precisar combinar de outro jeito, escreva *atendente* que um vendedor vê com você." };
   if (/\b(?:manda|envia|passa|qual|me da|quero|tem|cade)\b.*\b(?:chave (?:do |de )?pix|pix de voces)\b|^(?:me )?(?:passa|manda|envia) (?:o |a )?(?:pix|chave)$/.test(t))
     return { kind: "pix_key", reply: `Para sua segurança, não passamos chave Pix pelo chat: o código é gerado no site, no nome da loja, ao finalizar o pedido.\n\nÉ assim:\n${HOW}\n\nQual produto você quer?` };
   if (/\bcomo (?:eu )?(?:faco|faz|funciona|posso fazer)\b.*\b(?:comprar|compra|pedido|pedir)\b|^como (?:eu )?(?:compro|comprar|peco)\b/.test(t))

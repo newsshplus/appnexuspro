@@ -1,5 +1,5 @@
 import { comparedIndexes } from "./bot-price.ts";
-import { asksPrice, priceText, asksBrand, asksDifference, brandText, differenceText, asksCheaper, asksPhoto, asksSpec, asksStock, asksWhichVoltage, buysNow, cheaperText, cheaperThan, NO_CHEAPER, pickedMany, photoText, specText, stockText, voltageNote, voltageText } from "./bot-product.ts";
+import { askedParts, asksBetter, betterText, betterThan, partsText, asksPrice, priceText, asksBrand, asksDifference, brandText, differenceText, asksCheaper, asksPhoto, asksSpec, asksStock, asksWhichVoltage, buysNow, cheaperText, cheaperThan, NO_CHEAPER, pickedMany, photoText, specText, stockText, voltageNote, voltageText } from "./bot-product.ts";
 import { parseOffer } from "./bot-pick.ts";
 import { voltageAsk } from "./bot-price.ts";
 import { skuIn } from "./bot-sale.ts";
@@ -11,6 +11,14 @@ import { searchMagentoCatalog, type MagentoCatalogProduct } from "./whatsapp-mag
 export type ProductAnswer = { kind: string; reply: string; cart?: CartItem[]; shown?: string[]; photo?: { product: MagentoCatalogProduct; link: string }; handoff?: string };
 const CHEAP = { min: null, max: null, cheapest: true };
 
+async function sameKind(sb: any, base: MagentoCatalogProduct, kind: "power" | "other"): Promise<MagentoCatalogProduct[]> {
+  const words = base.name.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((w) => w.length >= 3 && !/\d/.test(w) && !/^(?:para|com|sem|dos|das)$/i.test(w));
+  for (const q of [...new Set([words.slice(0, 2).join(" "), words[0]])].filter(Boolean)) {
+    const r = await searchMagentoCatalog(sb, q), list = r.available ? betterThan(base, r.products, kind) : [];
+    if (list.length) return list;
+  }
+  return [];
+}
 async function cheaper(sb: any, base: MagentoCatalogProduct): Promise<MagentoCatalogProduct[] | null> {
   const words = base.name.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((w) => w.length >= 3 && !/\d/.test(w) && !/^(?:para|com|sem|dos|das)$/i.test(w));
   if (!words.length) return null;
@@ -56,6 +64,14 @@ export async function productAnswer(sb: any, o: { text: string; sku: () => Promi
     if (ask) return { kind: "voltage", reply: ask };
     const done = await acceptQuote(sb, [{ sku: buySku, quantity: buy }], cart, Date.now() + 12_000);
     return done ? { kind: "add", reply: done.reply, cart: done.cart } : null;
+  }
+  const parts = askedParts(o.text), better = parts ? null : asksBetter(o.text);
+  if (parts || better) {
+    const sku = await o.sku(), p = sku ? (await searchMagentoCatalog(sb, sku)).products.find((x) => x.sku === sku) : null;
+    if (!p?.price || p.inStock === null) return null;
+    if (parts) { const reply = partsText(p, parts); return reply ? { kind: "many_questions", reply } : null; }
+    const list = await sameKind(sb, p, better!);
+    return list.length ? { kind: "other_options", reply: betterText(p, list, better!), shown: list.map((x) => x.sku) } : null;
   }
   const cheap = asksCheaper(o.text), photo = asksPhoto(o.text), stock = asksStock(o.text), volt = asksWhichVoltage(o.text), spec = cheap || photo || stock || volt ? null : asksSpec(o.text), price = cheap || photo || stock || volt || spec !== null ? null : asksPrice(o.text);
   if (!cheap && !photo && !stock && !volt && spec === null && !price) return null;
