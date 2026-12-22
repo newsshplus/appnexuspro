@@ -13,6 +13,8 @@ import { asksBusiness, asksMath, businessData, BUSINESS_ASK, businessText, clien
 import { asksPayment, comparedIndexes, conditions, guardPrices, paymentText, voltageAsk } from "../_shared/bot-price.ts";
 import { asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage } from "../_shared/bot-close.ts";
 import { productUrl, siblingInVoltage } from "../_shared/bot-sibling.ts";
+import { asksHours, cartEdit, hoursText, plainAnswer, wantsNotice } from "../_shared/bot-cart.ts";
+import { freshCart } from "../_shared/bot-cart-run.ts";
 import { fetchCnpjInfo } from "../_shared/cnpj.ts";
 import { loadQuoted } from "../_shared/quoted-message.ts";
 import { clearReminder, setReminder } from "../_shared/bot-reminder.ts";
@@ -395,6 +397,16 @@ serve(withAuth("user", async (req) => {
       await tellHandoff(sb, inbox, conversation, "", "Vou pedir para a equipe conferir seu pedido. ");
       return json({ ok: true, handoff: true, reason: "order_not_found" });
     }
+    const joinWaitlist = async (p: { sku: string; name: string }, quantity: number): Promise<boolean> => {
+      const { error } = await sb.from("whatsapp_product_waitlist").upsert({
+        organization_id: inbox.organization_id, inbox_id, conversation_id,
+        contact_name: conversation.contact_name || null, contact_phone: conversation.contact_phone,
+        sku: p.sku, product_name: p.name, quantity, status: "waiting",
+        notified_at: null,
+      }, { onConflict: "conversation_id,sku" });
+      if (error) console.error("[whatsapp-chatbot] lista de espera", error.message);
+      return !error;
+    };
     const saveCart = async (items: any[]) => {
       const { error } = await sb.from("whatsapp_shopping_carts").upsert({
         organization_id: inbox.organization_id, inbox_id, conversation_id, customer_name: conversation.contact_name || "Cliente WhatsApp", customer_phone: conversation.contact_phone,
@@ -431,16 +443,53 @@ serve(withAuth("user", async (req) => {
       const who = company?.cnpj ? `CNPJ ${company.cnpj}${info?.ok ? ` (${[info.info.razao_social, info.info.situacao].filter(Boolean).join(", ")})` : ""}` : "sem CNPJ válido";
       return await sellerHandoff(`Compra para empresa: ${who}. Pedido: ${incomingText.replace(/\s+/g, " ").slice(0, 280)}`, "business", "Recebi os dados! ");
     }
+    /** Carrinho guardado, com preço e estoque conferidos agora no Magento. */
+    let cartNote = "", cartRead: { items: any[]; status: string | null } | null = null;
+    const storedCart = async () => {
+      if (cartRead) return cartRead;
+      const { data } = await sb.from("whatsapp_shopping_carts").select("items, status").eq("conversation_id", conversation_id).maybeSingle();
+      cartRead = { items: Array.isArray(data?.items) ? data.items : [], status: data?.status || null };
+      if (cartRead.items.length && cartRead.status !== "checkout_created") {
+        const fresh = await freshCart(sb, cartRead.items);
+        cartNote = fresh.note ? `${fresh.note}\n\n` : "";
+        if (fresh.changed) { cartRead.items = fresh.items; await saveCart(fresh.items); }
+      }
+      return cartRead;
+    };
     // "O que tem no meu carrinho?" e "esvazia o carrinho": direto do que está guardado.
     if (cartAsk && !photo) {
-      const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items, status").eq("conversation_id", conversation_id).maybeSingle();
+      const cart = await storedCart();
       const items = Array.isArray(cart?.items) ? cart.items : [];
       if (!items.length) return await answerNow("Seu carrinho está vazio por aqui. 🛒\n\nQual produto você procura?", "cart");
       if (cartAsk === "clear") {
         await saveCart([]);
         return await answerNow(`Pronto, esvaziei seu carrinho.${cart.status === "checkout_created" ? " O link que mandei antes ainda tem os produtos antigos, então pode desconsiderar." : ""}\n\nQuer procurar outro produto?`, "cart_cleared");
       }
-      return await answerNow(`${cartSummary(items)}\n\nQuer mudar alguma coisa ou posso montar o pedido?`, "cart");
+      return await answerNow(`${cartNote}${cartSummary(items)}\n\nQuer mudar alguma coisa ou posso montar o pedido?`, "cart");
+    }
+    // "Tira a broca", "mais uma", "muda para 3": direto no carrinho.
+    if (!photo && !quotedLast && /\b(?:tir|rem|ret|exclu|mud|alter|deix|corri|aument|diminu|mais)/i.test(incomingText)) {
+      const { data: saved } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();
+      const before: any[] = Array.isArray(saved?.items) ? saved.items : [], edit = cartEdit(burst.map((m) => searchableText(withoutAdBlock(String(m.content || "")))).join(" "), before, /carrinho/i.test(lastSaid));
+      const item = edit && before.find((i) => i.sku === edit.sku);
+      if (edit && item) {
+        const p = edit.quantity > item.quantity ? (await searchMagentoCatalog(sb, edit.sku)).products.find((x) => x.sku === edit.sku) : null;
+        if (edit.quantity > item.quantity && (p?.inStock !== true || Number(p.stockQty) < edit.quantity)) return await sellerHandoff(`Quantidade grande: ${edit.quantity}x ${item.name} (SKU ${item.sku}). Confirmar disponibilidade.`, "large_quantity", "Vou confirmar essa quantidade com um vendedor. ");
+        const after = changeCart(before, edit.quantity ? "set_quantity" : "remove_item", { sku: item.sku, name: item.name, price: p?.price }, edit.quantity);
+        await saveCart(after);
+        return await answerNow(`${edit.quantity ? `Pronto, agora são ${edit.quantity}x ${item.name}.` : `Pronto, tirei ${item.name}.`}\n\n${cartSummary(after)}\n\n${after.length ? "Quer mudar mais alguma coisa ou posso montar o pedido?" : "Quer que eu procure outro produto para você?"}`, "cart_edit");
+      }
+    }
+    // "Que horas vocês abrem?": horário cadastrado da equipe.
+    if (!photo && asksHours(incomingText) && !matchFaq(await loadFaq(sb), incomingText).sure) {
+      const hours = await loadTeamHours(sb), text = hours ? hoursText(hours, teamReturns(hours), /feriado/i.test(incomingText)) : "";
+      if (text) return await answerNow(text, "hours");
+    }
+    // "Me avisa quando chegar": entra na lista de espera se o produto está mesmo sem estoque.
+    if (!photo && wantsNotice(incomingText)) {
+      const sku = await currentSku(), p = sku ? (await searchMagentoCatalog(sb, sku)).products.find((x) => x.sku === sku) : null;
+      if (p?.inStock === false && await joinWaitlist(p, 1)) return await answerNow(`Combinado! Te aviso por aqui assim que ${p.name} voltar ao estoque. 🔔\n\nQuer ver uma opção parecida enquanto isso?`, "waitlist");
+      if (p?.inStock === true && p.price) return await answerNow(`Boa notícia: ${p.name} (SKU ${p.sku}) está em estoque agora.\n\nEstá por ${conditions(p.price)}.\n\nQuer que eu coloque 1 no seu carrinho?`, "waitlist");
     }
     // "Tem desconto?": primeiro a condição que a loja já dá; se insistir ou propuser valor de novo, um vendedor negocia.
     const discount = photo ? null : asksDiscount(incomingText);
@@ -454,20 +503,20 @@ serve(withAuth("user", async (req) => {
         await tellHandoff(sb, inbox, conversation, sectorName, "Além dessa condição, quem pode avaliar é um vendedor. ");
         return json({ ok: true, handoff: true, reason: "discount" });
       }
-      const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();
+      const cart = await storedCart();
       const items: any[] = Array.isArray(cart?.items) ? cart.items : [];
       const sku = await currentSku();
-      if (!skuIn(quotedLast) && items.length && items.every((i) => Number(i.unit_price) > 0)) return await answerNow(discountText("seu carrinho", items.reduce((s, i) => s + Number(i.unit_price) * Number(i.quantity), 0)), "discount");
+      if (!skuIn(quotedLast) && items.length && items.every((i) => Number(i.unit_price) > 0)) return await answerNow(cartNote + discountText("seu carrinho", items.reduce((s, i) => s + Number(i.unit_price) * Number(i.quantity), 0)), "discount");
       const p = sku ? (await searchMagentoCatalog(sb, sku)).products.find((x) => x.sku === sku) : null;
       if (p?.price && p.inStock === true) return await answerNow(discountText(`${p.name} (SKU ${p.sku})`, p.price), "discount");
     }
     // "Quanto fica 3?" e "e em 5x?": conta feita pelo sistema com o preço de agora.
     const math = photo ? null : asksMath(incomingText);
     if (math) {
-      const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();
+      const cart = await storedCart();
       const items: any[] = Array.isArray(cart?.items) ? cart.items : [];
       const sku = await currentSku();
-      if (!sku && !math.quantity && items.length && items.every((i) => Number(i.unit_price) > 0)) return await answerNow(mathText("Seu carrinho", items.reduce((s, i) => s + Number(i.unit_price) * Number(i.quantity), 0), 1, math.times, false), "math");
+      if (!sku && !math.quantity && items.length && items.every((i) => Number(i.unit_price) > 0)) return await answerNow(cartNote + mathText("Seu carrinho", items.reduce((s, i) => s + Number(i.unit_price) * Number(i.quantity), 0), 1, math.times, false), "math");
       const p = sku ? (await searchMagentoCatalog(sb, sku)).products.find((x) => x.sku === sku) : null;
       const q = math.quantity || 1;
       if (p?.price && p.inStock === true) {
@@ -483,14 +532,14 @@ serve(withAuth("user", async (req) => {
     }
     // Frete e prazo: o site calcula. Se o cliente insistir, segue para a IA.
     if (!photo && (asksFreeFreight(incomingText) || (asksFreight(incomingText) && !lastSaid.includes(FREIGHT_NOTE))) && !matchFaq(await loadFaq(sb), incomingText).sure) {
-      const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();
+      const cart = await storedCart();
       return await answerNow(freightText(Array.isArray(cart?.items) && cart.items.length ? { cart: true, free: asksFreeFreight(incomingText) } : { free: asksFreeFreight(incomingText), link: await productUrl(sb, await currentSku()) }), "freight");
     }
     // "Quais as formas de pagamento?": a condição do site, com o valor do que está em conversa.
     if (!photo && asksPayment(incomingText) && !matchFaq(await loadFaq(sb), incomingText).sure) {
-      const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();
+      const cart = await storedCart();
       const items: any[] = Array.isArray(cart?.items) ? cart.items : [];
-      if (items.length && items.every((i) => Number(i.unit_price) > 0)) return await answerNow(paymentText("Seu carrinho", items.reduce((s, i) => s + Number(i.unit_price) * Number(i.quantity), 0)), "payment");
+      if (items.length && items.every((i) => Number(i.unit_price) > 0)) return await answerNow(cartNote + paymentText("Seu carrinho", items.reduce((s, i) => s + Number(i.unit_price) * Number(i.quantity), 0)), "payment");
       const sku = await currentSku(), p = sku ? (await searchMagentoCatalog(sb, sku)).products.find((x) => x.sku === sku) : null;
       return await answerNow(paymentText(p ? `${p.name} (SKU ${p.sku})` : "", p?.inStock === true ? p.price : null), "payment");
     }
@@ -741,6 +790,9 @@ serve(withAuth("user", async (req) => {
       if (decision) { await sb.from("whatsapp_bot_runs").update({ model: result.used.model }).eq("id", runId); break; }
       if (left() < 12_000) break;
     }
+    // IA fora do ar ou resposta ilegível: os produtos já conferidos no Magento bastam para responder o preço.
+    const plainReply = !decision && catalog.asked && !softMiss ? plainAnswer(catalogProducts) : null;
+    if (plainReply) decision = { reply: plainReply, handoff: false, reason: "Respondido sem a IA.", confidence: 1, cartAction: "none", sku: "", sector: "", showCards: false, quantity: 0 };
     if (!decision && !aiData) throw new Error(`Serviço de IA indisponível. ${aiError}`);
     await sb.from("whatsapp_bot_runs").update({
       confidence: decision?.confidence ?? null,
@@ -786,7 +838,7 @@ serve(withAuth("user", async (req) => {
           decision.handoff = true;
           decision.reason = "Produto não identificado de forma inequívoca no catálogo Magento.";
         } else if (product.inStock === false) {
-          decision.reply = `${product.name} está sem estoque no momento.\n\nQuer que eu te avise por aqui assim que chegar, ou prefere ver uma opção parecida?`;
+          decision.reply = `${product.name} (SKU ${product.sku}) está sem estoque no momento.\n\nQuer que eu te avise por aqui assim que chegar, ou prefere ver uma opção parecida?`;
           decision.showCards = false;
         } else if (product.inStock !== true || product.stockQty === null || product.stockQty < total) {
           decision.handoff = true;
@@ -812,14 +864,8 @@ serve(withAuth("user", async (req) => {
       if (!wl || wl.inStock !== false) {
         decision.cartAction = "none"; // só entra na lista produto confirmado SEM estoque no Magento
       } else {
-        const { error: wlError } = await sb.from("whatsapp_product_waitlist").upsert({
-          organization_id: inbox.organization_id, inbox_id, conversation_id,
-          contact_name: conversation.contact_name || null, contact_phone: conversation.contact_phone,
-          sku: wl.sku, product_name: wl.name, quantity: decision.quantity >= 1 ? decision.quantity : 1, status: "waiting",
-          notified_at: null,
-        }, { onConflict: "conversation_id,sku" });
-        if (wlError) console.error("[whatsapp-chatbot] lista de espera", wlError.message);
-        else if (!/avis/i.test(decision.reply)) decision.reply = `Combinado! Vou te avisar por aqui assim que ${wl.name} voltar ao estoque.`;
+        const joined = await joinWaitlist(wl, decision.quantity >= 1 ? decision.quantity : 1);
+        if (joined && !/avis/i.test(decision.reply)) decision.reply = `Combinado! Vou te avisar por aqui assim que ${wl.name} voltar ao estoque.`;
       }
     }
 
@@ -837,7 +883,12 @@ serve(withAuth("user", async (req) => {
             checkout = { pdv_order_id: previousOrder.id, checkout_url: previousOrder.payment_link, total_value: previousOrder.total_value };
           }
         }
-        if (!checkout) {
+        // Antes de montar: preço e estoque de agora, igual ao site.
+        const fresh = checkout || left() < 24_000 ? null : await freshCart(sb, cartItems, 7000);
+        if (fresh?.changed) { cartItems = fresh.items; await saveCart(cartItems); }
+        if (fresh?.missing.length) decision.reply = `${fresh.note}\n\n${cartSummary(cartItems)}\n\nQuer que eu tire ${fresh.missing.length > 1 ? "esses itens" : "esse item"} e siga com o restante, ou prefere ver uma opção parecida?`;
+        const priceNote = fresh?.note && !fresh.missing.length ? `${fresh.note}\n\n` : "";
+        if (!checkout && !fresh?.missing.length) {
           const checkoutResponse = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/magento-pdv`, {
             method: "POST",
             headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, "Content-Type": "application/json" },
@@ -866,12 +917,14 @@ serve(withAuth("user", async (req) => {
           }).eq("conversation_id", conversation_id);
           if (cartUpdateError) throw new Error("Proposta criada, mas não foi possível actualizar o carrinho: " + cartUpdateError.message);
         }
+        if (checkout) {
         checkoutOrderId = checkout.pdv_order_id;
-        decision.reply = `Pronto! Deixei seu carrinho montado na loja (produtos: ${cartItems.map((i) => `${i.quantity}x ${i.name}`).join(", ")}). Subtotal: ${Number(checkout.total_value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} a prazo, sem o frete: ${conditions(Number(checkout.total_value))}.
+        decision.reply = `${priceNote}Pronto! Deixei seu carrinho montado na loja (produtos: ${cartItems.map((i) => `${i.quantity}x ${i.name}`).join(", ")}). Subtotal: ${Number(checkout.total_value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} a prazo, sem o frete: ${conditions(Number(checkout.total_value))}.
 
 É só entrar com o seu login por este link seguro, conferir o endereço, escolher o frete e finalizar o pagamento: ${checkout.checkout_url}
 
 O pedido só é considerado pago após a confirmação da loja.`;
+        }
       }
     }
 

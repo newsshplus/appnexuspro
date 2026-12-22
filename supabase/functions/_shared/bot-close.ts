@@ -84,7 +84,7 @@ export function siblingText(p: { sku: string; name: string; price: number }, qua
 export const EMAIL_FOR_ORDER = "Para montar seu pedido, me informe o e-mail";
 /** O cliente mandou fechar? "Sim" para "quer acrescentar mais ou posso montar?" é ambíguo e fica com a IA. */
 export function wantsCheckout(text: string, last: string, gaveEmail = false, before: string[] = []): boolean {
-  const t = bare(text), said = String(last || "");
+  const t = bare(text.replace(/\S+@\S+/g, " ")), said = String(last || ""); // e-mail e "pode montar" na mesma leva
   if (gaveEmail && said.includes(EMAIL_FOR_ORDER)) return true;
   if (said.startsWith("Só para conferir o e-mail") && before.slice(-3).some((b) => b.includes(EMAIL_FOR_ORDER)) && acceptsQuote(text)) return true;
   if (!t || /\?/.test(text) || t.split(" ").length > 9 || /\b(?:mas|menos|tira\w*|troca\w*|muda\w*|coloca\w*|acrescent\w*|adicion\w*|inclu\w*|depois|amanha|desconto|ainda nao|\d+)\b/.test(t)) return false;

@@ -5,6 +5,8 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
+import { asksHours, cartEdit, hoursText, plainAnswer } from "../_shared/bot-cart.ts";
+import { freshCart } from "../_shared/bot-cart-run.ts";
 import { asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage } from "../_shared/bot-close.ts";
 import { productUrl, siblingInVoltage } from "../_shared/bot-sibling.ts";
 import { asksPayment, conditions, guardPrices, paymentText, voltageAsk } from "../_shared/bot-price.ts";
@@ -93,7 +95,9 @@ serve(async (req) => {
     // Mesmas respostas diretas do WhatsApp: contas e condições feitas pelo sistema, sem depender da IA.
     const faqList = await loadFaq(sb), faq = matchFaq(faqList, message);
     const said = String([...history].reverse().find((h) => h.role === "assistant")?.content || "");
-    const cartNow: any[] = Array.isArray(session.cart) ? session.cart : [];
+    let cartNow: any[] = Array.isArray(session.cart) ? session.cart : [], cartNote = "";
+    const aboutCart = !!cartCommand(message) || !!asksDiscount(message) || !!asksMath(message) || asksPayment(message) || wantsCheckout(message, said, !!extractCustomerContact([message]).email, history.filter((h) => h.role === "assistant").map((h) => h.content));
+    if (cartNow.length && aboutCart) { const fresh = await freshCart(sb, cartNow); cartNow = fresh.items; session.cart = cartNow; cartNote = fresh.note ? `${fresh.note}\n\n` : ""; }
     const cartTotal = cartNow.length && cartNow.every((i) => Number(i.unit_price) > 0) ? cartNow.reduce((s, i) => s + Number(i.unit_price) * Number(i.quantity), 0) : 0;
     const answer = async (text: string, o: { cart?: any[]; handoff?: boolean; reason?: string } = {}) => {
       const next = o.cart || cartNow, email = emailFix(message) ? null : extractCustomerContact([message]).email;
@@ -110,20 +114,28 @@ serve(async (req) => {
 
     const cartAsk = cartCommand(message), fix = emailFix(message);
     if (cartAsk === "clear") return await answer("Pronto, esvaziei seu carrinho.\n\nQuer procurar outro produto?", { cart: [] });
-    if (cartAsk) return await answer(cartNow.length ? `${cartSummary(cartNow)}\n\nQuer mudar alguma coisa ou posso montar o pedido?` : "Seu carrinho está vazio por aqui. 🛒\n\nQual produto você procura?");
+    if (cartAsk) return await answer(cartNow.length ? `${cartNote}${cartSummary(cartNow)}\n\nQuer mudar alguma coisa ou posso montar o pedido?` : "Seu carrinho está vazio por aqui. 🛒\n\nQual produto você procura?");
+    const edit = cartEdit(message, cartNow, /carrinho/i.test(said)), item = edit && cartNow.find((i) => i.sku === edit.sku);
+    if (edit && item) {
+      const p = edit.quantity > item.quantity ? (await searchMagentoCatalog(sb, edit.sku)).products.find((x) => x.sku === edit.sku) : null;
+      if (edit.quantity > item.quantity && (p?.inStock !== true || Number(p.stockQty) < edit.quantity)) return await answer(`Preciso confirmar essa quantidade. ${seller}`, { handoff: true, reason: `Quantidade grande: ${edit.quantity}x ${item.name} (SKU ${item.sku})` });
+      const after = changeCart(cartNow, edit.quantity ? "set_quantity" : "remove_item", { sku: item.sku, name: item.name, price: p?.price }, edit.quantity);
+      return await answer(`${edit.quantity ? `Pronto, agora são ${edit.quantity}x ${item.name}.` : `Pronto, tirei ${item.name}.`}\n\n${cartSummary(after)}\n\n${after.length ? "Quer mudar mais alguma coisa ou posso montar o pedido?" : "Quer que eu procure outro produto para você?"}`, { cart: after });
+    }
     if (fix && !history.some((h) => h.role === "assistant" && h.content.includes(fix.typed))) return await answer(emailAsk(fix));
     const company = said.includes(BUSINESS_ASK) ? businessData(message) : null;
     if (company) return await answer(`Recebi os dados! ${seller}`, { handoff: true, reason: "Compra para empresa" });
     if (!faq.sure) {
+      if (asksHours(message)) { const h = await loadTeamHours(sb), text = h ? hoursText(h, teamReturns(h), /feriado/i.test(message)) : ""; if (text) return await answer(text); }
       if (asksBusiness(message)) return await answer(businessText);
       if (asksDiscount(message)) {
         if (history.some((h) => h.role === "assistant" && h.content.includes(DISCOUNT_MARK))) return await answer(`Além dessa condição, quem pode avaliar é um vendedor. ${seller}`, { handoff: true, reason: "Cliente insiste em desconto" });
         const p = cartTotal ? null : await lastProduct();
-        if (cartTotal || p) return await answer(p ? discountText(`${p.name} (SKU ${p.sku})`, p.price!) : discountText("seu carrinho", cartTotal));
+        if (cartTotal || p) return await answer(p ? discountText(`${p.name} (SKU ${p.sku})`, p.price!) : cartNote + discountText("seu carrinho", cartTotal));
       }
       const math = asksMath(message);
       if (math) {
-        if (cartTotal && !math.quantity) return await answer(mathText("Seu carrinho", cartTotal, 1, math.times, false));
+        if (cartTotal && !math.quantity) return await answer(cartNote + mathText("Seu carrinho", cartTotal, 1, math.times, false));
         const p = await lastProduct(), q = math.quantity || 1;
         if (p && p.stockQty !== null && p.stockQty < q) return await answer(`Preciso confirmar essa quantidade. ${seller}`, { handoff: true, reason: `Quantidade grande: ${q}x ${p.name} (SKU ${p.sku})` });
         if (p) return await answer(mathText(`${p.name} (SKU ${p.sku})`, p.price!, q, math.times, true));
@@ -131,7 +143,7 @@ serve(async (req) => {
       const volt = wantsVoltage(message), quantity = parseOffer(said)[0]?.quantity || 1, other = volt && lastSku ? await siblingInVoltage(sb, lastSku, volt, quantity) : null;
       if (other) return await answer(siblingText({ sku: other.sku, name: other.name, price: other.price! }, quantity));
       if ((asksFreeFreight(message) || (asksFreight(message) && !said.includes(FREIGHT_NOTE)))) return await answer(freightText(cartNow.length ? { cart: true, free: asksFreeFreight(message) } : { free: asksFreeFreight(message), link: await productUrl(sb, lastSku) }));
-      if (asksPayment(message)) { const p = cartTotal ? null : await lastProduct(); return await answer(paymentText(p ? `${p.name} (SKU ${p.sku})` : "Seu carrinho", p?.price || cartTotal || null)); }
+      if (asksPayment(message)) { const p = cartTotal ? null : await lastProduct(); return await answer(cartNote + paymentText(p ? `${p.name} (SKU ${p.sku})` : "Seu carrinho", p?.price || cartTotal || null)); }
     }
     const offered = [...parseQuote(said), ...parseOffer(said), ...skuToFollow(said)], list = parseShoppingList(message), until = Date.now() + 20_000;
     if (offered.length && acceptsQuote(message)) { const done = await acceptQuote(sb, offered, cartNow, until); if (done) return await answer(done.reply, { cart: done.cart }); }
@@ -190,7 +202,9 @@ serve(async (req) => {
         if (raw.trim()) break;
       }
     }
-    const decision = parseChatbotDecision(raw);
+    let decision = parseChatbotDecision(raw);
+    const plainReply = !decision && catalog.asked ? plainAnswer(catalog.magento.products) : null;
+    if (plainReply) decision = { reply: plainReply, handoff: false, reason: "Respondido sem a IA.", confidence: 1, cartAction: "none", sku: "", sector: "", showCards: false, quantity: 0 };
     if (!decision) {
       const fallback = "Não consegui responder agora. Pode repetir ou, se preferir, chamo um especialista da nossa equipe.";
       await sb.from("site_chat_messages").insert({ session_id: sessionId, store_id: store.id, role: "assistant", content: fallback, meta: { error: "sem_resposta_ia" } });

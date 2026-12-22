@@ -163,7 +163,7 @@ export function changeCart(items: CartItem[], action: "add_item" | "set_quantity
   if (action === "remove_item") return items.filter((i) => i.sku !== product.sku);
   const total = action === "add_item" ? quantity + Number(current?.quantity || 0) : quantity;
   return current
-    ? items.map((i) => (i.sku === product.sku ? { ...i, quantity: total } : i))
+    ? items.map((i) => (i.sku === product.sku ? { ...i, quantity: total, ...(product.price ? { unit_price: product.price } : {}) } : i))
     : [...items, { sku: product.sku, name: product.name, quantity: total, unit_price: product.price ?? null }];
 }
 

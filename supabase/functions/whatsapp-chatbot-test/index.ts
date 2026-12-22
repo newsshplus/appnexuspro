@@ -7,6 +7,7 @@ import { addAlternatives, buildCatalogContext, catalogHandoffReason } from "../_
 import { cartSummary, changeCart, photoHandoffReason, skuWasShown } from "../_shared/chatbot-flow.ts";
 import { isUpset } from "../_shared/bot-care.ts";
 import { afterSale, asksDiscount, cartCommand, DISCOUNT_MARK, discountText } from "../_shared/bot-sale.ts";
+import { asksHours, cartEdit, hoursText, plainAnswer } from "../_shared/bot-cart.ts";
 import { asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, skuToFollow } from "../_shared/bot-close.ts";
 import { asksPayment, conditions, guardPrices, paymentText, voltageAsk } from "../_shared/bot-price.ts";
 import { asksBusiness, asksMath, businessText, emailAsk, emailFix, mathText, parseOffer } from "../_shared/bot-pick.ts";
@@ -76,6 +77,9 @@ const guardedHandler = withAuth("admin", async (req) => {
       if (service) return direct(`(Pós-venda, ${service.label}: o atendimento real localiza o pedido e passa para a equipe com os dados.)`, true);
       if (cartAsk === "clear") simCart = [];
       if (cartAsk) return direct(`${cartSummary(simCart)}\n\n${simCart.length ? "Quer mudar alguma coisa ou posso montar o pedido?" : "Qual produto você procura?"}`);
+      const edit = cartEdit(message, simCart, /carrinho/i.test(said));
+      if (edit) { simCart = simCart.map((i) => (i.sku === edit.sku ? { ...i, quantity: edit.quantity } : i)).filter((i) => i.quantity > 0); return direct(`Pronto, carrinho atualizado.\n\n${cartSummary(simCart)}`); }
+      if (asksHours(message) && !matchFaq(await loadFaq(sb), message).sure) { const h = await loadTeamHours(sb), text = h ? hoursText(h, teamReturns(h), /feriado/i.test(message)) : ""; if (text) return direct(text); }
       const fix = emailFix(message), math = asksMath(message);
       if (fix && !said.includes(fix.typed)) return direct(emailAsk(fix));
       if (asksBusiness(message)) return direct(businessText);
@@ -178,6 +182,8 @@ const guardedHandler = withAuth("admin", async (req) => {
       // O modelo respondeu em texto livre (sem JSON): usa o texto como resposta do teste.
       decision = { reply: raw.trim().slice(0, 1200), handoff: false, reason: "Resposta em texto livre (fora do formato JSON).", confidence: 0.5, cartAction: "none", sku: "", quantity: 0 };
     }
+    const plainReply = !decision && catalog.asked && !softMiss ? plainAnswer(catalog.magento.products) : null;
+    if (plainReply) decision = { reply: plainReply, handoff: false, reason: "Respondido sem a IA.", confidence: 1, cartAction: "none", sku: "", quantity: 0 };
     if (!decision) {
       return json({ error: `Nenhum provedor de IA respondeu. Tentativas: ${errors.slice(-4).join(" | ").slice(0, 700)}` }, 502);
     }
@@ -210,7 +216,7 @@ const guardedHandler = withAuth("admin", async (req) => {
         } else if (!product) {
           decision.handoff = true; decision.reason = "Produto não identificado de forma inequívoca no catálogo Magento.";
         } else if (product.inStock === false) {
-          decision.reply = `${product.name} está sem estoque no momento.\n\nQuer que eu te avise por aqui assim que chegar, ou prefere ver uma opção parecida?`;
+          decision.reply = `${product.name} (SKU ${product.sku}) está sem estoque no momento.\n\nQuer que eu te avise por aqui assim que chegar, ou prefere ver uma opção parecida?`;
         } else if (product.inStock !== true || product.stockQty === null || product.stockQty < total) {
           decision.handoff = true; decision.reason = "Stock insuficiente ou não confirmado pelo Magento.";
         } else if (action === "add_item" && !inCart && (askVolt = voltageAsk(product, quantity, [...saidBy(false), message], saidBy(true)))) {
