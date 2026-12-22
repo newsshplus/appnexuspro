@@ -32,6 +32,9 @@ export default function RetentionTab() {
   const oldest = rows.length ? rows[rows.length - 1].data_pedido.slice(0, 10) : "";
   // Precisa de pelo menos 6 meses de notas antes da coorte mais antiga: sem isso, cliente antigo parece novo.
   const short = oldest && r.cohorts.length ? (Date.parse(`${r.cohorts[r.cohorts.length - 1].month}-01`) - Date.parse(oldest)) / 86400000 < 180 : false;
+  // Mês atual ainda incompleto não entra na comparação.
+  const thisMonth = new Date().toISOString().slice(0, 7), full = r.cohorts.filter((c) => c.month !== thisMonth), lastFull = full[0], prior = full.slice(1, 7), usual = prior.length >= 3 ? prior.reduce((a, c) => a + c.customers, 0) / prior.length : null;
+  const most = Math.max(1, ...r.cohorts.map((c) => c.customers));
   const due = r.due.filter((d) => canSee(d.seller)), sum = r.newValue + r.backValue;
   const first = target?.name.split(/\s+/)[0] || "";
   return (
@@ -43,14 +46,15 @@ export default function RetentionTab() {
       {loading ? <Loading /> : error ? <Empty>Não foi possível ler as notas: {error}</Empty> : !r.cohorts.length ? <Empty>Sem notas faturadas suficientes para calcular.</Empty> : (
         <>
           {short && <Card className="p-3 border-amber-500/50 bg-amber-500/5 text-xs">As notas lidas começam em {oldest.split("-").reverse().join("/")}. Nos meses logo depois disso, clientes antigos podem aparecer como novos.</Card>}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi icon={Repeat} label="Faturado de quem voltou" value={sum ? pct((r.backValue / sum) * 100) : "—"} sub={`${brl(r.backValue)} em 90 dias`} />
             <Kpi icon={UserPlus} label="De clientes novos" value={sum ? pct((r.newValue / sum) * 100) : "—"} sub={`${brl(r.newValue)} em 90 dias`} />
+            {lastFull && <Kpi icon={UserPlus} label={`Clientes novos em ${lastFull.month.split("-").reverse().join("/")}`} value={lastFull.customers} sub={usual ? `${lastFull.customers >= usual ? "+" : "−"}${pct(Math.abs(lastFull.customers / usual - 1) * 100)} contra a média dos ${prior.length} meses anteriores` : "ainda sem meses para comparar"} tone={usual ? (lastFull.customers >= usual ? "text-emerald-600" : "text-rose-600") : ""} />}
             <Kpi icon={CalendarClock} label="2ª compra acontece em" value={r.medianGap == null ? "—" : `${Math.round(r.medianGap)} dias`} sub="metade volta até esse prazo, entre os que voltam" />
           </div>
           <Card className="overflow-x-auto"><table className="w-full text-xs">
-            <thead className="border-b text-left text-muted-foreground"><tr><th className="p-2">1ª compra</th><th className="p-2 text-right">Novos</th><th className="p-2 text-right">30 dias</th><th className="p-2 text-right">90 dias</th><th className="p-2 text-right">180 dias</th></tr></thead>
-            <tbody>{r.cohorts.map((c) => <tr key={c.month} className="border-b last:border-0"><td className="p-2 font-bold">{c.month.split("-").reverse().join("/")}</td><td className="p-2 text-right">{c.customers}</td><td className="p-2 text-right">{cell(c.d30)}</td><td className="p-2 text-right">{cell(c.d90)}</td><td className="p-2 text-right">{cell(c.d180)}</td></tr>)}</tbody>
+            <thead className="border-b text-left text-muted-foreground"><tr><th className="p-2">1ª compra</th><th className="p-2">Novos</th><th className="p-2 text-right">1ª compra média</th><th className="p-2 text-right">30 dias</th><th className="p-2 text-right">90 dias</th><th className="p-2 text-right">180 dias</th></tr></thead>
+            <tbody>{r.cohorts.map((c) => <tr key={c.month} className="border-b last:border-0"><td className="p-2 font-bold">{c.month.split("-").reverse().join("/")}</td><td className="p-2 min-w-[110px]"><span className="flex items-center gap-2"><span className="h-2 rounded bg-primary" style={{ width: `${(c.customers / most) * 60}px` }} />{c.customers}</span></td><td className="p-2 text-right">{brl(c.value / c.customers)}</td><td className="p-2 text-right">{cell(c.d30)}</td><td className="p-2 text-right">{cell(c.d90)}</td><td className="p-2 text-right">{cell(c.d180)}</td></tr>)}</tbody>
           </table></Card>
           <p className="text-[11px] text-muted-foreground">O traço indica que ainda não passou tempo suficiente para todos os clientes daquele mês.</p>
           <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-black">Na hora da 2ª compra: {due.length}</h3>

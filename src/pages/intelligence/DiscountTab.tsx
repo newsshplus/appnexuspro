@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { conversionByBucket, discountPct, type DiscOrder } from "@/lib/intelligence/discounts";
+import DiscountEffectCard from "@/components/DiscountEffectCard";
 import { Empty, Kpi, Loading, brl, pct } from "./shared";
 
 interface Req { status: string; requested_pct: number; requested_by: string }
@@ -93,6 +94,8 @@ export default function DiscountTab() {
         <div className="flex gap-2">{[30, 90, 180].map((d) => <button key={d} onClick={() => setDays(d)} className={`h-8 px-3 text-xs rounded border ${days === d ? "bg-primary text-primary-foreground" : "bg-background"}`}>{d} dias</button>)}</div>
       </div>
 
+      {isAdmin && <DiscountEffectCard days={days} />}
+      {isAdmin && <h3 className="text-sm font-black">Propostas do PDV</h3>}
       {loading ? <Loading /> : mine.length === 0 ? <Empty>Sem propostas do PDV no período.</Empty> : (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

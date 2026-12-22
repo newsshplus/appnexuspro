@@ -27,10 +27,16 @@ const RetentionTab = lazy(() => import("@/pages/intelligence/RetentionTab"));
 const IdleStockTab = lazy(() => import("@/pages/intelligence/IdleStockTab"));
 const DemandStockTab = lazy(() => import("@/pages/intelligence/DemandStockTab"));
 
+const GrowthTab = lazy(() => import("@/pages/intelligence/GrowthTab"));
+const ProductForecastTab = lazy(() => import("@/pages/intelligence/ProductForecastTab"));
+const CancellationsTab = lazy(() => import("@/pages/intelligence/CancellationsTab"));
+
 const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.Element }[] = [
   { value: "briefing", label: "Briefing de hoje", render: () => <BriefingTab /> },
   { value: "recuperacao", label: "Recuperação e vendas futuras", render: () => <RecoveryTab /> },
   { value: "previsao", label: "Previsão da meta", render: () => <ForecastTab /> },
+  { value: "crescimento", label: "Crescimento", render: () => <GrowthTab /> },
+  { value: "previsao-produtos", label: "Previsão por produto", render: () => <ProductForecastTab /> },
   { value: "demanda", label: "Demanda × estoque", render: () => <DemandStockTab /> },
   { value: "parado", label: "Estoque parado", render: () => <IdleStockTab /> },
   { value: "abc", label: "Curva ABC", render: () => <AbcTab /> },
@@ -47,6 +53,7 @@ const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.E
   { value: "funil", label: "Funil e respostas", render: () => <FunnelTab /> },
   { value: "respostas", label: "Respostas que vendem", render: () => <WinningRepliesTab /> },
   { value: "objecoes", label: "Perguntas e objeções", render: () => <ObjectionsTab /> },
+  { value: "cancelamentos", label: "Cancelamentos", admin: true, render: () => <CancellationsTab /> },
   { value: "margem", label: "Margem", admin: true, render: () => <MarginTab /> },
   { value: "descontos", label: "Descontos", render: () => <DiscountTab /> },
 ];

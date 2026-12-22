@@ -19,6 +19,17 @@ export function normalizeUf(raw: unknown): string {
   return UF_GRID[up] ? up : NAMES[plain(s)] ?? "";
 }
 
+/** População por estado, em milhares (Censo 2022, IBGE). */
+export const UF_POP: Record<string, number> = { SP: 44411, MG: 20539, RJ: 16055, BA: 14142, PR: 11444, RS: 10883, PE: 9059, CE: 8795, PA: 8121, SC: 7610, GO: 7056, MA: 6777, PB: 3975, AM: 3942, ES: 3834, MT: 3659, RN: 3303, PI: 3271, AL: 3128, DF: 2817, MS: 2757, SE: 2210, RO: 1581, TO: 1511, AC: 830, AP: 734, RR: 637 };
+export interface Reach { uf: string; customers: number; per100k: number; gap: number; extra: number }
+/** Clientes a cada 100 mil habitantes e o que faltaria para o estado chegar à média do país. */
+export function regionReach(states: Map<string, RegionStats>): Reach[] {
+  const people = Object.values(UF_POP).reduce((a, x) => a + x, 0), all = [...states.values()].reduce((a, s) => a + s.customers, 0), total = [...states.values()].reduce((a, s) => a + s.total, 0);
+  if (all < 100) return [];
+  const mean = all / people, worth = total / all;
+  return Object.entries(UF_POP).map(([uf, pop]) => { const s = states.get(uf), n = s?.customers || 0, gap = Math.max(0, Math.round(mean * pop - n)); return { uf, customers: n, per100k: (n / pop) * 100, gap, extra: gap * (n >= 20 ? s!.perCustomer : worth) }; }).sort((a, b) => b.extra - a.extra);
+}
+
 export const STOPPED_DAYS = 120;
 export interface RegionStats { name: string; customers: number; active: number; stopped: number; stoppedValue: number; total: number; perCustomer: number }
 const stats = (name: string, list: Customer[]): RegionStats => {

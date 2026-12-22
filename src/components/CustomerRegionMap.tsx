@@ -4,15 +4,15 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { downloadCsv } from "@/lib/csv";
 import { buildCustomers, type Customer } from "@/lib/customer-segments";
-import { UF_GRID, STOPPED_DAYS, cityStats, regionStats, regionTrend, stoppedCustomers, type RegionStats, type RegionTrend } from "@/lib/customer-regions";
+import { UF_GRID, STOPPED_DAYS, cityStats, regionStats, regionReach, regionTrend, stoppedCustomers, type RegionStats, type RegionTrend } from "@/lib/customer-regions";
 import { loadPurchaseRows } from "@/lib/purchase-rows";
 
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const signed = (v: number | null) => (v == null ? "base pequena" : `${v > 0 ? "+" : ""}${Math.round(v)}%`);
-const VIEWS: { id: "customers" | "total" | "stopped" | "perCustomer" | "trend"; label: string; fmt: (v: number) => string }[] = [
+const VIEWS: { id: "customers" | "total" | "stopped" | "perCustomer" | "trend" | "reach"; label: string; fmt: (v: number) => string }[] = [
   { id: "customers", label: "Clientes", fmt: String }, { id: "total", label: "Faturado", fmt: brl },
   { id: "stopped", label: "Clientes parados", fmt: String }, { id: "perCustomer", label: "Valor por cliente", fmt: brl },
-  { id: "trend", label: "Crescimento", fmt: signed },
+  { id: "trend", label: "Crescimento", fmt: signed }, { id: "reach", label: "Alcance", fmt: (v) => `${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} por 100 mil hab.` },
 ];
 
 /** Mapa de clientes por estado e cidade: onde estão, quanto compram e onde pararam. Carrega só quando pedido. */
@@ -32,8 +32,10 @@ export default function CustomerRegionMap() {
   };
   const { states, unknown } = useMemo(() => (all ? regionStats(all) : { states: new Map<string, RegionStats>(), unknown: 0 }), [all]);
   const cities = useMemo(() => (all && uf ? cityStats(all, uf) : []), [all, uf]);
-  const isTrend = view.id === "trend";
-  const max = view.id === "trend" ? 50 : Math.max(1, ...[...states.values()].map((s) => s[view.id as keyof Omit<RegionStats, "name">]));
+  const isTrend = view.id === "trend", isReach = view.id === "reach";
+  const reach = useMemo(() => regionReach(states), [states]), reachOf = useMemo(() => new Map(reach.map((r) => [r.uf, r])), [reach]);
+  const valueOf = (k: string) => (isTrend ? trend.get(k)?.pct ?? 0 : view.id === "reach" ? reachOf.get(k)?.per100k ?? 0 : states.get(k)?.[view.id as keyof Omit<RegionStats, "name">] ?? 0);
+  const max = isTrend ? 50 : Math.max(isReach ? 0.1 : 1, ...Object.keys(UF_GRID).map(valueOf));
   const moves = [...trend.values()].filter((t) => t.pct != null).map((t) => ({ ...t, diff: t.cur - t.prev }));
   const up = moves.filter((t) => t.diff > 0).sort((a, b) => b.diff - a.diff).slice(0, 3), down = moves.filter((t) => t.diff < 0).sort((a, b) => a.diff - b.diff).slice(0, 3);
   const sel = states.get(uf);
@@ -53,12 +55,12 @@ export default function CustomerRegionMap() {
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="grid grid-cols-8 gap-1 self-start" role="group" aria-label={`${view.label} por estado`}>
           {Object.entries(UF_GRID).map(([k, [r, c]]) => {
-            const s = states.get(k), v = isTrend ? trend.get(k)?.pct ?? 0 : s?.[view.id as keyof Omit<RegionStats, "name">] ?? 0;
+            const v = valueOf(k);
             return (
               <button key={k} type="button" onClick={() => setUf(k === uf ? "" : k)} aria-pressed={k === uf} title={`${k}: ${isTrend ? signed(trend.get(k)?.pct ?? null) : view.fmt(v)}`}
                 className={`flex aspect-square flex-col items-center justify-center rounded text-[10px] ${k === uf ? "ring-2 ring-primary" : ""}`}
                 style={{ gridRow: r + 1, gridColumn: c + 1, background: isTrend && v ? `hsl(${v > 0 ? "152 60% 40%" : "350 75% 50%"} / ${0.12 + 0.45 * Math.min(1, Math.abs(v) / max)})` : v ? `hsl(var(--primary) / ${0.08 + 0.42 * (v / max)})` : "hsl(var(--muted) / 0.4)" }}>
-                <b>{k}</b><span className={isTrend ? "text-[9px]" : "hidden text-[9px] sm:block"}>{!v ? "" : isTrend ? signed(v) : v >= 1000 ? `${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 0 })} mil` : Math.round(v)}</span>
+                <b>{k}</b><span className={isTrend ? "text-[9px]" : "hidden text-[9px] sm:block"}>{!v ? "" : isTrend ? signed(v) : v >= 1000 ? `${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 0 })} mil` : isReach && v < 10 ? v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : Math.round(v)}</span>
               </button>);
           })}
         </div>
@@ -68,6 +70,12 @@ export default function CustomerRegionMap() {
             {[["Mais cresceram", up], ["Mais caíram", down]].map(([label, list]) => (list as typeof up).length > 0 && <p key={label as string}>{label as string}: {(list as typeof up).map((t) => `${t.uf} (${t.diff > 0 ? "+" : "−"}${brl(Math.abs(t.diff))}, ${signed(t.pct)})`).join(", ")}</p>)}
             {!up.length && !down.length && <p>Ainda não há vendas suficientes para comparar.</p>}
             {trend.get(uf) && <p><b>{uf}</b>: {brl(trend.get(uf)!.cur)} agora, {brl(trend.get(uf)!.prev)} antes.{trend.get(uf)!.yoy != null && ` Contra o mesmo período do ano passado: ${signed(trend.get(uf)!.yoy)}.`}</p>}
+          </div>}
+          {isReach && <div className="space-y-1 rounded-md bg-muted/40 p-2">
+            <p className="font-semibold">Compram pouco para o tamanho do estado</p>
+            {!reach.length ? <p>São precisos pelo menos 100 clientes com estado conhecido.</p> : <>
+              {reach.filter((r) => r.gap >= 5).slice(0, 5).map((r) => <p key={r.uf} className="flex justify-between gap-2"><span><b>{r.uf}</b>: {r.customers} clientes, faltam {r.gap} para a média</span><span className="shrink-0">{brl(r.extra)}</span></p>)}
+              <p className="text-[11px] text-muted-foreground">Compara com a média de clientes por habitante do país (Censo 2022). O valor é quanto esses clientes a mais renderiam em 24 meses. Distância e frete podem explicar parte da diferença.</p></>}
           </div>}
           {!sel ? <p className="text-muted-foreground">{uf ? `Nenhum cliente em ${uf}.` : "Toque em um estado para ver as cidades."}</p> : (
             <>

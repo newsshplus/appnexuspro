@@ -19,7 +19,7 @@ export async function loadPurchaseRows(days = 900, maxPages = 40): Promise<{ row
   const withProducts = async () => { const m = await products; fillContacts(rows, await contacts); rows.forEach((r) => { const p = productOf(m, r); r.product = p?.name || ""; r.sku = p?.sku || ""; }); return rows; };
   for (let page = 0; page < maxPages; page++) {
     const { data, error } = await (supabase as any).from("sales_orders")
-      .select("id,numero_pedido,data_pedido,nome_cliente,cliente,customer_phone,customer_email,vendedora,status,status_class,is_faturavel,valor_faturavel,valor_sem_frete,categoria,estado,cidade,requisicao_parceiro")
+      .select("id,numero_pedido,data_pedido,nome_cliente,cliente,customer_phone,customer_email,vendedora,status,status_class,is_faturavel,valor_faturavel,valor_sem_frete,categoria,canal,estado,cidade,requisicao_parceiro")
       .gte("data_pedido", since).order("data_pedido", { ascending: false }).order("id", { ascending: true })
       .range(page * PAGE, page * PAGE + PAGE - 1);
     if (error) throw error;
@@ -28,7 +28,7 @@ export async function loadPurchaseRows(days = 900, maxPages = 40): Promise<{ row
       rows.push({
         ref: String(r.requisicao_parceiro || ""), key: "", name: String(r.nome_cliente || r.cliente || "").trim(), phone: String(r.customer_phone || "").replace(/\D/g, ""),
         email: String(r.customer_email || "").trim().toLowerCase(), date: String(r.data_pedido).slice(0, 10), value: saleValue(r),
-        order: String(r.numero_pedido || ""), product: "", seller: String(r.vendedora || "").trim(),
+        order: String(r.numero_pedido || ""), product: "", seller: String(r.vendedora || "").trim(), channel: String(r.canal || r.categoria || "").trim(),
         state: String(r.estado || "").trim(), city: String(r.cidade || "").trim(),
       });
     }

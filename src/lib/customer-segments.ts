@@ -4,7 +4,7 @@ import { cleanPhone, withCustomerKeys } from "../../supabase/functions/_shared/c
 export { cleanPhone, withCustomerKeys };
 
 /** Agrupa pedidos por cliente e define ondas de reativação e segmentos de campanha. Não altera cálculo de vendas. */
-export type CustomerRow = PurchaseRow & { product?: string; seller?: string; state?: string; city?: string };
+export type CustomerRow = PurchaseRow & { product?: string; seller?: string; state?: string; city?: string; channel?: string };
 export interface Customer {
   key: string; name: string; phone: string; email: string; seller: string;
   orders: number; total: number; lastDate: string; daysSince: number; lastProduct: string; state?: string; city?: string;

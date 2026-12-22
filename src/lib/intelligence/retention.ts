@@ -2,7 +2,7 @@ import { cleanPhone } from "@/lib/customer-segments";
 import { MARKET, type LookSale } from "./lookalike";
 import { phoneKey } from "./messages";
 
-export interface Cohort { month: string; customers: number; d30: number | null; d90: number | null; d180: number | null }
+export interface Cohort { month: string; customers: number; value: number; d30: number | null; d90: number | null; d180: number | null }
 export interface SecondBuy { key: string; name: string; phone: string; seller: string; lastDay: string; total: number; days: number }
 export interface Retention { cohorts: Cohort[]; medianGap: number | null; newValue: number; backValue: number; due: SecondBuy[] }
 
@@ -29,7 +29,7 @@ export function retention(rows: LookSale[], now = new Date(), months = 12): Rete
     const [y, mo] = month.split("-").map(Number), end = Date.UTC(y, mo, 0);
     // Só mostra a taxa quando o mês inteiro já teve o prazo para voltar; antes disso ela pareceria baixa à toa.
     const rate = (n: number) => (today - end >= n * DAY ? (list.filter((p) => p.gap != null && p.gap <= n).length / list.length) * 100 : null);
-    cohorts.push({ month, customers: list.length, d30: rate(30), d90: rate(90), d180: rate(180) });
+    cohorts.push({ month, customers: list.length, value: list.reduce((a, p) => a + p.ds[0][1], 0), d30: rate(30), d90: rate(90), d180: rate(180) });
   }
   const gaps = all.map((p) => p.gap).filter((x): x is number => x != null).sort((a, b) => a - b);
   const medianGap = gaps.length >= 20 ? gaps[Math.floor(gaps.length / 2)] : null;
