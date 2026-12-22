@@ -1,6 +1,12 @@
 -- Análises: produtos que vendem juntos, sazonalidade, melhor horário e buscas sem resultado.
 -- Só leitura sobre vendas e conversas. Não mexe em metas, valores nem pagamentos. Pode rodar mais de uma vez.
 
+-- 0) Colunas que o sistema já usa ao gravar mensagens e que faltam em bancos antigos (autor da resposta e dados do anexo).
+ALTER TABLE public.whatsapp_messages
+  ADD COLUMN IF NOT EXISTS media_mime TEXT,
+  ADD COLUMN IF NOT EXISTS media_name TEXT,
+  ADD COLUMN IF NOT EXISTS sent_by UUID;
+
 -- 1) Produtos que saem no mesmo pedido. Devolve só contagem por SKU (sem cliente, valor ou vendedor), por isso todo
 --    utilizador autenticado vê o padrão da empresa inteira. Junta Magento e planilha sem somar as duas fontes:
 --    o mesmo pedido pode estar nas duas, então vale a fonte com mais pedidos do par.
