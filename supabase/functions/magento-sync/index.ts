@@ -241,6 +241,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
 
     const { data: sellers } = await supabase.from('user_roles').select('user_id').eq('role', 'user')
     const syncedResults: any[] = []
+    let writeErrors = 0, writeError = ''; // gravação recusada não pode passar por sincronização concluída
 
     // Run tasks with limited concurrency to stay inside the worker resource budget
     async function runPool<T>(items: T[], limit: number, worker: (item: T) => Promise<void>) {
@@ -317,6 +318,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
         
         const { data, error } = await supabase.from('abandoned_carts').upsert(cartData, { onConflict: 'magento_quote_id' }).select().single()
         if (!error) syncedResults.push(data)
+        else { writeErrors++; writeError ||= error.message }
       }
     })
 
@@ -364,9 +366,11 @@ serve(withAuth("user", withSyncGuard(adminClient, {
 
         const { data, error } = await supabase.from('abandoned_carts').upsert(orderData, { onConflict: 'magento_quote_id' }).select().single()
         if (!error) syncedResults.push(data)
+        else { writeErrors++; writeError ||= error.message }
       }
     })
 
+    if (writeErrors) console.error(`Carrinhos/pedidos não gravados: ${writeErrors}. Primeiro erro: ${writeError}`)
     return new Response(JSON.stringify({ 
       message: 'Sincronização concluída.', 
       ordersCount: orders.length, 
@@ -375,7 +379,9 @@ serve(withAuth("user", withSyncGuard(adminClient, {
       partial,
       warning: partial
         ? `Tempo limite atingido: ${syncedResults.length} registros sincronizados. Rode de novo ou escolha um período menor.${quotesWarning ? ' ' + quotesWarning : ''}`
-        : quotesWarning
+        : quotesWarning,
+      writeErrors,
+      writeError: writeError || undefined
     }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);

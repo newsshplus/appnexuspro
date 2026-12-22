@@ -4,6 +4,8 @@ import { backtest, buildRecovery, buyersOf, chance, contactDetails, cutsUntil, d
 import { alertsFor } from "../../../supabase/functions/_shared/recovery-alert";
 import { loadDeals } from "../../../supabase/functions/_shared/recovery-data";
 
+import { contactShare, fillContacts } from "../../../supabase/functions/_shared/sales-contact";
+
 const now = new Date("2026-12-20T12:00:00Z"), today = dayOf(now.toISOString());
 const iso = (d: number) => new Date(d * 86400000).toISOString().slice(0, 10);
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -84,5 +86,21 @@ describe("recuperação de vendas", () => {
     expect(failed).toEqual(["orçamentos"]); expect(deals).toHaveLength(4);
     const r = buildRecovery([], deals, now).leads;
     expect(r.map((l) => l.key)).toEqual(["b@x.com"]); expect(r[0].what).toBe("2x Broca");
+  });
+  it("traz o contato do pedido do Magento sem misturar clientes", () => {
+    const r = (o: any) => ({ email: "", phone: "", name: "", ref: "", client: "", city: "Joinville", state: "SC", ...o });
+    const out = fillContacts([
+      r({ ref: "1234", name: "Bia Souza" }), r({ name: "BIA SOUZA" }), r({ name: "Bia Souza", city: "Itajaí" }), r({ ref: "77", name: "Lia ML" }), r({ ref: "9", name: "Ivo Reis", email: "ja@x.com" }), r({ name: "Bia" }),
+      r({ ref: "50", name: "Ana Lima" }), r({ ref: "51", name: "Ana Lima" }), r({ name: "Ana Lima" }),
+    ], [
+      { increment_id: "000001234", customer_email: "Bia@X.com", customer_phone: "(47) 98888-7777" }, { increment_id: "77", customer_email: "p@mail.com", shipping_method: "mercadolivre" }, { increment_id: "9", customer_email: "outro@x.com" },
+      { increment_id: "50", customer_email: "a1@x.com" }, { increment_id: "51", customer_email: "a2@x.com" },
+    ]);
+    expect(out.map((x) => x.email)).toEqual(["bia@x.com", "bia@x.com", "", "", "ja@x.com", "", "a1@x.com", "a2@x.com", ""]);
+    expect(out[0].phone).toBe("47988887777"); expect(Math.round(contactShare(out))).toBe(56);
+  });
+  it("cliente sem vendedor vinculado avisa o gestor", () => {
+    const leads = buildRecovery(rows, [], now).leads, a = alertsFor(leads, [], [], now, ["adm"]);
+    expect(a).toHaveLength(1); expect(a[0]).toMatchObject({ user_id: "adm" }); expect(a[0].message).toContain("sem vendedor vinculado");
   });
 });

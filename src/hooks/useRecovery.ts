@@ -6,6 +6,7 @@ import { loadPurchaseRows } from "@/lib/purchase-rows";
 import { useSellerScope } from "@/lib/intelligence/useSellerScope";
 import { fetchAll } from "@/pages/intelligence/shared";
 import { CONTACT_ACTION, buildRecovery, contactDetails, leadCode, outcomes, readContact, resting, type Contact, type Lead } from "../../supabase/functions/_shared/recovery";
+import { contactShare } from "../../supabase/functions/_shared/sales-contact";
 import { loadDeals } from "../../supabase/functions/_shared/recovery-data";
 
 const db = supabase as any;
@@ -19,7 +20,7 @@ export function useRecovery() {
     queryFn: async () => {
       const [{ rows: raw }, { deals, failed }] = await Promise.all([loadPurchaseRows(), loadDeals(db)]);
       const rows = withCustomerKeys(raw);
-      return { rows, failed, ...buildRecovery(rows, deals) };
+      return { rows, failed, share: contactShare(rows), ...buildRecovery(rows, deals) };
     },
   });
   const log = useQuery({
@@ -49,7 +50,7 @@ export function useRecovery() {
   };
   return {
     leads, result, team, register, isAdmin, loading: main.isLoading || log.isLoading, error: (main.error || log.error) as Error | null,
-    future: main.data?.future, test: main.data?.test, enough: main.data?.enough, failed: main.data?.failed || [],
+    future: main.data?.future, test: main.data?.test, enough: main.data?.enough, share: main.data?.share, failed: main.data?.failed || [],
     refresh: () => Promise.all([main.refetch(), log.refetch()]),
   };
 }

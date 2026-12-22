@@ -1,6 +1,7 @@
 // Leitura dos dados da recuperação de vendas. Recebe o cliente do banco: a tela usa a sessão do vendedor, o aviso diário usa o servidor.
 import { withCustomerKeys } from "./customer-keys.ts";
 import { magentoPlatformOf } from "./magento-platform.ts";
+import { CONTACT_COLUMNS, fillContacts, type MagentoContact } from "./sales-contact.ts";
 import type { OpenDeal, Purchase } from "./recovery.ts";
 
 const PAGE = 1000, DEAL_DAYS = 180;
@@ -35,9 +36,15 @@ export async function loadDeals(sb: any, now = Date.now()): Promise<{ deals: Ope
   return { deals, failed: ["carrinhos", "pedidos sem pagamento", "orçamentos"].filter((_, i) => parts[i].status === "rejected") };
 }
 
+/** Contato dos pedidos do Magento, com folga para o pedido feito antes do faturamento. */
+export function loadMagentoContacts(sb: any, days = 900, now = Date.now()): Promise<MagentoContact[]> {
+  const since = new Date(now - (days + 60) * 86_400_000).toISOString();
+  return all((a, b) => sb.from("magento_orders").select(CONTACT_COLUMNS).gte("order_date", since).order("order_date", { ascending: false }).order("id").range(a, b), 60);
+}
+
 /** Pedidos faturados pela regra oficial do banco (is_faturavel e valor_faturavel). Usado só no servidor; a tela lê por loadPurchaseRows. */
 export async function loadSales(sb: any, days = 900, now = Date.now()): Promise<Purchase[]> {
   const since = new Date(now - days * 86_400_000).toISOString().slice(0, 10);
-  const rows = await all((a, b) => sb.from("sales_orders").select("id,data_pedido,nome_cliente,cliente,customer_phone,customer_email,vendedora,valor_faturavel").eq("is_faturavel", true).gte("data_pedido", since).order("data_pedido", { ascending: false }).order("id").range(a, b));
-  return withCustomerKeys(rows.map((r) => ({ key: "", name: t(r.nome_cliente || r.cliente), phone: t(r.customer_phone), email: t(r.customer_email).toLowerCase(), date: t(r.data_pedido).slice(0, 10), value: Number(r.valor_faturavel) || 0, seller: t(r.vendedora) })));
+  const [rows, orders] = await Promise.all([all((a, b) => sb.from("sales_orders").select("id,requisicao_parceiro,cidade,estado,data_pedido,nome_cliente,cliente,customer_phone,customer_email,vendedora,valor_faturavel").eq("is_faturavel", true).gte("data_pedido", since).order("data_pedido", { ascending: false }).order("id").range(a, b)), loadMagentoContacts(sb, days, now)]);
+  return withCustomerKeys(fillContacts(rows.map((r) => ({ key: "", name: t(r.nome_cliente || r.cliente), phone: t(r.customer_phone), email: t(r.customer_email).toLowerCase(), date: t(r.data_pedido).slice(0, 10), value: Number(r.valor_faturavel) || 0, seller: t(r.vendedora), ref: t(r.requisicao_parceiro), client: t(r.cliente), city: t(r.cidade), state: t(r.estado) })), orders));
 }

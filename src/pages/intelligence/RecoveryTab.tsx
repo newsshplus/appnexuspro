@@ -14,7 +14,7 @@ const one = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 
 
 /** Recuperação e vendas futuras: quem abordar, com a chance tirada do histórico da loja, e o que cada contato trouxe. */
 export default function RecoveryTab() {
-  const { leads, result, team, register, isAdmin, loading, error, future, test, enough, failed, refresh } = useRecovery();
+  const { leads, result, team, register, isAdmin, loading, error, future, test, enough, share, failed, refresh } = useRecovery();
   const [source, setSource] = useState<Source | "">("");
   const [show, setShow] = useState(30);
   const [busy, setBusy] = useState(false);
@@ -32,7 +32,7 @@ export default function RecoveryTab() {
       const { data, error: e } = await supabase.functions.invoke("daily-digest", { body: { action: "recovery_alerts" } });
       if (e) throw new Error(await edgeErrorMessage(e));
       const r = data as { sent: number; skipped?: string };
-      if (r.skipped) toast.info(`Nada enviado: ${r.skipped}.`); else toast.success(r.sent ? `${r.sent} vendedor(es) avisado(s) no sino.` : "Nenhum vendedor com cliente para recuperar hoje.");
+      if (r.skipped) toast.info(`Nada enviado: ${r.skipped}.`); else toast.success(r.sent ? `${r.sent} pessoa(s) avisada(s) no sino.` : "Nenhum vendedor com cliente para recuperar hoje.");
     } catch (e) { toast.error(e instanceof Error ? e.message : "Não foi possível avisar os vendedores."); } finally { setBusy(false); }
   };
 
@@ -51,6 +51,7 @@ export default function RecoveryTab() {
         </div>
       </div>
       {failed.length > 0 && <p className="text-xs text-amber-600">Não foi possível ler: {failed.join(", ")}. A lista pode estar incompleta.</p>}
+      {share !== undefined && <p className={`text-xs ${share < 50 ? "text-amber-600" : "text-muted-foreground"}`}>{Math.round(share)}% das vendas têm e-mail ou telefone do cliente. A planilha não traz contato: ele vem do pedido do Magento ligado à venda.{share < 50 && " As demais entram na previsão, mas não na lista. Use Importar histórico em Curva ABC para trazer os pedidos antigos."}</p>}
       {!enough && <p className="text-xs text-amber-600">O histórico de vendas ainda é curto para prever recompra. São precisos pelo menos 7 meses de pedidos com e-mail ou telefone do cliente.</p>}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
