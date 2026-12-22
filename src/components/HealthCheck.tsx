@@ -174,7 +174,7 @@ export function HealthCheck() {
       return {
         name: `Banco: ${q.feature}`, duration: Date.now() - start,
         status: st === "ok" ? "ok" : st === "ausente" ? "error" : "warning",
-        message: st === "ok" ? "Estrutura pronta" : st === "ausente" ? `Falta rodar ${q.doc}` : error?.message || "Não foi possível verificar",
+        message: st === "ok" ? "Estrutura pronta" : st === "ausente" ? (/^PGRST20[25]$/.test(String(error?.code || "")) ? `A API não encontrou. Rode ${q.doc}; se já rodou, reinicie o PostgREST na VPS` : `Falta rodar ${q.doc}`) : error?.message || "Não foi possível verificar",
       };
     }));
     newResults.push(...probes.sort((a, b) => Number(a.status === "ok") - Number(b.status === "ok")));
