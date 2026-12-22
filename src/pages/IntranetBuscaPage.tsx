@@ -1,3 +1,4 @@
+import { startLoading, useOnDataChanged } from "@/lib/data-refresh";
 import React, { useState, useMemo, useEffect } from "react";
 
 import { AnimatedPage } from "@/components/AnimatedComponents";
@@ -51,7 +52,7 @@ const IntranetBuscaPage = () => {
   const [aiProduct, setAiProduct] = useState<any>(null);
 
   const fetchProdutos = async (searchQuery?: string) => {
-    setLoading(true);
+    setLoading(startLoading());
     try {
       let query = supabase
         .from('google_feed_products')
@@ -126,6 +127,7 @@ const IntranetBuscaPage = () => {
   useEffect(() => {
     fetchProdutos();
   }, []);
+  useOnDataChanged(fetchProdutos);
 
   const resultados = useMemo(() => {
     if (!termoPesquisado) return [];

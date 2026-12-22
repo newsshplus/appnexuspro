@@ -1,3 +1,4 @@
+import { startLoading, useOnDataChanged } from "@/lib/data-refresh";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Badge } from "@/components/ui/badge";
@@ -18,13 +19,14 @@ export default function SellerPerformancePanel() {
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async (d: number) => {
-    setLoading(true);
+    setLoading(startLoading());
     const { data, error } = await supabase.functions.invoke("seller-performance", { body: { days: d } });
     if (error || (data as any)?.error) toast.error((data as any)?.error || "Não foi possível carregar o desempenho.");
     else { setRows((data as any).sellers || []); setMissed(((data as any).missed_calls || []).length); }
     setLoading(false);
   }, []);
   useEffect(() => { void load(days); }, [days, load]);
+  useOnDataChanged(() => load(days));
 
   const exportCsv = () => {
     const head = ["Vendedor", "Ligações feitas", "Ligações atendidas", "Recebidas", "Tempo falado (min)", "Respostas WhatsApp", "Média resposta (min)", "Mediana resposta (min)", "Sem resposta", "Leads perdidos", "Nota das chamadas", "Clientes hostis"];

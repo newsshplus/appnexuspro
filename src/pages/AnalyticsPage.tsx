@@ -1,3 +1,5 @@
+import { useDataVersion } from "@/lib/data-refresh";
+import { getGlobalRefreshAt } from "@/lib/persistent-cache";
 import { useState, useEffect, useMemo } from "react";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
@@ -23,6 +25,7 @@ const AnalyticsPage = () => {
   const [crossRefData, setCrossRefData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const live = useDataVersion();
   const ANALYTICS_CACHE_KEY = "analytics_cache_v1";
   const ANALYTICS_CACHE_TS_KEY = "analytics_cache_ts_v1";
 
@@ -37,12 +40,12 @@ const AnalyticsPage = () => {
         setIpiDistribution(cached.ipiDistribution);
         setCrossRefData(cached.crossRefData);
         setLoading(false);
-        return;
+        if (Number(localStorage.getItem(ANALYTICS_CACHE_TS_KEY) || 0) >= Math.max(getGlobalRefreshAt(), Date.now() - 12 * 3600_000)) return;
       }
     } catch { /* cache corrupted, proceed with fetch */ }
 
     const loadAnalytics = async () => {
-      setLoading(true);
+      if (!localStorage.getItem(ANALYTICS_CACHE_KEY)) setLoading(true);
       try {
         const { data: products } = await supabase
           .from("google_feed_products")
@@ -129,7 +132,7 @@ const AnalyticsPage = () => {
       }
     };
     loadAnalytics();
-  }, []);
+  }, [live.version]);
 
   const kpis = [
     { title: "Total Produtos", value: stats.totalProducts.toLocaleString("pt-BR"), icon: <Package className="w-4 h-4" />, color: "text-primary" },

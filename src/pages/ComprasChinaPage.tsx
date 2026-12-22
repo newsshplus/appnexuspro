@@ -1,3 +1,4 @@
+import { notifyDataChanged } from "@/lib/data-refresh";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent, type PointerEvent } from "react";
 import { read, utils as XLSXUtils } from "xlsx";
 import {
@@ -2196,7 +2197,7 @@ export default function ComprasChinaPage() {
   );
 
 
-  const onRefresh = useCallback(() => { void refresh(); }, [refresh]);
+  const onRefresh = useCallback(() => notifyDataChanged(), []);
   const maxMonthly = Math.max(1, ...ceo.monthly.map(([,v]) => v));
 
   const scheduleColumns = scheduleView === "financeiro"

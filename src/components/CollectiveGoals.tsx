@@ -1,3 +1,4 @@
+import { startLoading, useOnDataChanged } from "@/lib/data-refresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
@@ -72,7 +73,7 @@ export default function CollectiveGoals({
   const [busca, setBusca] = useState("");
 
   const load = useCallback(async () => {
-    setLoading(true);
+    setLoading(startLoading());
     const { data, error } = await (supabase as any)
       .from("collective_goals")
       .select("*")
@@ -88,6 +89,7 @@ export default function CollectiveGoals({
   }, [mes, ano]);
 
   useEffect(() => { void load(); }, [load]);
+  useOnDataChanged(load);
 
   const filtrados = useMemo(() => {
     if (!busca) return vendedores;

@@ -1,3 +1,4 @@
+import { startLoading, useOnDataChanged } from "@/lib/data-refresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, CalendarRange, RefreshCw, Target, TrendingUp, Wallet } from "lucide-react";
@@ -47,7 +48,7 @@ export default function OwnerPanel() {
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    setLoading(true); setError("");
+    setLoading(startLoading()); setError("");
     try {
       const now = new Date(), y = now.getFullYear(), m = now.getMonth();
       const elapsed = businessDays(y, m + 1).filter((d) => d <= iso(now)).length;
@@ -67,6 +68,7 @@ export default function OwnerPanel() {
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useOnDataChanged(load);
 
   const v = useMemo(() => {
     if (!data) return null;

@@ -1,3 +1,5 @@
+import { notifyDataChanged } from "@/lib/data-refresh";
+import { loadAllSales } from "@/lib/shared-sales";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { usePendingNfs } from "@/hooks/usePendingNfs";
 import { useAuth } from "@/hooks/useAuth";
@@ -177,19 +179,7 @@ const RelatorioPagamentoPage = () => {
 
   const fetchPaymentData = useCallback(async () => {
     const month = selectedMonth + 1;
-    const rows: SalesOrder[] = [];
-    let from = 0;
-    let bc = 0;
-    while (true) {
-      const { data, error } = await supabase.from("sales_orders").select("*").order("id", { ascending: true }).range(from, from + 999);
-      if (error) throw error;
-      if (!data || data.length === 0) break;
-      rows.push(...(data as SalesOrder[]));
-      from += 1000;
-      bc++;
-      if (typeof updateProgress === "function") updateProgress(Math.min(80, bc * 20), rows.length);
-      if (data.length < 1000) break;
-    }
+    const rows = await loadAllSales<SalesOrder>(updateProgress);
     const [goalsRes, commRes] = await Promise.all([
       supabase.from("seller_goals").select("vendedor, meta_valor, meta_semanal, bonus_semanal, canal").eq("mes", month).eq("ano", selectedYear),
       supabase.from("commission_rates").select("vendedor, canal, percentual, pct_start, pct_media, pct_top, pct_bonus, tier_mode, thr_mode, thr_start, thr_media, thr_top, thr_bonus"),
@@ -749,7 +739,7 @@ const RelatorioPagamentoPage = () => {
                       {MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}
                     </select>
                   </div>
-                  <Button onClick={() => { forceRefresh(); refreshGoalsHistory(); }} className="gap-2">
+                  <Button onClick={() => notifyDataChanged()} className="gap-2">
                     <RefreshCw className="w-4 h-4" /> Atualizar
                   </Button>
                   <Button onClick={handlePrintCEOApproval} variant="outline" className="gap-2 border-primary text-primary hover:bg-primary/10">

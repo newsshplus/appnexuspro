@@ -1,3 +1,4 @@
+import { useDataVersion } from "@/lib/data-refresh";
 import { useMagentoSalesSplit, MagentoSplitStrip } from "@/lib/magentoSalesSplit";
 import { useMemo, useState, useCallback, useEffect } from "react";
 import { AnimatedCard } from "./AnimatedComponents";
@@ -307,6 +308,7 @@ const SalesDashboard = ({
     ]).map((value: any) => String(value || "").trim()).filter(Boolean))).sort().join("|");
   }, [filteredData]);
 
+  const live = useDataVersion();
   useEffect(() => {
     let cancelled = false;
     const loadMagentoProducts = async () => {
@@ -317,7 +319,7 @@ const SalesDashboard = ({
         setMagentoProductsLoading(false);
         return;
       }
-      setMagentoProductsLoading(true);
+      setMagentoProductsLoading(live.start());
       try {
         const ordersById = new Map<string, any>();
         for (let i = 0; i < orderRefs.length; i += 100) {
@@ -366,7 +368,7 @@ const SalesDashboard = ({
     };
     void loadMagentoProducts();
     return () => { cancelled = true; };
-  }, [productRefsKey]);
+  }, [productRefsKey, live.version]);
 
   // KPIs consistentes (considerando deduplicata e devoluções/cancelamentos)
   const kpis = useMemo(() => calculateConsistentTotals(filteredData), [filteredData]);

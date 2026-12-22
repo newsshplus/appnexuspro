@@ -1,3 +1,4 @@
+import { notifyDataChanged } from "@/lib/data-refresh";
 import { useState, useEffect, useCallback, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
@@ -567,6 +568,7 @@ const AdminPage = () => {
       if (error) throw new Error(error.message || "Falha ao chamar função de sincronização");
       if (data?.error) throw new Error(data.error);
 
+      notifyDataChanged("sync");
       toast({
         title: "Feed sincronizado!",
         description: data?.message || `${data?.count || 0} produtos importados.`,

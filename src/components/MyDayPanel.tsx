@@ -1,3 +1,4 @@
+import { startLoading, useOnDataChanged } from "@/lib/data-refresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -41,7 +42,7 @@ export default function MyDayPanel() {
 
   const load = useCallback(async () => {
     if (!user) return;
-    setLoading(true);
+    setLoading(startLoading());
     const since = new Date(Date.now() - 3 * 86400000).toISOString(), endOfDay = new Date(); endOfDay.setHours(23, 59, 59, 999);
     const calls = () => db.from("nexuspro_telephony_call_sessions").select("id,remote_party,started_at,status");
     const problems: string[] = [];
@@ -59,6 +60,7 @@ export default function MyDayPanel() {
     setConvs(c); setMissed(pendingMissed(m, all)); setQuotes(q); setTasks(t); setFailed([...new Set(problems)]); setLoading(false);
   }, [user]);
   useEffect(() => { void load(); }, [load]);
+  useOnDataChanged(load);
 
   const finish = async (id: string) => {
     const { data, error } = await db.from("crm_tasks").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", id).select("id");

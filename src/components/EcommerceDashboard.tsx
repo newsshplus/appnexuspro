@@ -1,3 +1,4 @@
+import { notifyDataChanged, startLoading, useOnDataChanged } from "@/lib/data-refresh";
 import { useState, useMemo, useEffect } from "react";
 import { magentoResultFailure } from "@/lib/magento-result";
 import { edgeErrorMessage } from "@/lib/edgeError";
@@ -74,7 +75,7 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
   const [pdvDiscountTotal, setPdvDiscountTotal] = useState(0);
 
   const fetchDashboardData = async () => {
-    setLoading(true);
+    setLoading(startLoading());
     try {
       const monthStr = String(filterMonth + 1).padStart(2, '0');
       let startDateStr = `${filterYear}-${monthStr}-01`;
@@ -154,6 +155,7 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
   useEffect(() => {
     fetchDashboardData();
   }, [filterYear, filterMonth, filterDay]);
+  useOnDataChanged(fetchDashboardData);
 
   const syncMagento = async () => {
     setSyncing(true);
@@ -186,7 +188,7 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
       if (failure) throw new Error(await edgeErrorMessage({ message: failure }));
       if (data?.cached) {
         toast({ title: "Dados já atualizados", description: data.message });
-        fetchDashboardData();
+        notifyDataChanged("sync");
         return;
       }
       totalSynced = data.ordersCount || 0;
@@ -196,7 +198,7 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
         description: `${totalSynced} pedidos e ${data.quotesCount || 0} carrinhos atualizados para o período selecionado.${data.warning ? ` Aviso: ${data.warning}` : ""}` 
       });
       
-      fetchDashboardData();
+      notifyDataChanged("sync");
     } catch (err: any) {
       toast({ title: "Erro na sincronização", description: err.message, variant: "destructive" });
     } finally {

@@ -1,3 +1,4 @@
+import { notifyDataChanged, startLoading, useOnDataChanged } from "@/lib/data-refresh";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { runJob } from "@/components/DashboardHeader";
 import { edgeErrorMessage } from "@/lib/edgeError";
@@ -171,7 +172,7 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
 
   const fetchAuditoria = useCallback(async () => {
     if (!date?.from || !date?.to) return;
-    setLoading(true);
+    setLoading(startLoading());
     try {
       const fromStr = startOfDay(date.from).toISOString();
       const toStr = endOfDay(date.to).toISOString();
@@ -218,7 +219,7 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
   }, [date]);
 
   const fetchRFM = useCallback(async () => {
-    setLoading(true);
+    setLoading(startLoading());
     try {
       const fromStr = startOfDay(date.from).toISOString();
       const toStr = endOfDay(date.to).toISOString();
@@ -272,7 +273,7 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
   }, [date]);
 
   const fetchEstoque = useCallback(async () => {
-    setLoading(true);
+    setLoading(startLoading());
     try {
       const fromStr = startOfDay(date.from).toISOString().split("T")[0];
       const toStr = endOfDay(date.to).toISOString().split("T")[0];
@@ -342,7 +343,7 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
   }, [date]);
 
   const fetchConcorrentes = useCallback(async () => {
-    setLoading(true);
+    setLoading(startLoading());
     try {
       const comp = await fetchAll(() =>
         supabase.from("magento_competitor_prices").select("*").order("competitor_price", { ascending: true })
@@ -367,6 +368,7 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+  useOnDataChanged(fetchData);
 
   const handleSync = async () => {
     setSyncing(true);
@@ -380,7 +382,7 @@ const AdvancedBIPage = ({ initialTab: providedInitialTab, embedded: providedEmbe
       }, (patch) => { if (patch.status === "error") failure = patch.message; });
       if (failure) throw new Error(failure);
       toast.success("Sincronização concluída");
-      await fetchData();
+      notifyDataChanged("sync");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Falha na sincronização");
     } finally {

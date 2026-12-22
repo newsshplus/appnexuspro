@@ -1,3 +1,4 @@
+import { startLoading, useOnDataChanged } from "@/lib/data-refresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchClientesRecompra } from "@/lib/faturamentoApi";
 import { BellRing, Clock, Flame, MessageSquareWarning, Repeat, FileClock, RefreshCw, MessageCircle } from "lucide-react";
@@ -31,7 +32,7 @@ export default function BriefingTab() {
 
   const load = useCallback(async () => {
     if (!user) return;
-    setLoading(true);
+    setLoading(startLoading());
     try {
       const now = Date.now();
       const since72 = new Date(now - 72 * 3600000).toISOString();
@@ -118,6 +119,7 @@ export default function BriefingTab() {
   }, [user?.id, scope.isAdmin, scope.sellerName]);
 
   useEffect(() => { load(); }, [load]);
+  useOnDataChanged(load);
 
   useEffect(() => { setDone(user?.id ? loadDone(user.id) : {}); }, [user?.id]);
   const mark = (keys: string[], on: boolean) => {

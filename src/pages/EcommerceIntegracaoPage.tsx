@@ -1,3 +1,4 @@
+import { notifyDataChanged } from "@/lib/data-refresh";
 import { useState, useEffect } from "react";
 
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
@@ -239,6 +240,7 @@ const EcommerceIntegracaoPage = () => {
       if (failure) throw new Error(await edgeErrorMessage({ message: failure }));
       
       if (data?.success) {
+        notifyDataChanged("sync");
         toast.success(`Sincronização concluída! ${data.products_synced} produtos processados.`);
       } else {
         toast.error("Erro na sincronização: " + (data?.message || "Verifique os logs"));

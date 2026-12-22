@@ -1,3 +1,4 @@
+import { notifyDataChanged } from "@/lib/data-refresh";
 import { useState, useEffect, useCallback } from "react";
 import { AnimatedCard } from "./AnimatedComponents";
 import { Database, Upload, FileSpreadsheet, FileText, Loader2, CheckCircle, Trash2, AlertCircle, Lock } from "lucide-react";
@@ -74,6 +75,7 @@ const RepositorioFiscal = () => {
       bad.forEach((r) => toast.error(`${r.label}: ${r.erro}`));
       if (!res.length) toast.message("Nada a atualizar.");
       await fetchCounts(); await loadConfig();
+      if (ok.length) notifyDataChanged("sync");
     } catch (e: any) { toast.error(e?.message || "Falha ao atualizar as tabelas."); }
     finally { setSyncing(false); }
   };

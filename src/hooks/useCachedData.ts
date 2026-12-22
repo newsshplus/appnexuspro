@@ -6,6 +6,7 @@ import {
   setCacheString,
   getGlobalRefreshAt
 } from "@/lib/persistent-cache";
+import { useOnDataChanged } from "@/lib/data-refresh";
 
 const CACHE_PREFIX = "nexus_cache_v5_";
 const CACHE_TS_PREFIX = "nexus_cache_v5_ts_";
@@ -32,6 +33,7 @@ export function useCachedData<T>(
 
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
+  const turnRef = useRef(0);
   const onSuccessRef = useRef(onSuccess);
   onSuccessRef.current = onSuccess;
 
@@ -60,24 +62,26 @@ export function useCachedData<T>(
       }
     }
     lastFetchTimestamps[key] = now;
+    const turn = ++turnRef.current;
 
     setRefreshing(true);
     try {
       const fresh = await fetcherRef.current();
+      if (turn !== turnRef.current) return; // já existe uma busca mais nova em andamento
       setData(fresh);
       setError(null);
 
       // Save to persistent cache
       await setJsonCache(fullKey, fresh);
-      await setCacheString(tsKey, String(Date.now()));
+      await setCacheString(tsKey, String(now)) /* hora do início: mudança durante a busca conta como velha */;
 
       onSuccessRef.current?.(fresh);
     } catch (err: any) {
+      if (turn !== turnRef.current) return;
       console.error(`[useCachedData:${key}] refresh error`, err);
       setError(err instanceof Error ? err : new Error(String(err)));
     } finally {
-      setRefreshing(false);
-      setLoading(false);
+      if (turn === turnRef.current) { setRefreshing(false); setLoading(false); }
     }
   }, [key, fullKey, tsKey, enabled]);
 
@@ -141,17 +145,7 @@ export function useCachedData<T>(
     refreshRef.current = refresh;
   });
 
-  useEffect(() => {
-    const handleGlobalRefresh = () => {
-      refreshRef.current(true, true);
-    };
-    window.addEventListener("global-data-refresh", handleGlobalRefresh);
-    window.addEventListener("nexus:force-refresh-all", handleGlobalRefresh);
-    return () => {
-      window.removeEventListener("global-data-refresh", handleGlobalRefresh);
-      window.removeEventListener("nexus:force-refresh-all", handleGlobalRefresh);
-    };
-  }, []);
+  useOnDataChanged(() => refreshRef.current(true, true));
 
   return {
     data,

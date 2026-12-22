@@ -1,3 +1,4 @@
+import { notifyDataChanged } from "@/lib/data-refresh";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -159,6 +160,7 @@ export default function ImportHub() {
         onProgress: setProgress,
       });
       setResult(res);
+      if (res.imported > 0) notifyDataChanged("sync");
       setHistory(getImportHistory());
       setStep("done");
       if (res.success) toast.success(`Importação concluída: ${res.imported} registro(s). Duplicatas ignoradas: ${res.skippedDuplicates}.`);
@@ -266,6 +268,7 @@ export default function ImportHub() {
         warnings: errors > 0 ? ["Algumas linhas não foram gravadas. Consulte os erros e tente novamente após corrigir a origem."] : [],
       };
       setResult(res);
+      if (res.imported > 0) notifyDataChanged("sync");
       saveImportHistory({
         id: `${Date.now()}`,
         createdAt: new Date().toISOString(),

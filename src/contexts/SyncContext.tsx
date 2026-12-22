@@ -32,9 +32,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const startSync = useCallback((label: string, total = 0) => {
     if (timerRef.current) clearTimeout(timerRef.current);
-    // O updater do setState precisa ser puro: disparar o evento dentro dele
-    // rodava o dispatch durante o render do React, o que fazia paginas
-    // chamarem setState durante o render de outro componente.
+    // As telas recarregam quando os dados mudam (lib/data-refresh), não quando a sincronização começa.
     const nextKey = refreshKeyRef.current + 1;
     refreshKeyRef.current = nextKey;
     setSync({
@@ -45,7 +43,6 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
       itemsTotal: total,
       refreshKey: nextKey
     });
-    window.dispatchEvent(new CustomEvent('global-data-refresh', { detail: { refreshKey: nextKey } }));
   }, []);
 
   const updateProgress = useCallback((pct: number, processed = 0) => {

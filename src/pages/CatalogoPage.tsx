@@ -1,3 +1,4 @@
+import { startLoading, useOnDataChanged } from "@/lib/data-refresh";
 import { useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
@@ -216,22 +217,10 @@ const CatalogoPage = () => {
 
   useEffect(() => { loadAll(); }, []);
 
-  // "Atualizar Tudo" global: recarrega catálogo/feeds quando disparado pelo header
-  useEffect(() => {
-    const handler = () => { void loadAll(); };
-    window.addEventListener("global-data-refresh", handler);
-    window.addEventListener("nexus:force-refresh-all", handler);
-    window.addEventListener("nexus:system-sync-completed", handler);
-    return () => {
-      window.removeEventListener("global-data-refresh", handler);
-      window.removeEventListener("nexus:force-refresh-all", handler);
-      window.removeEventListener("nexus:system-sync-completed", handler);
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  useOnDataChanged(() => loadAll());
 
   const loadAll = async () => {
-    setLoading(true);
+    setLoading(startLoading());
     const [allFiscal, allTipi, allProds] = await Promise.all([
       loadAllBatched("fiscal_items", "sku, descricao, ncm, ipi_percent, valor_vista, valor_prazo, valor_promo_vista, valor_promo_prazo"),
       loadAllBatched("tipi_ncm", "ncm, descricao, aliquota, ex"),

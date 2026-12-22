@@ -9,8 +9,8 @@ import NotificationsPanel from "@/components/NotificationsPanel";
 import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useSync } from "@/contexts/SyncContext";
-import { useQueryClient } from "@tanstack/react-query";
-import { AUTO_SYNC_LAST_COMPLETED_KEY, clearAllCaches, setCacheString, markGlobalRefresh } from "@/lib/persistent-cache";
+import { notifyDataChanged } from "@/lib/data-refresh";
+import { AUTO_SYNC_LAST_COMPLETED_KEY, setCacheString } from "@/lib/persistent-cache";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 type JobStatus = "pending" | "running" | "ok" | "error";
@@ -24,6 +24,8 @@ type SyncJob = {
   body?: Record<string, unknown>;
   paginate?: (data: any, prevBody: Record<string, unknown>) => Record<string, unknown> | null;
   summarize?: (data: any) => string | undefined;
+  /** Avisa as telas assim que termina, sem esperar os demais. */
+  refreshNow?: boolean;
   // Tarefa executada no navegador (sem Edge Function), ex.: planilha de vendas.
   run?: () => Promise<string>;
 };
@@ -41,6 +43,7 @@ export const SYNC_JOBS: SyncJob[] = [
   {
     label: "Planilha de vendas (Google Sheets)",
     needsUpload: true,
+    refreshNow: true,
     fn: "(navegador)",
     run: async () => {
       // Só um usuário por vez consulta o Google Sheets; os demais reaproveitam o resultado já gravado.
@@ -64,6 +67,7 @@ export const SYNC_JOBS: SyncJob[] = [
   {
     label: "Magento — pedidos (mês anterior até hoje)",
     fn: "magento-sync-orders",
+    refreshNow: true,
     body: { startDate: "@FROM", endDate: "@TO", currentPage: 1, maxPages: 1 },
     paginate: (data, prev) => (data?.hasMore && data?.nextPage ? { ...prev, currentPage: data.nextPage } : null),
     summarize: (data) => (data?.skipped || data?.cached ? data?.message : data?.count != null ? `${data.count} pedidos no último lote${data.hasMore ? " — continuando" : ""}` : undefined),
@@ -163,23 +167,19 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
   const [logOpen, setLogOpen] = useState(false);
   const { startSync, updateProgress, endSync } = useSync();
   const { canUpload } = useAuth();
-  const queryClient = useQueryClient();
 
   const onRefresh = async () => {
     if (refreshing) return;
     setRefreshing(true);
 
-    // (Os caches só são invalidados ao FINAL: refazer todas as consultas agora competia com as sincronizações e travava o celular.)
+    // As telas são avisadas assim que a planilha e os pedidos entram, sem esperar catálogo e estoque, e de novo no final.
 
     const jobs = SYNC_JOBS.filter((j) => canUpload || !j.needsUpload);
     const initial: JobLog[] = jobs.map((j) => ({ label: j.label, status: "pending" }));
     setLogs(initial);
     setLogOpen(true);
 
-    // Start sync - emits global-data-refresh to all useCachedData hooks
     startSync("Iniciando atualização completa do sistema");
-    // Signal pages that have their own sync logic (e.g. RelatoriosPage sheet sync)
-    window.dispatchEvent(new CustomEvent("nexus:request-sales-sync"));
 
     let completed = 0;
     const updateAt = (idx: number, patch: Partial<JobLog>) => {
@@ -194,6 +194,7 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
       updateAt(idx, { status: "running" });
       return runJob(job, (patch) => updateAt(idx, patch)).finally(() => {
         completed += 1;
+        if (job.refreshNow && completed < jobs.length) notifyDataChanged("sync");
         updateProgress(Math.max(5, Math.round((completed / jobs.length) * 100)));
       });
     });
@@ -203,42 +204,8 @@ const DashboardHeader = ({ title, subtitle }: { title: string; subtitle: string 
       const completedAt = new Date().toISOString();
       setCacheString(AUTO_SYNC_LAST_COMPLETED_KEY, completedAt);
 
-      // 3. Invalidate ALL module caches so every page reloads fresh data
-      const allQueryKeys = [
-        "magento-orders", "seller-goals", "freight-records", "abandoned-carts",
-        "commission-rates", "sales-orders", "transportadoras", "nf-records",
-        "whatsapp-inboxes", "whatsapp-messages", "ai-models",
-      ];
-      allQueryKeys.forEach(k => queryClient.invalidateQueries({ queryKey: [k] }));
-      // Também marca como stale/refetch queries ativas que não usam as keys acima
-      queryClient.refetchQueries({ type: "active" }).catch(() => { /* noop */ });
+      notifyDataChanged("sync");
 
-      // 4. Bust useCachedData persistent timestamps so every stale page re-fetches
-      // (cobre páginas montadas e também as que serão abertas depois)
-      const auxCacheKeys = [
-        "metas_page", "relatorio_pagamento", "warroom_goals",
-        "seller_goals_all", "commission_rates", "freight_sheet",
-        "transportadoras_catalog", "whatsapp_inbox", "abandoned_carts",
-        "relatorios_sales_v5", "sales_stats_v5",
-      ];
-      auxCacheKeys.forEach(k => setCacheString(`nexus_cache_v5_ts_${k}`, "0"));
-      // Bust dinâmico: qualquer chave de cache persistente (metas_v5_*, payment_v5_*, warroom_sales_v5_*, etc.)
-      try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (key && key.startsWith("nexus_cache_v5_ts_")) {
-            localStorage.setItem(key, "0");
-          }
-        }
-      } catch { /* storage indisponível */ }
-
-      // 5. Broadcast to all open pages (inclui telas abertas depois deste clique)
-      markGlobalRefresh(); // marca timestamp global para caches montados após o clique
-      window.dispatchEvent(new CustomEvent("nexus:force-refresh-all"));
-      window.dispatchEvent(new CustomEvent("global-data-refresh"));
-      window.dispatchEvent(new CustomEvent("nexus:system-sync-completed"));
-      window.dispatchEvent(new CustomEvent("nexus:sales-cache-updated"));
-      
       // Ler estado final para toast (setLogs é assíncrono; usamos updater p/ ler último valor)
       setLogs((prev) => {
         const failed = prev.filter((l) => l.status === "error").length;

@@ -1,3 +1,4 @@
+import { startLoading, useOnDataChanged } from "@/lib/data-refresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -24,7 +25,7 @@ export default function QuoteChasePanel() {
   const [minDays, setMinDays] = useState(2);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    setLoading(startLoading());
     const since = new Date(Date.now() - 45 * 86400000).toISOString();
     const { data, error: e } = await db.from("pdv_orders").select("id,seller_id,seller_name,customer_name,customer_phone,total_value,status,payment_link,created_at")
       .in("status", ["sent", "awaiting_payment"]).gte("created_at", since).order("total_value", { ascending: false }).limit(300);
@@ -34,6 +35,7 @@ export default function QuoteChasePanel() {
     setLoading(false);
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useOnDataChanged(load);
 
   const mine = (q: Q) => isAdmin || q.seller_id === user?.id;
   const model = useMemo(() => learnQuotes(past), [past]);

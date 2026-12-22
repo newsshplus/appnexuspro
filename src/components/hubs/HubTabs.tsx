@@ -3,6 +3,7 @@ import { useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { Loader2, ChevronDown, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { TabActiveContext } from "@/lib/data-refresh";
 import { BreadcrumbNav } from "@/components/BreadcrumbNav";
 
 export interface HubTab {
@@ -95,7 +96,7 @@ export function HubTabs({ title, description, tabs, defaultTab, className }: Hub
               <span className="sr-only">A carregar módulo</span>
             </div>
           }>
-            {tab.render()}
+            <TabActiveContext.Provider value={tab.value === active?.value}>{tab.render()}</TabActiveContext.Provider>
           </Suspense>
         </div>
       ))}

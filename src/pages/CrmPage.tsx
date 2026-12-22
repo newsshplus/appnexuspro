@@ -1,3 +1,4 @@
+import { startLoading, useOnDataChanged } from "@/lib/data-refresh";
 import CnpjBatchDialog from "@/components/crm/CnpjBatchDialog";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, CalendarClock, CircleDollarSign, ContactRound, ListTodo, Plus, RefreshCw, Search, UserRound, ShieldCheck } from "lucide-react";
@@ -63,7 +64,7 @@ export default function CrmPage() {
 
   const loadData = useCallback(async () => {
     if (!user) return;
-    setLoading(true);
+    setLoading(startLoading());
     try {
       const [contactResult, opportunityResult] = await Promise.all([
         crmDb.from("crm_contacts").select("id, full_name, phone, email, company, source, lifecycle_stage, assigned_to, tags, updated_at, cnpj, cnpj_razao_social, cnpj_situacao, cnpj_abertura, cnpj_porte, cnpj_capital, cnpj_consultado_em, qualification_score, cnpj_endereco, cnpj_telefone, cnpj_email").order("updated_at", { ascending: false }).limit(300),
@@ -118,6 +119,7 @@ export default function CrmPage() {
   }, []);
 
   useEffect(() => { void loadData(); }, [loadData]);
+  useOnDataChanged(loadData);
 
   useEffect(() => {
     if (!isAdmin) return;

@@ -1,3 +1,4 @@
+import { useOnDataChanged } from "@/lib/data-refresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,6 +22,7 @@ export default function CustomerQualityPanel() {
     catch (e: any) { setFailed(true); toast.error("Erro ao analisar cadastros: " + (e?.message || e)); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useOnDataChanged(load);
   const rows = useMemo(() => (report?.rows || []).filter((r) => filter === "todos" || r.issues.includes(filter)), [report, filter]);
 
   const exportCsv = () => {

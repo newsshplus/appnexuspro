@@ -1,3 +1,4 @@
+import { useDataVersion } from "@/lib/data-refresh";
 import { useEffect, useMemo, useState } from "react";
 import { fetchFaturamentoDiaVendedor, fetchFaturamentoSemanal, fetchFaturamentoVendedorCanal } from "@/lib/faturamentoApi";
 import { saleValue } from "@/lib/salesRules";
@@ -34,12 +35,13 @@ export default function ForecastTab() {
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
+  const live = useDataVersion();
   const scope = useSellerScope();
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      setLoading(true);
+      setLoading(live.start());
       try {
         const start = `${year}-${String(month).padStart(2, "0")}-01`;
         const end = `${year}-${String(month).padStart(2, "0")}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`;
@@ -61,7 +63,7 @@ export default function ForecastTab() {
       finally { if (alive) setLoading(false); }
     })();
     return () => { alive = false; };
-  }, [year, month]);
+  }, [year, month, live.version]);
 
   // Apoio à meta (mês atual): só leitura das funções oficiais. Se algo falhar, a previsão acima continua igual.
   const isCurrent = year === now.getFullYear() && month === now.getMonth() + 1;
@@ -87,7 +89,7 @@ export default function ForecastTab() {
       });
     })();
     return () => { alive = false; };
-  }, [year, month, isCurrent]);
+  }, [year, month, isCurrent, live.version]);
 
   const results = useMemo(() => rows
     .filter((r) => scope.canSee(r.seller))

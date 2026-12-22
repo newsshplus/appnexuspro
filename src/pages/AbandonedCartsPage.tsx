@@ -1,3 +1,4 @@
+import { notifyDataChanged, useOnDataChanged } from "@/lib/data-refresh";
 import { magentoResultFailure } from "@/lib/magento-result";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
@@ -194,19 +195,7 @@ const AbandonedCartsPage = () => {
     setLoading(cartsLoading);
   }, [hookCarts, cartsLoading]);
 
-  // "Atualizar Tudo" global: recarrega carrinhos
-  useEffect(() => {
-    const handler = () => { void refetchCarts(); };
-    window.addEventListener("global-data-refresh", handler);
-    window.addEventListener("nexus:force-refresh-all", handler);
-    window.addEventListener("nexus:system-sync-completed", handler);
-    return () => {
-      window.removeEventListener("global-data-refresh", handler);
-      window.removeEventListener("nexus:force-refresh-all", handler);
-      window.removeEventListener("nexus:system-sync-completed", handler);
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refetchCarts]);
+  useOnDataChanged(() => refetchCarts());
 
   const loadCarts = async () => {
     await refetchCarts();
@@ -236,7 +225,7 @@ const AbandonedCartsPage = () => {
         toast.success(`Sincronização concluída: ${data.ordersCount || 0} pedidos e ${data.quotesCount || 0} carrinhos.`, { id: toastId });
       }
 
-      await loadCarts();
+      notifyDataChanged("sync");
     } catch (err: any) {
       toast.error("Erro na sincronização: " + err.message, { id: toastId });
     } finally {

@@ -1,3 +1,4 @@
+import { startLoading, useOnDataChanged } from "@/lib/data-refresh";
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, RefreshCw, Send, ShoppingCart, CheckCircle2, TrendingUp, MessageCircle } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -44,7 +45,7 @@ export default function PdvPropostasPage() {
   const [q, setQ] = useState("");
 
   const load = async () => {
-    setLoading(true);
+    setLoading(startLoading());
     const since = new Date(Date.now() - days * 86400000).toISOString();
     const { data, error } = await (supabase as any)
       .from("pdv_orders")
@@ -57,6 +58,7 @@ export default function PdvPropostasPage() {
     setLoading(false);
   };
   useEffect(() => { load(); }, [days]);
+  useOnDataChanged(load);
 
   const markPaid = async (id: string) => {
     const { error } = await (supabase as any).from("pdv_orders").update({ status: "paid", updated_at: new Date().toISOString() }).eq("id", id);

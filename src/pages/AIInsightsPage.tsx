@@ -1,3 +1,4 @@
+import { startLoading, useOnDataChanged } from "@/lib/data-refresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -106,7 +107,7 @@ const AIInsightsPage = () => {
 
   const loadData = useCallback(async () => {
     if (!isEnabled("enable_ai_insights")) return;
-    setLoading(true);
+    setLoading(startLoading());
     setErrorMessage(null);
     const ranges = getRanges(period);
     try {
@@ -174,6 +175,7 @@ const AIInsightsPage = () => {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+  useOnDataChanged(loadData);
 
   const metrics = useMemo(() => {
     if (!data) return null;

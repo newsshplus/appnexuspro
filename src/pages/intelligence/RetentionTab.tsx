@@ -1,3 +1,4 @@
+import { useDataVersion } from "@/lib/data-refresh";
 import { useEffect, useMemo, useState } from "react";
 import { CalendarClock, Repeat, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ export default function RetentionTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [target, setTarget] = useState<SecondBuy | null>(null);
+  const live = useDataVersion();
   useEffect(() => {
     let alive = true;
     const since = new Date(Date.now() - 900 * 86400000).toISOString().slice(0, 10);
@@ -27,7 +29,7 @@ export default function RetentionTab() {
       .eq("is_faturavel", true).gte("data_pedido", since).order("data_pedido", { ascending: false }).order("id").range(a, b), MAX)
       .then((r) => alive && setRows(r)).catch((e) => alive && setError(e?.message || String(e))).finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, []);
+  }, [live.version]);
   const r = useMemo(() => retention(rows), [rows]);
   const oldest = rows.length ? rows[rows.length - 1].data_pedido.slice(0, 10) : "";
   // Precisa de pelo menos 6 meses de notas antes da coorte mais antiga: sem isso, cliente antigo parece novo.

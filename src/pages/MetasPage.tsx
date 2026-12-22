@@ -1,3 +1,5 @@
+import { notifyDataChanged } from "@/lib/data-refresh";
+import { loadAllSales } from "@/lib/shared-sales";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { saleValue, statusClass } from "@/lib/salesRules";
 import { cn } from "@/lib/utils";
@@ -111,23 +113,8 @@ const MetasPage = () => {
     if (goalsTestRes.error) throw goalsTestRes.error;
     if (commTestRes.error) throw commTestRes.error;
 
-    const allRows: SalesOrderMin[] = [];
-    let from = 0;
-    let bc = 0;
-    while (true) {
-      const { data, error } = await supabase
-        .from("sales_orders")
-        .select("vendedora, canal, data_pedido, categoria, valor_sem_frete, valor_total, status")
-        .range(from, from + 999);
-      if (error) throw error;
-      if (!data || data.length === 0) break;
-      allRows.push(...(data as SalesOrderMin[]));
-      from += 1000;
-      bc++;
-      if (typeof updateProgress === "function") updateProgress(Math.min(80, bc * 20), allRows.length);
-      if (data.length < 1000) break;
-    }
-    
+    const allRows = await loadAllSales<SalesOrderMin>(updateProgress);
+
     const [goalsRes, commRes, catsRes] = await Promise.all([
       supabase.from("seller_goals").select("*").eq("mes", selectedMonth).eq("ano", selectedYear),
       supabase.from("commission_rates").select("*"),
@@ -207,45 +194,6 @@ const MetasPage = () => {
   const loadData = useCallback(async (force = false) => {
     if (force) forceRefresh();
   }, [forceRefresh]);
-
-  const backgroundRefreshMetas = useCallback(async () => {
-    startSync("Atualizando metas");
-    try {
-      const allRows: SalesOrderMin[] = [];
-      let from = 0;
-      let bc = 0;
-      while (true) {
-        const { data, error } = await supabase.from("sales_orders").select("vendedora, canal, data_pedido, categoria, valor_sem_frete, valor_total, status").range(from, from + 999);
-        if (error) throw error;
-        if (!data || data.length === 0) break;
-        allRows.push(...(data as SalesOrderMin[]));
-        from += 1000;
-        bc++;
-        updateProgress(Math.min(80, bc * 20), allRows.length);
-        if (data.length < 1000) break;
-      }
-      
-      const [goalsRes, commRes, catsRes] = await Promise.all([
-        supabase.from("seller_goals").select("*").eq("mes", selectedMonth).eq("ano", selectedYear),
-        supabase.from("commission_rates").select("*"),
-        supabase.from("seller_categories").select("name"),
-      ]);
-
-      const salesCanais = [...new Set(allRows.map(d => d.categoria).filter(Boolean))];
-      const dbCanais = (catsRes.data || []).map(c => c.name);
-      const nextCanais = [...new Set([...salesCanais, ...dbCanais])].sort();
-
-      const allowed = new Set((allowedSellers ?? []).map(s => s.trim().toLowerCase()));
-      const allGoals = (goalsRes.data as SellerGoal[]) || [];
-      const allComm = (commRes.data as CommissionRate[]) || [];
-      setAllSalesData(filterSales(allRows));
-      setCanais(nextCanais);
-      setGoals(canSeeAll ? allGoals : allGoals.filter(g => allowed.has((g.vendedor || "").trim().toLowerCase())));
-      setCommissions(canSeeAll ? allComm : allComm.filter(c => allowed.has((c.vendedor || "").trim().toLowerCase())));
-    } finally {
-      endSync();
-    }
-  }, [selectedMonth, selectedYear, startSync, updateProgress, endSync, canSeeAll, allowedSellers, filterSales]);
 
   const isLoadingRef = useRef(false);
 
@@ -426,7 +374,7 @@ const MetasPage = () => {
       toast({ title: "Dados salvos com sucesso" });
       setNewVendedor(""); setNewCanal(""); setNewMetaValor(""); setNewMetaSemanal(""); setNewBonusSemanal("");
       setNewPctStart(""); setNewPctMedia(""); setNewPctTop(""); setNewPctBonus("");
-      loadData(true);
+      notifyDataChanged();
     } catch (err: any) {
       toast({ title: "Erro ao salvar", description: err.message, variant: "destructive" });
     } finally { setSaving(false); }
@@ -534,7 +482,7 @@ const MetasPage = () => {
       }
       toast({ title: "Metas salvas apenas para " + MONTHS[selectedMonth - 1] + " " + selectedYear });
       setBulkEditing(false);
-      loadData(true);
+      notifyDataChanged();
     } catch (err: any) {
       toast({ title: "Erro ao salvar", description: err.message, variant: "destructive" });
     } finally { setSaving(false); }
@@ -543,7 +491,7 @@ const MetasPage = () => {
   const deleteEntry = async (g: SellerGoal) => {
     if (!isAdmin) return;
     if (g.id) await supabase.from("seller_goals").delete().eq("id", g.id);
-    loadData(true);
+    notifyDataChanged();
   };
 
   const handleClone = async () => {
@@ -588,7 +536,7 @@ const MetasPage = () => {
       toast({ title: `Clonado com sucesso`, description: `${goalCount} metas e ${commCount} comissões para ${cloneTargetMonths.length} mês(es)` });
       setCloneOpen(false);
       setCloneTargetMonths([]);
-      loadData(true);
+      notifyDataChanged();
     } catch (err: any) {
       toast({ title: "Erro ao clonar", description: err.message, variant: "destructive" });
     } finally { setCloning(false); }
@@ -628,7 +576,7 @@ const MetasPage = () => {
       if (error) throw error;
 
       toast({ title: "Sucesso", description: `${formattedGoals.length} metas importadas!` });
-      loadData(true);
+      notifyDataChanged();
     } catch (err: any) {
       toast({ title: "Erro na importação", description: err.message, variant: "destructive" });
     } finally {
@@ -854,7 +802,7 @@ const MetasPage = () => {
 
                 {isAdmin && (
                   <div className="flex gap-2">
-                    <Button variant="outline" className="gap-2 font-mono text-sm" onClick={() => loadData(true)} disabled={refreshing || saving}>
+                    <Button variant="outline" className="gap-2 font-mono text-sm" onClick={() => notifyDataChanged()} disabled={refreshing || saving}>
                       <RefreshCw className={cn("w-4 h-4", refreshing && "animate-spin")} /> Atualizar
                     </Button>
                     <Dialog open={cloneOpen} onOpenChange={setCloneOpen}>

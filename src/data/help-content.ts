@@ -122,7 +122,7 @@ const BASE_TOPICS: HelpTopic[] = [
       "Dia específico: clique num ponto do gráfico OU no calendário do card 'Venda de Hoje'.",
     ],
     updates:
-      "Refresh automático a cada 1h + a cada clique em 'Atualizar Tudo'. Eventos internos (nexus:system-sync-completed) atualizam War Room e Relatórios simultaneamente.",
+      "Refresh automático a cada 1h + a cada clique em 'Atualizar Tudo'. Quando qualquer setor ou usuário atualiza, todas as telas recebem os dados novos sozinhas, sem novo clique.",
     troubleshooting: [
       { problem: "Venda do dia zerada mesmo tendo vendido", solution: "A planilha só entra quando a NF é emitida (status 'Faturada'). Clique em 'Atualizar Tudo' após o faturamento." },
       { problem: "Números diferem do Relatório", solution: "Confirme que o período é o mesmo e que o filtro de vendedor/setor está sincronizado." },
@@ -577,11 +577,11 @@ const BASE_TOPICS: HelpTopic[] = [
     howTo:
       "Botão no topo do Dashboard. Uso quando os números parecerem desatualizados.",
     supportTip:
-      "Também dispara evento nexus:system-sync-completed que atualiza War Room, Relatórios e Comissão simultaneamente.",
+      "Vale para o sistema inteiro: ao terminar, todos os setores recarregam sozinhos (lib/data-refresh.ts). Não é preciso clicar de novo em cada tela.",
     steps: [
       "Clique 'Atualizar Tudo'.",
       "O sistema dispara sincronizações em paralelo (planilha via syncFromSheet, Magento, feed, câmbio).",
-      "Ao fim, todas as telas abertas recebem o evento e recarregam dados.",
+      "As telas recarregam assim que a planilha e os pedidos entram, e de novo ao final; pode trocar de setor enquanto isso.",
       "Sync automática já roda a cada 1h — o botão é para forçar antes disso.",
     ],
     troubleshooting: [

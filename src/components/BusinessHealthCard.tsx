@@ -1,3 +1,4 @@
+import { startLoading, useOnDataChanged } from "@/lib/data-refresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -67,7 +68,7 @@ export default function BusinessHealthCard() {
   ]);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    setLoading(startLoading());
     const now = new Date();
     const mStart = format(startOfMonth(now), "yyyy-MM-dd");
     const mEnd = format(endOfMonth(now), "yyyy-MM-dd");
@@ -292,6 +293,7 @@ export default function BusinessHealthCard() {
   useEffect(() => {
     void load();
   }, [load]);
+  useOnDataChanged(load);
 
   const globalScore = useMemo(() => {
     const parts = items.map((i) => i.score).filter((v): v is number => v != null);

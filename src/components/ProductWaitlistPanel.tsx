@@ -1,3 +1,4 @@
+import { useOnDataChanged } from "@/lib/data-refresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +21,7 @@ export default function ProductWaitlistPanel() {
     setLoading(false);
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useOnDataChanged(load);
 
   const groups = useMemo(() => {
     const m = new Map<string, { sku: string; name: string; waiting: Row[]; notified: number }>();

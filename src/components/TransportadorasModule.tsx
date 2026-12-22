@@ -1,3 +1,5 @@
+import { notifyDataChanged, quietReload, startLoading, useOnDataChanged } from "@/lib/data-refresh";
+import { getGlobalRefreshAt } from "@/lib/persistent-cache";
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { SafeDateField } from "@/components/ui/input";
 import { sheetUrlToCsv, fetchSheetData, type SalesRow } from "@/lib/google-sheets";
@@ -173,7 +175,7 @@ const TransportadorasModule = () => {
   }, []);
 
   const loadRecords = useCallback(async (dateFrom?: string, dateTo?: string) => {
-    setLoading(true);
+    setLoading(startLoading());
     const allData: FreightRecord[] = [];
     let from = 0;
     while (true) {
@@ -436,6 +438,7 @@ const TransportadorasModule = () => {
     }
   }, [loadRecords, loadSheetLookup]);
 
+  const reloadAllRef = useRef<() => Promise<void>>(async () => {});
   // Initial load after auth is ready — use cache if available
   const initRef = useRef(false);
   const TRANSP_CACHE_KEY = "transp_records_cache_v1";
@@ -465,6 +468,9 @@ const TransportadorasModule = () => {
         // Still load catalog and edit logs (lightweight)
         void loadCatalog();
         void loadEditLogs();
+        // Mostra o que já tinha e, se os dados mudaram desde então (ou passaram 10 min), relê por trás.
+        const savedAt = Number(localStorage.getItem(TRANSP_CACHE_TS_KEY) || 0);
+        if (savedAt < Math.max(getGlobalRefreshAt(), Date.now() - 10 * 60_000)) quietReload(() => reloadAllRef.current());
         return;
       }
     } catch { /* cache corrupted */ }
@@ -490,23 +496,16 @@ const TransportadorasModule = () => {
     void loadRecords(dateFrom, dateTo);
   }, [authLoading, filterMode, filterYear, filterMonth, customDateFrom, customDateTo, getDateRange, loadRecords]);
 
-  // Listen for global "Atualizar Tudo" — refresh freight records and re-sync from sales sheet
-  useEffect(() => {
+  // Dados mudaram em qualquer setor: relê os fretes e aproveita as vendas novas.
+  const reloadAll = async () => {
     if (authLoading) return;
-    const handler = async () => {
-      const { dateFrom, dateTo } = getDateRange();
-      const loaded = await loadRecordsAndCache(dateFrom, dateTo);
-      await loadEditLogs();
-      await syncFromSales(loaded);
-    };
-    const wrap = () => { void handler(); };
-    window.addEventListener("nexus:request-sales-sync", wrap);
-    window.addEventListener("nexus:system-sync-completed", wrap);
-    return () => {
-      window.removeEventListener("nexus:request-sales-sync", wrap);
-      window.removeEventListener("nexus:system-sync-completed", wrap);
-    };
-  }, [authLoading, getDateRange, loadRecordsAndCache, loadEditLogs, syncFromSales]);
+    const { dateFrom, dateTo } = getDateRange();
+    const loaded = await loadRecordsAndCache(dateFrom, dateTo);
+    await loadEditLogs();
+    await syncFromSales(loaded);
+  };
+  reloadAllRef.current = reloadAll;
+  useOnDataChanged(reloadAll);
 
   // Log an edit
   const logEdit = async (freightId: string, fieldName: string, oldVal: string | null, newVal: string | null) => {
@@ -659,8 +658,7 @@ const TransportadorasModule = () => {
 
       if (updated > 0) {
         toast({ title: `${updated} registros atualizados com dados da planilha` });
-        const { dateFrom, dateTo } = getDateRange();
-        await loadRecords(dateFrom, dateTo);
+        notifyDataChanged("sync");
       } else if (failures.length === 0) {
         toast({ title: "Nenhuma diferença encontrada entre planilha e registros atuais" });
       }
@@ -750,6 +748,7 @@ const TransportadorasModule = () => {
     }
 
     toast({ title: "Registro atualizado" });
+    notifyDataChanged();
     setEditingId(null);
     setEditDialogOpen(false);
     const { dateFrom, dateTo } = getDateRange();

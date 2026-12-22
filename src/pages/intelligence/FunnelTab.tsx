@@ -1,3 +1,4 @@
+import { useDataVersion } from "@/lib/data-refresh";
 import { useEffect, useMemo, useState } from "react";
 import { Filter, MessageCircle, Timer, TrendingUp, Hourglass } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -24,12 +25,13 @@ export default function FunnelTab() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
+  const live = useDataVersion();
   const [reasons, setReasons] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      setLoading(true);
+      setLoading(live.start());
       try {
         const since = new Date(Date.now() - days * 86400000).toISOString();
         const [m, o, p, c] = await Promise.all([
@@ -49,7 +51,7 @@ export default function FunnelTab() {
       finally { if (alive) setLoading(false); }
     })();
     return () => { alive = false; };
-  }, [days]);
+  }, [days, live.version]);
 
   const resp = useMemo(() => conversationResponses(msgs), [msgs]);
   const scoped = useMemo(() => (isAdmin ? resp : resp.filter((r) => r.repliedBy === user?.id || r.repliedBy == null)), [resp, isAdmin, user?.id]);

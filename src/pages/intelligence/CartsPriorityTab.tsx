@@ -1,3 +1,4 @@
+import { startLoading, useOnDataChanged } from "@/lib/data-refresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Flame, MessageCircle, RefreshCw, Send, TrendingUp, Wallet } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -32,7 +33,7 @@ export default function CartsPriorityTab() {
   const [target, setTarget] = useState<Ranked | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    setLoading(startLoading());
     try {
       const since = new Date(Date.now() - 30 * 86400000).toISOString();
       const [c, l, t] = await Promise.all([
@@ -47,6 +48,7 @@ export default function CartsPriorityTab() {
     finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
+  useOnDataChanged(load);
 
   const lastContact = useMemo(() => {
     const m = new Map<string, string>();

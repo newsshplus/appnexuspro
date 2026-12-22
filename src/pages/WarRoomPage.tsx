@@ -1,3 +1,6 @@
+import { notifyDataChanged, useDataVersion } from "@/lib/data-refresh";
+import { loadAllSales } from "@/lib/shared-sales";
+import { syncSalesSheet } from "@/services/salesSheetSync";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { usePendingNfs } from "@/hooks/usePendingNfs";
 import { useCommissionRates } from "@/hooks/useCommissionRates";
@@ -203,23 +206,7 @@ const WarRoomPage = () => {
     return (allowedSellers || []).map((seller) => seller.trim().toLowerCase()).sort().join("|") || "none";
   }, [canSeeAll, allowedSellers]);
 
-  const fetchSalesData = useCallback(async () => {
-    const allRows: SalesOrder[] = [];
-    let from = 0;
-    const batchSize = 1000;
-    let batchCount = 0;
-    while (true) {
-      const { data, error } = await supabase.from("sales_orders").select(SALES_SELECT_FIELDS).order("id", { ascending: true }).range(from, from + batchSize - 1);
-      if (error) throw error;
-      if (!data || data.length === 0) break;
-      allRows.push(...(data as SalesOrder[]));
-      from += batchSize;
-      batchCount++;
-      if (typeof updateProgress === "function") updateProgress(Math.min(90, batchCount * 20));
-      if (data.length < batchSize) break;
-    }
-    return filterSales(allRows);
-  }, [filterSales]);
+  const fetchSalesData = useCallback(async () => filterSales(await loadAllSales<SalesOrder>(updateProgress)), [filterSales, updateProgress]);
 
   const { data: cachedSales, refreshing: syncing, refresh: forceRefresh } = useCachedData<SalesOrder[]>(
     `warroom_sales_v5_${allowedScopeKey}`,
@@ -242,146 +229,26 @@ const WarRoomPage = () => {
     if (force) forceRefresh();
   }, [forceRefresh]);
 
-  const backgroundRefreshWarRoom = useCallback(async () => {
-    startSync("Sincronizando vendas");
-    try {
-      const allRows: SalesOrder[] = [];
-      let from = 0;
-      const batchSize = 1000;
-      let batchCount = 0;
-      while (true) {
-        const { data, error } = await supabase.from("sales_orders").select(SALES_SELECT_FIELDS).order("id", { ascending: true }).range(from, from + batchSize - 1);
-        if (error) throw error;
-        if (!data || data.length === 0) break;
-        allRows.push(...(data as SalesOrder[]));
-        from += batchSize;
-        batchCount++;
-        updateProgress(Math.min(90, batchCount * 20));
-        if (data.length < batchSize) break;
-      }
-      const filtered = filterSales(allRows);
-      setAllData(filtered);
-    } finally {
-      endSync();
-    }
-  }, [filterSales, startSync, updateProgress, endSync]);
-
-  const backgroundRefresh = useCallback(async (cacheKey: string, cacheTsKey: string) => {
-    // Check if cache is fresh enough (< 5 min) to skip background refresh
-    try {
-      const ts = await getCacheString(cacheTsKey);
-      if (ts && Date.now() - Number(ts) < 5 * 60 * 1000 && Number(ts) >= getGlobalRefreshAt()) return;
-    } catch {}
-
-    startSync("Atualizando dados");
-    try {
-      const allRows: SalesOrder[] = [];
-      let from = 0;
-      const batchSize = 1000;
-      let batchCount = 0;
-      while (true) {
-        const { data, error } = await supabase.from("sales_orders").select(SALES_SELECT_FIELDS).order("id", { ascending: true }).range(from, from + batchSize - 1);
-        if (error) throw error;
-        if (!data || data.length === 0) break;
-        allRows.push(...(data as SalesOrder[]));
-        from += batchSize;
-        batchCount++;
-        updateProgress(Math.min(90, batchCount * 20));
-        if (data.length < batchSize) break;
-      }
-      const filtered = filterSales(allRows);
-      setAllData(filtered);
-      try {
-        setJsonCache(cacheKey, filtered);
-        setCacheString(cacheTsKey, String(Date.now()));
-      } catch {}
-    } catch (err) {
-      console.error("[bg-sync]", err);
-    } finally {
-      endSync();
-    }
-  }, [filterSales, startSync, updateProgress, endSync]);
-
   const syncFromSheet = useCallback(async (silent = false): Promise<boolean> => {
-    const savedUrl = sheetUrl || localStorage.getItem(SHEETS_URL_KEY) || "";
-    const savedGid = sheetGid || localStorage.getItem(SHEETS_GID_KEY) || "0";
-
-    if (!savedUrl) return false;
-
-    const csvUrl = sheetUrlToCsv(savedUrl, savedGid);
-    if (!csvUrl) {
-      if (!silent) toast({ title: "URL inválida", variant: "destructive" });
-      return false;
-    }
-
+    if (sheetUrl) { localStorage.setItem(SHEETS_URL_KEY, sheetUrl); localStorage.setItem(SHEETS_GID_KEY, sheetGid || "0"); }
     setSheetSyncing(true);
     startSync("Sincronizando vendas da planilha");
-
     try {
-      const rows = await fetchSheetData(csvUrl);
-      if (rows.length === 0) {
-        if (!silent) toast({ title: "Planilha vazia", variant: "destructive" });
-        return false;
-      }
-
-      const detectedDateFormat = detectAmbiguousDateFormat(rows);
-
-      const rawMapped = rows.map((r, idx) => {
-        const parsedDate = parseSheetDate(r.data, detectedDateFormat);
-        if (!parsedDate) return null;
-
-        const fallbackId = `SHEET-${parsedDate}-${(r.cliente || "").slice(0, 20)}-${(r.representante || "").slice(0, 15)}-${(r.empresa || "").slice(0, 10)}`;
-        const numeroPedido = normalizeSheetIdentifier(r.nota) || fallbackId;
-
-        return {
-          numero_pedido: numeroPedido,
-          data_pedido: parsedDate,
-          vendedora: r.representante || "",
-          cliente: r.cliente || "",
-          sku: r.sku || "",
-          descricao: r.descricao || "",
-          quantidade: Number(r.quantidade) > 0 ? Number(r.quantidade) : 1,
-          valor_unitario: Number(r.valorUnitario || r.valorSemFrete) || 0,
-          valor_total: Number(r.valorSemFrete) || 0,
-          valor_sem_frete: Number(r.valorSemFrete) || 0,
-          status: r.status || "Faturada",
-          empresa: r.empresa || "",
-          canal: r.canal || "",
-          cidade: r.cidade || "",
-          estado: r.estado || "",
-          tipo_cliente: r.tipoCliente || "",
-          valor_frete: r.valorFrete || 0,
-          icms_uf_destino: r.icmsUfDestino || 0,
-          forma_pagto: r.formaPagto || "",
-          categoria: r.categoria || "",
-          matriz_filial: r.matrizFilial || "",
-        };
-      }).filter((r): r is NonNullable<typeof r> => !!r);
-
-      const mapped = ensureUniqueOrderIds(dedupeSalesOrderUpserts(rawMapped));
-
-      if (mapped.length === 0) throw new Error("Nenhuma venda válida foi encontrada. Confira as colunas de data, pedido e SKU da planilha.");
-
-      const batchSize = 200;
-      for (let i = 0; i < mapped.length; i += batchSize) {
-        const { error } = await supabase.from("sales_orders").upsert(mapped.slice(i, i + batchSize), { onConflict: "numero_pedido" });
-        if (error) throw new Error(error.message);
-        updateProgress(Math.min(95, (i / mapped.length) * 100));
-      }
-
-      if (!silent) toast({ title: "Sincronização concluída", description: `${mapped.length} pedidos atualizados.` });
-      await loadData(true);
+      const r = await syncSalesSheet(updateProgress);
+      if (!r.ok) throw new Error(r.message);
+      if (!silent) toast({ title: "Planilha sincronizada", description: `${r.count} registros atualizados em todos os setores.` });
+      notifyDataChanged("sync"); // Dashboard, Vendas, Metas, Pagamento e os demais recarregam sozinhos
       return true;
     } catch (err: any) {
-      console.error(err);
-      if (!silent) toast({ title: "Erro na sincronização", description: err.message, variant: "destructive" });
+      if (!silent) toast({ title: "Erro ao sincronizar a planilha", description: err?.message || String(err), variant: "destructive" });
       return false;
     } finally {
       setSheetSyncing(false);
       endSync();
     }
-  }, [sheetUrl, sheetGid, startSync, updateProgress, endSync, loadData]);
+  }, [sheetUrl, sheetGid, startSync, updateProgress, endSync]);
 
+  const live = useDataVersion();
   const [filterMode, setFilterMode] = useState<FilterMode>("month");
   const now = new Date();
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
@@ -407,7 +274,7 @@ const WarRoomPage = () => {
         if (failure) throw new Error(await edgeErrorMessage({ message: failure }));
         if (data?.cached) {
           toast({ title: "Dados já atualizados", description: data.message });
-          await loadData(true);
+          notifyDataChanged("sync");
           return;
         }
         total += Number(data?.count || 0);
@@ -420,7 +287,7 @@ const WarRoomPage = () => {
         title: "Sincronização Magento concluída",
         description: `${total} pedidos atualizados para o período selecionado.`
       });
-      await loadData(true);
+      notifyDataChanged("sync");
     } catch (err: any) {
       toast({ 
         title: "Erro na sincronização Magento", 
@@ -437,22 +304,6 @@ const WarRoomPage = () => {
     if (!filterReady) return;
     void loadData(false);
   }, [filterReady, loadData]);
-
-  useEffect(() => {
-    const hydrateLatestCache = () => {
-      currentCacheKeyRef.current = null;
-      void loadData(false);
-    };
-    // A planilha é sincronizada pelo "Atualizar Tudo" (global); aqui só recarrega os dados do banco ao terminar.
-    const systemSyncCompleted = () => { void loadData(true); };
-
-    window.addEventListener("nexus:sales-cache-updated", hydrateLatestCache);
-    window.addEventListener("nexus:system-sync-completed", systemSyncCompleted);
-    return () => {
-      window.removeEventListener("nexus:sales-cache-updated", hydrateLatestCache);
-      window.removeEventListener("nexus:system-sync-completed", systemSyncCompleted);
-    };
-  }, [loadData]);
 
   const [aiAnalysis, setAiAnalysis] = useState("");
   const [aiLoading, setAiLoading] = useState(false);
@@ -514,7 +365,7 @@ const WarRoomPage = () => {
       }
     };
     load();
-  }, [rankingMonth, rankingYear]);
+  }, [rankingMonth, rankingYear, live.version]);
 
   const rankingVendasFiltered = useMemo(() => {
     let result = allData.filter((d) => {
@@ -750,7 +601,7 @@ const WarRoomPage = () => {
     };
 
     fetchBIData();
-  }, [filterMode, selectedYear, selectedMonth, customFrom, customTo]);
+  }, [filterMode, selectedYear, selectedMonth, customFrom, customTo, live.version]);
 
   const handleDeleteCompetitor = async (id: string) => {
     try {
@@ -1590,7 +1441,7 @@ const WarRoomPage = () => {
           )}
 
           <div className="col-span-3 flex gap-2">
-            <Button onClick={() => loadData(true)} disabled={loading} variant="outline" className="h-9 flex-1 gap-1.5 px-2 text-xs md:h-10 md:flex-none md:gap-2 md:px-4 md:text-sm">
+            <Button onClick={() => notifyDataChanged()} disabled={loading} variant="outline" className="h-9 flex-1 gap-1.5 px-2 text-xs md:h-10 md:flex-none md:gap-2 md:px-4 md:text-sm">
               <RefreshCw className={cn("w-4 h-4", loading && "animate-spin")} />
               <span>Atualizar</span>
             </Button>
