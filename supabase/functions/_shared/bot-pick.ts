@@ -107,6 +107,7 @@ export const BUSINESS_ASK = "Um vendedor prepara a condição para empresa";
 export function asksBusiness(text: string): boolean {
   const t = bare(text);
   if (/\b(?:nota|cnpj (?:de voces|da loja|da empresa de voces)|(?:qual|passa|manda) (?:o |seu )?cnpj|pedido|troca\w*|devol\w*|rastre\w*|boleto)\b/.test(t)) return false;
+  if (/^(?:(?:e|eh|sim|isso|seria)\s)*(?:para|pra) (?:a |uma |minha |nossa )?empresa$/.test(t)) return true;
   return /\b(?:para|pra|de) (?:revenda|revender)\b|\b(?:sou|somos) (?:uma? )?(?:revend\w+|lojista|construtora|empresa|distribuidor\w*)\b|\b(?:no|por|preco de|venda|vendem|compra) atacado\b|\bpessoa juridica\b|\blicitacao\b|\b(?:comprar?|compra|cotacao|orcamento)\b.{0,30}\b(?:cnpj|(?:para|pra) (?:a |minha |nossa )?empresa)\b/.test(t);
 }
 export const businessText = `${BUSINESS_ASK}. 🤝\n\nPara adiantar, me mande numa mensagem só:\n• o CNPJ\n• os produtos e as quantidades\n• a cidade de entrega`;

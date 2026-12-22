@@ -9,6 +9,7 @@ import { isUpset, missedIt, MISS_TEXT } from "../_shared/bot-care.ts";
 import { afterSale, asksDiscount, cartCommand, DISCOUNT_MARK, discountText, skuIn } from "../_shared/bot-sale.ts";
 import { asksHours, cartEdit, hoursText, plainAnswer } from "../_shared/bot-cart.ts";
 import { helpAnswer, missingFact } from "../_shared/bot-help.ts";
+import { cartChange } from "../_shared/bot-cart-run.ts";
 import { productAnswer } from "../_shared/bot-product-run.ts";
 import { shownSkus } from "../_shared/bot-product.ts";
 import { unslang } from "../_shared/chatbot-flow.ts";
@@ -81,9 +82,12 @@ const guardedHandler = withAuth("admin", async (req) => {
       if (service) return direct(`(Pós-venda, ${service.label}: o atendimento real localiza o pedido e passa para a equipe com os dados.)`, true);
       if (cartAsk === "clear") simCart = [];
       if (cartAsk) return direct(`${cartSummary(simCart)}\n\n${simCart.length ? "Quer mudar alguma coisa ou posso montar o pedido?" : "Qual produto você procura?"}`);
-      const edit = cartEdit(message, simCart, /carrinho/i.test(said));
+      const edit = cartEdit(message, simCart, /carrinho/i.test(said) || (simCart.length === 1 && skuIn(said) === simCart[0].sku));
       if (edit) { simCart = simCart.map((i) => (i.sku === edit.sku ? { ...i, quantity: edit.quantity } : i)).filter((i) => i.quantity > 0); return direct(`Pronto, carrinho atualizado.\n\n${cartSummary(simCart)}`); }
       if (asksHours(message) && !matchFaq(await loadFaq(sb), message).sure) { const h = await loadTeamHours(sb), text = h ? hoursText(h, teamReturns(h), /feriado/i.test(message)) : ""; if (text) return direct(text); }
+      const change = await cartChange(sb, message, simCart);
+      if (change?.cart) simCart = change.cart as typeof simCart;
+      if (change) return direct(change.reply);
       const fix = emailFix(message), math = asksMath(message);
       if (fix && !said.includes(fix.typed)) return direct(emailAsk(fix));
       if (asksBusiness(message)) return direct(businessText);

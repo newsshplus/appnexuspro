@@ -71,6 +71,8 @@ export function asksPayLink(text: string, lastReply = ""): boolean {
   const trouble = /\blink\b.{0,40}\b(de novo|novamente|outra vez|expir\w*|venc\w*|nao (?:abr\w*|funciona|chegou|vai|entra))\b|\b(manda|mande|envia|envie|reenvia|cade|perdi|nao recebi|nao (?:abr\w*|consigo abrir)|preciso d[oe])\b.{0,30}\blink\b|\bnao (?:consigo|consegui|estou conseguindo|to conseguindo)\b.{0,20}\b(pagar|finalizar|concluir|fechar)\b/.test(t);
   return trouble && (/\b(pag\w*|pedido|compra|carrinho|finaliz\w*|conclu\w*|checkout)\b/.test(t) || /entrar com o seu login por este link/i.test(lastReply));
 }
+/** "Já fiz o pedido", "finalizei a compra": concluiu no site, mas não falou de pagamento. */
+export const saysDone = (text: string): boolean => /^(?:(?:oi|ola|ok|pronto|ja|acabei de|eu|bom dia|boa tarde|boa noite)\s)*(?:fiz|finalizei|conclui|fechei|finalizar|concluir|fazer) (?:o |a |meu |minha )?(?:pedido|compra)(?: (?:no site|agora|la|pelo site|aqui|obrigad[oa]))*$/.test(plain(text).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim()) && !/^(?:fazer|finalizar|concluir)/.test(plain(text).trim());
 export function saysPaid(text: string): boolean {
   const t = plain(text);
   return !/\b(nao|ainda nao|se eu|quando|antes de|depois que|como)\b.{0,15}\b(paguei|pago|pagar|fiz)\b/.test(t) && !/\bpaguei (?:caro|mais|menos)\b/.test(t)

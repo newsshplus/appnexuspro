@@ -6,7 +6,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { asksHours, cartEdit, hoursText, plainAnswer, savedText, wantsNotice, wantsSaved } from "../_shared/bot-cart.ts";
-import { freshCart } from "../_shared/bot-cart-run.ts";
+import { cartChange, freshCart } from "../_shared/bot-cart-run.ts";
 import { helpAnswer, isGreeting, missingFact, welcomeBack } from "../_shared/bot-help.ts";
 import { productAnswer } from "../_shared/bot-product-run.ts";
 import { shownSkus } from "../_shared/bot-product.ts";
@@ -15,7 +15,7 @@ import { saveSiteLead, saveSiteNotice } from "../_shared/site-lead.ts";
 import { isUpset, missedIt, MISS_REASON, MISS_TEXT } from "../_shared/bot-care.ts";
 import { asksInvoice, BYE, isCourtesy } from "../_shared/bot-talk.ts";
 import { answerAboutOrder, answerInvoice } from "../_shared/order-lookup.ts";
-import { asksAboutOrder, ORDER_ASK, orderNumbers } from "../_shared/order-status.ts";
+import { asksAboutOrder, asksOrderNumber, WHERE_NUMBER, ORDER_ASK, orderNumbers } from "../_shared/order-status.ts";
 import { unslang } from "../_shared/chatbot-flow.ts";
 import { asksDeadline, asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage } from "../_shared/bot-close.ts";
 import { productUrl, siblingInVoltage } from "../_shared/bot-sibling.ts";
@@ -167,19 +167,21 @@ serve(async (req) => {
     const cartAsk = cartCommand(message), fix = emailFix(message);
     if (cartAsk === "clear") return await answer("Pronto, esvaziei seu carrinho.\n\nQuer procurar outro produto?", { cart: [] });
     if (cartAsk) return await answer(cartNow.length ? `${cartNote}${cartSummary(cartNow)}\n\nQuer mudar alguma coisa ou posso montar o pedido?` : "Seu carrinho está vazio por aqui. 🛒\n\nQual produto você procura?");
-    const edit = cartEdit(message, cartNow, /carrinho/i.test(said)), item = edit && cartNow.find((i) => i.sku === edit.sku);
+    const edit = cartEdit(message, cartNow, /carrinho/i.test(said) || (cartNow.length === 1 && skuIn(said) === cartNow[0].sku)), item = edit && cartNow.find((i) => i.sku === edit.sku);
     if (edit && item) {
       const p = edit.quantity > item.quantity ? (await searchMagentoCatalog(sb, edit.sku)).products.find((x) => x.sku === edit.sku) : null;
       if (edit.quantity > item.quantity && (p?.inStock !== true || Number(p.stockQty) < edit.quantity)) return await answer(`Preciso confirmar essa quantidade. ${seller}`, { handoff: true, reason: `Quantidade grande: ${edit.quantity}x ${item.name} (SKU ${item.sku})` });
       const after = changeCart(cartNow, edit.quantity ? "set_quantity" : "remove_item", { sku: item.sku, name: item.name, price: p?.price }, edit.quantity);
       return await answer(`${edit.quantity ? `Pronto, agora são ${edit.quantity}x ${item.name}.` : `Pronto, tirei ${item.name}.`}\n\n${cartSummary(after)}\n\n${after.length ? "Quer mudar mais alguma coisa ou posso montar o pedido?" : "Quer que eu procure outro produto para você?"}`, { cart: after });
     }
+    const change = faq.sure ? null : await cartChange(sb, message, cartNow);
+    if (change) return await answer(change.reply, { cart: change.cart });
     // Pedido e nota fiscal: no site não há telefone confirmado, então só com o número E o e-mail da compra.
     const wasAsked = said.includes(ORDER_ASK), mine = [...history.filter((h) => h.role === "user").slice(-3).map((h) => h.content), message], typed = extractCustomerContact([message]).email || orderNumbers(message).length > 0;
     const invoice = asksInvoice(message) || (wasAsked && typed && mine.some(asksInvoice));
     if (!fix && (invoice || asksAboutOrder(message) || (wasAsked && typed))) {
       const text = mine.join("\n"), mail = extractCustomerContact(mine).email || "";
-      if (!mail || !orderNumbers(text).length) return await answer(`${ORDER_ASK}, por favor. 😊`);
+      if (!mail || !orderNumbers(text).length) return await answer(`${asksOrderNumber(message) ? WHERE_NUMBER : ""}${ORDER_ASK}, por favor. 😊`);
       const guest = { id: sessionId, contact_phone: "" };
       if (invoice) {
         const nf = await answerInvoice(sb, guest, text, mail).catch((e) => { console.error("[site-chat] nota fiscal:", e); return null; });
@@ -216,7 +218,7 @@ serve(async (req) => {
         const p = (await searchMagentoCatalog(sb, lastSku)).products.find((x) => x.sku === lastSku);
         if (p?.inStock === false) return await answer(`${NOTICE_ASK} e eu te chamo assim que ${p.name} (SKU ${p.sku}) voltar ao estoque. 🔔`);
       }
-      const about = await productAnswer(sb, { text: message, sku: async () => lastSku, said, waitlist: true, clientSaid: [...history.filter((h) => h.role === "user").map((h) => h.content), message], botSaid: history.filter((h) => h.role === "assistant").map((h) => h.content), shown: async () => shownSkus(said), cart: async () => cartNow });
+      const about = await productAnswer(sb, { text: message, sku: async () => lastSku, said, page: pageSku, waitlist: true, clientSaid: [...history.filter((h) => h.role === "user").map((h) => h.content), message], botSaid: history.filter((h) => h.role === "assistant").map((h) => h.content), shown: async () => shownSkus(said), cart: async () => cartNow });
       if (about?.handoff) return await answer(`Preciso confirmar essa quantidade. ${seller}`, { handoff: true, reason: about.handoff });
       if (about) return await answer(about.reply, { cart: about.cart });
       if ((asksFreeFreight(message) || (asksFreight(message) && !said.includes(FREIGHT_NOTE)))) return await answer(freightText(cartNow.length ? { cart: true, date: asksDeadline(message), free: asksFreeFreight(message) } : { free: asksFreeFreight(message), date: asksDeadline(message), link: await productUrl(sb, lastSku) }));

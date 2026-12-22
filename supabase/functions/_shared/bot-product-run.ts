@@ -32,7 +32,7 @@ async function cheaper(sb: any, base: MagentoCatalogProduct): Promise<MagentoCat
   return [];
 }
 /** Resposta direta sobre o produto em conversa. `sku` vazio = não dá para saber qual; `shown` = opções mostradas por último. */
-export async function productAnswer(sb: any, o: { text: string; sku: () => Promise<string>; shown: () => Promise<string[]>; cart: () => Promise<CartItem[]>; said: string; waitlist: boolean; clientSaid: string[]; botSaid: string[] }): Promise<ProductAnswer | null> {
+export async function productAnswer(sb: any, o: { text: string; sku: () => Promise<string>; shown: () => Promise<string[]>; cart: () => Promise<CartItem[]>; said: string; page?: string; waitlist: boolean; clientSaid: string[]; botSaid: string[] }): Promise<ProductAnswer | null> {
   if (pickedMany(o.text, 2) || pickedMany(o.text, 3) || pickedMany(o.text, 5)) {
     const seen = await o.shown(), at = pickedMany(o.text, seen.length);
     if (!at) return null;
@@ -58,7 +58,7 @@ export async function productAnswer(sb: any, o: { text: string; sku: () => Promi
   const offer = parseOffer(o.said), asked = offer.length > 1 ? null : buysNow(o.text);
   // Com oferta feita, "quero 2" muda a quantidade; "sim" e "pode colocar" seguem a quantidade oferecida.
   const buy = asked && offer.length && asked === 1 && !/\b(?:1|uma?)\b/i.test(o.text) ? null : asked, buySku = buy ? offer[0]?.sku || await o.sku() : "";
-  if (buy && buySku && (offer.length || buySku === skuIn(o.said))) {
+  if (buy && buySku && (offer.length || buySku === (skuIn(o.said) || o.page))) {
     const cart = await o.cart(), p = cart.some((i) => i.sku === buySku) ? null : (await searchMagentoCatalog(sb, buySku)).products.find((x) => x.sku === buySku);
     if (p?.inStock === false) return { kind: "restock", reply: restockText(p, o.waitlist) };
     if (!p?.price || p.inStock !== true) return null;

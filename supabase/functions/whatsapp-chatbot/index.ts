@@ -6,7 +6,7 @@ import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { HANDOFF_NOTICE, adImageUrl, audioNote, captionOf, cartSummary, changeCart, isMediaRead, lastBurst, photoHandoffReason, photoNote, pickCatalogText, searchableText, skuWasShown, withoutAdBlock } from "../_shared/chatbot-flow.ts";
 import { accessoriesFor, accessoriesText } from "../_shared/accessories.ts";
-import { asksPayLink, isUpset, missedIt, MISS_REASON, MISS_TEXT, PRIORITY, QUEUE_NOTICE, queueText, repeatsItself, saysPaid, wantsBot } from "../_shared/bot-care.ts";
+import { asksPayLink, isUpset, missedIt, MISS_REASON, MISS_TEXT, PRIORITY, QUEUE_NOTICE, queueText, repeatsItself, saysDone, saysPaid, wantsBot } from "../_shared/bot-care.ts";
 import { asksInvoice, BYE, callbackAt, isCourtesy, isSticker, isUnreadable, knownCustomer, wantsBack, wantsOut } from "../_shared/bot-talk.ts";
 import { afterSale, afterSaleReply, asksDiscount, cartCommand, DISCOUNT_MARK, discountText, pointedText, quotedNote, skuIn } from "../_shared/bot-sale.ts";
 import { asksBusiness, asksMath, businessData, BUSINESS_ASK, businessText, clientTexts, emailAsk, emailFix, mathText, parseOffer, pickedIndex, productLink, withLink } from "../_shared/bot-pick.ts";
@@ -14,7 +14,7 @@ import { asksPayment, comparedIndexes, conditions, guardPrices, paymentText, vol
 import { asksDeadline, asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage } from "../_shared/bot-close.ts";
 import { productUrl, siblingInVoltage } from "../_shared/bot-sibling.ts";
 import { asksHours, cartEdit, hoursText, plainAnswer, savedText, wantsNotice, wantsSaved } from "../_shared/bot-cart.ts";
-import { freshCart } from "../_shared/bot-cart-run.ts";
+import { cartChange, freshCart } from "../_shared/bot-cart-run.ts";
 import { helpAnswer, isGreeting, missingFact, welcomeBack } from "../_shared/bot-help.ts";
 import { productAnswer } from "../_shared/bot-product-run.ts";
 import { photoText, shownSkus } from "../_shared/bot-product.ts";
@@ -27,7 +27,7 @@ import { loadFaq, loadTeamHours, matchFaq, storeContext, teamReturns } from "../
 import { acceptsQuote, asksReorder, parseQuote, parseShoppingList, QUOTE_AGAIN, QUOTE_LIST } from "../_shared/bot-quote.ts";
 import { acceptQuote, buildQuote } from "../_shared/bot-quote-run.ts";
 import { answerAboutOrder, answerInvoice, lastOrderItems, orderForService } from "../_shared/order-lookup.ts";
-import { ORDER_ASK, asksAboutOrder, phoneKey } from "../_shared/order-status.ts";
+import { ORDER_ASK, asksAboutOrder, asksOrderNumber, WHERE_NUMBER, phoneKey } from "../_shared/order-status.ts";
 import { loadMedia, toDataUrl, transcribeAudio } from "../_shared/whatsapp-media.ts";
 import { isCatalogQuestion, searchMagentoCatalog } from "../_shared/whatsapp-magento-catalog.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
@@ -357,7 +357,7 @@ serve(withAuth("user", async (req) => {
       const email = extractCustomerContact(messages.filter((m) => m.direction === "in").map((m) => withoutAdBlock(String(m.content || "")))).email || "";
       const found = await answerInvoice(sb, conversation, wasAsked ? lately.join("\n") : incomingText, email).catch((e) => { console.error("[whatsapp-chatbot] nota fiscal:", e); return null; });
       if (found?.kind === "found") return await answerNow(found.text, "invoice");
-      if (found?.kind === "ask" && !wasAsked) return await answerNow(`${ORDER_ASK}, por favor, que eu busco a nota. 😊`, "invoice_ask");
+      if (found?.kind === "ask" && !wasAsked) return await answerNow(`${asksOrderNumber(incomingText) ? WHERE_NUMBER : ""}${ORDER_ASK}, por favor, que eu busco a nota. 😊`, "invoice_ask");
       const reason = found?.kind === "no_key" ? `Cliente pediu a nota fiscal do pedido ${found.order} e a chave não está no Magento.` : "Cliente pediu a nota fiscal e o pedido não foi localizado.";
       const sectorName = matchSector(await loadSectors(sb, inbox_id), "financeiro")?.name || "";
       await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText, sectorName);
@@ -372,7 +372,7 @@ serve(withAuth("user", async (req) => {
       const typed = wasAsked ? messages.filter((m) => m.direction === "in").slice(-4).map((m) => String(m.content || "")).join("\n") : incomingText;
       const found = await answerAboutOrder(sb, conversation, typed, known, Math.max(5000, left() - 12_000));
       if (found.kind === "found" || (found.kind === "ask" && !wasAsked)) {
-        const content = found.kind === "found" ? found.text : `${ORDER_ASK}, por favor. 😊`;
+        const content = found.kind === "found" ? found.text : `${asksOrderNumber(incomingText) ? WHERE_NUMBER : ""}${ORDER_ASK}, por favor. 😊`;
         const id = await say(sb, inbox, conversation, content);
         if (id === null) throw new Error("Falha ao enviar a resposta sobre o pedido.");
         customerAnswered = true;
@@ -467,6 +467,13 @@ serve(withAuth("user", async (req) => {
       const cart = await storedCart();
       if (cart.items.length && cart.status === "active") return await answerNow(savedText(`${cartNote}${cartSummary(cart.items)}`), "cart_saved");
     }
+    // "Acrescenta 2 brocas", "troca pela simples".
+    if (!photo && !quotedLast && /(?:acresc|adicion|inclu|coloc|bota|p[oõ]e|troc|troque|substitu|mud)/i.test(incomingText)) {
+      const cart = await storedCart(), said = burst.map((m) => searchableText(withoutAdBlock(String(m.content || "")))).join(" ");
+      const change = cartEdit(said, cart.items, true) ? null : await cartChange(sb, said, cart.items);
+      if (change?.cart) await saveCart(change.cart);
+      if (change) return await answerNow(change.reply, change.kind);
+    }
     // Problema para pagar, "vou pensar", preço de outra loja, confiança e "é robô?".
     const help = helpAnswer(incomingText, { photo: !!photo, remind: true, bot: messages.filter((m) => m.direction === "out").map((m) => String(m.content || "")) });
     // Com um link criado pelo robô, quem responde é a conferência do pedido, logo abaixo.
@@ -477,9 +484,9 @@ serve(withAuth("user", async (req) => {
     const storeFaq = await loadFaq(sb), missing = photo || matchFaq(storeFaq, incomingText).sure ? null : missingFact(incomingText, [String(inbox.bot_system_prompt || ""), ...storeFaq.map((f) => `${f.q} ${f.a}`)].join("\n"));
     if (missing) return await answerNow(missing.reply, "missing_fact", missing.reason);
     // "Tira a broca", "mais uma", "muda para 3": direto no carrinho.
-    if (!photo && !quotedLast && /\b(?:tir|rem|ret|exclu|mud|alter|deix|corri|aument|diminu|mais)/i.test(incomingText)) {
+    if (!photo && !quotedLast && /\b(?:tir|rem|ret|exclu|mud|alter|deix|corri|aument|diminu|mais|s[oó]|apenas|somente)/i.test(incomingText)) {
       const { data: saved } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();
-      const before: any[] = Array.isArray(saved?.items) ? saved.items : [], edit = cartEdit(burst.map((m) => searchableText(withoutAdBlock(String(m.content || "")))).join(" "), before, /carrinho/i.test(lastSaid));
+      const before: any[] = Array.isArray(saved?.items) ? saved.items : [], edit = cartEdit(burst.map((m) => searchableText(withoutAdBlock(String(m.content || "")))).join(" "), before, /carrinho/i.test(lastSaid) || (before.length === 1 && skuIn(lastSaid) === before[0].sku));
       const item = edit && before.find((i) => i.sku === edit.sku);
       if (edit && item) {
         const p = edit.quantity > item.quantity ? (await searchMagentoCatalog(sb, edit.sku)).products.find((x) => x.sku === edit.sku) : null;
@@ -577,8 +584,8 @@ serve(withAuth("user", async (req) => {
       return await answerNow(paymentText(p ? `${p.name} (SKU ${p.sku})` : "", p?.inStock === true ? p.price : null), "payment");
     }
     // "Manda o link de novo" e "já paguei": usa a proposta que o robô criou nesta conversa.
-    const paid = !photo && saysPaid(incomingText);
-    if (!photo && (paid || asksPayLink(incomingText, lastOut?.content))) {
+    const paid = !photo && saysPaid(incomingText), done = !photo && saysDone(incomingText);
+    if (!photo && (paid || done || asksPayLink(incomingText, lastOut?.content))) {
       const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items, checkout_order_id").eq("conversation_id", conversation_id).maybeSingle();
       const orderOf = async () => (await sb.from("pdv_orders").select("id, status, payment_link").eq("id", cart.checkout_order_id).maybeSingle()).data;
       let order: any = cart?.checkout_order_id ? await orderOf() : null;
@@ -605,7 +612,8 @@ serve(withAuth("user", async (req) => {
       } else if (order && ["canceled", "expired"].includes(order.status)) {
         const items = Array.isArray(cart?.items) ? cart.items : [];
         if (items.length) { await saveCart(items); answer = `Aquele link não vale mais, mas guardei seus produtos.\n\n${cartSummary(items)}\n\nQuer que eu gere um link novo?`; }
-      } else if (order?.payment_link) answer = `Aqui está o link do seu pedido: ${order.payment_link}\n\nEntre com o e-mail e a senha que você usa no site, confira o endereço, escolha o frete e finalize o pagamento. Se aparecer algum erro, me conte o que diz a tela.`;
+      } else if (done && order) answer = "Que bom! 🎉 O pagamento ainda não aparece confirmado para mim. No Pix costuma ser rápido, e o boleto pode levar alguns dias úteis.\n\nSe já pagou, escreva *já paguei* que eu peço para conferirem. Se faltou alguma etapa, me diga em qual parte parou.";
+      else if (order?.payment_link) answer = `Aqui está o link do seu pedido: ${order.payment_link}\n\nEntre com o e-mail e a senha que você usa no site, confira o endereço, escolha o frete e finalize o pagamento. Se aparecer algum erro, me conte o que diz a tela.`;
       if (answer) {
         const id = await say(sb, inbox, conversation, answer);
         if (id === null) throw new Error("Falha ao enviar a resposta sobre o pagamento.");

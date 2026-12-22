@@ -220,11 +220,15 @@ export function orderAnswer(order: any, track: Track | null, reading: Reading): 
 }
 
 /** O cliente está perguntando por um pedido que JÁ fez (não por prazo ou frete de uma compra futura). */
+/** "Qual o número do meu pedido?": não adianta pedir só o número de volta. */
+export const asksOrderNumber = (text: string): boolean => /\bqual (?:e |eh )?(?:o )?numero (?:do|da) (?:meu |minha )?(?:pedido|compra)\b/.test(norm(text));
+export const WHERE_NUMBER = "O número está no e-mail de confirmação da compra e na sua conta no site, em Meus pedidos. ";
 export function asksAboutOrder(text: string): boolean {
   const t = norm(text);
   if (/\b(rastreio|rastreamento|rastrear)\b/.test(t)) return true;
   // "Pedido 100012345", só com o número.
   if (/\b(pedido|compra)\b.*\b\d{8,12}\b/.test(t) && t.split(/\s+/).length <= 9 && !/\b(cancel\w*|troc\w*|devol\w*|nota|nf|pag\w*|boleto|pix|link|endereco|repet\w*|igual|mesm[oa]|defeito|errad\w*|quebrad\w*|reembols\w*|estorn\w*)\b/.test(t)) return true;
+  if (asksOrderNumber(text)) return true;
   const mine = /\b(meu|minha|o|do|da) (pedido|compra|encomenda|entrega|mercadoria)\b|\bpedido (n|numero|#)?\s*\d{5,}/.test(t);
   return mine && /\b(cade|onde|status|situacao|andamento|chegou|chega|chegar|enviad\w*|enviaram|despach\w*|saiu|postad\w*|atrasad\w*|demorand\w*|previsao|acompanhar|pago|aprovad\w*|confirmad\w*|entregue)\b/.test(t);
 }

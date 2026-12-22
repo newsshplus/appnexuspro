@@ -1,4 +1,7 @@
-import type { CartItem } from "./chatbot-flow.ts";
+import { addsItem, swapsItem } from "./bot-cart.ts";
+import { pickForTerm, QUOTE_LIST } from "./bot-quote.ts";
+import { buildQuote } from "./bot-quote-run.ts";
+import { cartSummary, changeCart, type CartItem } from "./chatbot-flow.ts";
 import { searchMagentoCatalog, type MagentoCatalogProduct } from "./whatsapp-magento-catalog.ts";
 
 export type FreshCart = { items: CartItem[]; changed: boolean; note: string; missing: string[] };
@@ -26,4 +29,19 @@ export async function freshCart(sb: any, items: CartItem[], ms = 9000): Promise<
     return { ...item, unit_price: p.price };
   });
   return { items: out, changed, note: notes.join("\n"), missing };
+}
+
+/** Outro produto no carrinho ou troca de um pelo outro. null = não é isso, ou não achou com certeza: segue o atendimento. */
+export async function cartChange(sb: any, text: string, cart: CartItem[]): Promise<{ kind: string; reply: string; cart?: CartItem[] } | null> {
+  const swap = swapsItem(text, cart), old = swap && cart.find((i) => i.sku === swap.sku);
+  if (swap && old) {
+    const found = await searchMagentoCatalog(sb, swap.term), hit = pickForTerm(found.products.filter((p) => p.sku !== old.sku), swap.term, old.quantity), p = hit?.product;
+    if (!p?.price || hit!.others || p.inStock !== true || Number(p.stockQty) < old.quantity) return null;
+    const next = changeCart(changeCart(cart, "remove_item", { sku: old.sku, name: old.name, price: null }, 0), "add_item", p, old.quantity);
+    return { kind: "cart_swap", cart: next, reply: `Pronto, troquei ${old.name} por ${p.name} (SKU ${p.sku}).\n\n${cartSummary(next)}\n\nQuer mudar mais alguma coisa ou posso montar o pedido?` };
+  }
+  const add = addsItem(text);
+  if (!add) return null;
+  const quote = await buildQuote(sb, QUOTE_LIST, [add], Date.now() + 12_000);
+  return quote ? { kind: "cart_add", reply: quote } : null;
 }
