@@ -17,6 +17,7 @@ const HUMAN_HANDOFF_RULES: [string, RegExp][] = [
   ["atendente", /\batendentes?\b/],
   ["humano", /\b(?:atendimento|atendente|falar|ser|um|uma|com)\s+(?:\S+\s+)?human[oa]\b|^\s*human[oa]\s*[.!?]*$/],
   ["pessoa", /\b(?:falar|fala|conversar|atendid[oa]|atendimento|chama|chamar|passa|passar|transfere|transferir)\b.{0,20}\bpessoa\b|\bpessoa\s+(?:real|de verdade)\b/],
+  ["vendedor", /\b(?:falar|fala|conversar|chama|chamar|passa|passar|transfere|transferir|quero|queria|preciso de|preciso)\b.{0,20}\b(?:vendedor|vendedora|consultor|consultora)\b/],
   ["falar com alguém", /\bfalar com algu[eé]m\b/],
   ["reclamação", /\breclama(?:cao|ção|coes|ções|r)\b/],
   ["cancelamento", /\bcancel(?:ar|a|e|ei|em|amento)\b/],

@@ -17,6 +17,7 @@ import { asksHours, cartEdit, hoursText, plainAnswer, wantsNotice } from "../_sh
 import { freshCart } from "../_shared/bot-cart-run.ts";
 import { productAnswer } from "../_shared/bot-product-run.ts";
 import { photoText, shownSkus } from "../_shared/bot-product.ts";
+import { assignHandoff } from "../_shared/handoff-assign.ts";
 import { fetchCnpjInfo } from "../_shared/cnpj.ts";
 import { loadQuoted } from "../_shared/quoted-message.ts";
 import { clearReminder, setReminder } from "../_shared/bot-reminder.ts";
@@ -49,43 +50,9 @@ async function markRun(sb: any, id: string, status: string, extra: Record<string
 }
 
 async function recordHandoff(sb: any, inboxId: string, conversation: any, runId: string, reason: string, sourceText = "", sectorName = "") {
-  const now = new Date().toISOString();
-  // Setor: 1) o que a IA entendeu pela conversa; 2) palavras-chave sobre as últimas mensagens do cliente; 3) setor padrão.
-  let teamId: string | null = null;
-  if (sectorName) teamId = matchSector(await loadSectors(sb, inboxId), sectorName)?.id || null;
-  if (!teamId) {
-    const { data: recent } = await sb.from("whatsapp_messages").select("content").eq("conversation_id", conversation.id)
-      .eq("direction", "in").order("created_at", { ascending: false }).limit(8);
-    const context = [sourceText, ...(recent || []).map((m: any) => String(m.content || ""))].join(" \n ");
-    const { data: routed, error: routeError } = await sb.rpc("route_whatsapp_conversation_team", { _inbox_id: inboxId, _message: context });
-    if (routeError) throw new Error("Não foi possível determinar a fila de atendimento: " + routeError.message);
-    teamId = routed || null;
-  }
-  // Primeiro atendente do setor (menos conversas abertas); sem setor/atendente, vai direto ao bolsão.
-  let autoAssignee: string | null = null;
-  if (teamId) {
-    try {
-      const { data: picked } = await sb.rpc("pick_whatsapp_team_member", { _team_id: teamId });
-      if (picked) autoAssignee = String(picked);
-    } catch (_) { /* cai no bolsão */ }
-  }
-  const base = {
-    assigned_team_id: teamId,
-    ...(autoAssignee ? { assigned_to: autoAssignee } : {}),
-    bot_paused_until: null,
-    handoff_status: autoAssignee ? "accepted" : "pending",
-    handoff_reason: reason.slice(0, 500),
-    handoff_requested_at: now,
-    handoff_resolved_at: null,
-    handoff_resolved_by: null,
-  };
-  let { error } = await sb.from("whatsapp_conversations").update({
-    ...base, assigned_at: now, in_pool: !autoAssignee, escalation_tried: [],
-  }).eq("id", conversation.id).eq("inbox_id", inboxId);
-  if (error && /assigned_at|in_pool|escalation_tried/.test(error.message || "")) {
-    ({ error } = await sb.from("whatsapp_conversations").update(base).eq("id", conversation.id).eq("inbox_id", inboxId));
-  }
-  if (error) throw new Error("Não foi possível registar a transferência: " + error.message);
+  const { data: recent } = await sb.from("whatsapp_messages").select("content").eq("conversation_id", conversation.id)
+    .eq("direction", "in").order("created_at", { ascending: false }).limit(8);
+  await assignHandoff(sb, inboxId, conversation.id, reason, [sourceText, ...(recent || []).map((m: any) => String(m.content || ""))].join(" \n "), sectorName);
   const { error: eventError } = await sb.from("whatsapp_handoff_events").insert({
     organization_id: conversation.organization_id,
     inbox_id: inboxId,

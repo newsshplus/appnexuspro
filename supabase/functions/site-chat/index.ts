@@ -5,15 +5,21 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
-import { asksHours, cartEdit, hoursText, plainAnswer } from "../_shared/bot-cart.ts";
+import { asksHours, cartEdit, hoursText, plainAnswer, wantsNotice } from "../_shared/bot-cart.ts";
 import { freshCart } from "../_shared/bot-cart-run.ts";
 import { productAnswer } from "../_shared/bot-product-run.ts";
 import { shownSkus } from "../_shared/bot-product.ts";
+import { asksContact, CONTACT_ASK, leadText, NOTICE_ASK, noticeText, phoneIn, serviceText, withContact } from "../_shared/bot-lead.ts";
+import { saveSiteLead, saveSiteNotice } from "../_shared/site-lead.ts";
+import { isUpset } from "../_shared/bot-care.ts";
+import { asksInvoice, BYE, isCourtesy } from "../_shared/bot-talk.ts";
+import { answerAboutOrder, answerInvoice } from "../_shared/order-lookup.ts";
+import { asksAboutOrder, ORDER_ASK, orderNumbers } from "../_shared/order-status.ts";
 import { asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage } from "../_shared/bot-close.ts";
 import { productUrl, siblingInVoltage } from "../_shared/bot-sibling.ts";
 import { asksPayment, conditions, guardPrices, paymentText, voltageAsk } from "../_shared/bot-price.ts";
 import { asksBusiness, asksMath, businessData, BUSINESS_ASK, businessText, clientTexts, emailAsk, emailFix, mathText, parseOffer } from "../_shared/bot-pick.ts";
-import { asksDiscount, cartCommand, DISCOUNT_MARK, discountText, skuIn } from "../_shared/bot-sale.ts";
+import { afterSale, asksDiscount, cartCommand, DISCOUNT_MARK, discountText, skuIn } from "../_shared/bot-sale.ts";
 import { loadFaq, loadTeamHours, matchFaq, storeContext, teamReturns } from "../_shared/bot-knowledge.ts";
 import { acceptsQuote, parseQuote, parseShoppingList, QUOTE_LIST } from "../_shared/bot-quote.ts";
 import { acceptQuote, buildQuote } from "../_shared/bot-quote-run.ts";
@@ -82,17 +88,9 @@ serve(async (req) => {
     const { count } = await sb.from("site_chat_messages").select("id", { count: "exact", head: true }).eq("session_id", sessionId).eq("role", "user").gte("created_at", since);
     if ((count || 0) >= MAX_PER_SESSION_HOUR) return reply({ ok: true, reply: "Recebi muitas mensagens em pouco tempo. Aguarde um instante e continue por aqui, ou fale com a nossa equipe.", handoff: false }, 200, origin);
 
-    const { data: past } = await sb.from("site_chat_messages").select("role, content").eq("session_id", sessionId).order("id", { ascending: false }).limit(12);
-    const history = (past || []).reverse() as { role: "user" | "assistant"; content: string }[];
+    const { data: past } = await sb.from("site_chat_messages").select("role, content, meta").eq("session_id", sessionId).order("id", { ascending: false }).limit(12);
+    const history = (past || []).reverse() as { role: "user" | "assistant"; content: string; meta?: any }[];
     await sb.from("site_chat_messages").insert({ session_id: sessionId, store_id: store.id, role: "user", content: message, meta: { page_url: pageUrl, sku: pageSku || null } });
-
-    // Pedido de atendente: responde sem chamar a IA.
-    if (findHumanHandoffRequest(message)) {
-      const text = "Claro! Vou chamar um especialista da nossa equipe. Para agilizar, deixe aqui seu WhatsApp ou e-mail e o que você precisa.";
-      await sb.from("site_chat_messages").insert({ session_id: sessionId, store_id: store.id, role: "assistant", content: text, meta: { handoff: true } });
-      await sb.from("site_chat_sessions").update({ handoff: true, last_at: new Date().toISOString(), messages_count: (session.messages_count || 0) + 1 }).eq("id", sessionId);
-      return reply({ ok: true, session_id: sessionId, reply: text, handoff: true, cart: session.cart || [] }, 200, origin);
-    }
 
     // Mesmas respostas diretas do WhatsApp: contas e condições feitas pelo sistema, sem depender da IA.
     const faqList = await loadFaq(sb), faq = matchFaq(faqList, message);
@@ -101,18 +99,59 @@ serve(async (req) => {
     const aboutCart = !!cartCommand(message) || !!asksDiscount(message) || !!asksMath(message) || asksPayment(message) || wantsCheckout(message, said, !!extractCustomerContact([message]).email, history.filter((h) => h.role === "assistant").map((h) => h.content));
     if (cartNow.length && aboutCart) { const fresh = await freshCart(sb, cartNow); cartNow = fresh.items; session.cart = cartNow; cartNote = fresh.note ? `${fresh.note}\n\n` : ""; }
     const cartTotal = cartNow.length && cartNow.every((i) => Number(i.unit_price) > 0) ? cartNow.reduce((s, i) => s + Number(i.unit_price) * Number(i.quantity), 0) : 0;
-    const answer = async (text: string, o: { cart?: any[]; handoff?: boolean; reason?: string } = {}) => {
+    const orgOf = async (): Promise<string | null> => store.organization_id || (await sb.from("whatsapp_inboxes").select("organization_id").limit(1).maybeSingle()).data?.organization_id || null;
+    const lastReason = String([...history].reverse().find((h) => h.role === "assistant" && h.meta?.handoff)?.meta?.reason || "");
+    const leadPhone = String([...history].reverse().find((h) => h.meta?.lead_phone)?.meta?.lead_phone || "");
+    /** Entrega o contato à equipe. false = não foi possível registrar (o cliente é avisado). */
+    const sendLead = async (phone: string, reason: string, sector = ""): Promise<boolean> => {
+      try {
+        // Chat público: limite por loja para ninguém encher a fila da equipe.
+        const { count: many } = await sb.from("site_chat_messages").select("id", { count: "exact", head: true }).eq("store_id", store.id).not("meta->>lead_phone", "is", null).gte("created_at", since);
+        if ((many || 0) >= 40) throw new Error("limite de contatos por hora");
+        await saveSiteLead(sb, await orgOf(), {
+          phone, reason, sector, cart: cartNow, email: extractCustomerContact([...history.filter((h) => h.role === "user").map((h) => h.content), message]).email || session.contact_email, pageUrl,
+          transcript: [...history.map((h) => `${h.role === "assistant" ? "ROBÔ" : "CLIENTE"}: ${h.content.slice(0, 300)}`), `CLIENTE: ${message.slice(0, 500)}`].slice(-10).join("\n"),
+        });
+        return true;
+      } catch (e) { console.error("[site-chat] contato:", e); return false; }
+    };
+    const answer = async (text: string, o: { cart?: any[]; handoff?: boolean; reason?: string; sector?: string; lead?: string } = {}) => {
       const next = o.cart || cartNow, email = emailFix(message) ? null : extractCustomerContact([message]).email;
-      await sb.from("site_chat_messages").insert({ session_id: sessionId, store_id: store.id, role: "assistant", content: text, meta: { handoff: !!o.handoff, reason: o.reason || "", direct: true } });
+      if (o.handoff && !o.lead) text = withContact(text, !!leadPhone && await sendLead(leadPhone, o.reason || "", o.sector));
+      await sb.from("site_chat_messages").insert({ session_id: sessionId, store_id: store.id, role: "assistant", content: text, meta: { handoff: !!o.handoff, reason: o.reason || "", direct: true, ...(o.sector ? { sector: o.sector } : {}), ...(o.lead ? { lead_phone: o.lead } : {}) } });
       await sb.from("site_chat_sessions").update({
         cart: next, handoff: !!o.handoff || session.handoff, last_at: new Date().toISOString(), messages_count: (session.messages_count || 0) + 2, page_url: pageUrl || session.page_url || null,
         ...(email ? { contact_email: email } : {}),
       }).eq("id", sessionId);
       return reply({ ok: true, session_id: sessionId, reply: text, handoff: !!o.handoff, cart: next }, 200, origin);
     };
-    const lastSku = skuIn([...history].reverse().find((h) => h.role === "assistant" && /\bSKU\b/.test(h.content))?.content) || pageSku;
+    let lastSku = skuIn([...history].reverse().find((h) => h.role === "assistant" && /\bSKU\b/.test(h.content))?.content) || pageSku;
+    // Mudou de página: "esse produto" é o que o cliente está vendo agora.
+    const seenPage = String([...history].reverse().find((h) => h.role === "user")?.meta?.sku || "");
+    if (pageSku && seenPage && pageSku !== seenPage) lastSku = pageSku;
     const lastProduct = async () => lastSku ? (await searchMagentoCatalog(sb, lastSku)).products.find((p) => p.sku === lastSku && p.price && p.inStock === true) || null : null;
-    const seller = "Vou chamar um vendedor da nossa equipe. Para ele falar com você, deixe aqui seu WhatsApp.";
+    const seller = `Vou chamar um vendedor da nossa equipe. ${CONTACT_ASK}.`;
+
+    // WhatsApp do cliente: vai para a fila da equipe ou para a lista de espera.
+    const phone = phoneIn(message, asksContact(said) || said.includes("Se o número estiver errado"));
+    if (phone) {
+      const wait = said.includes(NOTICE_ASK) && lastSku ? (await searchMagentoCatalog(sb, lastSku)).products.find((p) => p.sku === lastSku) : null;
+      if (wait) {
+        try { await saveSiteNotice(sb, await orgOf(), phone, wait); return await answer(noticeText(phone, wait.name), { lead: phone }); }
+        catch (e) { console.error("[site-chat] aviso de estoque:", e); return await answer("Não consegui registrar o aviso agora. Pode me mandar o número de novo daqui a pouco?"); }
+      }
+      const service = afterSale(message), last = [...history].reverse().find((h) => h.meta?.handoff)?.meta;
+      const reason = service ? `Pós-venda: ${service.label}` : said.includes(BUSINESS_ASK) ? "Compra para empresa" : lastReason || "Cliente pediu contato";
+      if (!await sendLead(phone, reason, service ? "SAC" : last?.sector || "")) return await answer("Tive um problema para registrar seu contato agora. Pode tentar de novo em alguns minutos?");
+      return await answer(leadText(phone, teamReturns(await loadTeamHours(sb))), { handoff: true, reason, lead: phone });
+    }
+    // Troca, defeito, cancelamento e endereço: antes do pedido de atendente, para a equipe saber o motivo.
+    const service = afterSale(message);
+    if (service) return await answer(leadPhone ? "Entendi, vamos resolver." : serviceText(service), { handoff: true, reason: `Pós-venda: ${service.label}`, sector: "SAC" });
+    const wanted = findHumanHandoffRequest(message);
+    if (wanted) return await answer("Claro! Vou chamar uma pessoa da nossa equipe.", { handoff: true, reason: `Pediu atendimento (${wanted})` });
+    if (isUpset(message)) return await answer("Sinto muito por isso. Vou passar para uma pessoa da nossa equipe resolver com você.", { handoff: true, reason: "🔴 Cliente irritado", sector: "SAC" });
+    if (isCourtesy(message, said)) return await answer(BYE);
 
     const cartAsk = cartCommand(message), fix = emailFix(message);
     if (cartAsk === "clear") return await answer("Pronto, esvaziei seu carrinho.\n\nQuer procurar outro produto?", { cart: [] });
@@ -123,6 +162,24 @@ serve(async (req) => {
       if (edit.quantity > item.quantity && (p?.inStock !== true || Number(p.stockQty) < edit.quantity)) return await answer(`Preciso confirmar essa quantidade. ${seller}`, { handoff: true, reason: `Quantidade grande: ${edit.quantity}x ${item.name} (SKU ${item.sku})` });
       const after = changeCart(cartNow, edit.quantity ? "set_quantity" : "remove_item", { sku: item.sku, name: item.name, price: p?.price }, edit.quantity);
       return await answer(`${edit.quantity ? `Pronto, agora são ${edit.quantity}x ${item.name}.` : `Pronto, tirei ${item.name}.`}\n\n${cartSummary(after)}\n\n${after.length ? "Quer mudar mais alguma coisa ou posso montar o pedido?" : "Quer que eu procure outro produto para você?"}`, { cart: after });
+    }
+    // Pedido e nota fiscal: no site não há telefone confirmado, então só com o número E o e-mail da compra.
+    const wasAsked = said.includes(ORDER_ASK), mine = [...history.filter((h) => h.role === "user").slice(-3).map((h) => h.content), message], typed = extractCustomerContact([message]).email || orderNumbers(message).length > 0;
+    const invoice = asksInvoice(message) || (wasAsked && typed && mine.some(asksInvoice));
+    if (!fix && (invoice || asksAboutOrder(message) || (wasAsked && typed))) {
+      const text = mine.join("\n"), mail = extractCustomerContact(mine).email || "";
+      if (!mail || !orderNumbers(text).length) return await answer(`${ORDER_ASK}, por favor. 😊`);
+      const guest = { id: sessionId, contact_phone: "" };
+      if (invoice) {
+        const nf = await answerInvoice(sb, guest, text, mail).catch((e) => { console.error("[site-chat] nota fiscal:", e); return null; });
+        if (nf?.kind === "found") return await answer(nf.text);
+        if (nf?.kind === "no_key") return await answer("A nota desse pedido ainda não está disponível por aqui. Vou pedir para a equipe.", { handoff: true, reason: `Pediu a nota fiscal do pedido ${nf.order} e a chave não está no Magento.`, sector: "financeiro" });
+      } else {
+        const found = await answerAboutOrder(sb, guest, text, mail, 25_000);
+        if (found.kind === "found") return await answer(found.text);
+      }
+      if (!history.some((h) => h.content.startsWith("Não localizei um pedido"))) return await answer(`Não localizei um pedido com esse número e esse e-mail. ${ORDER_ASK}, conferindo se estão iguais aos da confirmação.`);
+      return await answer("Vou pedir para a equipe conferir seu pedido.", { handoff: true, reason: "Pedido não localizado com os dados informados.", sector: "SAC" });
     }
     if (fix && !history.some((h) => h.role === "assistant" && h.content.includes(fix.typed))) return await answer(emailAsk(fix));
     const company = said.includes(BUSINESS_ASK) ? businessData(message) : null;
@@ -144,7 +201,11 @@ serve(async (req) => {
       }
       const volt = wantsVoltage(message), quantity = parseOffer(said)[0]?.quantity || 1, other = volt && lastSku ? await siblingInVoltage(sb, lastSku, volt, quantity) : null;
       if (other) return await answer(siblingText({ sku: other.sku, name: other.name, price: other.price! }, quantity));
-      const about = await productAnswer(sb, { text: message, sku: async () => lastSku, said, waitlist: false, shown: async () => shownSkus(said), cart: async () => cartNow });
+      if (wantsNotice(message) && lastSku) {
+        const p = (await searchMagentoCatalog(sb, lastSku)).products.find((x) => x.sku === lastSku);
+        if (p?.inStock === false) return await answer(`${NOTICE_ASK} e eu te chamo assim que ${p.name} (SKU ${p.sku}) voltar ao estoque. 🔔`);
+      }
+      const about = await productAnswer(sb, { text: message, sku: async () => lastSku, said, waitlist: true, shown: async () => shownSkus(said), cart: async () => cartNow });
       if (about?.handoff) return await answer(`Preciso confirmar essa quantidade. ${seller}`, { handoff: true, reason: about.handoff });
       if (about) return await answer(about.reply, { cart: about.cart });
       if ((asksFreeFreight(message) || (asksFreight(message) && !said.includes(FREIGHT_NOTE)))) return await answer(freightText(cartNow.length ? { cart: true, free: asksFreeFreight(message) } : { free: asksFreeFreight(message), link: await productUrl(sb, lastSku) }));
@@ -224,13 +285,12 @@ serve(async (req) => {
       const checked = guardPrices(decision.reply, { products: catalog.magento.products, cart, known });
       const facts = checked.reply ? guardFacts(checked.reply, { products: catalog.magento.products, links: catalog.feed.map((f) => f.link), known, customer: [...userMessages, message] }) : null;
       if (facts?.reply) decision.reply = facts.reply;
-      else { decision.handoff = true; decision.reason = "Resposta da IA sem dado confirmado."; decision.reply = "Vou confirmar isso com a nossa equipe. Se quiser, deixe seu WhatsApp ou e-mail."; }
+      else { decision.handoff = true; decision.reason = "Resposta da IA sem dado confirmado."; decision.reply = "Vou confirmar isso com a nossa equipe."; }
     }
     if (!decision.handoff && decision.cartAction === "waitlist") {
-      // O chat do site ainda não tem lista de espera: encaminha para a equipe em vez de prometer um aviso automático.
-      decision.handoff = true;
-      decision.reason = "Cliente quer ser avisado quando o produto sem estoque voltar.";
-      decision.reply = "Anotei seu interesse! Vou passar para a nossa equipe, que te avisa assim que o produto voltar ao estoque.";
+      const p = catalog.magento.products.find((x) => x.sku === (decision!.sku || lastSku)) || (catalog.magento.products.length === 1 ? catalog.magento.products[0] : null);
+      if (p) decision.reply = `${p.name} (SKU ${p.sku}) está sem estoque no momento. ${NOTICE_ASK} e eu te chamo assim que voltar. 🔔`;
+      else { decision.handoff = true; decision.reason = "Cliente quer ser avisado quando um produto voltar."; decision.reply = "Vou pedir para a equipe acompanhar isso para você."; }
     }
     if (!decision.handoff && (decision.cartAction === "set_quantity" || decision.cartAction === "remove_item")) {
       const inCart = cart.find((i) => i.sku === decision.sku);
@@ -285,8 +345,8 @@ serve(async (req) => {
     }
 
     const handoff = decision.handoff || decision.confidence < 0.6;
-    const finalText = handoff && !decision.reply
-      ? "Vou chamar um especialista da nossa equipe para te ajudar com isso. Se quiser, deixe seu WhatsApp ou e-mail."
+    const finalText = handoff
+      ? withContact(decision.reply || "Vou chamar um especialista da nossa equipe para te ajudar com isso.", !!leadPhone && await sendLead(leadPhone, decision.reason))
       : decision.reply;
     await sb.from("site_chat_messages").insert({ session_id: sessionId, store_id: store.id, role: "assistant", content: finalText, meta: { handoff, reason: decision.reason, confidence: decision.confidence, cart_action: decision.cartAction } });
     await sb.from("site_chat_sessions").update({

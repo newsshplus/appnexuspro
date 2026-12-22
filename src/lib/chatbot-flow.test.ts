@@ -102,7 +102,7 @@ describe("retomada", () => {
 
 describe("pedido de atendente", () => {
   it("não confunde dúvida de produto com pedido de pessoa", () => {
-    for (const t of ["suporta o peso de uma pessoa?", "serve para processo de solda?", "tem banco para pessoa alta?"]) expect(findHumanHandoffRequest(t)).toBeNull();
-    for (const t of ["quero falar com uma pessoa", "atendimento humano", "Reclamação", "quero cancelar", "vou abrir um processo", "tem uma pessoa real aí?"]) expect(findHumanHandoffRequest(t)).not.toBeNull();
+    for (const t of ["suporta o peso de uma pessoa?", "você é vendedor?", "serve para processo de solda?", "tem banco para pessoa alta?"]) expect(findHumanHandoffRequest(t)).toBeNull();
+    for (const t of ["quero falar com uma pessoa", "quero falar com um vendedor", "me passa para uma vendedora", "atendimento humano", "Reclamação", "quero cancelar", "vou abrir um processo", "tem uma pessoa real aí?"]) expect(findHumanHandoffRequest(t)).not.toBeNull();
   });
 });
