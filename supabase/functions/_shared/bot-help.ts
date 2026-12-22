@@ -37,8 +37,15 @@ export const isGreeting = (text: string): boolean => /^(?:(?:oi+e?|ola|opa|e ai|
 /** Cliente que volta com produtos no carrinho: continua de onde parou. */
 export const welcomeBack = (summary: string): string => `Olá, que bom te ver de volta! 😊 Guardei seu carrinho:\n\n${summary}\n\nQuer continuar e montar o pedido ou procura outro produto?`;
 const HOW = "1. Me diga o produto e a quantidade\n2. Eu monto o carrinho e te mando o link do site\n3. Você entra com o seu login, informa o CEP e vê o frete\n4. Paga no cartão em até 10x, ou no Pix ou boleto com *10% de desconto*";
+const LAW = "Em compra pela internet você pode desistir em até *7 dias* depois de receber, pelo Código de Defesa do Consumidor";
 function offTopic(t: string): Help | null {
   if (t.split(" ").length > 18) return null;
+  if (!/\b(?:pedido \d+|comprei|recebi|veio|chegou|quero (?:trocar|devolver)|oleo|broca|disco|bateria|endereco)\b/.test(t) && (/\b(?:aceita\w*|fazem?|como funciona|qual|tem|posso|da (?:pra|para)|pode)\b.*\b(?:troca|trocar|devolucao|devolver)\b/.test(t) || /\bse (?:eu )?(?:nao (?:gostar|servir|der certo|quiser mais)|me arrepender)\b/.test(t)) && t.split(" ").length <= 12)
+    return { kind: "return_policy", reply: `Pode ficar tranquilo(a). ${LAW}. É só avisar a equipe dentro do prazo, de preferência com a embalagem original.\n\nProduto com defeito é outro caso: nossa equipe verifica com você pela garantia.\n\nSe já comprou e quer trocar, me mande o número do pedido. Posso ajudar com mais alguma coisa?` };
+  if (/^(?:(?:oi|o|meu|cep|e|eh|aqui|para|pra|do)\s)*\d{5} ?\d{3}$/.test(t))
+    return { kind: "cep", reply: "Obrigado! O frete é calculado no site, com esse CEP, antes de você pagar. 🚚\n\nMe diga o produto e a quantidade que eu deixo o carrinho pronto e te mando o link." };
+  if (/\borcamento\b.*\b(?:pdf|e ?mail|timbrado|formal|assinado|cnpj)\b/.test(t))
+    return { kind: "formal_quote", reply: "Combinado, um vendedor prepara o orçamento formal. Para adiantar, me mande o nome ou CNPJ, o e-mail e os produtos com as quantidades. ", handoff: `Cliente pediu orçamento formal: ${t.slice(0, 150)}`, sector: "vendas" };
   if (/^(?:oi |ola |por favor |entao |voces |vcs |voce |vc |alguem |tem como |quero que |queria que |gostaria que )*(?:pode(?:m|ria|riam)? |consegue(?:m)? )?(?:me )(?:lig(?:a|ar|ue|uem|am)|telefona\w*)\b/.test(t) || /\b(?:quero|prefiro|queria|posso) (?:falar )?(?:uma ligacao|por (?:telefone|ligacao)|ser atendid[oa] por telefone)\b/.test(t))
     return { kind: "call_me", reply: "Combinado, vou pedir para um vendedor te ligar. ", handoff: `📞 Cliente pediu uma ligação: ${t.slice(0, 150)}`, sector: "vendas" };
   if (t.split(" ").length <= 10 && /\b(?:aceita\w*|posso|pode|da (?:pra|para)|consigo|pag\w*|passa\w*|tem)\b/.test(t) && (/\b(?:debito|dinheiro|especie|cheque|crediario|carne|fiado)\b/.test(t) || /\b(?:dois|2|mais de um|varios) cartoes\b|\bmetade\b.*\b(?:pix|cartao|boleto)\b/.test(t)))

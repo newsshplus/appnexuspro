@@ -5,7 +5,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
-import { asksHours, cartEdit, hoursText, plainAnswer, wantsNotice } from "../_shared/bot-cart.ts";
+import { asksHours, cartEdit, hoursText, plainAnswer, savedText, wantsNotice, wantsSaved } from "../_shared/bot-cart.ts";
 import { freshCart } from "../_shared/bot-cart-run.ts";
 import { helpAnswer, isGreeting, missingFact, welcomeBack } from "../_shared/bot-help.ts";
 import { productAnswer } from "../_shared/bot-product-run.ts";
@@ -99,7 +99,7 @@ serve(async (req) => {
     const said = String([...history].reverse().find((h) => h.role === "assistant")?.content || "");
     let cartNow: any[] = Array.isArray(session.cart) ? session.cart : [], cartNote = "";
     const aboutCart = !!cartCommand(message) || !!asksDiscount(message) || !!asksMath(message) || asksPayment(message) || wantsCheckout(message, said, !!extractCustomerContact([message]).email, history.filter((h) => h.role === "assistant").map((h) => h.content));
-    if (cartNow.length && (aboutCart || isGreeting(message))) { const fresh = await freshCart(sb, cartNow); cartNow = fresh.items; session.cart = cartNow; cartNote = fresh.note ? `${fresh.note}\n\n` : ""; }
+    if (cartNow.length && (aboutCart || isGreeting(message) || wantsSaved(message))) { const fresh = await freshCart(sb, cartNow); cartNow = fresh.items; session.cart = cartNow; cartNote = fresh.note ? `${fresh.note}\n\n` : ""; }
     const cartTotal = cartNow.length && cartNow.every((i) => Number(i.unit_price) > 0) ? cartNow.reduce((s, i) => s + Number(i.unit_price) * Number(i.quantity), 0) : 0;
     const orgOf = async (): Promise<string | null> => store.organization_id || (await sb.from("whatsapp_inboxes").select("organization_id").limit(1).maybeSingle()).data?.organization_id || null;
     const lastReason = String([...history].reverse().find((h) => h.role === "assistant" && h.meta?.handoff)?.meta?.reason || "");
@@ -129,8 +129,10 @@ serve(async (req) => {
     };
     let lastSku = skuIn([...history].reverse().find((h) => h.role === "assistant" && /\bSKU\b/.test(h.content))?.content) || pageSku;
     // Mudou de página: "esse produto" é o que o cliente está vendo agora.
-    const seenPage = String([...history].reverse().find((h) => h.role === "user")?.meta?.sku || "");
-    if (pageSku && seenPage && pageSku !== seenPage) lastSku = pageSku;
+    // Vale até o robô falar de um produto depois da troca.
+    const turns = history.map((h, i) => ({ i, h })), pages = turns.filter((x) => x.h.role === "user" && x.h.meta?.sku);
+    const before = [...pages].reverse().find((x) => x.h.meta.sku !== pageSku), movedAt = before ? turns.find((x) => x.i > before.i && x.h.role === "user")?.i ?? history.length : -1;
+    if (pageSku && before && !turns.some((x) => x.i > movedAt && x.h.role === "assistant" && skuIn(x.h.content))) lastSku = pageSku;
     const lastProduct = async () => lastSku ? (await searchMagentoCatalog(sb, lastSku)).products.find((p) => p.sku === lastSku && p.price && p.inStock === true) || null : null;
     const seller = `Vou chamar um vendedor da nossa equipe. ${CONTACT_ASK}.`;
 
@@ -155,6 +157,7 @@ serve(async (req) => {
     if (isUpset(message)) return await answer("Sinto muito por isso. Vou passar para uma pessoa da nossa equipe resolver com você.", { handoff: true, reason: "🔴 Cliente irritado", sector: "SAC" });
     if (missedIt(message)) return history.some((h) => h.content === MISS_TEXT) ? await answer("Desculpe por não ter entendido. Vou chamar uma pessoa da nossa equipe.", { handoff: true, reason: MISS_REASON }) : await answer(MISS_TEXT);
     if (isGreeting(message) && cartNow.length && !/carrinho/i.test(said)) return await answer(welcomeBack(`${cartNote}${cartSummary(cartNow)}`));
+    if (wantsSaved(message) && cartNow.length) return await answer(savedText(`${cartNote}${cartSummary(cartNow)}`));
     const help = faq.sure ? null : helpAnswer(message, { remind: false, bot: history.filter((h) => h.role === "assistant").map((h) => h.content) });
     if (help) return await answer(help.reply.trim(), help.handoff ? { handoff: true, reason: help.handoff, sector: help.sector } : {});
     const missing = faq.sure ? null : missingFact(message, [String(store.system_prompt || ""), ...faqList.map((f) => `${f.q} ${f.a}`)].join("\n"));

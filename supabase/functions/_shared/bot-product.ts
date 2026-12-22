@@ -1,5 +1,5 @@
 // Regras puras sobre o produto que já está na conversa: mais barato, estoque, foto ou link, voltagem e "quero os dois".
-import { conditions, productVoltage } from "./bot-price.ts";
+import { conditions, productVoltage, volts } from "./bot-price.ts";
 const plain = (t: unknown) => String(t ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const bare = (t: unknown) => plain(t).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -106,12 +106,15 @@ export const photoText = (p: Item, link: string, sent: boolean): string => `${se
 
 /* ---------- Voltagem do produto ---------- */
 export function asksWhichVoltage(text: string): boolean {
-  const t = bare(text), hit = /\b(?:bi ?volt|voltagem|quantos volts|(?:110|127) ?v? ou (?:e )?220 ?v?|220 ?v? ou (?:e )?(?:110|127) ?v?|qual (?:e |eh )?a tensao|(?:funciona|liga|serve) (?:em|no|na|com) (?:110|127|220) ?v?)\b/;
-  return hit.test(t) && only(t.replace(hit, " ").replace(/\b(?:qual|quais|funciona|liga|volts?|v|110|127|220)\b/g, " ").replace(/\s+/g, " ").trim(), 7);
+  const t = bare(text), hit = /\b(?:bi ?volt|voltagem|quantos volts|(?:110|127) ?v? ou (?:e )?220 ?v?|220 ?v? ou (?:e )?(?:110|127) ?v?|qual (?:e |eh )?a tensao|(?:funciona|liga|serve|ligar|usar|pega) (?:em|no|na|com) (?:tomada )?(?:de )?(?:110|127|220) ?v?)\b/;
+  return hit.test(t) && only(t.replace(hit, " ").replace(/\b(?:qual|quais|posso|funciona|liga|ligar|volts?|v|110|127|220)\b/g, " ").replace(/\s+/g, " ").trim(), 7);
 }
 /** Só o que está escrito no nome do produto. null = o nome não diz, a IA responde pela descrição. */
-export function voltageText(p: Item): string | null {
-  const v = productVoltage(p.name);
+export function voltageText(p: Item, text = ""): string | null {
+  const v = productVoltage(p.name), outlet = volts(text), mine = outlet.length === 1 ? outlet[0] : "", say = (x: string) => (x === "110" ? "110V/127V" : `${x}V`);
+  // "Posso ligar no 220?": sim ou não, com o risco dito.
+  if (v && mine && v !== mine) return `Não: ${p.name} (SKU ${p.sku}) é *${say(v)}* e não deve ser ligada em ${say(mine)}. ⚠️\n\nEscreva *tem em ${mine === "110" ? "127" : mine}V?* que eu procuro a versão certa.`;
+  if (v && mine) return `Sim! ${p.name} (SKU ${p.sku}) é *${say(v)}*, certo para a sua tomada.\n\nQuer que eu coloque 1 no seu carrinho?`;
   if (v) return `${p.name} (SKU ${p.sku}) é *${v === "110" ? "110V/127V" : `${v}V`}*.\n\nSe a sua tomada for de outra voltagem, me diga qual que eu procuro.\n\nQuer que eu coloque 1 no seu carrinho?`;
   return /\bbi\s*-?\s*volt/.test(plain(p.name)) ? `${p.name} (SKU ${p.sku}) é *bivolt*: funciona em 110V/127V e em 220V.\n\nQuer que eu coloque 1 no seu carrinho?` : null;
 }
@@ -171,6 +174,28 @@ export function specText(p: { sku: string; name: string; details?: string }, at:
   }
   return null;
 }
+
+/* ---------- "Vem com maleta?", "qual o código?" ---------- */
+export function asksIncluded(text: string): string | null {
+  const m = bare(text).match(/^(?:(?:e|ela|ele|essa|esse|ja|a|o|furadeira|parafusadeira|maquina|kit)\s)*(?:vem|acompanha|inclui)(?: (?:com|junto|a|o|as|os|uma?|ja|incluso))* (maletas?|baterias?|carregador(?:es)?|brocas?|discos?|chaves?|bits?|pontas?|mangueiras?|bicos?|laminas?|bolsa|suporte|mandril|cabo|manual|oculos|luvas?)(?: (?:junto|inclus[oa]s?|na caixa|tambem))*$/);
+  return m ? m[1].replace(/(?:es|s)$/, "") : null;
+}
+/** Só responde "sim", e só quando a lista de itens do site cita. Fora da lista não quer dizer que não vem: segue para a IA. */
+export function includedText(p: Item & { details?: string }, noun: string): string | null {
+  const list = specText(p, 2)?.split("\n\n").slice(1, -1).join("\n").split("\n").slice(1) || [];
+  const line = list.find((l) => new RegExp(`\\b${noun}`).test(bare(l)) && !/\b(?:nao|sem|vendid\w*|opciona(?:l|is))\b/.test(bare(l)));
+  return line ? `Sim, acompanha! ✅ No site consta: ${line.replace(/^•\s*/, "").slice(0, 200)}\n\nQuer que eu coloque 1 no seu carrinho?` : null;
+}
+export const asksCode = (text: string): boolean => /^(?:(?:e|me|passa|manda|diz|qual|o|a|e|eh|tem|numero|do|da)\s)*(?:sku|codigo|referencia|ref)(?: (?:do|da|de|dele|dela|desse|dessa|produto|item|loja|no|site))*$/.test(bare(text));
+
+/* ---------- Produto sem estoque: "quando volta?", "tem parecido?" ---------- */
+export function asksRestock(text: string): "date" | "similar" | null {
+  const t = bare(text);
+  if (t.split(" ").length > 10) return null;
+  if (/\b(?:parecid[oa]s?|similar(?:es)?|equivalente|semelhante|outra opcao|no lugar)\b/.test(t)) return "similar";
+  return /\b(?:quando (?:volta|chega|vai (?:ter|chegar|voltar)|tera|repoe|repoem)|previsao|(?:encomenda|encomendar|reposicao|repor)|vai (?:chegar|voltar|ter) (?:mais|de novo|quando)|demora (?:muito )?(?:para|pra) (?:chegar|voltar))\b/.test(t) ? "date" : null;
+}
+export const restockText = (p: Item, notice: boolean): string => `${p.name} (SKU ${p.sku}) está sem estoque e eu não tenho uma data confirmada para voltar, então prefiro não prometer.\n\n${notice ? "Escreva *me avisa* que eu te chamo assim que chegar, ou *tem parecido* que eu mostro outra opção." : "Se quiser, eu procuro uma opção parecida."}`;
 
 /* ---------- "Vou levar 2" ---------- */
 /** Compra do produto que acabou de ser mostrado. "Quero" sozinho não basta: pode ser resposta a outra pergunta. */

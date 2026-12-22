@@ -1,5 +1,5 @@
 import { comparedIndexes } from "./bot-price.ts";
-import { askedParts, asksBetter, betterText, betterThan, partsText, asksPrice, priceText, asksBrand, asksDifference, brandText, differenceText, asksCheaper, asksPhoto, asksSpec, asksStock, asksWhichVoltage, buysNow, cheaperText, cheaperThan, NO_CHEAPER, pickedMany, photoText, specText, stockText, voltageNote, voltageText } from "./bot-product.ts";
+import { asksCode, asksIncluded, asksRestock, includedText, restockText, askedParts, asksBetter, betterText, betterThan, partsText, asksPrice, priceText, asksBrand, asksDifference, brandText, differenceText, asksCheaper, asksPhoto, asksSpec, asksStock, asksWhichVoltage, buysNow, cheaperText, cheaperThan, NO_CHEAPER, pickedMany, photoText, specText, stockText, voltageNote, voltageText } from "./bot-product.ts";
 import { parseOffer } from "./bot-pick.ts";
 import { voltageAsk } from "./bot-price.ts";
 import { skuIn } from "./bot-sale.ts";
@@ -55,15 +55,28 @@ export async function productAnswer(sb: any, o: { text: string; sku: () => Promi
     return own.length && !list.length ? null : { kind: "brand", reply: brandText(brand, list), shown: list.map((p) => p.sku) };
   }
   // Só vale para o produto da última fala do robô; oferta feita ("Quer que eu coloque 2?") tem caminho próprio.
-  const buy = parseOffer(o.said).length ? null : buysNow(o.text), buySku = buy ? await o.sku() : "";
-  if (buy && buySku && buySku === skuIn(o.said)) {
+  const offer = parseOffer(o.said), asked = offer.length > 1 ? null : buysNow(o.text);
+  // Com oferta feita, "quero 2" muda a quantidade; "sim" e "pode colocar" seguem a quantidade oferecida.
+  const buy = asked && offer.length && asked === 1 && !/\b(?:1|uma?)\b/i.test(o.text) ? null : asked, buySku = buy ? offer[0]?.sku || await o.sku() : "";
+  if (buy && buySku && (offer.length || buySku === skuIn(o.said))) {
     const cart = await o.cart(), p = cart.some((i) => i.sku === buySku) ? null : (await searchMagentoCatalog(sb, buySku)).products.find((x) => x.sku === buySku);
+    if (p?.inStock === false) return { kind: "restock", reply: restockText(p, o.waitlist) };
     if (!p?.price || p.inStock !== true) return null;
     if (p.stockQty === null || p.stockQty < buy) return { kind: "large_quantity", reply: "Vou confirmar essa quantidade com um vendedor. ", handoff: `Quantidade grande: ${buy}x ${p.name} (SKU ${p.sku}). Confirmar disponibilidade.` };
     const ask = voltageAsk(p, buy, o.clientSaid, o.botSaid);
     if (ask) return { kind: "voltage", reply: ask };
     const done = await acceptQuote(sb, [{ sku: buySku, quantity: buy }], cart, Date.now() + 12_000);
     return done ? { kind: "add", reply: done.reply, cart: done.cart } : null;
+  }
+  const back = asksRestock(o.text), noun = back ? null : asksIncluded(o.text), code = !back && !noun && asksCode(o.text);
+  if (back || noun || code) {
+    const sku = await o.sku(), p = sku ? (await searchMagentoCatalog(sb, sku)).products.find((x) => x.sku === sku) : null;
+    if (!p) return null;
+    if (code) return { kind: "code", reply: `O código é *${p.sku}*: ${p.name}.\n\nPosso ajudar com mais alguma coisa desse produto?` };
+    if (noun) { const reply = p.inStock === true && p.price ? includedText(p, noun) : null; return reply ? { kind: "included", reply } : null; }
+    if (back === "date") return p.inStock === false ? { kind: "restock", reply: restockText(p, o.waitlist) } : null;
+    const list = await sameKind(sb, p, "other");
+    return list.length ? { kind: "other_options", reply: betterText(p, list, "other"), shown: list.map((x) => x.sku) } : null;
   }
   const parts = askedParts(o.text), better = parts ? null : asksBetter(o.text);
   if (parts || better) {
@@ -91,7 +104,7 @@ export async function productAnswer(sb: any, o: { text: string; sku: () => Promi
     if (stock.quantity && (p.stockQty === null || p.stockQty < stock.quantity)) return { kind: "large_quantity", reply: "Vou confirmar essa quantidade com um vendedor. ", handoff: `Quantidade grande: ${stock.quantity}x ${p.name} (SKU ${p.sku}). Confirmar disponibilidade.` };
     return { kind: "stock", reply: stockText(p, stock.quantity) };
   }
-  if (volt) { const reply = voltageText(p); return reply ? { kind: "voltage", reply } : null; }
+  if (volt) { const reply = voltageText(p, o.text); return reply ? { kind: "voltage", reply } : null; }
   const link = await productUrl(sb, p.sku);
   return link ? { kind: "photo", reply: photoText(p, link, false), photo: { product: p, link } } : null;
 }

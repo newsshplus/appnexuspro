@@ -77,12 +77,12 @@ export function asksDeadline(text: string): boolean {
   const t = bare(text), day = "(?:hoje|amanha|essa semana|esta semana|segunda|terca|quarta|quinta|sexta|sabado|domingo)";
   if (!t || t.split(" ").length > 12 || /\b(?:pedido|compr(?:ei|amos|ou)|rastre\w*|atras\w*|nao chegou|ainda|estoque|lig(?:a|ar|ue)|cham\w+|abert\w*|abre\w*|atend\w*|orcamento|resposta|nota)\b/.test(t)) return false;
   return new RegExp(`\\b(?:entregam?|enviam?|mandam?|chega|despacham?)\\b.{0,25}\\b${day}\\b|\\b(?:preciso|quero|precisava)\\b.{0,20}\\b(?:para|pra|ate) ${day}$`).test(t)
-    || /\b(?:qual|quais|que) (?:e )?(?:a |as )?transportadoras?\b|\b(?:chega|entregam?) em quantos dias\b|\bquando chega se (?:eu )?(?:comprar|pedir)\b|\bqual (?:e )?(?:o )?(?:prazo|tempo de entrega)\b/.test(t);
+    || /\b(?:qual|quais|que) (?:e )?(?:a |as )?transportadoras?\b|\b(?:chega|entregam?) em quantos dias\b|\bquando chega se (?:eu )?(?:comprar|pedir)\b|\bqual (?:e )?(?:o )?(?:prazo(?: (?:de|da|para|pra) (?:a )?(?:entrega\w*|chegar|envio))?|tempo de entrega)(?: (?:aqui|ate|para|pra|em|no|na)\b.*)?$/.test(t);
 }
 export function asksFreight(text: string): boolean {
   const t = bare(text);
   if (asksDeadline(text)) return true;
-  if (!t || t.split(" ").length > 16 || /\b(?:pedido|compr(?:ei|amos|ou)|rastre\w*|atras\w*|quanto custa|preco|tem|vende\w*|procuro|preciso|quero|nao chegou|ainda)\b/.test(t)) return false;
+  if (!t || t.split(" ").length > 16 || /\b(?:pedido|compr(?:ei|amos|ou)|rastre\w*|atras\w*|quanto custa|preco|tem|vende\w*|procuro|preciso|quero|nao chegou|ainda|troca\w*|devol\w*|garantia|internaciona(?:l|is)|exterior|portugal|paraguai|argentina|uruguai|estados unidos|europa|angola)\b/.test(t)) return false;
   return /\bfrete\b|\bprazo (?:de|da|para|pra) (?:a )?entrega\b|\b(?:voces |vcs )?(?:entregam?|enviam?|mandam?) (?:em|para|pra|no|na|pro|aqui|ate|todo)\b|\bfaz(?:em)? entregas?\b|\bem quantos dias (?:chega|entrega\w*)\b|\bquanto tempo (?:demora|leva)(?: (?:para|pra) (?:chegar|entregar)| a entrega)\b/.test(t);
 }
 export function freightText(o: { name?: string; link?: string | null; cart?: boolean; free?: boolean; date?: boolean }): string {

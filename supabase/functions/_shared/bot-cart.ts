@@ -38,6 +38,9 @@ export function cartEdit(text: string, items: CartItem[], aboutCart: boolean): {
 }
 
 /* ---------- "Me avisa quando chegar" ---------- */
+/** "Guarda pra mim", "salva o carrinho". */
+export const wantsSaved = (text: string): boolean => /^(?:(?:pode|voce|vc|consegue|por favor|me|entao|e|deixa)\s)*(?:guarda\w*|salva\w*|segura\w*|reserva\w*|deixa\w*)(?: (?:o|a|meu|esse|esses|tudo|isso|carrinho|guardado|salvo|separado|reservado|pra|para|mim|ai|ate|amanha|depois|mais|tarde|por|favor))+$/.test(String(text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim());
+export const savedText = (summary: string): string => `Seu carrinho está guardado nesta conversa. 🛒\n\n${summary}\n\nO estoque só fica garantido depois do pagamento. Quando quiser, escreva *montar pedido*.`;
 export function wantsNotice(text: string): boolean {
   const t = bare(text);
   return t.split(" ").length <= 14 && !/\b(?:nao|pedido|entrega|sair|enviar|rastre\w*|pagamento)\b/.test(t) && /\b(?:me avis\w+|pode avisar|pode me avisar|quero (?:ser avisad[oa]|o aviso|que (?:me )?avis\w+)|avisa (?:quando|assim)|avise quando)\b/.test(t);

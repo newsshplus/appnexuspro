@@ -13,7 +13,7 @@ import { asksBusiness, asksMath, businessData, BUSINESS_ASK, businessText, clien
 import { asksPayment, comparedIndexes, conditions, guardPrices, paymentText, voltageAsk } from "../_shared/bot-price.ts";
 import { asksDeadline, asksFreeFreight, asksFreight, freightText, FREIGHT_NOTE, guardFacts, siblingText, skuToFollow, wantsCheckout, wantsVoltage } from "../_shared/bot-close.ts";
 import { productUrl, siblingInVoltage } from "../_shared/bot-sibling.ts";
-import { asksHours, cartEdit, hoursText, plainAnswer, wantsNotice } from "../_shared/bot-cart.ts";
+import { asksHours, cartEdit, hoursText, plainAnswer, savedText, wantsNotice, wantsSaved } from "../_shared/bot-cart.ts";
 import { freshCart } from "../_shared/bot-cart-run.ts";
 import { helpAnswer, isGreeting, missingFact, welcomeBack } from "../_shared/bot-help.ts";
 import { productAnswer } from "../_shared/bot-product-run.ts";
@@ -462,6 +462,10 @@ serve(withAuth("user", async (req) => {
     if (!photo && isGreeting(incomingText) && lastOut && Date.now() - Date.parse(lastOut.created_at) > 3 * 3600_000) {
       const cart = await storedCart();
       if (cart.items.length && cart.status === "active") return await answerNow(welcomeBack(`${cartNote}${cartSummary(cart.items)}`), "welcome_back");
+    }
+    if (!photo && wantsSaved(incomingText)) {
+      const cart = await storedCart();
+      if (cart.items.length && cart.status === "active") return await answerNow(savedText(`${cartNote}${cartSummary(cart.items)}`), "cart_saved");
     }
     // Problema para pagar, "vou pensar", preço de outra loja, confiança e "é robô?".
     const help = helpAnswer(incomingText, { photo: !!photo, remind: true, bot: messages.filter((m) => m.direction === "out").map((m) => String(m.content || "")) });
