@@ -6,7 +6,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendWhatsAppMessage } from "../_shared/whatsapp.ts";
 import { sendToManagers } from "../_shared/channel-bridge.ts";
-import { bigStalled, coolDown, inStock, listComplaints, salesDrops, toWindow } from "../_shared/alert-rules.ts";
+import { competitorGaps, bigStalled, coolDown, inStock, listComplaints, salesDrops, toWindow } from "../_shared/alert-rules.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
@@ -216,6 +216,14 @@ async function checkPropostaGrande(sb: any, rule: Rule) {
   return { fresh, newState: { fired } };
 }
 
+async function checkConcorrentePreco(sb: any, rule: Rule) {
+  const now = new Date();
+  const rows = await fetchAll(() => sb.from("magento_competitor_prices").select("sku,product_name,our_price,competitor_name,competitor_price,last_check_at")
+    .gte("last_check_at", new Date(now.getTime() - 15 * 86400_000).toISOString()).order("id"));
+  const { fresh, fired } = coolDown(competitorGaps(rows, now), rule.state?.fired, now, 7);
+  return { fresh, newState: { fired } };
+}
+
 function formatMessage(title: string, body: string) {
   const ts = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
   return `🔔 *${title}*\n\n${body}\n\n📅 ${ts}`;
@@ -303,6 +311,10 @@ serve(withAuth("user", async (req) => {
           const { fresh, newState: ns } = await checkPropostaGrande(sb, rule);
           newState = ns;
           if (fresh.length) message = formatMessage("Proposta grande parada", `Sem pagamento há mais de 1 dia:\n\n${fresh.slice(0, 10).map((o) => `• ${o.name}: ${brl(o.value)} há ${o.days} dia(s), com ${o.seller}`).join("\n")}`);
+        } else if (rule.tipo === "concorrente_preco") {
+          const { fresh, newState: ns } = await checkConcorrentePreco(sb, rule);
+          newState = ns;
+          if (fresh.length) message = formatMessage("Concorrente mais barato", `${fresh.length} produto(s) com concorrente 10% ou mais abaixo do nosso preço à vista:\n\n${fresh.slice(0, 10).map((g) => `• ${g.name}: nós ${brl(g.ours)}, ${g.store} ${brl(g.theirs)} (−${g.pct}%)`).join("\n")}${fresh.length > 10 ? `\n… e mais ${fresh.length - 10}` : ""}\n\nConfira se é o mesmo produto antes de mexer no preço.`);
         }
 
         let sendResult: any = { skipped: true };

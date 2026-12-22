@@ -5,15 +5,22 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { conversationResponses, fmtMinutes, median, type Msg } from "@/lib/intelligence/responseTimes";
+import { buildJourneys, stageFunnel, type FunnelConv, type FunnelOrder, type Journey } from "@/lib/intelligence/stageFunnel";
+import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
+import { Button } from "@/components/ui/button";
 import { Empty, Kpi, Loading, brl, fetchAll, pct } from "./shared";
 
-interface Order { id: string; customer_name: string | null; created_at: string; seller_id: string | null; seller_name: string | null; total_value: number | null; status: string; sent_via_whatsapp_at: string | null; source: string }
+const MAX_MSGS = 30000;
+interface Order extends FunnelOrder { customer_name: string | null; seller_name: string | null; sent_via_whatsapp_at: string | null; source: string }
 
 /** #1 — Funil WhatsApp → proposta → pago, com tempo de resposta por vendedor. */
 export default function FunnelTab() {
   const { isAdmin, user } = useAuth();
   const [days, setDays] = useState(30);
   const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [convs, setConvs] = useState<FunnelConv[]>([]);
+  const [openStage, setOpenStage] = useState<number | null>(null);
+  const [target, setTarget] = useState<Journey | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -25,13 +32,14 @@ export default function FunnelTab() {
       setLoading(true);
       try {
         const since = new Date(Date.now() - days * 86400000).toISOString();
-        const [m, o, p] = await Promise.all([
-          fetchAll<Msg>((a, b) => (supabase as any).from("whatsapp_messages").select("conversation_id, direction, created_at, sent_by").gte("created_at", since).order("created_at", { ascending: true }).range(a, b), 30000),
-          (supabase as any).from("pdv_orders").select("id, customer_name, created_at, seller_id, seller_name, total_value, status, sent_via_whatsapp_at, source").gte("created_at", since).limit(5000).then((r: any) => r.data || []),
+        const [m, o, p, c] = await Promise.all([
+          fetchAll<Msg>((a, b) => (supabase as any).from("whatsapp_messages").select("conversation_id, direction, created_at, sent_by").gte("created_at", since).order("created_at", { ascending: false }).order("id").range(a, b), MAX_MSGS),
+          (supabase as any).from("pdv_orders").select("id, whatsapp_conversation_id, customer_phone, customer_name, created_at, seller_id, seller_name, total_value, status, sent_via_whatsapp_at, source").gte("created_at", since).limit(5000).then((r: any) => r.data || []),
           (supabase as any).from("profiles").select("id, full_name, display_name, email").limit(500).then((r: any) => r.data || []),
+          fetchAll<FunnelConv>((a, b) => (supabase as any).from("whatsapp_conversations").select("id, contact_phone, contact_name").gte("last_message_at", since).order("id").range(a, b)),
         ]);
         if (!alive) return;
-        setMsgs(m); setOrders(o);
+        setMsgs(m); setOrders(o); setConvs(c); setOpenStage(null);
         try { // motivo de perda é opcional (coluna criada por docs/ESCADA_E_PERDAS.sql)
           const { data: lr } = await (supabase as any).from("pdv_orders").select("id, lost_reason").not("lost_reason", "is", null).gte("created_at", since).limit(5000);
           setReasons(Object.fromEntries((lr || []).map((x: any) => [x.id, x.lost_reason])));
@@ -51,19 +59,13 @@ export default function FunnelTab() {
   const fast = answered.filter((r) => (r.responseMinutes as number) <= 5);
   const unanswered = scoped.filter((r) => r.responseMinutes == null && (r.unansweredMinutes ?? 0) > 60);
   const medianResp = median(answered.map((r) => r.responseMinutes as number));
-  const sent = scopedOrders.filter((o) => o.sent_via_whatsapp_at);
   const paid = scopedOrders.filter((o) => o.status === "paid");
   const paidValue = paid.reduce((a, o) => a + Number(o.total_value || 0), 0);
 
-  const funnel = [
-    { label: "Conversas iniciadas pelo cliente", n: scoped.length },
-    { label: "Respondidas", n: answered.length },
-    { label: "Respondidas em até 5 min", n: fast.length },
-    { label: "Propostas geradas", n: scopedOrders.length },
-    { label: "Propostas enviadas no WhatsApp", n: sent.length },
-    { label: "Pagas", n: paid.length },
-  ];
-  const top = funnel[0].n || 1;
+  const funnel = useMemo(() => {
+    const all = buildJourneys(msgs, convs, orders);
+    return stageFunnel(isAdmin ? all : all.filter((j) => j.repliedBy === user?.id || j.sellerIds.includes(user?.id || "") || (j.repliedBy == null && !j.sellerIds.length)));
+  }, [msgs, convs, orders, isAdmin, user?.id]);
   const stalled = scopedOrders.filter((o) => (o.status === "sent" || o.status === "awaiting_payment") && Date.now() - new Date(o.created_at).getTime() > 3 * 86400000 && !reasons[o.id]).slice(0, 15);
   const reasonRank = useMemo(() => {
     const m = new Map<string, { n: number; value: number }>();
@@ -92,7 +94,7 @@ export default function FunnelTab() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-black flex items-center gap-2"><Filter className="h-5 w-5 text-primary" /> Funil: conversa → proposta → pago</h2>
-          <p className="text-xs text-muted-foreground">Velocidade de resposta e conversão. Quem responde em até 5 minutos converte bem mais.</p>
+          <p className="text-xs text-muted-foreground">Em que etapa os clientes param, quem são e quanto tempo levamos para responder.</p>
         </div>
         <div className="flex gap-2">{[7, 30, 90].map((d) => <button key={d} onClick={() => setDays(d)} className={`h-8 px-3 text-xs rounded border ${days === d ? "bg-primary text-primary-foreground" : "bg-background"}`}>{d} dias</button>)}</div>
       </div>
@@ -106,14 +108,19 @@ export default function FunnelTab() {
             <Kpi icon={TrendingUp} label="Pago no período" value={brl(paidValue)} sub={`${paid.length} propostas · ticket ${brl(paid.length ? paidValue / paid.length : 0)}`} />
           </div>
 
-          <Card className="p-3 space-y-2">
-            {funnel.map((f, i) => (
-              <div key={f.label} className="text-xs">
-                <div className="flex justify-between"><span>{f.label}</span><span className="font-mono">{f.n}{i > 0 && funnel[i - 1].n ? <span className="text-muted-foreground"> · {pct((f.n / funnel[i - 1].n) * 100)} da etapa anterior</span> : null}</span></div>
-                <div className="h-2.5 rounded bg-muted overflow-hidden"><div className="h-full bg-primary" style={{ width: `${Math.min(100, (f.n / top) * 100)}%`, opacity: 1 - i * 0.12 }} /></div>
+          <Card className="p-3 space-y-3">
+            {funnel.stages.map((f, i) => (
+              <div key={f.label} className="text-xs space-y-1">
+                <div className="flex flex-wrap justify-between gap-x-2"><span>{f.label}{funnel.worst === i && <b className="ml-2 rounded bg-rose-500/15 px-1.5 py-0.5 text-rose-600">Onde mais se perde</b>}</span><span className="font-mono">{f.n}{f.rate != null && <span className="text-muted-foreground"> · {pct(f.rate)} da etapa anterior</span>}</span></div>
+                <div className="h-2.5 rounded bg-muted overflow-hidden"><div className="h-full bg-primary" style={{ width: `${(f.n / (funnel.stages[0].n || 1)) * 100}%`, opacity: 1 - i * 0.12 }} /></div>
+                {i < 4 && f.stopped.length > 0 && <button type="button" className="text-primary font-semibold" onClick={() => setOpenStage(openStage === i ? null : i)}>{openStage === i ? "Esconder" : `Ver ${f.stopped.length} que pararam aqui`}</button>}
+                {openStage === i && <div className="divide-y rounded-md border">{f.stopped.slice(0, 20).map((j) => (
+                  <div key={j.key} className="flex items-center justify-between gap-2 p-2"><span className="min-w-0"><b className="break-words">{j.name}</b><span className="block text-muted-foreground">última mensagem em {new Date(j.lastAt).toLocaleDateString("pt-BR")}{j.value > 0 && ` · proposta ${brl(j.value)}`}</span></span>
+                    {j.phone && <Button size="sm" variant="outline" className="h-7 shrink-0 text-xs" onClick={() => setTarget(j)}>Chamar</Button>}</div>))}
+                  {f.stopped.length > 20 && <p className="p-2 text-muted-foreground">Mostrando 20 de {f.stopped.length}.</p>}</div>}
               </div>
             ))}
-            <p className="text-[10px] text-muted-foreground pt-1">As conversas e as propostas vêm de fontes diferentes (nem toda proposta nasce de uma conversa registrada), então as etapas de proposta não são um recorte direto das conversas.</p>
+            <p className="text-[11px] text-muted-foreground">Cada cliente conta uma vez, mesmo se falou no número oficial e no direto. Entra a proposta feita no sistema depois do contato, ligada pela conversa ou pelo telefone. Da 1ª mensagem até a proposta: {fmtMinutes(funnel.medianProposal)} na metade dos casos.{msgs.length >= MAX_MSGS && ` O período passou de ${MAX_MSGS.toLocaleString("pt-BR")} mensagens: considera só as mais recentes.`}</p>
           </Card>
 
           {(stalled.length > 0 || reasonRank.length > 0) && (
@@ -154,6 +161,7 @@ export default function FunnelTab() {
           )}
         </>
       )}
+      <WhatsAppSendModal open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} defaultMessage="" onSuccess={() => setTarget(null)} />
     </div>
   );
 }

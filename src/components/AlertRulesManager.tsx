@@ -24,6 +24,7 @@ const TIPO_HINTS: Record<string, string> = {
   queda_vendas: "Compara os últimos 7 dias com a média semanal das 4 semanas anteriores, no total e por canal.",
   integracao_parada: "Avisa quando uma caixa do WhatsApp desconecta ou uma sincronização fica mais de 24 h parada.",
   proposta_grande: "Avisa quando uma proposta de valor alto passa de 1 dia sem pagamento.",
+  concorrente_preco: "Avisa quando um concorrente fica 10% ou mais abaixo do nosso preço à vista. Usa as buscas do Monitor de Preços dos últimos 15 dias.",
   reclamacao_nova: "Verifica novas reclamações no Reclame Aqui desde a última checagem.",
 };
 
@@ -67,6 +68,15 @@ export default function AlertRulesManager() {
       return;
     }
     toast({ title: "Regra atualizada" });
+    void load();
+  };
+
+  const addCompetitorRule = async () => {
+    setSavingId("novo");
+    const { error } = await (supabase as any).from("alert_rules").insert({ tipo: "concorrente_preco", nome: "Concorrente mais barato", descricao: TIPO_HINTS.concorrente_preco, ativo: false, state: {} });
+    setSavingId(null);
+    if (error) { toast({ title: "Não foi possível adicionar", description: error.message, variant: "destructive" }); return; }
+    toast({ title: "Alerta adicionado", description: "Ligue a chave para começar a receber." });
     void load();
   };
 
@@ -118,6 +128,13 @@ export default function AlertRulesManager() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {rules.length > 0 && !rules.some((r) => r.tipo === "concorrente_preco") && (
+            <div className="rounded-lg border border-dashed border-border p-4 space-y-2">
+              <p className="text-sm font-semibold">Concorrente mais barato</p>
+              <p className="text-[11px] text-muted-foreground leading-tight">{TIPO_HINTS.concorrente_preco}</p>
+              <Button size="sm" variant="outline" disabled={!!savingId} onClick={() => void addCompetitorRule()}>Adicionar alerta</Button>
+            </div>
+          )}
           {rules.map((rule) => {
             const draft = drafts[rule.id] || { destinatario: "" };
             const isLegacy = rule.tipo === "cambio";

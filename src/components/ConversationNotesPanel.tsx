@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Loader2, LockKeyhole } from "lucide-react";
 
 type Note = { id: string; author_id?: string | null; kind: string; content: string; source_conversation_id: string | null; created_at: string };
+type Coaching = { score: number; checks: { label: string; points: number }[]; good: string[]; improve: string[]; next: string };
 const db = supabase as any;
 const KIND: Record<string, string> = { manual: "Nota", bridge_summary: "Origem e histórico", handoff_summary: "Passagem do robô", manual_summary: "Resumo" };
 
@@ -19,6 +20,8 @@ export default function ConversationNotesPanel({ conversationId }: { conversatio
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<{ id: string; direction: string; content: string | null; created_at: string }[] | null>(null);
+
+  const [coaching, setCoaching] = useState<Coaching | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -45,6 +48,14 @@ export default function ConversationNotesPanel({ conversationId }: { conversatio
     if (error || (data as any)?.error) return toast.error((data as any)?.error || "Não foi possível gerar o resumo.");
     setOpen(true); void load();
   };
+  const evaluate = async () => {
+    setBusy(true);
+    const { data, error } = await supabase.functions.invoke("whatsapp-conversation-summary", { body: { conversation_id: conversationId, mode: "coach" } });
+    setBusy(false);
+    const c = (data as any)?.coaching as Coaching | undefined;
+    if (error || !c) return toast.error((data as any)?.error || "Não foi possível avaliar a conversa.");
+    setCoaching(c);
+  };
   const showHistory = async (id: string) => {
     const { data } = await db.from("whatsapp_messages").select("id,direction,content,created_at").eq("conversation_id", id).order("created_at", { ascending: true }).limit(200);
     setHistory(data || []);
@@ -63,12 +74,25 @@ export default function ConversationNotesPanel({ conversationId }: { conversatio
               <p className="whitespace-pre-wrap">{n.content}</p>
               {n.source_conversation_id && <button type="button" className="mt-1 font-semibold text-primary" onClick={() => void showHistory(n.source_conversation_id!)}>Ver a conversa anterior (API oficial)</button>}
             </div>))}
-          <div className="flex gap-2">
-            <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Escrever nota privada…" className="h-8 text-xs" onKeyDown={(e) => e.key === "Enter" && void add()} />
+          <div className="flex flex-wrap gap-2">
+            <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Escrever nota privada…" className="h-8 min-w-[180px] flex-1 text-xs" onKeyDown={(e) => e.key === "Enter" && void add()} />
             <Button size="sm" className="h-8" onClick={() => void add()} disabled={busy || !text.trim()}>Salvar</Button>
             <Button size="sm" variant="outline" className="h-8" onClick={() => void summarize()} disabled={busy}>{busy ? <Loader2 className="h-3 w-3 animate-spin" /> : "Gerar resumo"}</Button>
+            <Button size="sm" variant="outline" className="h-8" onClick={() => void evaluate()} disabled={busy}>Avaliar atendimento</Button>
           </div>
         </div>)}
+      <Dialog open={!!coaching} onOpenChange={(o) => !o && setCoaching(null)}>
+        <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto"><DialogHeader><DialogTitle className="pr-8">Avaliação do atendimento: {coaching?.score.toLocaleString("pt-BR")} de 10</DialogTitle></DialogHeader>
+          {coaching && <div className="space-y-3 text-sm">
+            <ul className="space-y-1">{coaching.checks.map((c) => <li key={c.label} className="flex justify-between gap-2"><span>{c.label}</span><b className={c.points === 2 ? "text-emerald-600" : c.points === 1 ? "text-amber-600" : "text-rose-600"}>{["Não", "Em parte", "Sim"][c.points]}</b></li>)}</ul>
+            {coaching.good.length > 0 && <div><b>O que foi bem</b><ul className="list-disc pl-5">{coaching.good.map((x) => <li key={x}>{x}</li>)}</ul></div>}
+            {coaching.improve.length > 0 && <div><b>O que melhorar</b><ul className="list-disc pl-5">{coaching.improve.map((x) => <li key={x}>{x}</li>)}</ul></div>}
+            {coaching.next && <div className="space-y-2 rounded-md bg-muted p-3"><b>Sugestão de próxima mensagem</b><p className="whitespace-pre-wrap">{coaching.next}</p>
+              <Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(coaching.next).then(() => toast.success("Mensagem copiada."), () => toast.error("O navegador não permitiu copiar."))}>Copiar mensagem</Button></div>}
+            <p className="text-xs text-muted-foreground">Avaliação feita por IA nas últimas 60 mensagens. Só você vê, e ela não fica guardada. Confira preço e prazo antes de enviar.</p>
+          </div>}
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!history} onOpenChange={(o) => !o && setHistory(null)}>
         <DialogContent className="max-h-[80vh] max-w-xl overflow-y-auto"><DialogHeader><DialogTitle>Conversa anterior (somente leitura)</DialogTitle></DialogHeader>
           <div className="space-y-1.5 text-sm">{(history || []).map((m) => <div key={m.id} className={`rounded-md p-2 ${m.direction === "in" ? "bg-muted" : "bg-primary/10"}`}><p className="text-[10px] text-muted-foreground">{m.direction === "in" ? "Cliente" : "Empresa"} · {new Date(m.created_at).toLocaleString("pt-BR")}</p><p className="whitespace-pre-wrap">{m.content}</p></div>)}

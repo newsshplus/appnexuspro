@@ -12,6 +12,10 @@ export function PriceMonitorPanel({
   monitorPageSize, setMonitorPageSize, openMonitorDialog, scanning, scanGoogleShopping, scanTop100,
   competitorsBySku, highlightSku, brl, format, parseISO, openExternalProductUrl, deleteCompetitor
 }: any) {
+  const [onlyLosing, setOnlyLosing] = React.useState(false);
+  // A lista de cada SKU já vem do mais barato para o mais caro.
+  const gapOf = (list: any[]) => { const o = Number(list[0]?.our_price || 0), c = Number(list[0]?.competitor_price || 0); return o > 0 && c > 0 ? (1 - c / o) * 100 : 0; };
+  const losing = Object.values(competitorsBySku || {}).filter((l: any) => gapOf(l) > 0).length;
   return (
     <Card>
       <CardHeader className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -50,15 +54,20 @@ export function PriceMonitorPanel({
       </CardHeader>
       {!monitorCollapsed && (
       <CardContent className="space-y-6">
+        {losing > 0 && <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted p-3 text-sm">
+          <span>Em <b>{losing}</b> de {Object.keys(competitorsBySku).length} produtos há concorrente mais barato.</span>
+          <Button size="sm" variant={onlyLosing ? "default" : "outline"} onClick={() => setOnlyLosing(!onlyLosing)}>{onlyLosing ? "Ver todos" : "Ver só esses, maior diferença primeiro"}</Button>
+        </div>}
         {(() => {
           const term = monitorSearch.trim().toLowerCase();
           const entries = Object.entries(competitorsBySku || {})
             .filter(([sku, list]: any) => {
+              if (onlyLosing && gapOf(list) <= 0) return false;
               if (!term) return true;
               const name = String(list[0]?.product_name || "").toLowerCase();
               return sku.toLowerCase().includes(term) || name.includes(term);
             })
-            .sort(([a], [b]) => (a === highlightSku ? -1 : b === highlightSku ? 1 : 0))
+            .sort(([a], [b]) => (a === highlightSku ? -1 : b === highlightSku ? 1 : onlyLosing ? gapOf(competitorsBySku[b]) - gapOf(competitorsBySku[a]) : 0))
             .slice(0, Number(monitorPageSize) || 10);
             
           if (entries.length === 0) {

@@ -18,6 +18,8 @@ const ContactTimeTab = lazy(() => import("@/pages/intelligence/ContactTimeTab"))
 const SearchMissesTab = lazy(() => import("@/pages/intelligence/SearchMissesTab"));
 const WinningRepliesTab = lazy(() => import("@/pages/intelligence/WinningRepliesTab"));
 const MarginTab = lazy(() => import("@/pages/intelligence/MarginTab"));
+const LookalikeTab = lazy(() => import("@/pages/intelligence/LookalikeTab"));
+const ReferralTab = lazy(() => import("@/pages/intelligence/ReferralTab"));
 const DemandStockTab = lazy(() => import("@/pages/intelligence/DemandStockTab"));
 
 const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.Element }[] = [
@@ -30,6 +32,8 @@ const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.E
   { value: "buscas", label: "Buscas sem resultado", render: () => <SearchMissesTab /> },
   { value: "horario", label: "Melhor horário", render: () => <ContactTimeTab /> },
   { value: "leads", label: "Leads quentes", render: () => <HotLeadsTab /> },
+  { value: "parecidos", label: "Clientes parecidos", render: () => <LookalikeTab /> },
+  { value: "indicacao", label: "Indicação", render: () => <ReferralTab /> },
   { value: "carrinhos", label: "Carrinhos prioritários", render: () => <CartsPriorityTab /> },
   { value: "funil", label: "Funil e respostas", render: () => <FunnelTab /> },
   { value: "respostas", label: "Respostas que vendem", render: () => <WinningRepliesTab /> },

@@ -59,3 +59,17 @@ export function bigStalled(orders: any[], now: Date) {
   }).sort((a, b) => Number(b.total_value) - Number(a.total_value))
     .map((o) => ({ key: String(o.id), name: o.customer_name || "Cliente", seller: o.seller_name || "sem vendedor", value: Number(o.total_value), days: Math.floor((now.getTime() - Date.parse(o.created_at)) / 86400_000) }));
 }
+
+export interface PriceGap { key: string; name: string; ours: number; theirs: number; store: string; pct: number }
+/** Produtos em que o concorrente está pelo menos `minPct`% mais barato. Preço velho não conta, e menos da metade do nosso costuma ser outro produto. */
+export function competitorGaps(rows: any[], now: Date, minPct = 10, maxDays = 15): PriceGap[] {
+  const best = new Map<string, PriceGap>();
+  for (const r of rows) {
+    const ours = Number(r.our_price) || 0, theirs = Number(r.competitor_price) || 0;
+    if (ours <= 0 || theirs < ours / 2 || !(now.getTime() - Date.parse(r.last_check_at) <= maxDays * 86400_000)) continue;
+    const pct = Math.round((1 - theirs / ours) * 100), key = String(r.sku || "").trim().toUpperCase();
+    if (!key || pct < minPct || (best.get(key)?.theirs ?? Infinity) <= theirs) continue;
+    best.set(key, { key, name: String(r.product_name || key).split("\n")[0].slice(0, 60), ours, theirs, store: String(r.competitor_name || "concorrente").split(" — ")[0], pct });
+  }
+  return [...best.values()].sort((a, b) => b.pct - a.pct);
+}
