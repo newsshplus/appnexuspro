@@ -1,4 +1,4 @@
-import type { DailySale } from "./forecast";
+import { businessDays, forecastMonth, type DailySale } from "./forecast";
 
 /** Previsão do faturamento dos próximos meses da empresa. Só leitura das vendas oficiais; não usa nem altera metas. */
 export interface MonthForecast { month: string; value: number; low: number; high: number }
@@ -54,6 +54,38 @@ export function companyForecast(sales: DailySale[], now = new Date(), horizon = 
   if (last3.length < 3) return null;
   const v = avg(last3);
   return { method: "media", growthPct: null, errorPct: null, tested: 0, months: targets.map((k) => ({ month: k, value: v, low: Math.min(...last3), high: Math.max(...last3) })) };
+}
+
+export interface MonthOutlook { value: number; low: number; high: number; errorPct: number | null; tested: number; method: "ritmo" | "ano_anterior" }
+/**
+ * Fechamento do mês atual. Repete a conta no mesmo dia útil dos últimos 6 meses fechados, por dois caminhos (ritmo do mês e
+ * mesmo mês do ano passado), fica com o que errou menos e usa esse erro como faixa.
+ */
+export function monthOutlook(sales: DailySale[], now = new Date()): MonthOutlook | null {
+  const y = now.getFullYear(), m0 = now.getMonth(), t = monthTotals(sales), iso = `${monthKey(y, m0)}-${String(now.getDate()).padStart(2, "0")}`;
+  const elapsed = businessDays(y, m0 + 1).filter((d) => d <= iso).length, cur = monthKey(y, m0), realized = t.get(cur) || 0;
+  const start = sales.reduce((a, s) => (s.value > 0 && s.date < a ? s.date : a), "9999-12-31");
+  if (start > "9999") return null;
+  const first = Number(start.slice(8, 10)) <= 3 ? start.slice(0, 7) : shift(start.slice(0, 7), 1);
+  const pace = (k: string, n: number): number | null => {
+    const [yy, mm] = k.split("-").map(Number), biz = businessDays(yy, mm);
+    if (n < 1) return null;
+    const day = biz[Math.min(n, biz.length) - 1];
+    return forecastMonth({ year: yy, month: mm, today: new Date(`${day}T12:00:00`), goal: 0, sales: sales.filter((s) => s.date.startsWith(k) && s.date <= day) }).projected;
+  };
+  const err = { ritmo: [] as number[], ano_anterior: [] as number[] };
+  for (let n = 1; n <= 6; n++) {
+    const k = shift(cur, -n), real = t.get(k) || 0; if (k < first || real <= 0) continue;
+    const a = pace(k, elapsed), b = yearOverYear(t, k, k, first);
+    if (a !== null) err.ritmo.push(Math.abs(a - real) / real);
+    if (b) err.ano_anterior.push(Math.abs(b.value - real) / real);
+  }
+  const now1 = pace(cur, elapsed), now2 = yearOverYear(t, cur, cur, first)?.value ?? null;
+  const useYear = now2 !== null && now2 > realized && (now1 === null || (err.ano_anterior.length >= 3 && err.ritmo.length >= 3 && avg(err.ano_anterior) < avg(err.ritmo)));
+  const value = useYear ? now2! : now1, e = useYear ? err.ano_anterior : err.ritmo;
+  if (value === null) return null;
+  const error = e.length ? avg(e) : null, band = error ?? 0.25;
+  return { value, low: Math.max(realized, value * Math.max(0, 1 - band)), high: value * (1 + band), errorPct: error === null ? null : error * 100, tested: e.length, method: useYear ? "ano_anterior" : "ritmo" };
 }
 
 export interface ChannelMove { canal: string; now: number; before: number; diff: number; pct: number | null }

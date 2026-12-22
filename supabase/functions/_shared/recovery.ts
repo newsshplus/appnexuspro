@@ -65,6 +65,11 @@ export function learn(buyers: Iterable<Buyer>, cuts: number[], h = HORIZON): Mod
   if (expected > 0 && real > 0) m.factor = Math.min(2 * h / HORIZON, Math.max(0.5, real / expected));
   return m;
 }
+/** Só contagens da loja, sem nenhum dado de cliente: pode ir para a tela do vendedor. */
+export interface PackedModel { cells: [string, number, number][]; groups: [string, number, number][]; n: number; hits: number; factor: number }
+export const packModel = (m: Model): PackedModel => { const p = (x: Map<string, Tally>) => [...x].map(([k, t]): [string, number, number] => [k, t.n, t.hits]); return { cells: p(m.cells), groups: p(m.groups), n: m.all.n, hits: m.all.hits, factor: m.factor }; };
+export const unpackModel = (p: PackedModel): Model => { const u = (x: [string, number, number][]) => new Map(x.map(([k, n, hits]) => [k, { n, hits }])); return { cells: u(p.cells), groups: u(p.groups), all: { n: p.n, hits: p.hits }, factor: p.factor }; };
+export const enoughHistory = (m: Model): boolean => m.all.n >= 100 && m.all.hits >= 20;
 export const cutsUntil = (last: number, first: number): number[] => Array.from({ length: MAX_CUTS }, (_, i) => last - i * STEP).filter((d) => d - first >= MIN_HISTORY);
 
 export interface Backtest { months: number; expected: number; real: number; errorPct: number; buyers: number; topShare: number }
@@ -91,9 +96,23 @@ export interface OpenDeal { source: "carrinho" | "nao_pago" | "orcamento"; email
 export interface Lead {
   key: string; source: Source; name: string; phone: string; email: string; seller: string; sellerId?: string | null; product: string; what: string; skus: string[];
   value: number; p: number; expected: number; since: number; rhythm: number | null; orders: number; base: number;
+  /** Está entre os clientes que, juntos, fazem metade das vendas dos últimos 12 meses. */
+  vip?: boolean;
 }
 /** Cliente de marketplace não é nosso para abordar: o contato é da plataforma. */
-const MARKETPLACE = /@[^@]*(mercadoli[bv]re|marketplace\.amazon|amazon\.com|shopee|magazineluiza|magalu|americanas|b2w|tiktok|casasbahia|viavarejo|madeiramadeira)/i;
+export const MARKETPLACE = /@[^@]*(mercadoli[bv]re|marketplace\.amazon|amazon\.com|shopee|magazineluiza|magalu|americanas|b2w|tiktok|casasbahia|viavarejo|madeiramadeira)/i;
+/** Os maiores compradores dos últimos 12 meses que, somados, fazem metade das vendas a clientes identificados. */
+export function topCustomers(buyers: Iterable<Buyer>, today: number, share = 0.5): Set<string> {
+  const list: [string, number][] = []; let total = 0;
+  for (const b of buyers) {
+    if (MARKETPLACE.test(b.email)) continue;
+    let v = 0; b.days.forEach((d, i) => { if (today - d < 365 && d <= today) v += b.values[i]; });
+    if (v > 0) { list.push([b.key, v]); total += v; }
+  }
+  const out = new Set<string>(); let sum = 0;
+  for (const [k, v] of list.sort((a, b) => b[1] - a[1])) { if (sum >= total * share) break; out.add(k); sum += v; }
+  return out;
+}
 const AGE = [0, 1, 3, 7, 14, 30];
 const ageCell = (d: number) => cutIn(d, AGE) - 1;
 
@@ -111,12 +130,12 @@ export function dealRates(deals: { key: string; day: number }[], buyers: Map<str
   return out;
 }
 
-export interface Recovery { leads: Lead[]; future: { expected: number; buyers: number; people: number }; test: Backtest | null; enough: boolean }
+export interface Recovery { leads: Lead[]; future: { expected: number; buyers: number; people: number }; test: Backtest | null; enough: boolean; model: PackedModel }
 /** Junta tudo: quem abordar hoje, com a chance real, e quanto a carteira atual deve comprar nos próximos 30 dias. */
 export function buildRecovery(rows: Purchase[], deals: OpenDeal[], now = new Date(), o: { test?: boolean; mine?: (seller: string) => boolean } = {}): Recovery {
   const today = dayOf(now.toISOString()), map = buyersOf(rows), buyers = [...map.values()];
   const first = buyers.reduce((a, b) => Math.min(a, b.days[0]), Infinity), cuts = cutsUntil(today - HORIZON, first);
-  const m = learn(buyers, cuts), enough = m.all.n >= 100 && m.all.hits >= 20;
+  const m = learn(buyers, cuts), enough = enoughHistory(m), vip = topCustomers(buyers, today);
   const alias = new Map<string, string>();
   for (const r of rows) { if (r.email) alias.set(r.email, r.key); const p = cleanPhone(r.phone); if (p && !alias.has(p)) alias.set(p, r.key); }
   const keyFor = (d: OpenDeal) => { const e = d.email.trim().toLowerCase(), p = cleanPhone(d.phone); return alias.get(e) || alias.get(p) || e || p; };
@@ -149,7 +168,8 @@ export function buildRecovery(rows: Purchase[], deals: OpenDeal[], now = new Dat
       });
     }
   }
-  return { leads: [...leads.values()].sort((a, b) => b.expected - a.expected || b.value - a.value), future, test: o.test === false || !enough ? null : backtest(buyers, today, first, HORIZON, o.mine), enough };
+  for (const l of leads.values()) if (vip.has(l.key)) l.vip = true;
+  return { model: packModel(m), leads: [...leads.values()].sort((a, b) => b.expected - a.expected || b.value - a.value), future, test: o.test === false || !enough ? null : backtest(buyers, today, first, HORIZON, o.mine), enough };
 }
 
 export interface Outlook { days: number; expected: number; buyers: number; errorPct: number | null }
@@ -190,7 +210,7 @@ export function offerFor(pairs: PairLike[], skus: string[]): { name: string; ord
 
 /* ---------- Registro do contato e resultado ---------- */
 export const CONTACT_ACTION = "recuperacao_venda";
-export type How = "email" | "ligacao" | "sem_interesse" | "repassado";
+export type How = "email" | "ligacao" | "sem_interesse" | "repassado" | "agendado";
 /** Motivo de não comprar e por quantos dias o cliente fica fora da lista. */
 export const REASONS = { depois: ["Vai comprar depois", 30], preco: ["Achou caro", 90], concorrente: ["Comprou em outro lugar", 90], sem_necessidade: ["Não precisa mais", 90], contato_errado: ["Contato errado", 365] } as const;
 export type Reason = keyof typeof REASONS;
@@ -202,14 +222,14 @@ export function leadCode(key: string): string {
   a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
-export interface Contact { code: string; source: Source; how: How; reason?: Reason; p: number; value: number; day: number; userId?: string }
-export const contactDetails = (l: Lead, how: How, reason?: Reason): string => JSON.stringify({ c: leadCode(l.key), s: l.source, h: how, ...(reason ? { r: reason } : {}), p: Math.round(l.p * 1000) / 1000, v: Math.round(l.value) });
+export interface Contact { code: string; source: Source; how: How; reason?: Reason; p: number; value: number; day: number; until?: number; userId?: string }
+export const contactDetails = (l: Lead, how: How, reason?: Reason, until?: string): string => JSON.stringify({ c: leadCode(l.key), s: l.source, h: how, ...(reason ? { r: reason } : {}), ...(until ? { u: until } : {}), p: Math.round(l.p * 1000) / 1000, v: Math.round(l.value) });
 export function readContact(row: { details?: string | null; created_at: string; user_id?: string }): Contact | null {
-  try { const d = JSON.parse(row.details || ""); return d?.c ? { code: String(d.c), source: d.s, how: d.h, reason: d.r in REASONS ? d.r : undefined, p: Number(d.p) || 0, value: Number(d.v) || 0, day: dayOf(row.created_at), userId: row.user_id } : null; } catch { return null; }
+  try { const d = JSON.parse(row.details || ""); return d?.c ? { code: String(d.c), source: d.s, how: d.h, reason: d.r in REASONS ? d.r : undefined, p: Number(d.p) || 0, value: Number(d.v) || 0, day: dayOf(row.created_at), until: d.u ? dayOf(d.u) || undefined : undefined, userId: row.user_id } : null; } catch { return null; }
 }
 export function resting(contacts: Contact[], now = new Date()): Set<string> {
   const today = dayOf(now.toISOString());
-  return new Set(contacts.filter((c) => today - c.day < (c.how === "sem_interesse" ? (c.reason ? REASONS[c.reason][1] : NO_INTEREST_DAYS) : REST_DAYS)).map((c) => c.code));
+  return new Set(contacts.filter((c) => c.how === "agendado" ? today <= (c.until ?? 0) : today - c.day < (c.how === "sem_interesse" ? (c.reason ? REASONS[c.reason][1] : NO_INTEREST_DAYS) : REST_DAYS)).map((c) => c.code));
 }
 export interface Outcome { contacted: number; bought: number; revenue: number; closed: number; closedBought: number; closedExpected: number }
 /** Venda em até 30 dias depois do contato. A comparação com o esperado só usa contatos com os 30 dias já completos. */

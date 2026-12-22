@@ -22,7 +22,7 @@ export async function recoveryFor(sb: any, userId: string, now = new Date()) {
   const all = buildRecovery(rows, deals, now, { mine });
   return {
     leads: all.leads.filter((l) => !rest.has(leadCode(l.key)) && ownerOf(l, sellers || []) === userId),
-    future: all.future, test: all.test, enough: all.enough, failed, share: contactShare(rows.filter((r: Purchase) => mine(r.seller || ""))),
+    model: all.model, future: all.future, test: all.test, enough: all.enough, failed, share: contactShare(rows.filter((r: Purchase) => mine(r.seller || ""))),
     outlook: { terms: outlook(rows, now, mine).terms, sellers: [] }, result: outcomes(own, rows, now), detail: contactDetail(own, rows, now),
   };
 }

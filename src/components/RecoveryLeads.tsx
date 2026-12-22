@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { usePairs } from "@/hooks/useRecovery";
+import CustomerNote from "@/components/CustomerNote";
 import { passLead } from "@/lib/intelligence/passLead";
 import { useAuth } from "@/hooks/useAuth";
 import { brl } from "@/pages/intelligence/shared";
@@ -27,7 +28,7 @@ export function reason(l: Lead): string {
 }
 
 /** Clientes para recuperar: e-mail que o vendedor revisa e envia do próprio e-mail, ligação ou sem interesse. Nada sai sozinho. */
-export default function RecoveryLeads({ leads, register, showSeller, sellers = [] }: { leads: Lead[]; register: (l: Lead, how: How, reason?: Reason) => Promise<void>; showSeller?: boolean; sellers?: { user_id: string; seller_name: string }[] }) {
+export default function RecoveryLeads({ leads, register, showSeller, sellers = [] }: { leads: Lead[]; register: (l: Lead, how: How, reason?: Reason, until?: string) => Promise<void>; showSeller?: boolean; sellers?: { user_id: string; seller_name: string }[] }) {
   const navigate = useNavigate();
   const { user, sellerAssignment } = useAuth();
   const [target, setTarget] = useState<Lead | null>(null);
@@ -58,7 +59,7 @@ export default function RecoveryLeads({ leads, register, showSeller, sellers = [
       {leads.map((l) => (
         <Card key={l.key} className="p-3 text-xs flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-1">
-            <p className="text-sm font-bold break-words">{l.name || "Cliente"} · {brl(l.value)} <Badge variant="secondary" className="text-[10px]">{SOURCE_LABEL[l.source]}</Badge></p>
+            <div className="text-sm font-bold break-words">{l.name || "Cliente"} · {brl(l.value)} <Badge variant="secondary" className="text-[10px]">{SOURCE_LABEL[l.source]}</Badge>{l.vip && <Badge className="ml-1 text-[10px]" title="Está entre os clientes que, juntos, fazem metade das vendas dos últimos 12 meses">Compra muito</Badge>}</div>
             <p className="text-muted-foreground break-words">{reason(l)}{showSeller && ` Vendedor: ${l.seller || "sem vendedor"}.`}</p>
             {offers.get(l.key) && <p className="text-muted-foreground break-words">Ofereça também: <b className="text-foreground">{offers.get(l.key)!.name}</b>, que sai junto em {Math.round(offers.get(l.key)!.pct)}% dos pedidos desse produto.</p>}
             <p className="text-muted-foreground">{l.base > 0 ? <>Chance de comprar em 30 dias: <b className="text-foreground">{chance(l.p)}</b>, com base em {l.base.toLocaleString("pt-BR")} casos parecidos.</> : "Ainda sem histórico suficiente para calcular a chance."}</p>
@@ -66,6 +67,7 @@ export default function RecoveryLeads({ leads, register, showSeller, sellers = [
           <div className="flex shrink-0 flex-wrap gap-2">
             {l.email && <Button size="sm" className="h-8 gap-1 text-xs" disabled={busy} onClick={() => open(l)}><Mail className="h-3.5 w-3.5" /> E-mail</Button>}
             {l.phone && <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" disabled={busy} onClick={async () => { if (await save(l, "ligacao", "Ligação registrada.")) navigate(`/vendas?tab=chamadas&ligar=${encodeURIComponent(l.phone)}`); }}><Phone className="h-3.5 w-3.5" /> Ligar</Button>}
+            <CustomerNote person={l} disabled={busy} onSaved={async (date) => { if (date) await register(l, "agendado", undefined, date); }} />
             <select aria-label={`Não vai comprar: motivo de ${l.name || "cliente"}`} className="h-8 w-[9.25rem] rounded-md border bg-background px-2 text-xs" disabled={busy} value="" onChange={(e) => { const r = e.target.value as Reason; if (r) void save(l, "sem_interesse", `Registrado. Volta para a lista em ${REASONS[r][1]} dias, se ainda fizer sentido.`, r); }}>
               <option value="">Não vai comprar…</option>
               {(Object.keys(REASONS) as Reason[]).map((r) => <option key={r} value={r}>{REASONS[r][0]}</option>)}

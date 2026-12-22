@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchFaturamentoVendedorCanal, fetchPainelVendas } from "@/lib/faturamentoApi";
 import { businessDays, forecastMonth, type DailySale } from "@/lib/intelligence/forecast";
-import { channelMoves, companyForecast } from "@/lib/intelligence/companyForecast";
+import { channelMoves, companyForecast, monthOutlook } from "@/lib/intelligence/companyForecast";
 import { Empty, Kpi, Loading, brl, fetchAll, pct } from "@/pages/intelligence/shared";
 
 const db = supabase as any;
@@ -75,12 +75,12 @@ export default function OwnerPanel() {
     const prevKey = iso(new Date(y, m - 1, 1)).slice(0, 7);
     const before = data.daily.filter((d) => d.date.startsWith(prevKey) && d.date <= data.cutPrev).reduce((a, d) => a + d.value, 0);
     const ly = data.daily.filter((d) => d.date.startsWith(`${y - 1}-${p2(m + 1)}`)).reduce((a, d) => a + d.value, 0);
-    return { f, moves, before, ly, next: companyForecast(data.daily, now) };
+    return { f, moves, before, ly, month: monthOutlook(data.daily, now), next: companyForecast(data.daily, now) };
   }, [data]);
 
   if (loading && !data) return <Loading />;
   if (error || !data || !v) return <Empty>Não foi possível carregar o painel{error ? `: ${error}` : ""}. <button className="underline" onClick={() => void load()}>Tentar de novo</button></Empty>;
-  const { f, moves, before, ly, next } = v;
+  const { f, moves, before, ly, next, month } = v;
   const worst = moves.filter((x) => x.diff < 0).slice(0, 4), best = [...moves].reverse().filter((x) => x.diff > 0).slice(0, 4);
   const move = (x: (typeof moves)[number]) => (
     <p key={x.canal} className="flex justify-between gap-2"><span className="truncate">{x.canal}</span><span className="shrink-0 font-mono">{brl(x.now)} <b className={x.diff < 0 ? "text-rose-600" : "text-emerald-600"}>{x.pct == null ? "novo" : signed(x.pct)}</b></span></p>);
@@ -91,10 +91,12 @@ export default function OwnerPanel() {
         <Button size="sm" variant="outline" disabled={loading} onClick={() => void load()}><RefreshCw className={`mr-1 h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />Atualizar</Button></div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
         <Kpi icon={Wallet} label="Faturado no mês" value={brl(f.realized)} sub={`${data.orders} pedidos · ticket ${brl(data.orders ? f.realized / data.orders : 0)}`} />
-        <Kpi icon={TrendingUp} label="Deve fechar em" value={brl(f.projected)} sub={`entre ${brl(f.projectedLow)} e ${brl(f.projectedHigh)}`} />
+        <Kpi icon={TrendingUp} label="Deve fechar em" value={brl(month?.value ?? f.projected)} sub={month ? `entre ${brl(month.low)} e ${brl(month.high)}` : `entre ${brl(f.projectedLow)} e ${brl(f.projectedHigh)}`} />
         <Kpi icon={Target} label="Meta da equipe" value={f.goal ? pct(f.attainmentPct) : "—"} sub={f.goal ? `de ${brl(f.goal)} · projeção ${pct(f.projectedPct)}` : data.goal == null ? "metas indisponíveis agora" : "sem meta no mês"} tone={f.goal ? (f.projectedPct >= 100 ? "text-emerald-600" : f.projectedPct < 85 ? "text-rose-600" : "text-amber-600") : ""} />
         <Kpi icon={CalendarRange} label="Contra o mês passado" value={before > 0 ? signed((f.realized / before - 1) * 100) : "—"} sub={before > 0 ? `${brl(before)} no mesmo nº de dias úteis${ly > 0 ? ` · ${brl(ly)} no mês inteiro de ${new Date().getFullYear() - 1}` : ""}` : "sem vendas no mês passado"} tone={before > 0 ? (f.realized >= before ? "text-emerald-600" : "text-rose-600") : ""} />
       </div>
+
+      {month && <p className="text-xs text-muted-foreground">{month.errorPct !== null ? `A previsão do mês foi testada neste mesmo ponto em ${month.tested} mês(es) já fechado(s) e errou em média ${pct(month.errorPct)}. É esse erro que define a faixa.` : "Ainda não há meses fechados para medir o erro da previsão; a faixa usa 25%."} {month.method === "ritmo" ? "Conta feita pelo ritmo de vendas do mês." : "Conta feita pelo mesmo mês do ano passado, que errou menos que o ritmo."} A projeção da meta continua com o cálculo de sempre.</p>}
 
       <Card className="p-3 space-y-2 text-sm">
         <h3 className="font-bold flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-amber-600" />Pede atenção agora</h3>

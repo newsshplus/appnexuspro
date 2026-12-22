@@ -7,7 +7,9 @@ import { toast } from "sonner";
 import { downloadCsv } from "@/lib/csv";
 import { fetchProdutosJuntos, isMissingSql } from "@/lib/faturamentoApi";
 import { buildPairs, type Pair } from "@/lib/intelligence/basketPairs";
-import { Empty, Loading, NeedsSql, pct } from "./shared";
+import { useCrossSell } from "@/hooks/useCrossSell";
+import { suggestFor } from "@/lib/intelligence/crossSell";
+import { Empty, Loading, brl, NeedsSql, pct } from "./shared";
 
 /** Produtos que saem no mesmo pedido: base para combo, vitrine e oferta na conversa. */
 export default function PairsTab() {
@@ -42,6 +44,7 @@ export default function PairsTab() {
           <Button size="sm" variant="outline" disabled={!pairs.length} onClick={() => downloadCsv("vendem-juntos.csv", ["SKU", "Produto", "SKU junto", "Produto junto", "Pedidos com os dois", "% de quem leva"], pairs.map((p) => [p.a.sku, p.a.name, p.b.sku, p.b.name, p.orders, Math.round(p.confidence * 100)]))}><Download className="mr-1 h-3.5 w-3.5" /> CSV</Button>
         </div>
       </div>
+      <CrossCard />
       {state === "loading" ? <Loading /> : state === "sql" ? <NeedsSql /> : pairs.length === 0 ? (
         <Empty>Nenhum par se repetiu em 2 pedidos ou mais neste período. Se a planilha traz só uma linha por nota, os pares vêm apenas dos pedidos do Magento.</Empty>
       ) : (
@@ -63,5 +66,29 @@ export default function PairsTab() {
         </>
       )}
     </div>
+  );
+}
+
+/** Em pedidos diferentes: tipo de produto que clientes parecidos compram e este cliente ainda não comprou. */
+function CrossCard() {
+  const { data, isLoading, error } = useCrossSell(true);
+  const [from, setFrom] = useState("");
+  const list = useMemo(() => {
+    if (!data) return [];
+    return [...data.byKey.entries()].map(([key, c]) => ({ key, ...c, offer: suggestFor(data, from ? [...c.families].filter((f) => f === from) : c.families, 5).find((o) => !c.families.has(o.family)) })).filter((c) => c.offer && (c.phone || c.email)).sort((a, b) => b.offer!.pct * b.total - a.offer!.pct * a.total);
+  }, [data, from]);
+  if (isLoading) return <p className="text-xs text-muted-foreground">Cruzando as compras de cada cliente…</p>;
+  if (error) return isMissingSql(error) ? null : <p className="text-xs text-amber-600">Não foi possível cruzar as compras dos clientes.</p>;
+  if (!data) return null;
+  return (
+    <Card className="p-3 space-y-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-black">O que oferecer a quem já é cliente</h3>
+        {list.length > 0 && <div className="flex flex-wrap gap-2"><select aria-label="Já comprou" className="h-8 rounded-md border bg-background px-2" value={from} onChange={(e) => setFrom(e.target.value)}><option value="">Já comprou qualquer tipo</option>{[...new Set(data.rules.map((r) => r.from))].sort().map((f) => <option key={f}>{f}</option>)}</select>
+          <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => downloadCsv("ofertas-por-cliente.csv", ["Cliente", "Telefone", "E-mail", "Já comprou", "Oferecer", "Produto mais vendido", "% dos parecidos que compram"], list.map((c) => [c.name, c.phone, c.email, c.offer!.from, c.offer!.family, c.offer!.product, Math.round(c.offer!.pct)]))}><Download className="mr-1 h-3.5 w-3.5" /> CSV</Button></div>}</div>
+      <p className="text-muted-foreground">Compara clientes, mesmo em pedidos diferentes, nos últimos 24 meses. O tipo do produto sai da primeira palavra do nome.</p>
+      {list.length === 0 && <p>Ainda não há combinação que se repita em pelo menos 8 clientes, acima do acaso.</p>}
+      {list.slice(0, 15).map((c) => <div key={c.key} className="flex flex-col gap-0.5 border-b pb-1 last:border-0 sm:flex-row sm:justify-between"><span className="min-w-0 break-words"><b>{c.name || c.email}</b> · {brl(c.total)}</span><span className="text-muted-foreground sm:text-right">comprou {c.offer!.from}; {Math.round(c.offer!.pct)}% desses também levam <b className="text-foreground">{c.offer!.family}</b></span></div>)}
+      {list.length > 15 && <p className="text-muted-foreground">Mostrando 15 de {list.length}. O CSV traz todos.</p>}
+    </Card>
   );
 }

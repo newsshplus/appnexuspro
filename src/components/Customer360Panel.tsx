@@ -7,6 +7,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Loader2, Search } from "lucide-react";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
+import CustomerNote from "@/components/CustomerNote";
+import { cleanPhone } from "@/lib/customer-segments";
+import { useCrossSell } from "@/hooks/useCrossSell";
+import { suggestFor } from "@/lib/intelligence/crossSell";
 import { nextActions, type NextAction } from "@/lib/next-action";
 import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
 import { detectKind, digitsOnly, groupOrders, phoneLikePattern, phoneTail, samePhone, type OrderGroup } from "@/lib/customer360";
@@ -15,11 +19,13 @@ const db = supabase as any;
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const day = (s?: string | null) => (s ? new Date(s).toLocaleDateString("pt-BR") : "—");
 
+const SALE_COLUMNS = "numero_pedido,data_pedido,status,status_class,is_faturavel,valor_faturavel,valor_sem_frete,categoria,canal,vendedora,sku,descricao,quantidade,nome_cliente,cliente,customer_email,customer_phone";
+
 type Data = {
   title: string; phones: string[];
   orders: OrderGroup[]; spent: number;
   convs: any[]; calls: any[]; summaries: Record<string, any>;
-  carts: any[]; waitlist: any[]; quotes: any[]; surveys: any[]; notes: any[];
+  carts: any[]; waitlist: any[]; quotes: any[]; surveys: any[]; notes: any[]; tasks: any[]; email: string;
 };
 
 /** Ficha 360º: tudo o que o sistema sabe de um cliente (WhatsApp, chamadas, pedidos, carrinhos, lista de espera). Só leitura. */
@@ -29,6 +35,8 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
   const [data, setData] = useState<Data | null>(null);
   const [target, setTarget] = useState<NextAction | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const cross = useCrossSell(!!data);
+  const offers = data && cross.data ? suggestFor(cross.data, new Set([data.email, ...data.phones.map(cleanPhone)].flatMap((k) => [...(cross.data!.byKey.get(k)?.families || [])]))) : [];
 
   const search = async (override?: string) => {
     const term = (override ?? q).trim();
@@ -38,11 +46,24 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
       const kind = detectKind(term);
       const pat = kind === "phone" ? phoneLikePattern(term) : "";
       // 1) pedidos
-      let oq = db.from("sales_orders").select("numero_pedido,data_pedido,status,status_class,is_faturavel,valor_faturavel,valor_sem_frete,categoria,canal,vendedora,sku,descricao,quantidade,nome_cliente,cliente,customer_email,customer_phone").order("data_pedido", { ascending: false }).limit(300);
+      let oq = db.from("sales_orders").select(SALE_COLUMNS).order("data_pedido", { ascending: false }).limit(300);
       if (kind === "email") oq = oq.ilike("customer_email", term);
       else if (kind === "phone") oq = oq.ilike("customer_phone", pat);
       else oq = oq.or(`nome_cliente.ilike.%${term.replace(/[%,()]/g, " ")}%,cliente.ilike.%${term.replace(/[%,()]/g, " ")}%`);
       const orders = ((await oq).data || []).filter((r: any) => kind !== "phone" || samePhone(r.customer_phone, term));
+      // A planilha de vendas não traz contato: na busca por telefone ou e-mail, ele vem do pedido do Magento.
+      const cols = "id,increment_id,customer_name,customer_email,customer_phone,ship_phone";
+      const magento = async (build: (x: any) => any) => ((await build(db.from("magento_orders").select(cols)).order("order_date", { ascending: false }).limit(100)).data || []) as any[];
+      if (kind !== "name") {
+        const found = (kind === "email" ? await magento((x) => x.ilike("customer_email", term)) : [...await magento((x) => x.ilike("customer_phone", pat)), ...await magento((x) => x.ilike("ship_phone", pat))].filter((m) => samePhone(m.customer_phone, term) || samePhone(m.ship_phone, term)));
+        const by = new Map<string, any>(); found.forEach((m) => { const n = String(m.increment_id || "").trim(); [n, n.replace(/^0+/, "")].filter(Boolean).forEach((k) => by.set(k, m)); });
+        if (by.size) {
+          const seen = new Set(orders.map((o: any) => `${o.numero_pedido}|${o.sku}|${o.data_pedido}`));
+          const { data: more } = await db.from("sales_orders").select(`${SALE_COLUMNS},requisicao_parceiro`).in("requisicao_parceiro", [...by.keys()]).order("data_pedido", { ascending: false }).limit(300);
+          (more || []).forEach((o: any) => { if (seen.has(`${o.numero_pedido}|${o.sku}|${o.data_pedido}`)) return; const m = by.get(String(o.requisicao_parceiro).trim()); orders.push({ ...o, customer_email: o.customer_email || m?.customer_email, customer_phone: o.customer_phone || m?.customer_phone || m?.ship_phone }); });
+          orders.sort((a: any, b: any) => String(b.data_pedido).localeCompare(String(a.data_pedido)));
+        }
+      }
       // 2) conversas
       let cq = db.from("whatsapp_conversations").select("id,contact_name,contact_phone,status,unread_count,last_message_at,last_message_preview").order("last_message_at", { ascending: false }).limit(20);
       if (kind === "phone") cq = cq.ilike("contact_phone", `%${phoneTail(term)}`);
@@ -74,6 +95,22 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
       if (convs.length) {
         try { const { data: nt } = await db.from("whatsapp_conversation_notes").select("id,kind,content,created_at").in("conversation_id", convs.map((c: any) => c.id)).order("created_at", { ascending: false }).limit(8); notes = nt || []; } catch { /* tabela opcional */ }
       }
+      // Anotações e retornos marcados no CRM, pelo telefone ou e-mail do cliente
+      const emails = [...new Set([...(kind === "email" ? [term.toLowerCase()] : []), ...orders.map((o: any) => String(o.customer_email || "").trim().toLowerCase())])].filter(Boolean).slice(0, 5) as string[];
+      let tasks: any[] = [];
+      try {
+        const ids = new Set<string>();
+        for (const p of phones.slice(0, 4)) ((await db.from("crm_contacts").select("id").like("phone_normalized", `%${phoneTail(p)}`).limit(5)).data || []).forEach((c: any) => ids.add(c.id));
+        if (emails.length) ((await db.from("crm_contacts").select("id").in("email_normalized", emails).limit(5)).data || []).forEach((c: any) => ids.add(c.id));
+        if (ids.size) {
+          const [ev, tk] = await Promise.all([
+            db.from("crm_timeline_events").select("id,summary,occurred_at").eq("event_type", "note.created").in("contact_id", [...ids]).order("occurred_at", { ascending: false }).limit(20),
+            db.from("crm_tasks").select("id,title,due_at").in("status", ["pending", "in_progress"]).in("contact_id", [...ids]).order("due_at", { ascending: true }).limit(10),
+          ]);
+          notes = [...(ev.data || []).map((e: any) => ({ id: e.id, content: e.summary, created_at: e.occurred_at })), ...notes].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+          tasks = tk.data || [];
+        }
+      } catch { /* CRM indisponível: o resto da ficha continua */ }
       // 3) carrinhos abandonados
       let aq = db.from("abandoned_carts").select("customer_name,customer_email,phone,total_value,recovery_status,cart_created_at,items_count").order("cart_created_at", { ascending: false }).limit(10);
       if (kind === "email") aq = aq.ilike("customer_email", term);
@@ -86,7 +123,7 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
       const grouped = groupOrders(orders.map((o: any) => ({ ...o, __valor: isCountableSale(o) ? saleValue(o) : 0 })));
       const title = orders[0]?.nome_cliente || orders[0]?.cliente || convs[0]?.contact_name || carts[0]?.customer_name || term;
       if (!orders.length && !convs.length && !calls.length && !carts.length && !waitlist.length && !quotes.length) setNotFound(true);
-      else setData({ title, phones, orders: grouped, spent, convs, calls, summaries, carts, waitlist, quotes, surveys, notes });
+      else setData({ title, phones, orders: grouped, spent, convs, calls, summaries, carts, waitlist, quotes, surveys, notes, tasks, email: emails[0] || "" });
     } finally { setLoading(false); }
   };
 
@@ -114,6 +151,7 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
             <h2 className="text-xl font-semibold">{data.title}</h2>
             <p className="text-sm text-muted-foreground">{data.phones.length ? data.phones.join(" · ") : "sem telefone conhecido"}</p>
             <ContactTimeHint conversationIds={data.convs.map((c) => c.id)} className="mt-1 text-sm" />
+            {data.phones.length <= 1 && (data.phones[0] || data.email) && <div className="mt-2"><CustomerNote person={{ name: data.title, phone: data.phones[0] || "", email: data.email }} onSaved={() => search(data.phones[0] || data.email)} /></div>}
           </div>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
             {kpi("Pedidos", String(data.orders.length))}
@@ -131,6 +169,8 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
                     {a.message && data.phones[0] && <Button size="sm" variant="outline" className="shrink-0" onClick={() => setTarget(a)}>Chamar</Button>}</div>))}
               </CardContent></Card>);
           })()}
+          {data.tasks.length > 0 && <Card><CardHeader><CardTitle className="text-base">Retornos marcados</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">{data.tasks.map((t) => <div key={t.id} className="flex justify-between gap-2 rounded-md border p-2"><span className="min-w-0 break-words">{t.title}</span><span className="shrink-0 text-muted-foreground">{day(t.due_at)}</span></div>)}</CardContent></Card>}
+          {offers.length > 0 && <Card><CardHeader><CardTitle className="text-base">O que oferecer</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">{offers.map((o) => <div key={o.family} className="rounded-md border p-2"><p className="font-semibold break-words">{o.product}</p><p className="text-xs text-muted-foreground">{Math.round(o.pct)}% dos clientes que compraram {o.from} também compraram {o.family}. Este ainda não comprou.</p></div>)}</CardContent></Card>}
           <Card><CardHeader><CardTitle className="text-base">Pedidos</CardTitle></CardHeader><CardContent className="space-y-2">
             {data.orders.length === 0 ? <p className="text-sm text-muted-foreground">Sem pedidos.</p> : data.orders.slice(0, 30).map((o) => (
               <div key={o.numero + o.data} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-2 text-sm">
@@ -154,7 +194,7 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
             })}
           </CardContent></Card>
           {data.notes.length > 0 && (
-            <Card><CardHeader><CardTitle className="text-base">Notas privadas e resumos</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">
+            <Card><CardHeader><CardTitle className="text-base">Anotações e resumos</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">
               {data.notes.map((n) => <div key={n.id} className="rounded-md border p-2"><p className="text-[11px] text-muted-foreground">{day(n.created_at)}</p><p className="whitespace-pre-wrap">{n.content}</p></div>)}
             </CardContent></Card>
           )}

@@ -7,7 +7,7 @@ import { loadPurchaseRows } from "@/lib/purchase-rows";
 import { edgeErrorMessage } from "@/lib/edgeError";
 import { useSellerScope } from "@/lib/intelligence/useSellerScope";
 import { fetchAll } from "@/pages/intelligence/shared";
-import { CONTACT_ACTION, buildRecovery, contactDetail, contactDetails, leadCode, outcomes, outlook, readContact, resting, type Contact, type How, type ContactDetail, type Lead, type Outcome, type Reason, type Recovery } from "../../supabase/functions/_shared/recovery";
+import { CONTACT_ACTION, buildRecovery, contactDetail, contactDetails, leadCode, outcomes, outlook, enoughHistory, readContact, resting, unpackModel, type Contact, type How, type ContactDetail, type Lead, type Outcome, type Reason, type Recovery } from "../../supabase/functions/_shared/recovery";
 import { contactShare } from "../../supabase/functions/_shared/sales-contact";
 import { loadDeals } from "../../supabase/functions/_shared/recovery-data";
 
@@ -33,9 +33,9 @@ export function useRecovery() {
   const main = useQuery({
     queryKey: ["recovery", userId], enabled: !!userId && !own, staleTime: 10 * 60_000,
     queryFn: async () => {
-      const [{ rows: raw }, { deals, failed }] = await Promise.all([loadPurchaseRows(), loadDeals(db)]);
+      const [{ rows: raw, truncated }, { deals, failed }] = await Promise.all([loadPurchaseRows(), loadDeals(db)]);
       const rows = withCustomerKeys(raw);
-      return { rows, failed, share: contactShare(rows), ...buildRecovery(rows, deals) };
+      return { rows, truncated, failed, share: contactShare(rows), ...buildRecovery(rows, deals) };
     },
   });
   const log = useQuery({
@@ -64,8 +64,8 @@ export function useRecovery() {
   }, [mine, main.data]);
 
   /** Registra o contato sem guardar nome, e-mail nem telefone. */
-  const register = async (l: Lead, how: How, reason?: Reason) => {
-    const { error } = await db.from("activity_logs").insert({ user_id: userId, action: CONTACT_ACTION, details: contactDetails(l, how, reason), page: "/vendas" });
+  const register = async (l: Lead, how: How, reason?: Reason, until?: string) => {
+    const { error } = await db.from("activity_logs").insert({ user_id: userId, action: CONTACT_ACTION, details: contactDetails(l, how, reason, until), page: "/vendas" });
     if (error) throw error;
     // Some da lista na hora; recalcular tudo no servidor a cada contato seria lento.
     if (own) client.setQueryData<Mine>(["recovery-mine", userId], (d) => d && { ...d, leads: d.leads.filter((x) => x.key !== l.key) });
@@ -74,13 +74,22 @@ export function useRecovery() {
   if (own) return {
     leads: server.data?.leads || [], result: server.data?.result ?? null, team: [], detail: server.data?.detail ?? { how: [], reasons: [] }, rows: undefined, contacts: undefined, mine: server.data?.outlook,
     userId, register, isAdmin, loading: server.isLoading, error: server.error as Error | null,
-    future: server.data?.future, test: server.data?.test, enough: server.data?.enough, share: server.data?.share, failed: server.data?.failed || [], refresh: () => server.refetch() as Promise<unknown>,
+    model: server.data?.model, truncated: false, future: server.data?.future, test: server.data?.test, enough: server.data?.enough, share: server.data?.share, failed: server.data?.failed || [], refresh: () => server.refetch() as Promise<unknown>,
   };
   return {
     leads, result, team, detail, rows: main.data?.rows, contacts, mine: undefined as Outlooks | undefined, userId, register, isAdmin, loading: main.isLoading || log.isLoading, error: (main.error || log.error) as Error | null,
-    future: main.data?.future, test: main.data?.test, enough: main.data?.enough, share: main.data?.share, failed: main.data?.failed || [],
+    model: main.data?.model, truncated: main.data?.truncated, future: main.data?.future, test: main.data?.test, enough: main.data?.enough, share: main.data?.share, failed: main.data?.failed || [],
     refresh: () => Promise.all([main.refetch(), log.refetch()]) as Promise<unknown>,
   };
+}
+
+/** Pedidos da carteira que a pessoa pode ver e a chance de cada cliente comprar, aprendida com a loja inteira. */
+export function usePortfolio() {
+  const { userId, isAdmin, sellerName } = useSellerScope(), own = !isAdmin && !!sellerName, rec = useRecovery();
+  const mine = useQuery({ queryKey: ["purchase-rows", userId], enabled: !!userId && own, staleTime: 10 * 60_000, queryFn: async () => { const r = await loadPurchaseRows(); return { rows: withCustomerKeys(r.rows), truncated: r.truncated }; } });
+  const rows = own ? mine.data?.rows : rec.rows, packed = rec.model;
+  const model = useMemo(() => { const m = packed && unpackModel(packed); return m && enoughHistory(m) ? m : null; }, [packed]);
+  return { rows, model, truncated: !!(own ? mine.data?.truncated : rec.truncated), loading: own ? mine.isLoading : rec.loading, error: (own ? mine.error : rows ? null : rec.error) as Error | null, refresh: () => Promise.all([own ? mine.refetch() : null, rec.refresh()]) as Promise<unknown>, recovery: rec };
 }
 
 /** Previsão de 30, 60 e 90 dias. Fica fora de useRecovery para não pesar no "Meu dia". */

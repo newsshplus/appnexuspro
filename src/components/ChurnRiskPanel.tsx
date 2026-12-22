@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Badge } from "@/components/ui/badge";
@@ -7,8 +7,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { computeChurnRisk } from "@/lib/churn-risk";
-import { WAVES, buildCustomers, cleanPhone, withCustomerKeys, type Customer, type CustomerRow, type Segment } from "@/lib/customer-segments";
-import { loadPurchaseRows } from "@/lib/purchase-rows";
+import CustomerNote from "@/components/CustomerNote";
+import { usePortfolio } from "@/hooks/useRecovery";
+import { portfolio, type Client } from "@/lib/intelligence/portfolio";
+import { WAVES, buildCustomers, cleanPhone, type Customer, type Segment } from "@/lib/customer-segments";
 import { createBroadcastDraft, filterRecipients } from "@/lib/broadcast-draft";
 
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -17,24 +19,19 @@ const MAX_CAMPAIGN = 300;
 
 const waLink = (phone: string, text: string) => `https://wa.me/55${cleanPhone(phone)}?text=${encodeURIComponent(text)}`;
 
-/** Clientes que pararam: fora do ritmo normal deles, ou por ondas de tempo sem comprar (com campanha em rascunho). */
+const chanceText = (c?: Client) => (c?.p == null ? "" : ` · chance de comprar em 30 dias: ${c.p < 0.01 ? "menos de 1%" : `${Math.round(c.p * 100)}%`}`);
+
+/** Clientes que pedem atenção: fora do ritmo, comprando menos, os maiores da carteira, ou por ondas de tempo sem comprar (com campanha em rascunho). */
 export default function ChurnRiskPanel() {
   const { isAdmin } = useAuth();
-  const [rows, setRows] = useState<CustomerRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [truncated, setTruncated] = useState(false);
+  const { rows: data, model, truncated, loading, error: failed, refresh } = usePortfolio();
+  const rows = useMemo(() => data || [], [data]);
   const [mode, setMode] = useState<string>("ritmo");
 
-  const load = useCallback(async () => {
-    setLoading(true); setFailed(false);
-    try { const r = await loadPurchaseRows(); setRows(r.rows); setTruncated(r.truncated); }
-    catch (e: any) { setFailed(true); toast.error("Erro ao carregar pedidos: " + (e?.message || e)); }
-    finally { setLoading(false); }
-  }, []);
-  useEffect(() => { void load(); }, [load]);
-
-  const clients = useMemo(() => computeChurnRisk(withCustomerKeys(rows)).slice(0, 60), [rows]);
+  const load = () => refresh();
+  const care = useMemo(() => portfolio(rows, model), [rows, model]);
+  // Quem tem mais chance de trazer dinheiro vem primeiro; sem histórico para a chance, vale o total já comprado.
+  const clients = useMemo(() => computeChurnRisk(rows).map((c) => ({ ...c, info: care.clients.get(c.key) })).sort((a, b) => (b.info?.expected ?? 0) - (a.info?.expected ?? 0) || b.total - a.total).slice(0, 60), [rows, care]);
   const customers = useMemo(() => buildCustomers(rows), [rows]);
   const wave = WAVES.find((w) => w.id === mode);
   const inWave = useMemo(() => (wave ? customers.filter(wave.match) : []), [customers, wave]);
@@ -42,15 +39,15 @@ export default function ChurnRiskPanel() {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <CardTitle className="text-base">Clientes que pararam de comprar</CardTitle>
+        <CardTitle className="text-base">Clientes que pedem atenção</CardTitle>
         <Button size="sm" variant="outline" onClick={() => void load()} disabled={loading}>Atualizar</Button>
       </CardHeader>
       <CardContent className="space-y-2">
         <div className="flex flex-wrap gap-2">
-          {[{ id: "ritmo", label: "Fora do ritmo", n: clients.length }, ...WAVES.map((w) => ({ id: w.id, label: w.label, n: customers.filter(w.match).length }))].map((o) => (
-            <Button key={o.id} size="sm" variant={mode === o.id ? "default" : "outline"} onClick={() => setMode(o.id)}>{o.label}{!loading && ` (${o.n})`}</Button>))}
+          {[{ id: "ritmo", label: "Fora do ritmo", n: clients.length }, { id: "queda", label: "Comprando menos", n: care.falling.length }, { id: "maiores", label: "Maiores clientes", n: care.top.length }, ...WAVES.map((w) => ({ id: w.id, label: w.label, n: customers.filter(w.match).length }))].map((o) => (
+            <Button key={o.id} size="sm" className="h-8 px-2.5 text-xs" variant={mode === o.id ? "default" : "outline"} onClick={() => setMode(o.id)}>{o.label}{!loading && ` (${o.n})`}</Button>))}
         </div>
-        <p className="text-sm text-muted-foreground">{wave ? `${wave.hint} Ordenado pelo valor já comprado.` : "Clientes com 3+ pedidos que estão sem comprar há mais de 1,5× o intervalo normal deles (últimos ~2,5 anos). Ordenado pelo valor já comprado."}</p>
+        <p className="text-sm text-muted-foreground">{wave ? `${wave.hint} Ordenado pelo valor já comprado.` : mode === "queda" ? `Ainda compram, mas nos últimos 180 dias levaram menos de 60% do que se esperava pelos 180 anteriores.${care.market ? ` A conta já desconta o movimento da carteira no período (${care.market >= 1 ? "+" : "−"}${Math.abs(Math.round((care.market - 1) * 100))}%).` : ""}` : mode === "maiores" ? `Estes clientes fazem ${Math.round(care.topShare)}% das vendas dos últimos 12 meses a clientes identificados. Os atrasados aparecem primeiro.` : "Clientes com 3+ pedidos que estão sem comprar há mais de 1,5× o intervalo normal deles (últimos ~2,5 anos). Primeiro os que mais devem render em 30 dias, pela chance tirada do histórico da loja."}</p>
 
         {loading ? <div className="flex justify-center p-8"><Loader2 className="h-6 w-6 animate-spin" /></div>
           : failed ? <p className="text-sm text-destructive">Não foi possível carregar os pedidos. Clique em Atualizar para tentar de novo.</p>
@@ -63,22 +60,31 @@ export default function ChurnRiskPanel() {
                   detail={`${c.orders} pedido(s) · ${brl(c.total)} · última em ${day(c.lastDate)}${c.lastProduct ? ` · ${c.lastProduct}` : ""}`} />))}
               {inWave.length > 60 && <p className="text-xs text-muted-foreground">Mostrando os 60 de maior valor, de {inWave.length}.</p>}
             </>
-          ) : clients.length === 0 ? <p className="text-sm text-muted-foreground">Nenhum cliente em risco encontrado.</p>
+          ) : mode === "queda" ? (care.falling.length === 0 ? <p className="text-sm text-muted-foreground">{care.market ? "Nenhum cliente com queda clara agora." : "É preciso um ano de vendas para comparar os dois períodos."}</p> : care.falling.slice(0, 60).map((f) => (
+            <Line key={f.client.key} name={f.client.name} phone={f.client.phone} email={f.client.email} days={f.client.since} badge={`${brl(f.missing)} a menos`}
+              text={`Olá ${f.client.name.split(" ")[0] || ""}! Tudo bem? Queria saber como estão as coisas por aí e se posso ajudar em alguma compra.`}
+              detail={`${brl(f.now)} em 180 dias, contra ${brl(f.before)} nos 180 anteriores${chanceText(f.client)}`} />)))
+          : mode === "maiores" ? [...care.top].sort((a, b) => Number(b.late) - Number(a.late) || b.year - a.year).slice(0, 100).map((c) => (
+            <Line key={c.key} name={c.name} phone={c.phone} email={c.email} days={c.since} badge={c.late ? `Atrasado: ${c.since} dias` : undefined} calm={!c.late}
+              text={`Olá ${c.name.split(" ")[0] || ""}! Tudo bem? Passando para saber se está precisando de alguma coisa.`}
+              detail={`${brl(c.year)} em 12 meses · ${c.orders} compras${c.rhythm ? ` · a cada ~${Math.round(c.rhythm)} dias` : ""}${chanceText(c)}`} />))
+          : clients.length === 0 ? <p className="text-sm text-muted-foreground">Nenhum cliente em risco encontrado.</p>
           : clients.map((c) => (
-            <Line key={c.key} name={c.name} phone={c.phone} days={c.daysSince}
+            <Line key={c.key} name={c.name} phone={c.phone} email={c.email} days={c.daysSince}
               text={`Olá ${c.name.split(" ")[0] || ""}! Tudo bem? Faz um tempo que não nos falamos e lembrei de você. Precisa repor algo ou quer ver as novidades?`}
-              detail={`${c.orders} pedidos · ${brl(c.total)} · compra a cada ~${c.avgIntervalDays} dias · última em ${day(c.lastDate)}`} />))}
+              detail={`${c.orders} pedidos · ${brl(c.total)} · compra a cada ~${c.avgIntervalDays} dias · última em ${day(c.lastDate)}${chanceText(c.info)}`} />))}
         {truncated && <p className="text-xs text-muted-foreground">Base muito grande: os pedidos mais antigos ficaram de fora. As compras recentes estão completas.</p>}
       </CardContent>
     </Card>
   );
 }
 
-function Line({ name, phone, days, detail, text }: { name: string; phone: string; days: number; detail: string; text: string }) {
+function Line({ name, phone, email = "", days, detail, text, badge, calm }: { name: string; phone: string; email?: string; days: number; detail: string; text: string; badge?: string; calm?: boolean }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-2 text-sm">
-      <div className="min-w-0"><p className="font-medium truncate">{name}</p><p className="text-xs text-muted-foreground">{detail}</p></div>
-      <div className="flex items-center gap-2"><Badge variant="destructive">{days} dias sem comprar</Badge>
+      <div className="min-w-0"><p className="font-medium break-words">{name}</p><p className="text-xs text-muted-foreground">{detail}</p></div>
+      <div className="flex flex-wrap items-center gap-2"><Badge variant={calm ? "secondary" : "destructive"}>{badge ?? (calm ? `comprou há ${days} dias` : `${days} dias sem comprar`)}</Badge>
+        {(cleanPhone(phone) || email) && <CustomerNote person={{ name, phone, email }} />}
         {cleanPhone(phone) && <Button size="sm" asChild><a href={waLink(phone, text)} target="_blank" rel="noreferrer">Chamar no WhatsApp</a></Button>}</div>
     </div>
   );
