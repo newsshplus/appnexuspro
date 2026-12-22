@@ -75,10 +75,13 @@ serve(withAuth("admin", async (req) => {
 
     // Assign role
     if (role) {
-      await supabaseAdmin.from("user_roles").insert({
-        user_id: userId,
-        role: role,
-      });
+      // CRM, bolsão e telefonia só aceitam como responsável quem tem também o papel "seller".
+      const { error: roleError } = await supabaseAdmin.from("user_roles").insert({ user_id: userId, role });
+      if (roleError) throw new Error(`Usuário criado, mas sem perfil: ${roleError.message}`);
+      if (seller_name && role === "user") {
+        const { error: sellerError } = await supabaseAdmin.from("user_roles").insert({ user_id: userId, role: "seller" });
+        if (sellerError) console.warn("[create-user] papel seller não gravado:", sellerError.message);
+      }
     }
 
     // Set menu permissions

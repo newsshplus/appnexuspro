@@ -11,7 +11,7 @@ export async function passLead(l: Lead, to: { user_id: string }, me: string, tit
   let found: { id: string }[] = l.email ? must(await db.from("crm_contacts").select("id").eq("email_normalized", l.email).limit(1)) : [];
   if (!found.length && tail.length === 8) found = must(await db.from("crm_contacts").select("id").like("phone_normalized", `%${l.phone.slice(0, 2)}%${tail}`).limit(1));
   let id = found[0]?.id;
-  if (id) must(await db.from("crm_contacts").update({ assigned_to: to.user_id }).eq("id", id));
+  if (id) must(await db.rpc("crm_transfer_contact", { _contact_id: id, _new_owner: to.user_id, _reason: "Repasse para recuperação de venda" }));
   else id = must(await db.from("crm_contacts").insert({ full_name: l.name || "Cliente", phone: l.phone || null, email: l.email || null, source: "import", assigned_to: to.user_id, created_by: me }).select("id").single()).id;
   const due = new Date(); due.setHours(18, 0, 0, 0);
   must(await db.from("crm_tasks").insert({ contact_id: id, title, description, priority: "high", due_at: due.toISOString(), owner_user_id: to.user_id, created_by: me }));

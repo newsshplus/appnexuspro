@@ -29,6 +29,8 @@ import AiProvidersManager from "@/components/AiProvidersManager";
 import AdminFeatureFlags from "@/components/AdminFeatureFlags";
 import { getJsonCache, setJsonCache } from "@/lib/persistent-cache";
 import { PermissionMatrix } from "@/components/admin/PermissionMatrix";
+import SellerSetup from "@/components/admin/SellerSetup";
+import { ensureSellerRole, linkSeller } from "@/lib/seller-link";
 import { presetForRole, ROLE_LABELS, type AccessRole } from "@/lib/menu-registry";
 import { DEFAULT_CAMBIO_TARGET_RATE, DEFAULT_CAMBIO_VARIATION_THRESHOLD, DEFAULT_CAMBIO_ALERT_MODE, CambioAlertMode } from "@/lib/cambio-alerts";
 
@@ -698,6 +700,7 @@ const AdminPage = () => {
     if (delErr) { toast({ title: "Erro", description: delErr.message, variant: "destructive" }); return; }
     const { error } = await supabase.from("user_roles").insert({ user_id: userId, role: role as any });
     if (error) { toast({ title: "Erro ao mudar perfil", description: error.message + " — rode o SQL docs/ACESSOS_GERENTE_MARKETING.sql no banco.", variant: "destructive" }); loadUsers(); return; }
+    if (role === "user" && target.seller_name) await ensureSellerRole(userId).catch(() => {});
     // Marketing parte de tudo bloqueado; os demais mantêm o que já estava configurado.
     if (role === "marketing") await setPermissions(userId, presetForRole("marketing"));
     toast({ title: "Perfil atualizado", description: `${target.full_name || target.email}: ${ROLE_LABELS[role]}` });
@@ -757,24 +760,8 @@ const AdminPage = () => {
       setUsers(prev => prev.map(u => u.id === userId ? { ...u, seller_name: null, category_ids: [] } : u));
       return;
     }
-    await supabase.from("seller_assignments").delete().eq("user_id", userId);
-    if (categoryIds.length > 0) {
-      const { error } = await supabase.from("seller_assignments").insert(
-        categoryIds.map(catId => ({ user_id: userId, seller_name: sellerName.trim(), category_id: catId }))
-      );
-      if (error) {
-        toast({ title: "Erro", description: error.message, variant: "destructive" });
-        return;
-      }
-    } else {
-      const { error } = await supabase.from("seller_assignments").insert({
-        user_id: userId, seller_name: sellerName.trim(), category_id: null,
-      });
-      if (error) {
-        toast({ title: "Erro", description: error.message, variant: "destructive" });
-        return;
-      }
-    }
+    try { await linkSeller(userId, sellerName.trim(), categoryIds); }
+    catch (e: any) { toast({ title: "Erro ao vincular", description: e?.message || "Tente de novo.", variant: "destructive" }); return; }
     setUsers(prev => prev.map(u => u.id === userId ? { ...u, seller_name: sellerName.trim(), category_ids: categoryIds } : u));
     toast({ title: "Atualizado", description: `Vendedor vinculado: ${sellerName}` });
   };
@@ -894,6 +881,8 @@ const AdminPage = () => {
               </div>
             </AnimatedCard>
           </div>
+
+          <SellerSetup onCreated={() => { void loadUsers(true); void loadAiTokens(); }} />
 
           {/* Create User */}
           <AnimatedCard delay={0.1} className="rounded-xl border border-border bg-card p-6 mb-6">
