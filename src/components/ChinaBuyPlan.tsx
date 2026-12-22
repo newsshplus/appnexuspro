@@ -9,7 +9,7 @@ import { buyPlan } from "@/lib/intelligence/buyPlan";
 import { demandForecast } from "@/lib/intelligence/demand";
 import { seasonQuery } from "@/lib/intelligence/queries";
 
-export interface ChinaProduct { sku: string; name: string; supplier: string; stock: number | null; unitUsd: number | null; coming: { eta: Date | null; qty: number }[] }
+export interface ChinaProduct { sku: string; name: string; supplier: string; stock: number | null; unitUsd: number | null; price: number | null; priceVista: number | null; coming: { eta: Date | null; qty: number }[] }
 const DAY = 86_400_000, br = (d: Date) => d.toLocaleDateString("pt-BR"), usd = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const saved = (k: string, d: number, max: number) => { try { const v = Number(localStorage.getItem(k)); return v > 0 && v <= max ? v : d; } catch { return d; } };
 

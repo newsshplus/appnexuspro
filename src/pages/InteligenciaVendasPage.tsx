@@ -33,6 +33,10 @@ const CancellationsTab = lazy(() => import("@/pages/intelligence/CancellationsTa
 const LosingProductsTab = lazy(() => import("@/pages/intelligence/LosingProductsTab"));
 const SimulatorTab = lazy(() => import("@/pages/intelligence/SimulatorTab"));
 const DataQualityTab = lazy(() => import("@/pages/intelligence/DataQualityTab"));
+const RealProfitTab = lazy(() => import("@/pages/intelligence/RealProfitTab"));
+const CashFlowTab = lazy(() => import("@/pages/intelligence/CashFlowTab"));
+const PriceTestTab = lazy(() => import("@/pages/intelligence/PriceTestTab"));
+const DecisionLogTab = lazy(() => import("@/pages/intelligence/DecisionLogTab"));
 
 const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.Element }[] = [
   { value: "briefing", label: "Briefing de hoje", render: () => <BriefingTab /> },
@@ -40,7 +44,11 @@ const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.E
   { value: "previsao", label: "Previsão da meta", render: () => <ForecastTab /> },
   { value: "crescimento", label: "Crescimento", admin: true, render: () => <GrowthTab /> },
   { value: "previsao-produtos", label: "Previsão por produto", render: () => <ProductForecastTab /> },
+  { value: "lucro", label: "Lucro real", admin: true, render: () => <RealProfitTab /> },
+  { value: "caixa", label: "Caixa 90 dias", admin: true, render: () => <CashFlowTab /> },
   { value: "simulador", label: "Simulador", admin: true, render: () => <SimulatorTab /> },
+  { value: "teste-preco", label: "Teste de preço", admin: true, render: () => <PriceTestTab /> },
+  { value: "diario", label: "Diário de decisões", admin: true, render: () => <DecisionLogTab /> },
   { value: "demanda", label: "Demanda × estoque", render: () => <DemandStockTab /> },
   { value: "parado", label: "Estoque parado", render: () => <IdleStockTab /> },
   { value: "queda", label: "Produtos em queda", render: () => <LosingProductsTab /> },

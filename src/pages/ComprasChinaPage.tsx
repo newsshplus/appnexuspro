@@ -20,6 +20,7 @@ import { sheetUrlToCsv } from "@/lib/google-sheets";
 import { supabase } from "@/integrations/supabase/client";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
 import ChinaBuyPlan, { type ChinaProduct } from "@/components/ChinaBuyPlan";
+import PreSale from "@/components/PreSale";
 import { computeStockoutRisks, parseBrDate } from "@/lib/compras-china-stockout";
 
 // Cache em memória (30 min) dos lotes de imagens do Magento: evita repetir chamadas ao trocar de tela.
@@ -182,6 +183,8 @@ export interface CatalogProduct {
   price: number | null;
   /** Preço à vista: sale_price do feed; sem ele, preço do Magento − 10%. */
   priceVista?: number | null;
+  /** Preço cheio do site, o de até 10x. */
+  priceCheio?: number | null;
   brand: string;
   availability: string;
   link: string;
@@ -786,6 +789,7 @@ async function loadCatalog(warnings: string[] = []): Promise<CatalogProduct[]> {
           title: toText(r.title),
           image: toText(r.image_link),
           price: parseNumber(r.sale_price) ?? parseNumber(r.price),
+          priceCheio: parseNumber(r.price),
           priceVista: parseNumber(r.sale_price) ?? (parseNumber(r.price) !== null ? Math.round(parseNumber(r.price)! * 0.9 * 100) / 100 : null),
           brand: toText(r.brand),
           availability: toText(r.availability),
@@ -1743,7 +1747,7 @@ export default function ComprasChinaPage() {
     const m = new Map<string, ChinaProduct>();
     for (const i of allItems) {
       if (!i.skuNorm) continue;
-      const p = m.get(i.skuNorm) ?? { sku: i.skuNorm, name: i.catalog?.title || i.nome || i.skuNorm, supplier: i.fornecedor, stock: i.inventory?.qty ?? null, unitUsd: null, coming: [] };
+      const p = m.get(i.skuNorm) ?? { sku: i.skuNorm, name: i.catalog?.title || i.nome || i.skuNorm, supplier: i.fornecedor, stock: i.inventory?.qty ?? null, unitUsd: null, price: i.catalog?.priceCheio ?? null, priceVista: i.catalog?.priceCheio ? i.catalog.priceVista ?? null : null, coming: [] };
       if (i.unit && i.currency === "USD" && !i.currencyConflict) p.unitUsd = i.unit;
       if (i.qty && !(arrived.get(norm(i.invoice)) || arrived.get(norm(i.quote)))) p.coming.push({ eta: parseBrDate(i.previsao), qty: i.qty });
       m.set(i.skuNorm, p);
@@ -2484,6 +2488,8 @@ export default function ComprasChinaPage() {
             </div>
 
             <ChinaBuyPlan products={chinaProducts} bufferDays={stockoutBuffer} />
+
+            <PreSale products={chinaProducts} bufferDays={stockoutBuffer} />
 
             <Card>
               <CardHeader className="pb-2">
