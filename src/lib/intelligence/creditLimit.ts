@@ -6,7 +6,15 @@ export interface LimitRow { key: string; name: string; limit: number; year: numb
 
 const MARKET = /mercado ?livre|amazon|shopee|magalu|magazine|americanas|b2w|tiktok/i, FACTOR: Record<string, number> = { aprovado: 1, aprovado_com_ressalvas: 0.7, em_atencao: 0.4, reprovado: 0 };
 export const companyKey = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").replace(/\b(LTDA|ME|EPP|EIRELI|MEI|SA|S A|CIA)\b/g, " ").replace(/\s+/g, " ").trim();
-const VALID_DAYS = 180;
+export const VALID_DAYS = 180;
+
+/** Quanto a última análise reduz o crédito. Reprovar só porque o pedido era menor que o mínimo fala do pedido, não da empresa. */
+export function verdictFactor(a: Analysis | null | undefined): number {
+  if (!a) return 1;
+  const p = a.snapshot?.policy, codes = (p?.violations || []).map((v: any) => v?.code);
+  if (a.verdict === "reprovado" && codes.includes("abaixo_do_piso") && !codes.includes("restricoes") && !codes.includes("pessoa_fisica") && p?.riskClass !== "muito elevado") return 0.7;
+  return FACTOR[a.verdict] ?? 1;
+}
 
 /**
  * Limite sugerido pelo que o cliente já compra: dois meses da média do último ano, sem passar de 1,5 vez a maior compra.
@@ -28,7 +36,7 @@ export function creditLimits(sales: CreditSale[], analyses: Analysis[], blocked:
     if (limit > biggest * 1.5) { limit = biggest * 1.5; why[0] = "1,5 vez a maior compra do ano"; }
     if (falling) { limit *= 0.7; why.push("menos 30% porque está comprando menos"); }
     const a = last.get(companyKey(g.name)), age = a ? today - dayOf(a.created_at) : Infinity, bureau = Number(a?.snapshot?.policy?.bureauLimit) || null, analysis: LimitRow["analysis"] = !a ? "falta" : a.document_type === "cpf" ? "cpf" : age > VALID_DAYS ? "vencida" : "ok";
-    if (a) { const f = FACTOR[a.verdict]; if (f !== undefined && f < 1) { limit *= f; why.push(f ? `última análise: ${a.verdict.replace(/_/g, " ")}` : "última análise reprovou"); } if (bureau && limit > bureau) { limit = bureau; why.push("limite do bureau"); } }
+    if (a) { const f = verdictFactor(a); if (f < 1) { limit *= f; why.push(f ? `última análise: ${a.verdict.replace(/_/g, " ")}` : "última análise reprovou"); } if (bureau && limit > bureau) { limit = bureau; why.push("limite do bureau"); } }
     if (analysis === "cpf") { limit = 0; why.push("pessoa física não compra a prazo"); }
     const stop = !!blocked[code(key)]; if (stop) { limit = 0; why.push("marcado como quem já atrasou"); }
     out.push({ key, name: g.name || "Sem nome", limit: Math.floor(limit / 100) * 100, year: sum, monthly, biggest, buys, months: Math.round(months), falling, why, analysis, bureau, blocked: stop });

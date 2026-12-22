@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { AnimatedPage } from "@/components/AnimatedComponents";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,6 +30,7 @@ import {
 import ScoreGauge from "@/components/ScoreGauge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import CreditLimits from "@/components/score/CreditLimits";
+import CreditIdeaCard from "@/components/score/CreditIdeaCard";
 import CreditPolicyPanel from "@/components/score/CreditPolicyPanel";
 import ReactMarkdown from "react-markdown";
 
@@ -1096,6 +1098,7 @@ const ScoreTab = ({ data, score, deepScanData, setDeepScanData, includeReclameAq
 const ScorePage = () => {
   const { user, isAdmin } = useAuth();
   const { consumeToken } = useAiTokens();
+  const queryClient = useQueryClient();
   const [showCreditAlert, setShowCreditAlert] = useState(false);
   const [activeTab, setActiveTab] = useState<"summary" | "score" | "portfolio" | "limits">("summary");
   const [portfolio, setPortfolio] = useState<any[]>([]);
@@ -1188,7 +1191,7 @@ const ScorePage = () => {
         .select("*")
         .order("created_at", { ascending: false })
         .limit(500);
-      if (!isAdmin) query = query.eq("user_id", user!.id);
+      if (!isAdmin) query = query.eq("created_by", user!.id);
       const { data, error } = await query;
       
       if (error) throw error;
@@ -1564,6 +1567,8 @@ const ScorePage = () => {
           },
         });
         loadPortfolio();
+        void queryClient.invalidateQueries({ queryKey: ["credit-idea"] });
+        void queryClient.invalidateQueries({ queryKey: ["credit-limits"] });
       } catch (e) {
         console.warn("Falha ao gravar em credit_analyses", e);
       }
@@ -1829,6 +1834,7 @@ const ScorePage = () => {
               </CardContent>
             </Card>
 
+            {result && docType === "cnpj" && isAdmin && <CreditIdeaCard key={docNumber} company={result} document={docNumber} score={score} amount={parseFloat(requestedAmount) || 0} onUse={(order, entry, times) => { setRequestedAmount(String(order)); setEntryPercentage(String(entry)); setInstallments(String(times)); setPaymentMethod("boleto"); toast.success("Valores preenchidos na Análise de Risco."); }} />}
             {/* Risk Analysis Form */}
             {result && (
               <Card>
