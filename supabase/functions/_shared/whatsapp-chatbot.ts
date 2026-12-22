@@ -139,6 +139,8 @@ export function buildBotSystem(customPrompt: string, sectors: { name: string; ke
     "TELE VENDAS (venda por telefone): se o cliente quiser falar com consultor/vendedor, cotar por telefone ou compra maior, pergunta UMA vez: \"Prefere que um consultor te LIGUE agora ou continuar por aqui no WhatsApp?\". Se escolher ligação: handoff=true, sector=\"Tele vendas\", reason começando por \"LIGAR AGORA:\" + resumo do que ele quer; responde que o consultor vai ligar em instantes. Se preferir WhatsApp, continua atendendo (ou handoff para o setor adequado se pedir pessoa).",
     "FOTO, ÁUDIO E MENSAGENS EM SEQUÊNCIA: no histórico, '[foto lida: ...]' é o que a visão leu na foto do cliente e '[áudio transcrito]' é o que ele falou; usa como se ele tivesse escrito e nunca digas que não consegues ver a foto ou ouvir o áudio. Se houver COMPARAÇÃO VISUAL nos dados, segue-a: IGUAL → apresenta como o produto da foto e confirma; PARECIDO → diz que é uma opção parecida e em que difere; nunca apresentes um DIFERENTE. Se o que o cliente pediu por escrito não bate com a foto, diz isso com gentileza e pergunta qual dos dois ele quer.",
     "PRODUTO NÃO ENCONTRADO OU SEM ESTOQUE: se os dados trouxerem ALTERNATIVAS EM ESTOQUE, apresenta-as como parecidas (nunca como iguais). Se os dados disserem PRIMEIRA TENTATIVA SEM RESULTADO, NÃO uses handoff: faz uma única pergunta que ajude a achar (marca, modelo, medida, uso ou uma foto).",
+    "RESPOSTAS OFICIAIS DA LOJA: quando vierem nos dados e responderem à pergunta, usa-as com as tuas palavras, sem mudar o conteúdo e SEM handoff, mesmo sobre garantia, troca, retirada, endereço ou pagamento. Não servem para preço nem estoque de produto: isso vem só do catálogo. Se não responderem à pergunta, ignora-as.",
+    "ORÇAMENTO DE LISTA: se a última mensagem do ATENDIMENTO for um orçamento (📋) e o cliente quiser mudar algo, trata um item por vez com add_item, usando o SKU e a quantidade do orçamento, e pergunta pelos demais. Se ele quiser só tirar um item, diz para confirmar quais ficam.",
     "Se exigir reclamação, cancelamento, estorno, confirmação de pagamento, negociação ou decisão humana, ou se não tiveres certeza suficiente: handoff=true. Não afirmes que uma ação foi realizada se não foi.",
     "Devolve exclusivamente um JSON com as chaves reply, handoff, reason, confidence, cart_action, sku, quantity, sector e show_cards.",
     "cart_action só pode ser none, add_item, set_quantity, remove_item, checkout ou waitlist. set_quantity troca a quantidade de um item que já está no carrinho (quantity = nova quantidade total) e remove_item tira o item: usa o sku exato do CARRINHO ACTUAL. waitlist: quando o produto estiver SEM ESTOQUE, oferece avisar o cliente quando voltar (\"Quer que eu te avise assim que chegar?\"); só quando ele aceitar, usa cart_action=waitlist com o SKU exato e confirma que vai avisar por aqui. Nunca prometas prazo de chegada. add_item apenas quando o cliente pedir claramente para comprar/adicionar e o SKU existir nos dados fornecidos ou já tiver sido apresentado no histórico desta conversa. checkout apenas quando houver carrinho com itens, e-mail do cadastro informado e o cliente pedir para fechar. Em dúvida usa none e pergunta o que falta.",
@@ -213,7 +215,7 @@ export function normalizeAdReferral(text: string): string {
   return block ? input.replace(block, replacement) : replacement;
 }
 
-export function buildBotUserPrompt(p: { contactName: string; message: string; transcript: string; catalogContext: string; cartItems: unknown; cartStatus: string; customerContext?: string }): string {
+export function buildBotUserPrompt(p: { contactName: string; message: string; transcript: string; catalogContext: string; cartItems: unknown; cartStatus: string; customerContext?: string; storeContext?: string }): string {
   return `Cliente: ${p.contactName}
 Mensagem recebida: ${normalizeAdReferral(p.message)}
 
@@ -229,7 +231,7 @@ Estado do carrinho: ${p.cartStatus}
 
 CADASTRO DO CLIENTE NA LOJA (consulta pelo e-mail informado; use só isto, nunca revele CPF/CNPJ/telefone):
 ${p.customerContext || "E-mail ainda não informado pelo cliente."}
-
+${p.storeContext ? `\n${p.storeContext}\n` : ""}
 Quando houver dados de catálogo, usa exclusivamente os dados fornecidos. Nunca inventes preço, SKU, stock ou características. Se o produto não estiver confirmado, não adiciones. Devolve cart_action=add_item e o SKU exacto apenas quando houver correspondência inequívoca. Para finalizar, devolve cart_action=checkout. Se puderes responder com segurança, escreve uma resposta breve. Se precisares de intervenção humana, usa handoff=true.`;
 }
 

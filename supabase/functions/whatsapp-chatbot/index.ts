@@ -6,7 +6,10 @@ import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { HANDOFF_NOTICE, adImageUrl, audioNote, captionOf, cartSummary, changeCart, isMediaRead, lastBurst, photoHandoffReason, photoNote, pickCatalogText, searchableText, skuWasShown, withoutAdBlock } from "../_shared/chatbot-flow.ts";
 import { accessoriesFor, accessoriesText } from "../_shared/accessories.ts";
-import { answerAboutOrder } from "../_shared/order-lookup.ts";
+import { loadFaq, loadTeamHours, matchFaq, storeContext, teamReturns } from "../_shared/bot-knowledge.ts";
+import { acceptsQuote, asksReorder, parseQuote, parseShoppingList, QUOTE_AGAIN, QUOTE_LIST } from "../_shared/bot-quote.ts";
+import { acceptQuote, buildQuote } from "../_shared/bot-quote-run.ts";
+import { answerAboutOrder, lastOrderItems } from "../_shared/order-lookup.ts";
 import { ORDER_ASK, asksAboutOrder } from "../_shared/order-status.ts";
 import { loadMedia, toDataUrl, transcribeAudio } from "../_shared/whatsapp-media.ts";
 import { isCatalogQuestion, searchMagentoCatalog } from "../_shared/whatsapp-magento-catalog.ts";
@@ -108,7 +111,8 @@ async function say(sb: any, inbox: any, conversation: any, content: string): Pro
 /** Avisa o cliente que uma pessoa vai continuar (antes a conversa ficava em silêncio). Falha aqui não desfaz a transferência. */
 async function tellHandoff(sb: any, inbox: any, conversation: any, sector: string, prefix = "") {
   try {
-    const content = `${prefix}${sector ? `Já estou passando seu atendimento para a nossa equipe (${sector})` : HANDOFF_NOTICE}. Um atendente continua com você por aqui assim que possível. 😊`;
+    const returns = teamReturns(await loadTeamHours(sb));
+    const content = `${prefix}${sector ? `Já estou passando seu atendimento para a nossa equipe (${sector})` : HANDOFF_NOTICE}. ${returns ? `Nosso atendimento volta ${returns} e sua mensagem já está na fila.` : "Um atendente continua com você por aqui assim que possível. 😊"}`;
     const secrets = await getInboxSecrets(sb, inbox);
     const r = await sendWhatsAppMessage({ provider: inbox.provider, inbox: { evolution_api_url: inbox.evolution_api_url, instance_name: inbox.instance_name }, secrets, phone: conversation.contact_phone, content });
     if (!r.ok) return;
@@ -269,6 +273,56 @@ serve(withAuth("user", async (req) => {
       await tellHandoff(sb, inbox, conversation, "", "Vou pedir para a equipe conferir seu pedido. ");
       return json({ ok: true, handoff: true, reason: "order_not_found" });
     }
+    // Lista de materiais, "o mesmo da última vez" e o "sim" para o orçamento: contas feitas pelo sistema, sem depender da IA.
+    const saveCart = async (items: any[]) => {
+      const { error } = await sb.from("whatsapp_shopping_carts").upsert({
+        organization_id: inbox.organization_id, inbox_id, conversation_id, customer_name: conversation.contact_name || "Cliente WhatsApp", customer_phone: conversation.contact_phone,
+        items, status: "active", checkout_order_id: null, updated_at: new Date().toISOString(),
+      }, { onConflict: "conversation_id" });
+      if (error) throw new Error("Não foi possível guardar o carrinho: " + error.message);
+    };
+    if (!photo) {
+      const said = burst.map((m) => searchableText(withoutAdBlock(String(m.content || "")))).join("\n");
+      const quoted = parseQuote(lastOut?.content), list = parseShoppingList(said), until = Date.now() + Math.max(8000, left() - 22_000);
+      let answer: string | null = null, cartAfter: any[] | null = null;
+      if (list.length > 15) {
+        const reason = `Lista grande, com ${list.length} itens: montar orçamento com um vendedor.`;
+        await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText, matchSector(await loadSectors(sb, inbox_id), "vendas")?.name || "");
+        await markRun(sb, runId, "handoff", { handoff_reason: reason });
+        customerAnswered = true;
+        await tellHandoff(sb, inbox, conversation, "", "Recebi sua lista! Como são muitos itens, um vendedor vai montar o orçamento completo. ");
+        return json({ ok: true, handoff: true, reason: "large_list" });
+      }
+      if (quoted.length && acceptsQuote(said)) {
+        const { data: current } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();
+        const done = await acceptQuote(sb, quoted, Array.isArray(current?.items) ? current.items : [], until);
+        if (done) { answer = done.reply; cartAfter = done.cart; }
+      } else if (list.length) answer = await buildQuote(sb, QUOTE_LIST, list, until);
+      else if (asksReorder(said)) {
+        const items = await lastOrderItems(sb, conversation).catch((e) => { console.error("[whatsapp-chatbot] recompra:", e); return null; });
+        if (items?.length) answer = await buildQuote(sb, QUOTE_AGAIN, items.slice(0, 15).map((i) => ({ quantity: i.quantity, term: i.sku, name: i.name })), until, true);
+        else if (items) answer = "Não localizei uma compra anterior neste número de WhatsApp. Me diga os produtos e as quantidades que eu monto o orçamento para você.";
+      }
+      if (answer) {
+        // A consulta demora alguns segundos: se alguém assumiu ou o cliente escreveu de novo, não atropela.
+        const [{ data: now }, { data: newest }] = await Promise.all([
+          sb.from("whatsapp_conversations").select("assigned_to, status, bot_paused_until, handoff_status").eq("id", conversation_id).maybeSingle(),
+          sb.from("whatsapp_messages").select("id").eq("conversation_id", conversation_id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+        ]);
+        if (now?.status !== "open" || now.assigned_to || now.handoff_status === "pending" || (now.bot_paused_until && Date.parse(now.bot_paused_until) > Date.now()) || newest?.id !== inbound_message_id) {
+          await markRun(sb, runId, "skipped", { handoff_reason: "A conversa mudou ou foi assumida por uma pessoa antes do envio." });
+          return json({ ok: true, skipped: "conversation_changed_before_send" });
+        }
+        if (cartAfter) await saveCart(cartAfter);
+        const id = await say(sb, inbox, conversation, answer);
+        if (id === null) throw new Error("Falha ao enviar o orçamento.");
+        customerAnswered = true;
+        await markRun(sb, runId, "sent", id ? { response_message_id: id } : {});
+        return json({ ok: true, sent: true, quote: cartAfter ? "accepted" : "sent" });
+      }
+    }
+    const [faqList, teamHours] = await Promise.all([loadFaq(sb), loadTeamHours(sb)]);
+    const faq = matchFaq(faqList, incomingText);
     let transcript = messages.map((message: any) =>
       `${message.direction === "in" ? "CLIENTE" : "ATENDIMENTO"}: ${message.content || "[" + (message.media_type || "mídia") + "]"}`
     ).join("\n");
@@ -316,7 +370,8 @@ serve(withAuth("user", async (req) => {
     let softMiss = false;
     if (catalog.asked) {
       const reason = catalogHandoffReason(catalog);
-      if (reason) {
+      if (reason && faq.sure) catalog.context = ""; // "vocês têm garantia?" parece busca de produto, mas a loja já respondeu
+      else if (reason) {
         const notFound = catalog.magento.configured && catalog.magento.available;
         if (notFound) {
           const { data: lastRun } = await sb.from("whatsapp_bot_runs").select("handoff_reason").eq("conversation_id", conversation_id)
@@ -376,6 +431,7 @@ serve(withAuth("user", async (req) => {
       cartItems,
       cartStatus: shoppingCart?.status || "vazio",
       customerContext,
+      storeContext: storeContext(faq.items, teamReturns(teamHours)),
     });
 
     // Modelo da rota primeiro; se falhar ou vier vazio, os outros provedores cadastrados (igual ao simulador).
@@ -442,18 +498,7 @@ serve(withAuth("user", async (req) => {
         }
       }
       if (next) {
-        const { error: cartError } = await sb.from("whatsapp_shopping_carts").upsert({
-          organization_id: inbox.organization_id,
-          inbox_id,
-          conversation_id,
-          customer_name: conversation.contact_name || "Cliente WhatsApp",
-          customer_phone: conversation.contact_phone,
-          items: next,
-          status: "active",
-          checkout_order_id: null,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: "conversation_id" });
-        if (cartError) throw new Error("Não foi possível guardar o carrinho: " + cartError.message);
+        await saveCart(next);
         cartItems = next;
       }
     }

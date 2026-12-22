@@ -5,6 +5,9 @@ import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { addAlternatives, buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
 import { cartSummary, changeCart, photoHandoffReason, skuWasShown } from "../_shared/chatbot-flow.ts";
+import { loadFaq, loadTeamHours, matchFaq, storeContext, teamReturns } from "../_shared/bot-knowledge.ts";
+import { acceptsQuote, parseQuote, parseShoppingList, QUOTE_LIST } from "../_shared/bot-quote.ts";
+import { acceptQuote, buildQuote } from "../_shared/bot-quote-run.ts";
 import { searchMagentoCatalog } from "../_shared/whatsapp-magento-catalog.ts";
 import { compareWithCatalog, identifyProductImage } from "../_shared/whatsapp-image-identify.ts";
 import { extractCustomerContact, buildBotSystem, buildBotUserPrompt, normalizeAdReferral, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
@@ -55,10 +58,19 @@ const guardedHandler = withAuth("admin", async (req) => {
     if (imageData) imageInfo = await identifyProductImage(sb, imageData, message.startsWith("[imagem") ? "" : message);
     const photoReason = imageInfo?.kind ? photoHandoffReason(imageInfo.kind) : null;
     if (photoReason) return json({ ok: true, simulated: true, persisted: false, sent_to_whatsapp: false, model: "-", provider: "-", reply: `(O atendimento real passaria para uma pessoa: ${photoReason})`, handoff: true, reason: photoReason, confidence: 1, cart_action: "none", cart: simCart, image: { ok: true, description: imageInfo!.description, error: null } });
+    if (!imageData && !findHumanHandoffRequest(message)) {
+      const quoted = parseQuote([...history].reverse().find((h: TestMessage) => h.role === "assistant")?.content), list = parseShoppingList(message), until = Date.now() + 30_000;
+      const direct = (reply: string, handoff = false) => json({ ok: true, simulated: true, persisted: false, sent_to_whatsapp: false, model: "-", provider: "-", reply, handoff, reason: handoff ? "Lista grande" : "", confidence: 1, cart_action: "none", cart: simCart, catalog: { asked: true, magento_products: 0, feed_products: 0 } });
+      if (list.length > 15) return direct(`(Lista com ${list.length} itens: o atendimento real passaria para um vendedor.)`, true);
+      if (quoted.length && acceptsQuote(message)) { const done = await acceptQuote(sb, quoted, simCart, until); if (done) { simCart = done.cart; return direct(done.reply); } }
+      else if (list.length) { const quote = await buildQuote(sb, QUOTE_LIST, list, until); if (quote) return direct(quote); }
+    }
+    const faq = matchFaq(await loadFaq(sb), message);
     let catalog = await buildCatalogContext(sb, message, history.filter((h: TestMessage) => h.role !== "assistant").map((h: TestMessage) => h.content), imageInfo?.ok ? { description: imageInfo.description, queries: imageInfo.queries } : null);
     let visual: Awaited<ReturnType<typeof compareWithCatalog>>["matches"] = [];
     if (imageData && imageInfo?.ok && catalog.magento.products.length) ({ catalog, matches: visual } = await compareWithCatalog(sb, imageData, catalog, message, 14_000));
-    const handoffReason = catalogHandoffReason(catalog);
+    const handoffReason = faq.sure && !catalog.magento.products.length ? null : catalogHandoffReason(catalog);
+    if (faq.sure && !catalog.magento.products.length) catalog.context = "";
     const softMiss = !!handoffReason && catalog.magento.configured && catalog.magento.available;
     if (handoffReason && !softMiss) {
       // O atendimento real encaminha para uma pessoa sem chamar a IA nesses casos.
@@ -102,6 +114,7 @@ const guardedHandler = withAuth("admin", async (req) => {
     }
     const userPrompt = buildBotUserPrompt({
       contactName: "cliente de teste", message, transcript, catalogContext: catalog.context, cartItems: simCart, cartStatus: simCart.length ? "active" : "vazio", customerContext,
+      storeContext: storeContext(faq.items, teamReturns(await loadTeamHours(sb))),
     });
     const messages = [
       { role: "system", content: system },

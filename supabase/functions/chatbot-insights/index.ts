@@ -2,15 +2,50 @@ import { withAuth } from "../_shared/guard.ts";
 // Painel do robô: por que passou para uma pessoa, o que os clientes procuraram e ele não achou, e quantos avisos enviou.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { FAQ_KEY, FAQ_MAX, matchFaq, scrub, type Faq } from "../_shared/bot-knowledge.ts";
+import { readJson, saveJson } from "../_shared/setting-lock.ts";
 import { groupReasons } from "../_shared/chatbot-insights.ts";
-import { CART_NOTICE_MARK, searchableText, withoutAdBlock } from "../_shared/chatbot-flow.ts";
+import { CART_NOTICE_MARK, isPlaceholder, searchableText, withoutAdBlock } from "../_shared/chatbot-flow.ts";
 import { ORDER_NOTICE_MARK } from "../_shared/order-status.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
+/** Perguntas que o robô passou adiante por não saber, com o que a equipe respondeu depois. */
+async function toTeach(sb: any, faq: Faq[]) {
+  const { data: runs } = await sb.from("whatsapp_bot_runs").select("inbound_message_id, conversation_id, handoff_reason, created_at").eq("status", "handoff")
+    .gte("created_at", new Date(Date.now() - 30 * 86400_000).toISOString()).order("created_at", { ascending: false }).limit(300);
+  const unsure = (runs || []).filter((r: any) => ["Robô sem certeza da resposta", "Outros assuntos"].includes(groupReasons([r.handoff_reason])[0].label) && !/^LIGAR AGORA|^Lista grande/i.test(r.handoff_reason || "")).slice(0, 40);
+  if (!unsure.length) return [];
+  const { data: asked } = await sb.from("whatsapp_messages").select("id, content").in("id", unsure.map((r: any) => r.inbound_message_id));
+  const out: { q: string; a: string; reason: string }[] = [];
+  for (const r of unsure) {
+    const q = scrub(searchableText(withoutAdBlock(String((asked || []).find((m: any) => m.id === r.inbound_message_id)?.content || "")))).slice(0, 200);
+    if (q.split(/\s+/).length < 3 || isPlaceholder(q) || out.some((x) => x.q.toLowerCase() === q.toLowerCase()) || matchFaq(faq, q).sure) continue;
+    const { data: reply } = await sb.from("whatsapp_messages").select("content").eq("conversation_id", r.conversation_id).eq("direction", "out").not("sent_by", "is", null)
+      .gt("created_at", r.created_at).order("created_at", { ascending: true }).limit(1).maybeSingle();
+    out.push({ q, a: scrub(reply?.content).slice(0, 600), reason: String(r.handoff_reason || "").slice(0, 160) });
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
 serve(withAuth("admin", async (req) => {
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-  const { days } = await req.json().catch(() => ({}));
+  const body = await req.json().catch(() => ({} as any)), { days, action } = body;
+  if (action) {
+    try {
+      let faq = await readJson<Faq[]>(sb, FAQ_KEY, []); // leitura que falha não pode virar lista vazia
+      if (action === "faq_save") {
+        const id = String(body.id || "") || crypto.randomUUID(), q = String(body.q || "").trim().slice(0, 200), a = String(body.a || "").trim().slice(0, 600);
+        if (q.length < 4 || a.length < 2) return json({ error: "Escreva a pergunta e a resposta." }, 400);
+        const known = faq.some((f) => f.id === id);
+        if (!known && faq.length >= FAQ_MAX) return json({ error: `O limite é de ${FAQ_MAX} respostas. Junte ou apague alguma.` }, 400);
+        faq = known ? faq.map((f) => (f.id === id ? { id, q, a } : f)) : [{ id, q, a }, ...faq];
+        await saveJson(sb, FAQ_KEY, faq);
+      } else if (action === "faq_delete") { faq = faq.filter((f) => f.id !== body.id); await saveJson(sb, FAQ_KEY, faq); }
+      return json({ faq, teach: await toTeach(sb, faq) });
+    } catch (e) { console.error("[chatbot-insights]", e); return json({ error: e instanceof Error ? e.message : "Falha ao salvar." }, 500); }
+  }
   const since = new Date(Date.now() - Math.min(90, Math.max(1, Number(days) || 30)) * 86400_000).toISOString();
   const runs: any[] = [];
   for (let at = 0; at < 10_000; at += 1000) {
