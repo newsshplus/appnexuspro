@@ -7,6 +7,7 @@ import { addAlternatives, buildCatalogContext, catalogHandoffReason } from "../_
 import { cartSummary, changeCart, photoHandoffReason, skuWasShown } from "../_shared/chatbot-flow.ts";
 import { isUpset } from "../_shared/bot-care.ts";
 import { afterSale, asksDiscount, cartCommand, DISCOUNT_MARK, discountText } from "../_shared/bot-sale.ts";
+import { asksBusiness, asksMath, businessText, emailAsk, emailFix, mathText } from "../_shared/bot-pick.ts";
 import { asksInvoice, BYE, callbackAt, isCourtesy, wantsOut } from "../_shared/bot-talk.ts";
 import { loadFaq, loadTeamHours, matchFaq, storeContext, teamReturns } from "../_shared/bot-knowledge.ts";
 import { acceptsQuote, parseQuote, parseShoppingList, QUOTE_LIST } from "../_shared/bot-quote.ts";
@@ -73,6 +74,10 @@ const guardedHandler = withAuth("admin", async (req) => {
       if (service) return direct(`(Pós-venda, ${service.label}: o atendimento real localiza o pedido e passa para a equipe com os dados.)`, true);
       if (cartAsk === "clear") simCart = [];
       if (cartAsk) return direct(`${cartSummary(simCart)}\n\n${simCart.length ? "Quer mudar alguma coisa ou posso montar o pedido?" : "Qual produto você procura?"}`);
+      const fix = emailFix(message), math = asksMath(message);
+      if (fix && !said.includes(fix.typed)) return direct(emailAsk(fix));
+      if (asksBusiness(message)) return direct(businessText);
+      if (math && !math.quantity && simCart.length && simCart.every((i) => i.unit_price > 0)) return direct(mathText("Seu carrinho", simCart.reduce((s, i) => s + i.unit_price * i.quantity, 0), 1, math.times, false));
       if (asksDiscount(message) && history.some((h: TestMessage) => h.role === "assistant" && h.content.includes(DISCOUNT_MARK))) return direct("(Insistiu no desconto: o atendimento real passaria para um vendedor.)", true);
       if (asksDiscount(message) && simCart.length && simCart.every((i) => i.unit_price > 0)) return direct(discountText("seu carrinho", simCart.reduce((s, i) => s + i.unit_price * i.quantity, 0)));
       if (isUpset(message)) return direct("(Cliente irritado: o atendimento real pede desculpas e passa para uma pessoa com prioridade.)", true);

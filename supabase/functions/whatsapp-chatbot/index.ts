@@ -8,7 +8,9 @@ import { HANDOFF_NOTICE, adImageUrl, audioNote, captionOf, cartSummary, changeCa
 import { accessoriesFor, accessoriesText } from "../_shared/accessories.ts";
 import { asksPayLink, isUpset, PRIORITY, QUEUE_NOTICE, queueText, repeatsItself, saysPaid, wantsBot } from "../_shared/bot-care.ts";
 import { asksInvoice, BYE, callbackAt, isCourtesy, isSticker, isUnreadable, knownCustomer, wantsBack, wantsOut } from "../_shared/bot-talk.ts";
-import { afterSale, afterSaleReply, asksDiscount, cartCommand, DISCOUNT_MARK, discountText, parseBack, pointedText, quotedNote, skuIn } from "../_shared/bot-sale.ts";
+import { afterSale, afterSaleReply, asksDiscount, cartCommand, DISCOUNT_MARK, discountText, pointedText, quotedNote, skuIn } from "../_shared/bot-sale.ts";
+import { asksBusiness, asksMath, businessData, BUSINESS_ASK, businessText, clientTexts, emailAsk, emailFix, mathText, parseOffer, pickedIndex, productLink, withLink } from "../_shared/bot-pick.ts";
+import { fetchCnpjInfo } from "../_shared/cnpj.ts";
 import { loadQuoted } from "../_shared/quoted-message.ts";
 import { clearReminder, setReminder } from "../_shared/bot-reminder.ts";
 import { addOptout, removeOptout } from "../_shared/customer-target.ts";
@@ -22,7 +24,7 @@ import { isCatalogQuestion, searchMagentoCatalog } from "../_shared/whatsapp-mag
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
 import { adReferralProduct, buildBotSystem, buildBotUserPrompt, canAutoReply, extractCustomerContact, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 import { compareWithCatalog, identifyAdProduct, identifyProductImage, type ImageIdentification } from "../_shared/whatsapp-image-identify.ts";
-import { addAlternatives, buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
+import { addAlternatives, buildCatalogContext, catalogHandoffReason, skuFromLink } from "../_shared/whatsapp-catalog-context.ts";
 import { buildProductCards, classifySector, linksText, loadSectors, matchSector } from "../_shared/whatsapp-handoff-routing.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 
@@ -397,6 +399,35 @@ serve(withAuth("user", async (req) => {
       }, { onConflict: "conversation_id" });
       if (error) throw new Error("Não foi possível guardar o carrinho: " + error.message);
     };
+    const sellerHandoff = async (reason: string, kind: string, prefix: string) => {
+      const sectorName = matchSector(await loadSectors(sb, inbox_id), "vendas")?.name || "";
+      await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText, sectorName);
+      await markRun(sb, runId, "handoff", { handoff_reason: reason.slice(0, 500) });
+      customerAnswered = true;
+      await tellHandoff(sb, inbox, conversation, sectorName, prefix);
+      return json({ ok: true, handoff: true, reason: kind });
+    };
+    /** Produto de que se fala agora: o marcado ou o último mostrado. Vários na mesma leva = não dá para saber qual. */
+    const currentSku = async (): Promise<string> => {
+      if (quotedLast) return skuIn(quotedLast);
+      const last = [...messages].reverse().find((m) => m.direction === "out" && /\bSKU\b|https?:\/\/|carrinho:/.test(String(m.content || "")));
+      const sku = skuIn(last?.content);
+      if (!sku) return "";
+      const { data: cards } = await sb.from("whatsapp_card_sends").select("skus, created_at").eq("conversation_id", conversation_id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      return Array.isArray(cards?.skus) && cards.skus.length > 1 && Date.parse(last!.created_at) <= Date.parse(cards.created_at) + 5000 ? "" : sku;
+    };
+    // "joao@gmial.com": confere uma vez antes de montar o pedido com o e-mail errado.
+    const fix = photo ? null : emailFix(incomingText);
+    if (fix && !messages.some((m) => m.direction === "out" && String(m.content || "").includes(fix.typed))) return await answerNow(emailAsk(fix), "email_check");
+    // Compra para empresa: pede os dados uma vez e entrega pronto para o vendedor.
+    const businessAsked = lastSaid.includes(BUSINESS_ASK), company = photo ? null : businessData(incomingText);
+    if (!photo && ((businessAsked && company) || (asksBusiness(incomingText) && !matchFaq(await loadFaq(sb), incomingText).sure))) {
+      if (company?.wrong && !lastSaid.includes("dígito")) return await answerNow(`${BUSINESS_ASK}, mas esse CNPJ parece ter algum dígito trocado. Pode conferir e me mandar de novo com os produtos e as quantidades?`, "business_check");
+      if (!businessAsked && !company?.cnpj) return await answerNow(businessText, "business");
+      const info = company?.cnpj ? await fetchCnpjInfo(company.cnpj).catch(() => null) : null;
+      const who = company?.cnpj ? `CNPJ ${company.cnpj}${info?.ok ? ` (${[info.info.razao_social, info.info.situacao].filter(Boolean).join(", ")})` : ""}` : "sem CNPJ válido";
+      return await sellerHandoff(`Compra para empresa: ${who}. Pedido: ${incomingText.replace(/\s+/g, " ").slice(0, 280)}`, "business", "Recebi os dados! ");
+    }
     // "O que tem no meu carrinho?" e "esvazia o carrinho": direto do que está guardado.
     if (cartAsk && !photo) {
       const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items, status").eq("conversation_id", conversation_id).maybeSingle();
@@ -422,10 +453,24 @@ serve(withAuth("user", async (req) => {
       }
       const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();
       const items: any[] = Array.isArray(cart?.items) ? cart.items : [];
-      const sku = skuIn(quotedLast) || skuIn([...messages].reverse().find((m) => m.direction === "out" && /\bSKU\b/.test(String(m.content || "")))?.content);
+      const sku = await currentSku();
       if (!skuIn(quotedLast) && items.length && items.every((i) => Number(i.unit_price) > 0)) return await answerNow(discountText("seu carrinho", items.reduce((s, i) => s + Number(i.unit_price) * Number(i.quantity), 0)), "discount");
       const p = sku ? (await searchMagentoCatalog(sb, sku)).products.find((x) => x.sku === sku) : null;
       if (p?.price && p.inStock === true) return await answerNow(discountText(`${p.name} (SKU ${p.sku})`, p.price), "discount");
+    }
+    // "Quanto fica 3?" e "e em 5x?": conta feita pelo sistema com o preço de agora.
+    const math = photo ? null : asksMath(incomingText);
+    if (math) {
+      const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();
+      const items: any[] = Array.isArray(cart?.items) ? cart.items : [];
+      const sku = await currentSku();
+      if (!sku && !math.quantity && items.length && items.every((i) => Number(i.unit_price) > 0)) return await answerNow(mathText("Seu carrinho", items.reduce((s, i) => s + Number(i.unit_price) * Number(i.quantity), 0), 1, math.times, false), "math");
+      const p = sku ? (await searchMagentoCatalog(sb, sku)).products.find((x) => x.sku === sku) : null;
+      const q = math.quantity || 1;
+      if (p?.price && p.inStock === true) {
+        if (p.stockQty !== null && p.stockQty < q) return await sellerHandoff(`Quantidade grande: ${q}x ${p.name} (SKU ${p.sku}). Confirmar disponibilidade e condição.`, "large_quantity", "Vou confirmar essa quantidade com um vendedor. ");
+        return await answerNow(mathText(`${p.name} (SKU ${p.sku})`, p.price, q, math.times, true), "math");
+      }
     }
     // "Manda o link de novo" e "já paguei": usa a proposta que o robô criou nesta conversa.
     const paid = !photo && saysPaid(incomingText);
@@ -468,7 +513,7 @@ serve(withAuth("user", async (req) => {
     // Lista de materiais, "o mesmo da última vez" e o "sim" para o orçamento: contas feitas pelo sistema, sem depender da IA.
     if (!photo) {
       const said = burst.map((m) => searchableText(withoutAdBlock(String(m.content || "")))).join("\n");
-      const quoted = [...parseQuote(quotedLast || lastOut?.content), ...parseBack(quotedLast || lastOut?.content)], list = parseShoppingList(said), until = Date.now() + Math.max(8000, left() - 22_000);
+      const quoted = [...parseQuote(quotedLast || lastOut?.content), ...parseOffer(quotedLast || lastOut?.content)], list = parseShoppingList(said), until = Date.now() + Math.max(8000, left() - 22_000);
       let answer: string | null = null, cartAfter: any[] | null = null;
       if (list.length > 15) {
         const reason = `Lista grande, com ${list.length} itens: montar orçamento com um vendedor.`;
@@ -528,7 +573,7 @@ serve(withAuth("user", async (req) => {
       }
     } catch { /* sem ponte */ }
 
-    const contact = extractCustomerContact(messages.filter((m: any) => m.direction === "in").map((m: any) => withoutAdBlock(String(m.content || ""))));
+    const contact = extractCustomerContact(clientTexts(messages, withoutAdBlock));
 
     const { data: shoppingCart } = await sb.from("whatsapp_shopping_carts").select("items, status, checkout_order_id")
       .eq("conversation_id", conversation_id).maybeSingle();
@@ -537,7 +582,28 @@ serve(withAuth("user", async (req) => {
 
     let catalogProducts: any[] = [];
     let catalogContext = "";
-    const texts = burst.map((m) => marked.has(m.id) ? pointedText(String(m.content || ""), marked.get(m.id)!) : String(m.content || ""));
+    // "Quero o segundo" e link de produto: descobre de qual produto o cliente fala.
+    const notes = new Map<string, string>(), resolved = new Map<string, string>();
+    const latestIn = burst[burst.length - 1], link = photo ? null : productLink(withoutAdBlock(String(latestIn.content || "")));
+    if (link) {
+      const sku = await skuFromLink(sb, link.slug, link.host);
+      const { data: own } = sku ? { data: null } : await sb.from("google_feed_products").select("link").ilike("link", `%${link.host}/%`).limit(1).maybeSingle();
+      if (sku || link.words.split(" ").length >= 2) {
+        resolved.set(latestIn.id, withLink(withoutAdBlock(String(latestIn.content || "")), link, sku));
+        notes.set(latestIn.id, sku ? `(o link é do produto SKU ${sku})` : own ? `(o link da loja fala de: ${link.words})` : `(link de outro site) sobre: ${link.words}`);
+      }
+    } else if (!photo && !marked.has(latestIn.id)) {
+      const said = searchableText(withoutAdBlock(String(latestIn.content || "")));
+      if (pickedIndex(said, 5) !== null || /[uú]ltim/i.test(said)) {
+        const { data: cards } = await sb.from("whatsapp_card_sends").select("skus, created_at").eq("conversation_id", conversation_id).eq("ok", true).order("created_at", { ascending: false }).limit(1).maybeSingle();
+        const list: string[] = Date.now() - Date.parse(cards?.created_at || "") < 24 * 3600_000 && Array.isArray(cards?.skus) ? cards.skus : [];
+        // A API oficial, a Evolution e a GoEvolution mostram até 3 fotos; o "último" é o último que o cliente viu.
+        const seen = ["astracall_api", "chcall_api"].includes(inbox.provider) || /^(?:.*\n)*• /.test(lastSaid) ? list : list.slice(0, 3);
+        const i = pickedIndex(said, seen.length);
+        if (i !== null) { resolved.set(latestIn.id, `${said} (SKU ${seen[i]})`); notes.set(latestIn.id, `(o cliente escolheu o produto SKU ${seen[i]})`); }
+      }
+    }
+    const texts = burst.map((m) => resolved.get(m.id) ?? (marked.has(m.id) ? pointedText(String(m.content || ""), marked.get(m.id)!) : String(m.content || "")));
     let lookup: { description: string; queries: string[]; fromAd?: boolean } | null =
       imageInfo?.queries.length && SHOWS_PRODUCT.includes(imageInfo.kind || "produto") ? { description: imageInfo.description, queries: imageInfo.queries } : null;
     const catalogText = lookup ? (request || "[foto enviada pelo cliente]") : pickCatalogText(texts.map((t) => (adReferralProduct(t) ? t : searchableText(withoutAdBlock(t)))), isCatalogQuestion, (t) => !!adReferralProduct(t));
@@ -621,7 +687,7 @@ serve(withAuth("user", async (req) => {
     const system = buildBotSystem(systemPrompt, sectorList.map((x) => ({ name: x.name, keywords: x.keywords })));
     const prompt = buildBotUserPrompt({
       contactName: conversation.contact_name || "não identificado",
-      message: burst.map((m) => marked.has(m.id) ? quotedNote(String(m.content || ""), marked.get(m.id)!) : String(m.content || "")).filter(Boolean).join("\n") || "[" + (inbound.media_type || "mídia") + "]",
+      message: burst.map((m) => marked.has(m.id) ? quotedNote(String(m.content || ""), marked.get(m.id)!) : [String(m.content || ""), notes.get(m.id)].filter(Boolean).join("\n")).filter(Boolean).join("\n") || "[" + (inbound.media_type || "mídia") + "]",
       transcript,
       catalogContext,
       cartItems,

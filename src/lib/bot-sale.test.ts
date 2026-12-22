@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { afterSale, afterSaleReply, asksDiscount, backText, cartCommand, discountText, parseBack, pointedText, quotedFrom, skuIn } from "../../supabase/functions/_shared/bot-sale";
+import { afterSale, afterSaleReply, asksDiscount, backText, cartCommand, discountText, pointedText, quotedFrom, skuIn } from "../../supabase/functions/_shared/bot-sale";
+import { parseOffer } from "../../supabase/functions/_shared/bot-pick";
 import { normalizeAstraWebhook } from "../../supabase/functions/_shared/whatsapp-astracall-webhook";
 import { normalizeGoEvolutionWebhook } from "../../supabase/functions/_shared/whatsapp-go-evolution-webhook";
 
@@ -38,6 +39,6 @@ describe("vendas do robô", () => {
     expect(afterSaleReply({ kind: "problema", label: "" }, { number: "123", stage: "entregue" })).toContain("pedido 123 (entregue)");
   });
   it("voltou ao estoque", () => {
-    expect(parseBack(backText("Ana", "Trena 5m", "TR-5", 50, 2))).toEqual([{ sku: "TR-5", quantity: 2 }]); expect(parseBack("oi")).toEqual([]);
+    expect(parseOffer(backText("Ana", "Trena 5m", "TR-5", 50, 2))).toEqual([{ sku: "TR-5", quantity: 2 }]); expect(parseOffer("oi")).toEqual([]);
   });
 });

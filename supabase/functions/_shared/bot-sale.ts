@@ -89,7 +89,3 @@ export function backText(first: string, name: string, sku: string, price: number
   const p = price && price > 0 ? `\n\nEstá por *${brl(r2(price))}* a prazo, em até 10x, ou *${brl(r2(price * 0.9))}* no Pix/boleto.` : "";
   return `${first ? `Olá ${first}! ` : "Olá! "}Boa notícia: ${name} (SKU ${sku}) ${BACK_MARK}${p}\n\nQuer que eu coloque ${quantity} no seu carrinho?`;
 }
-export function parseBack(text: unknown): { sku: string; quantity: number }[] {
-  const t = String(text ?? ""), sku = t.match(/\(SKU ([^()]+)\) voltou ao estoque\. 🎉/)?.[1], q = Number(t.match(/Quer que eu coloque (\d{1,3}) no seu carrinho\?/)?.[1]);
-  return sku && q ? [{ sku: sku.trim(), quantity: q }] : [];
-}

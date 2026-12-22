@@ -1,5 +1,6 @@
 const RULES: [RegExp, string][] = [
   [/P[oó]s-venda:/i, "Troca, defeito ou cancelamento"],
+  [/^Compra para empresa|^Quantidade grande/i, "Empresa ou quantidade grande"],
   [/insiste em desconto/i, "Desconto ou negociação"],
   [/^Cliente pediu a nota fiscal/i, "Pedido de nota fiscal"],
   [/enviou um documento/i, "Cliente enviou um arquivo"],

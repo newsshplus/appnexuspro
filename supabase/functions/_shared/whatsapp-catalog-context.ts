@@ -68,6 +68,17 @@ export async function searchFeedProducts(sb: any, skus: string[], message: strin
   }
 }
 
+/** SKU do produto da loja que está no link; "" quando o link não é da loja ou não está no feed. */
+export async function skuFromLink(sb: any, slug: string, host: string): Promise<string> {
+  try {
+    const { data } = await sb.from("google_feed_products").select("product_id, link").ilike("link", `%${slug.replace(/[%_\\]/g, "\\$&")}%`).limit(20);
+    const same = (data || []).filter((r: any) => {
+      try { const u = new URL(r.link); return u.hostname.replace(/^www\./, "").toLowerCase() === host && decodeURIComponent(u.pathname).replace(/\.html?$/i, "").split("/").includes(slug); } catch { return false; }
+    });
+    return new Set(same.map((r: any) => r.product_id)).size === 1 ? String(same[0].product_id) : "";
+  } catch (e) { console.error("[catalog-context] link:", e); return ""; }
+}
+
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
