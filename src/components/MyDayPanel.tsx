@@ -5,13 +5,20 @@ import { useAuth } from "@/hooks/useAuth";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
+import { pendingMissed } from "@/lib/my-day";
 import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
 
 const db = supabase as any;
 const brl = (v: number | null) => (v ?? 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const ago = (iso: string) => { const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
+const Row = ({ title, sub, children }: { title: string; sub?: string; children?: React.ReactNode }) => (
+  <div className="flex items-center justify-between gap-2 rounded-md border p-2 text-sm"><div className="min-w-0"><p className="font-medium break-words">{title}</p>{sub && <p className="truncate text-xs text-muted-foreground">{sub}</p>}</div><div className="flex shrink-0 items-center gap-1">{children}</div></div>);
+const Block = ({ title, count, urgent, children }: { title: string; count: number; urgent?: boolean; children: React.ReactNode }) => count === 0 ? null : (
+  <Card><CardHeader className="p-4 pb-2"><CardTitle className="text-base">{title} <Badge variant={urgent ? "destructive" : "secondary"} className="ml-2">{count}</Badge></CardTitle></CardHeader><CardContent className="space-y-2 p-4 pt-0">{children}</CardContent></Card>);
 
-/** "Meu dia": o que o vendedor precisa fazer agora — conversas esperando, chamadas perdidas e orçamentos para cobrar. */
+/** "Meu dia": conversas esperando, chamadas a retornar, tarefas do CRM e orçamentos para cobrar, com a ação na própria linha. */
 export default function MyDayPanel() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -19,36 +26,61 @@ export default function MyDayPanel() {
   const [convs, setConvs] = useState<any[]>([]);
   const [missed, setMissed] = useState<any[]>([]);
   const [quotes, setQuotes] = useState<any[]>([]);
+  const [tasks, setTasks] = useState<any[]>([]);
+  const [failed, setFailed] = useState<string[]>([]);
+  const [target, setTarget] = useState<any>(null);
 
   const load = useCallback(async () => {
     if (!user) return;
     setLoading(true);
-    try {
-      const [c, m, q] = await Promise.all([
-        db.from("whatsapp_conversations").select("id,contact_name,contact_phone,last_message_at,last_message_preview,unread_count").eq("assigned_to", user.id).eq("status", "open").gt("unread_count", 0).order("last_message_at", { ascending: true }).limit(20),
-        db.from("nexuspro_telephony_call_sessions").select("id,remote_party,started_at").eq("assigned_user_id", user.id).eq("direction", "inbound").eq("status", "missed").gte("started_at", new Date(Date.now() - 3 * 86400000).toISOString()).order("started_at", { ascending: false }).limit(20),
-        db.from("pdv_orders").select("id,customer_name,customer_phone,total_value,created_at").eq("seller_id", user.id).in("status", ["sent", "awaiting_payment"]).lt("created_at", new Date(Date.now() - 2 * 86400000).toISOString()).gte("created_at", new Date(Date.now() - 30 * 86400000).toISOString()).order("total_value", { ascending: false }).limit(20),
-      ]);
-      setConvs(c.data || []); setMissed(m.data || []); setQuotes(q.data || []);
-    } finally { setLoading(false); }
+    const since = new Date(Date.now() - 3 * 86400000).toISOString(), endOfDay = new Date(); endOfDay.setHours(23, 59, 59, 999);
+    const calls = () => db.from("nexuspro_telephony_call_sessions").select("id,remote_party,started_at,status");
+    const problems: string[] = [];
+    // Uma consulta que falha não pode virar "tudo em dia": o nome dela aparece no aviso.
+    const read = async (name: string, q: PromiseLike<any>) => { try { const r = await q; if (r.error) throw r.error; return r.data || []; } catch { problems.push(name); return []; } };
+    const [c, m, all, q, t] = await Promise.all([
+      read("conversas", db.from("whatsapp_conversations").select("id,contact_name,contact_phone,last_message_at,last_message_preview,unread_count").eq("assigned_to", user.id).eq("status", "open").gt("unread_count", 0).order("last_message_at", { ascending: true }).limit(20)),
+      read("chamadas", calls().eq("assigned_user_id", user.id).eq("direction", "inbound").eq("status", "missed").gte("started_at", since).order("started_at", { ascending: false }).limit(50)),
+      read("retornos", calls().neq("status", "missed").gte("started_at", since).order("started_at", { ascending: false }).limit(500)),
+      read("orçamentos", db.from("pdv_orders").select("id,customer_name,customer_phone,total_value,created_at,payment_link").eq("seller_id", user.id).in("status", ["sent", "awaiting_payment"]).lt("created_at", new Date(Date.now() - 2 * 86400000).toISOString()).gte("created_at", new Date(Date.now() - 30 * 86400000).toISOString()).order("total_value", { ascending: false }).limit(20)),
+      read("tarefas", db.from("crm_tasks").select("id,title,priority,due_at,crm_contacts(full_name,phone)").eq("owner_user_id", user.id).in("status", ["pending", "in_progress"]).or(`due_at.is.null,due_at.lte.${endOfDay.toISOString()}`).order("due_at", { ascending: true, nullsFirst: false }).limit(30)),
+    ]);
+    setConvs(c); setMissed(pendingMissed(m, all)); setQuotes(q); setTasks(t); setFailed([...new Set(problems)]); setLoading(false);
   }, [user]);
   useEffect(() => { void load(); }, [load]);
 
+  const finish = async (id: string) => {
+    const { data, error } = await db.from("crm_tasks").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", id).select("id");
+    if (error || !data?.length) toast.error("Não foi possível concluir a tarefa."); else setTasks((x) => x.filter((t) => t.id !== id));
+  };
+  const chase = (q: any) => {
+    const f = (q.customer_name || "").trim().split(/\s+/)[0];
+    setTarget({ kind: "quote", id: q.id, name: q.customer_name || "Cliente", phone: q.customer_phone || "", message: `Olá${f ? `, ${f}` : ""}! Conseguiu ver o orçamento de ${brl(q.total_value)} que enviamos?${q.payment_link ? `\n\nSe quiser fechar, é só pelo link: ${q.payment_link}` : ""}\n\nPosso ajudar com alguma dúvida?` });
+  };
+
   if (loading) return <div className="flex justify-center p-10"><Loader2 className="h-6 w-6 animate-spin" /></div>;
-  const empty = !convs.length && !missed.length && !quotes.length;
+  const empty = !convs.length && !missed.length && !quotes.length && !tasks.length;
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between"><p className="text-sm text-muted-foreground">O que está pendente com você agora.</p><Button size="sm" variant="outline" onClick={() => void load()}>Atualizar</Button></div>
-      {empty && <Card><CardContent className="p-6 text-sm">Tudo em dia por aqui. 🎉</CardContent></Card>}
-      {convs.length > 0 && <Card><CardHeader><CardTitle className="text-base">Clientes esperando resposta <Badge variant="destructive" className="ml-2">{convs.length}</Badge></CardTitle></CardHeader><CardContent className="space-y-2">
-        {convs.map((c) => <div key={c.id} className="flex items-center justify-between gap-2 rounded-md border p-2 text-sm"><div className="min-w-0"><p className="font-medium truncate">{c.contact_name || c.contact_phone}</p><p className="truncate text-xs text-muted-foreground">{c.last_message_preview}</p></div><div className="flex items-center gap-2"><Badge variant="outline">há {ago(c.last_message_at)}</Badge><Button size="sm" onClick={() => navigate("/vendas?tab=atendimento")}>Abrir</Button></div></div>)}
-      </CardContent></Card>}
-      {missed.length > 0 && <Card><CardHeader><CardTitle className="text-base">Chamadas perdidas (3 dias) <Badge variant="secondary" className="ml-2">{missed.length}</Badge></CardTitle></CardHeader><CardContent className="space-y-2">
-        {missed.map((c) => <div key={c.id} className="flex items-center justify-between gap-2 rounded-md border p-2 text-sm"><span>{c.remote_party || "Número privado"} · há {ago(c.started_at)}</span>{c.remote_party && <Button size="sm" variant="outline" onClick={() => navigate("/vendas?tab=chamadas")}>Retornar</Button>}</div>)}
-      </CardContent></Card>}
-      {quotes.length > 0 && <Card><CardHeader><CardTitle className="text-base">Orçamentos para cobrar <Badge variant="secondary" className="ml-2">{quotes.length}</Badge></CardTitle></CardHeader><CardContent className="space-y-2">
-        {quotes.map((q) => <div key={q.id} className="flex items-center justify-between gap-2 rounded-md border p-2 text-sm"><span>{q.customer_name || q.customer_phone} · {brl(q.total_value)} · há {ago(q.created_at)}</span><Button size="sm" variant="outline" onClick={() => navigate("/vendas?tab=cobrar-orcamentos")}>Cobrar</Button></div>)}
-      </CardContent></Card>}
+      <div className="flex items-center justify-between gap-2"><p className="text-sm text-muted-foreground">O que está pendente com você agora.</p><Button size="sm" variant="outline" onClick={() => void load()}>Atualizar</Button></div>
+      {failed.length > 0 && <p className="text-sm text-amber-600">Não foi possível ler: {failed.join(", ")}. A lista pode estar incompleta.</p>}
+      {empty && !failed.length && <Card><CardContent className="p-6 text-sm">Tudo em dia por aqui. 🎉</CardContent></Card>}
+      <Block title="Clientes esperando resposta" count={convs.length} urgent>
+        {convs.map((c) => <Row key={c.id} title={c.contact_name || c.contact_phone} sub={`há ${ago(c.last_message_at)} · ${c.last_message_preview || ""}`}><Button size="sm" onClick={() => navigate(`/vendas?tab=atendimento&conversa=${c.id}`)}>Responder</Button></Row>)}
+      </Block>
+      <Block title="Chamadas para retornar" count={missed.length} urgent>
+        {missed.map((c) => <Row key={c.id} title={c.remote_party || "Número privado"} sub={`há ${ago(c.started_at)}${c.times > 1 ? ` · ligou ${c.times} vezes` : ""}`}>{c.remote_party && <Button size="sm" variant="outline" onClick={() => navigate(`/vendas?tab=chamadas&ligar=${encodeURIComponent(c.remote_party)}`)}>Retornar</Button>}</Row>)}
+      </Block>
+      <Block title="Tarefas de hoje" count={tasks.length}>
+        {tasks.map((t) => { const late = t.due_at && new Date(t.due_at).toDateString() !== new Date().toDateString(); return (
+          <Row key={t.id} title={t.title} sub={[t.crm_contacts?.full_name, t.due_at ? (late ? `atrasada há ${ago(t.due_at)}` : "para hoje") : "sem data"].filter(Boolean).join(" · ")}>
+            {t.crm_contacts?.phone && <Button size="sm" variant="outline" onClick={() => setTarget({ kind: "task", id: t.id, name: t.crm_contacts.full_name, phone: t.crm_contacts.phone, message: "" })}>Chamar</Button>}
+            <Button size="sm" variant="ghost" onClick={() => void finish(t.id)}>Concluir</Button></Row>); })}
+      </Block>
+      <Block title="Orçamentos para cobrar" count={quotes.length}>
+        {quotes.map((q) => <Row key={q.id} title={`${q.customer_name || q.customer_phone || "Cliente"} · ${brl(q.total_value)}`} sub={`há ${ago(q.created_at)}`}><Button size="sm" variant="outline" disabled={!q.customer_phone} onClick={() => chase(q)}>Cobrar</Button></Row>)}
+      </Block>
+      <WhatsAppSendModal open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} defaultMessage={target?.message || ""} onSuccess={() => { if (target?.kind === "quote") setQuotes((x) => x.filter((q) => q.id !== target.id)); setTarget(null); }} />
     </div>
   );
 }

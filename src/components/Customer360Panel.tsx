@@ -7,6 +7,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Loader2, Search } from "lucide-react";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
+import { nextActions, type NextAction } from "@/lib/next-action";
+import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
 import { detectKind, digitsOnly, groupOrders, phoneLikePattern, phoneTail, samePhone, type OrderGroup } from "@/lib/customer360";
 
 const db = supabase as any;
@@ -25,6 +27,7 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
   const [q, setQ] = useState(initialQuery);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<Data | null>(null);
+  const [target, setTarget] = useState<NextAction | null>(null);
   const [notFound, setNotFound] = useState(false);
 
   const search = async (override?: string) => {
@@ -41,7 +44,7 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
       else oq = oq.or(`nome_cliente.ilike.%${term.replace(/[%,()]/g, " ")}%,cliente.ilike.%${term.replace(/[%,()]/g, " ")}%`);
       const orders = ((await oq).data || []).filter((r: any) => kind !== "phone" || samePhone(r.customer_phone, term));
       // 2) conversas
-      let cq = db.from("whatsapp_conversations").select("id,contact_name,contact_phone,status,last_message_at,last_message_preview").order("last_message_at", { ascending: false }).limit(20);
+      let cq = db.from("whatsapp_conversations").select("id,contact_name,contact_phone,status,unread_count,last_message_at,last_message_preview").order("last_message_at", { ascending: false }).limit(20);
       if (kind === "phone") cq = cq.ilike("contact_phone", `%${phoneTail(term)}`);
       else if (kind === "name") cq = cq.ilike("contact_name", `%${term.replace(/[%,()]/g, " ")}%`);
       const convs = kind === "email" ? [] : ((await cq).data || []);
@@ -119,6 +122,15 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
             {kpi("Última compra", data.orders[0] ? day(data.orders[0].data) : "—")}
             {kpi("Conversas / chamadas", `${data.convs.length} / ${data.calls.length}`)}
           </div>
+          {data.phones.length > 1 ? <p className="text-xs text-muted-foreground">Esta busca juntou {data.phones.length} telefones, que podem ser de pessoas diferentes. Busque por um telefone para ver a próxima ação.</p> : (() => {
+            const actions = nextActions(data);
+            return (
+              <Card className="border-primary/40"><CardHeader><CardTitle className="text-base">Próxima ação</CardTitle></CardHeader><CardContent className="space-y-2">
+                {actions.length === 0 ? <p className="text-sm text-muted-foreground">Nada pendente com este cliente agora.</p> : actions.map((a) => (
+                  <div key={a.title} className="flex items-center justify-between gap-2 rounded-md border p-2 text-sm"><div className="min-w-0"><p className="font-semibold">{a.title}</p><p className="text-xs text-muted-foreground">{a.why}</p></div>
+                    {a.message && data.phones[0] && <Button size="sm" variant="outline" className="shrink-0" onClick={() => setTarget(a)}>Chamar</Button>}</div>))}
+              </CardContent></Card>);
+          })()}
           <Card><CardHeader><CardTitle className="text-base">Pedidos</CardTitle></CardHeader><CardContent className="space-y-2">
             {data.orders.length === 0 ? <p className="text-sm text-muted-foreground">Sem pedidos.</p> : data.orders.slice(0, 30).map((o) => (
               <div key={o.numero + o.data} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-2 text-sm">
@@ -160,6 +172,7 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
           )}
         </>
       )}
+      <WhatsAppSendModal open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={data?.title || ""} contactPhone={data?.phones[0] || ""} defaultMessage={target?.message || ""} onSuccess={() => setTarget(null)} />
     </div>
   );
 }

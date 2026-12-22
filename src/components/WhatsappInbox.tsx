@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useState, useEffect, useRef, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useFeatureFlags } from "@/hooks/useFeatureFlags";
@@ -167,6 +167,8 @@ export default function WhatsappInbox() {
   const [consentMethod, setConsentMethod] = useState("verbal");
   const [consentConfirmed, setConsentConfirmed] = useState(false);
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const pendingConversation = useRef<Conversation | null>(null);
   const [ficha360Open, setFicha360Open] = useState(false);
   const continueOnDirectNumber = async () => {
     if (!selectedConversation) return;
@@ -270,8 +272,10 @@ export default function WhatsappInbox() {
 
         setConversations(data || []);
         if (reset) {
-          setSelectedConversation(null);
-          setMessages([]);
+          const wanted = pendingConversation.current;
+          pendingConversation.current = null;
+          if (wanted?.inbox_id === selectedInboxId) handleSelectConversation(wanted);
+          else { setSelectedConversation(null); setMessages([]); }
         }
       } catch (e: any) {
         toast.error("Erro ao carregar conversas: " + e.message);
@@ -611,6 +615,22 @@ export default function WhatsappInbox() {
     } catch (e: any) { toast.error("Não foi possível retomar o bot: " + e.message); }
     finally { setHandoffBusy(false); }
   };
+
+  // Link direto (?conversa=id), usado pelo "Meu dia": abre a conversa na caixa certa.
+  const wantedId = searchParams.get("conversa");
+  useEffect(() => {
+    if (!wantedId || loadingInboxes) return;
+    void (async () => {
+      const { data } = await (supabase as any).from("whatsapp_conversations").select("*").eq("id", wantedId).maybeSingle();
+      if (!data || !inboxes.some((i) => i.id === data.inbox_id)) toast.error("Você não tem acesso à caixa desta conversa.");
+      else {
+        pendingConversation.current = data;
+        if (data.inbox_id === selectedInboxId) handleSelectConversation(data); else setSelectedInboxId(data.inbox_id);
+      }
+      setSearchParams((p) => { const n = new URLSearchParams(p); n.delete("conversa"); return n; }, { replace: true });
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedId, loadingInboxes]);
 
   const handleSelectConversation = (conversation: Conversation) => {
     setSelectedConversation(conversation);

@@ -6,7 +6,7 @@ export interface LookTrait { key: string; label: string; value: string; n: numbe
 export interface LookCandidate { key: string; name: string; phone: string; seller: string; lastDay: string; total: number; score: number; reasons: string[] }
 export interface LookResult { base: number; learned: number; loyal: number; traits: LookTrait[]; candidates: LookCandidate[] }
 
-const MARKET = /mercado|shopee|amazon|magalu|magazine|marketplace|b2w|americanas|casas bahia|via varejo|leroy|madeira|carrefour|tiktok/i;
+export const MARKET = /mercado|shopee|amazon|magalu|magazine|marketplace|b2w|americanas|casas bahia|via varejo|leroy|madeira|carrefour|tiktok/i;
 const LABEL: Record<string, string> = { estado: "Estado", tipo: "Tipo de cliente", canal: "Canal", valor: "Valor da 1ª compra" };
 const band = (v: number) => (v < 300 ? "até R$ 300" : v < 1000 ? "R$ 300 a R$ 1 mil" : v < 3000 ? "R$ 1 mil a R$ 3 mil" : v < 10000 ? "R$ 3 mil a R$ 10 mil" : "acima de R$ 10 mil");
 const tidy = (s: string | null) => String(s || "").trim();

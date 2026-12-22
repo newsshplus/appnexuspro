@@ -1,4 +1,4 @@
-import type { Customer } from "@/lib/customer-segments";
+import type { Customer, CustomerRow } from "@/lib/customer-segments";
 
 /** Posição de cada UF numa grade (mapa em blocos do Brasil): [linha, coluna]. */
 export const UF_GRID: Record<string, [number, number]> = {
@@ -43,3 +43,20 @@ export function cityStats(all: Customer[], uf: string): RegionStats[] {
 }
 
 export const stoppedCustomers = (all: Customer[], uf: string) => all.filter((c) => normalizeUf(c.state) === uf && c.daysSince >= STOPPED_DAYS);
+
+export interface RegionTrend { uf: string; cur: number; prev: number; lastYear: number | null; pct: number | null; yoy: number | null }
+/** Faturado por estado nos últimos N dias, contra os N anteriores e o mesmo período do ano passado (só se o histórico alcançar). */
+export function regionTrend(rows: CustomerRow[], now = new Date(), days = 90, minBase = 1000): RegionTrend[] {
+  const DAY = 86400000, today = Date.parse(now.toISOString().slice(0, 10));
+  const oldest = rows.reduce((a, r) => (r.date < a ? r.date : a), "9999"), hasYear = Date.parse(oldest) <= today - (365 + days - 1) * DAY;
+  const m = new Map<string, { cur: number; prev: number; ly: number }>();
+  for (const r of rows) {
+    const uf = normalizeUf(r.state); if (!uf) continue;
+    const age = Math.floor((today - Date.parse(r.date.slice(0, 10))) / DAY), s = m.get(uf) ?? m.set(uf, { cur: 0, prev: 0, ly: 0 }).get(uf)!;
+    if (age < days) s.cur += r.value; else if (age < 2 * days) s.prev += r.value;
+    if (age >= 365 && age < 365 + days) s.ly += r.value;
+  }
+  // Base pequena daria "+900%" por causa de um pedido só.
+  const change = (a: number, b: number) => (b >= minBase ? (a / b - 1) * 100 : null);
+  return [...m].map(([uf, s]) => ({ uf, cur: s.cur, prev: s.prev, lastYear: hasYear ? s.ly : null, pct: change(s.cur, s.prev), yoy: hasYear ? change(s.cur, s.ly) : null }));
+}
