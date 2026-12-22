@@ -10,7 +10,7 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-import { getRequestUser, withUserAgent } from "../_shared/auth.ts"
+import { withUserAgent } from "../_shared/auth.ts"
 
 withUserAgent()
 
@@ -24,9 +24,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
   }
 
   try {
-    if (!(await getRequestUser(req))) {
-      return new Response(JSON.stringify({ error: 'Sessão inválida. Entre novamente.' }), { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
-    }
+    // Quem pode chamar já foi conferido por withAuth (usuário logado ou o próprio servidor).
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
