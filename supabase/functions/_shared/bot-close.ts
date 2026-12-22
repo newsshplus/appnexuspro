@@ -7,7 +7,7 @@ const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", curren
 
 /* ---------- Conferência da resposta ---------- */
 export const FREIGHT_NOTE = "O valor do frete e o prazo de entrega aparecem no site quando você informa o CEP.";
-type Known = { products: { sku: string; name: string; inStock?: boolean | null }[]; links?: (string | null | undefined)[]; known?: string[]; customer?: string[] };
+type Known = { products: { sku: string; name: string; inStock?: boolean | null; details?: string }[]; links?: (string | null | undefined)[]; known?: string[]; customer?: string[] };
 const cleanUrl = (u: string) => u.replace(/[.,;:!?)\]*_]+$/, "").replace(/\/$/, "").toLowerCase();
 /** Tira da resposta o que a IA não tem como saber. `reply` null = não sobrou resposta segura. */
 export function guardFacts(reply: string, o: Known): { reply: string | null; fixed: string[] } {
@@ -15,7 +15,9 @@ export function guardFacts(reply: string, o: Known): { reply: string | null; fix
   const urls = new Set([...knownText.matchAll(/https?:\/\/[^\s<>"']+/gi)].map((m) => cleanUrl(m[0])));
   const cited = o.products.filter((p) => reply.includes(p.sku) || bare(reply).includes(bare(p.name))), one = cited.length === 1 ? cited[0] : !cited.length && o.products.length === 1 ? o.products[0] : null;
   const links = [...new Set((o.links || []).filter(Boolean))], real = links.length === 1 && o.products.length === 1 ? links[0]! : "";
+  const digits = (t: string) => t.replace(/\D/g, ""), knownDigits = digits(knownText + mine), told = `${knownPlain}\n${mine}`, specs = `${knownPlain}\n${o.products.map((p) => plain(p.details)).join("\n")}`;
   let freight = false;
+  const confirm = new Set<string>();
   const sentence = (raw: string): string => {
     let s = raw;
     s = s.replace(/https?:\/\/[^\s<>"']+/gi, (u) => {
@@ -33,6 +35,18 @@ export function guardFacts(reply: string, o: Known): { reply: string | null; fix
     const about = /\b(?:entreg\w*|chega\w*|receb\w*|frete\w*|envi\w*|despach\w*)\b/.test(p);
     const promise = p.match(/\b(?:(?:\d{1,2}|um|dois|tres|quatro|cinco|sete|dez)(?: ?(?:a|ou|-) ?\d{1,2})? ?(?:dias?|horas?|semanas?)(?: uteis)?|amanha|(?:frete|entrega) (?:e |sai )?gratis|frete gratuito)\b/);
     if (about && promise && !no && !/\?/.test(s) && (/grat/.test(promise[0]) || !knownPlain.includes(promise[0]))) { fixed.push("prazo"); freight = true; return ""; }
+    // Garantia, telefone, endereço e horário só saem se a loja escreveu em algum lugar.
+    const time = p.match(/\b\d{1,3} ?(?:meses|mes|anos?|dias)\b/)?.[0];
+    if (/\bgarantia\b/.test(p) && time && !/\?/.test(s)) {
+      const same = [time, ...(/^12 ?mes/.test(time) ? ["1 ano"] : /^1 ?ano/.test(time) ? ["12 meses"] : [])];
+      if (!same.some((t) => new RegExp(`(?<!\\d)${t.replace(" ", " ?")}`).test(specs))) { fixed.push("garantia"); confirm.add("a garantia"); return ""; }
+    }
+    const phone = s.match(/\(\d{2}\)\s?9?\s?\d{4}[-\s]?\d{4}|\b\d{2}\s9?\d{4}-\d{4}\b|\b0800[\s-]?\d{3}[\s-]?\d{3,4}\b/)?.[0];
+    if (phone && !knownDigits.includes(digits(phone))) { fixed.push("telefone"); confirm.add("o telefone"); return ""; }
+    const street = p.match(/\b(?:rua|avenida|av\.?|rodovia|travessa|alameda) (?:[a-z.]+ ){0,5}?(?=[a-z.]*,? ?(?:n[.o]* ?)?\d)[a-z.]*/)?.[0].replace(/[ ,.]+$/, "");
+    if (street && !told.includes(street)) { fixed.push("endereço"); confirm.add("o endereço"); return ""; }
+    const clock = /\b(?:atend\w*|abert\w*|abr\w+|funciona\w*|fecha\w*|horario)\b/.test(p) ? p.match(/\b(?:das|as|ate|a partir das) (\d{1,2}(?:h\d{0,2}|:\d{2}| horas))\b/)?.[1] : null;
+    if (clock && !/\?/.test(s) && !told.includes(clock)) { fixed.push("horário"); confirm.add("o horário"); return ""; }
     for (const m of s.matchAll(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b|\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b|[\w.%+-]+@[\w-]+\.[\w.-]*\w/g)) if (!mine.includes(plain(m[0])) && !knownPlain.includes(plain(m[0]))) { fixed.push("dado pessoal"); return ""; }
     return s;
   };
@@ -43,6 +57,10 @@ export function guardFacts(reply: string, o: Known): { reply: string | null; fix
     // A pergunta continua por último.
     const ask = out.match(/(?:^|\n+|(?<=[.!?]) )([^\n.!?]+\?)\s*$/);
     out = (ask ? `${out.slice(0, ask.index).trim()}\n\n${FREIGHT_NOTE}\n\n${ask[1].trim()}` : `${out}\n\n${FREIGHT_NOTE}`).trim();
+  }
+  if (confirm.size) {
+    const note = `Para confirmar ${[...confirm].join(" e ")}, escreva *atendente* que eu chamo nossa equipe.`, ask = out.match(/(?:^|\n+|(?<=[.!?]) )([^\n.!?]+\?)\s*$/);
+    out = (ask ? `${out.slice(0, ask.index).trim()}\n\n${note}\n\n${ask[1].trim()}` : `${out}\n\n${note}`).trim();
   }
   return { reply: bare(out).length >= 15 ? out : null, fixed };
 }

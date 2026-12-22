@@ -11,7 +11,7 @@ import { productAnswer } from "../_shared/bot-product-run.ts";
 import { shownSkus } from "../_shared/bot-product.ts";
 import { asksContact, CONTACT_ASK, leadText, NOTICE_ASK, noticeText, phoneIn, serviceText, withContact } from "../_shared/bot-lead.ts";
 import { saveSiteLead, saveSiteNotice } from "../_shared/site-lead.ts";
-import { isUpset } from "../_shared/bot-care.ts";
+import { isUpset, missedIt, MISS_REASON, MISS_TEXT } from "../_shared/bot-care.ts";
 import { asksInvoice, BYE, isCourtesy } from "../_shared/bot-talk.ts";
 import { answerAboutOrder, answerInvoice } from "../_shared/order-lookup.ts";
 import { asksAboutOrder, ORDER_ASK, orderNumbers } from "../_shared/order-status.ts";
@@ -151,6 +151,7 @@ serve(async (req) => {
     const wanted = findHumanHandoffRequest(message);
     if (wanted) return await answer("Claro! Vou chamar uma pessoa da nossa equipe.", { handoff: true, reason: `Pediu atendimento (${wanted})` });
     if (isUpset(message)) return await answer("Sinto muito por isso. Vou passar para uma pessoa da nossa equipe resolver com você.", { handoff: true, reason: "🔴 Cliente irritado", sector: "SAC" });
+    if (missedIt(message)) return history.some((h) => h.content === MISS_TEXT) ? await answer("Desculpe por não ter entendido. Vou chamar uma pessoa da nossa equipe.", { handoff: true, reason: MISS_REASON }) : await answer(MISS_TEXT);
     if (isCourtesy(message, said)) return await answer(BYE);
 
     const cartAsk = cartCommand(message), fix = emailFix(message);
@@ -205,7 +206,7 @@ serve(async (req) => {
         const p = (await searchMagentoCatalog(sb, lastSku)).products.find((x) => x.sku === lastSku);
         if (p?.inStock === false) return await answer(`${NOTICE_ASK} e eu te chamo assim que ${p.name} (SKU ${p.sku}) voltar ao estoque. 🔔`);
       }
-      const about = await productAnswer(sb, { text: message, sku: async () => lastSku, said, waitlist: true, shown: async () => shownSkus(said), cart: async () => cartNow });
+      const about = await productAnswer(sb, { text: message, sku: async () => lastSku, said, waitlist: true, clientSaid: [...history.filter((h) => h.role === "user").map((h) => h.content), message], botSaid: history.filter((h) => h.role === "assistant").map((h) => h.content), shown: async () => shownSkus(said), cart: async () => cartNow });
       if (about?.handoff) return await answer(`Preciso confirmar essa quantidade. ${seller}`, { handoff: true, reason: about.handoff });
       if (about) return await answer(about.reply, { cart: about.cart });
       if ((asksFreeFreight(message) || (asksFreight(message) && !said.includes(FREIGHT_NOTE)))) return await answer(freightText(cartNow.length ? { cart: true, free: asksFreeFreight(message) } : { free: asksFreeFreight(message), link: await productUrl(sb, lastSku) }));
@@ -283,7 +284,7 @@ serve(async (req) => {
     if (!decision.handoff && decision.cartAction === "none") {
       const known = [...faq.items.map((f) => f.a), String(store.system_prompt || ""), ...history.filter((h) => h.role === "assistant").map((h) => h.content)];
       const checked = guardPrices(decision.reply, { products: catalog.magento.products, cart, known });
-      const facts = checked.reply ? guardFacts(checked.reply, { products: catalog.magento.products, links: catalog.feed.map((f) => f.link), known, customer: [...userMessages, message] }) : null;
+      const facts = checked.reply ? guardFacts(checked.reply, { products: catalog.magento.products, links: catalog.feed.map((f) => f.link), known: [...known, customerContext], customer: [...userMessages, message] }) : null;
       if (facts?.reply) decision.reply = facts.reply;
       else { decision.handoff = true; decision.reason = "Resposta da IA sem dado confirmado."; decision.reply = "Vou confirmar isso com a nossa equipe."; }
     }

@@ -5,7 +5,7 @@ import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { addAlternatives, buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
 import { cartSummary, changeCart, photoHandoffReason, skuWasShown } from "../_shared/chatbot-flow.ts";
-import { isUpset } from "../_shared/bot-care.ts";
+import { isUpset, missedIt, MISS_TEXT } from "../_shared/bot-care.ts";
 import { afterSale, asksDiscount, cartCommand, DISCOUNT_MARK, discountText, skuIn } from "../_shared/bot-sale.ts";
 import { asksHours, cartEdit, hoursText, plainAnswer } from "../_shared/bot-cart.ts";
 import { productAnswer } from "../_shared/bot-product-run.ts";
@@ -86,13 +86,14 @@ const guardedHandler = withAuth("admin", async (req) => {
       if (fix && !said.includes(fix.typed)) return direct(emailAsk(fix));
       if (asksBusiness(message)) return direct(businessText);
       if (math && !math.quantity && simCart.length && simCart.every((i) => i.unit_price > 0)) return direct(mathText("Seu carrinho", simCart.reduce((s, i) => s + i.unit_price * i.quantity, 0), 1, math.times, false));
-      const about = matchFaq(await loadFaq(sb), message).sure ? null : await productAnswer(sb, { text: message, said, waitlist: true, sku: async () => skuIn([...history].reverse().find((h: TestMessage) => h.role === "assistant" && /\bSKU\b/.test(h.content))?.content), shown: async () => shownSkus(said), cart: async () => simCart });
+      const about = matchFaq(await loadFaq(sb), message).sure ? null : await productAnswer(sb, { text: message, said, waitlist: true, clientSaid: [...history.filter((h: TestMessage) => h.role !== "assistant").map((h: TestMessage) => h.content), message], botSaid: history.filter((h: TestMessage) => h.role === "assistant").map((h: TestMessage) => h.content), sku: async () => skuIn([...history].reverse().find((h: TestMessage) => h.role === "assistant" && /\bSKU\b/.test(h.content))?.content), shown: async () => shownSkus(said), cart: async () => simCart });
       if (about?.cart) simCart = about.cart as typeof simCart;
       if (about) return direct(about.handoff ? `(${about.handoff} O atendimento real passaria para um vendedor.)` : about.reply, !!about.handoff);
       if ((asksFreeFreight(message) || (asksFreight(message) && !said.includes(FREIGHT_NOTE))) && !matchFaq(await loadFaq(sb), message).sure) return direct(freightText({ free: asksFreeFreight(message), cart: simCart.length > 0 }));
       if (asksPayment(message) && !matchFaq(await loadFaq(sb), message).sure) return direct(paymentText("Seu carrinho", simCart.length && simCart.every((i) => i.unit_price > 0) ? simCart.reduce((s, i) => s + i.unit_price * i.quantity, 0) : null));
       if (asksDiscount(message) && history.some((h: TestMessage) => h.role === "assistant" && h.content.includes(DISCOUNT_MARK))) return direct("(Insistiu no desconto: o atendimento real passaria para um vendedor.)", true);
       if (asksDiscount(message) && simCart.length && simCart.every((i) => i.unit_price > 0)) return direct(discountText("seu carrinho", simCart.reduce((s, i) => s + i.unit_price * i.quantity, 0)));
+      if (missedIt(message)) return history.some((h: TestMessage) => h.content === MISS_TEXT) ? direct("(Não entendeu duas vezes: o atendimento real passaria para uma pessoa.)", true) : direct(MISS_TEXT);
       if (isUpset(message)) return direct("(Cliente irritado: o atendimento real pede desculpas e passa para uma pessoa com prioridade.)", true);
       if (list.length > 15) return direct(`(Lista com ${list.length} itens: o atendimento real passaria para um vendedor.)`, true);
       if (quoted.length && acceptsQuote(message)) { const done = await acceptQuote(sb, quoted, simCart, until); if (done) { simCart = done.cart; return direct(done.reply); } }
@@ -199,7 +200,7 @@ const guardedHandler = withAuth("admin", async (req) => {
     const saidBy = (assistant: boolean) => history.filter((h: TestMessage) => (h.role === "assistant") === assistant).map((h: TestMessage) => h.content);
     if (!decision.handoff && ["none", "waitlist"].includes(decision.cartAction)) {
       const checked = guardPrices(decision.reply, { products, cart: simCart, known: [...faq.items.map((f) => f.a), systemPrompt, ...saidBy(true)] });
-      const facts = checked.reply ? guardFacts(checked.reply, { products, links: catalog.feed.map((f) => f.link), known: [...faq.items.map((f) => f.a), systemPrompt, ...saidBy(true)], customer: [...saidBy(false), message] }) : null;
+      const facts = checked.reply ? guardFacts(checked.reply, { products, links: catalog.feed.map((f) => f.link), known: [...faq.items.map((f) => f.a), systemPrompt, customerContext, ...saidBy(true)], customer: [...saidBy(false), message] }) : null;
       if (facts?.reply) decision.reply = facts.reply;
       else if (facts) { decision.handoff = true; decision.reason = "Resposta da IA sem dado confirmado: um vendedor precisa responder."; }
       else { decision.handoff = true; decision.reason = "Valor não confirmado no Magento: um vendedor precisa informar o preço."; }

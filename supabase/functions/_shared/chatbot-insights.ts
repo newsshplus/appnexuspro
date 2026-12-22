@@ -5,6 +5,7 @@ const RULES: [RegExp, string][] = [
   [/^Cliente pediu a nota fiscal/i, "Pedido de nota fiscal"],
   [/enviou um documento/i, "Cliente enviou um arquivo"],
   [/PRIORIDADE/, "Cliente irritado"],
+  [/n[aã]o entendeu o cliente/i, "Robô não entendeu o cliente"],
   [/repetindo a mesma resposta/i, "Robô se repetiu"],
   [/diz que j[aá] pagou/i, "Cliente diz que já pagou"],
   [/^pedido de atendimento humano/i, "Cliente pediu uma pessoa"],

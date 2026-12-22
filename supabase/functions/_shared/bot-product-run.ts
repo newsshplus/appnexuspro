@@ -1,4 +1,7 @@
-import { asksCheaper, asksPhoto, asksStock, asksWhichVoltage, cheaperText, cheaperThan, NO_CHEAPER, pickedMany, photoText, stockText, voltageNote, voltageText } from "./bot-product.ts";
+import { asksCheaper, asksPhoto, asksStock, asksWhichVoltage, buysNow, cheaperText, cheaperThan, NO_CHEAPER, pickedMany, photoText, stockText, voltageNote, voltageText } from "./bot-product.ts";
+import { parseOffer } from "./bot-pick.ts";
+import { voltageAsk } from "./bot-price.ts";
+import { skuIn } from "./bot-sale.ts";
 import { acceptQuote } from "./bot-quote-run.ts";
 import { productUrl } from "./bot-sibling.ts";
 import type { CartItem } from "./chatbot-flow.ts";
@@ -20,12 +23,23 @@ async function cheaper(sb: any, base: MagentoCatalogProduct): Promise<MagentoCat
   return [];
 }
 /** Resposta direta sobre o produto em conversa. `sku` vazio = não dá para saber qual; `shown` = opções mostradas por último. */
-export async function productAnswer(sb: any, o: { text: string; sku: () => Promise<string>; shown: () => Promise<string[]>; cart: () => Promise<CartItem[]>; said: string; waitlist: boolean }): Promise<ProductAnswer | null> {
+export async function productAnswer(sb: any, o: { text: string; sku: () => Promise<string>; shown: () => Promise<string[]>; cart: () => Promise<CartItem[]>; said: string; waitlist: boolean; clientSaid: string[]; botSaid: string[] }): Promise<ProductAnswer | null> {
   if (pickedMany(o.text, 2) || pickedMany(o.text, 3) || pickedMany(o.text, 5)) {
     const seen = await o.shown(), at = pickedMany(o.text, seen.length);
     if (!at) return null;
     const skus = at.map((i) => seen[i]), done = await acceptQuote(sb, skus.map((sku) => ({ sku, quantity: 1 })), await o.cart(), Date.now() + 15_000);
     return done ? { kind: "pick_many", reply: voltageNote(done.cart, skus) + done.reply, cart: done.cart } : null;
+  }
+  // Só vale para o produto da última fala do robô; oferta feita ("Quer que eu coloque 2?") tem caminho próprio.
+  const buy = parseOffer(o.said).length ? null : buysNow(o.text), buySku = buy ? await o.sku() : "";
+  if (buy && buySku && buySku === skuIn(o.said)) {
+    const cart = await o.cart(), p = cart.some((i) => i.sku === buySku) ? null : (await searchMagentoCatalog(sb, buySku)).products.find((x) => x.sku === buySku);
+    if (!p?.price || p.inStock !== true) return null;
+    if (p.stockQty === null || p.stockQty < buy) return { kind: "large_quantity", reply: "Vou confirmar essa quantidade com um vendedor. ", handoff: `Quantidade grande: ${buy}x ${p.name} (SKU ${p.sku}). Confirmar disponibilidade.` };
+    const ask = voltageAsk(p, buy, o.clientSaid, o.botSaid);
+    if (ask) return { kind: "voltage", reply: ask };
+    const done = await acceptQuote(sb, [{ sku: buySku, quantity: buy }], cart, Date.now() + 12_000);
+    return done ? { kind: "add", reply: done.reply, cart: done.cart } : null;
   }
   const cheap = asksCheaper(o.text), photo = asksPhoto(o.text), stock = asksStock(o.text), volt = asksWhichVoltage(o.text);
   if (!cheap && !photo && !stock && !volt) return null;

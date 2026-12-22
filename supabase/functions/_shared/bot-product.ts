@@ -60,6 +60,20 @@ export function voltageText(p: Item): string | null {
   return /\bbi\s*-?\s*volt/.test(plain(p.name)) ? `${p.name} (SKU ${p.sku}) é *bivolt*: funciona em 110V/127V e em 220V.\n\nQuer que eu coloque 1 no seu carrinho?` : null;
 }
 
+/* ---------- "Vou levar 2" ---------- */
+/** Compra do produto que acabou de ser mostrado. "Quero" sozinho não basta: pode ser resposta a outra pergunta. */
+export function buysNow(text: string): number | null {
+  const t = bare(text);
+  if (/\?/.test(text) || t.split(" ").length > 11 || /\b(?:nao|outr[oa]s?|os|as|saber|ver|mas|desconto|foto|link|mais)\b|\b[oa] \d\b/.test(t)) return null;
+  const buy = /\b(?:vou (?:levar|querer|comprar|ficar com)|levo|fico com|quero (?:comprar|levar)|(?:coloca|colocar|bota|adiciona|poe|separa|separar)|me ve|quero)\b/;
+  if (!buy.test(t)) return null;
+  const n = t.match(/\b(\d{1,3}|uma?|duas|dois|tres|quatro|cinco) ?(?:unidades?|unids?|unds?|un|pecas?|pcs)?\b/), rest = t.replace(buy, " ").replace(n?.[0] || " ", " ").replace(/\b(?:carrinho|comprar|levar|sim|unidades?|entao)\b/g, " ").replace(/\s+/g, " ").trim();
+  const clear = !!n || /\b(?:ess[ea]|est[ea]|ele|ela|carrinho|levar|levo|comprar|fico|ficar)\b/.test(t);
+  if (!clear || !only(rest, 6)) return null;
+  const q = n ? ({ um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5 } as Record<string, number>)[n[1]] || Number(n[1]) : 1;
+  return q >= 1 && q <= 100 ? q : null;
+}
+
 /* ---------- "Quero os dois" ---------- */
 const ORDER = ["primeir", "segund", "terceir", "quart", "quint"];
 /** Posições quando o cliente quer mais de um dos produtos mostrados. */

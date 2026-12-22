@@ -6,7 +6,7 @@ import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { HANDOFF_NOTICE, adImageUrl, audioNote, captionOf, cartSummary, changeCart, isMediaRead, lastBurst, photoHandoffReason, photoNote, pickCatalogText, searchableText, skuWasShown, withoutAdBlock } from "../_shared/chatbot-flow.ts";
 import { accessoriesFor, accessoriesText } from "../_shared/accessories.ts";
-import { asksPayLink, isUpset, PRIORITY, QUEUE_NOTICE, queueText, repeatsItself, saysPaid, wantsBot } from "../_shared/bot-care.ts";
+import { asksPayLink, isUpset, missedIt, MISS_REASON, MISS_TEXT, PRIORITY, QUEUE_NOTICE, queueText, repeatsItself, saysPaid, wantsBot } from "../_shared/bot-care.ts";
 import { asksInvoice, BYE, callbackAt, isCourtesy, isSticker, isUnreadable, knownCustomer, wantsBack, wantsOut } from "../_shared/bot-talk.ts";
 import { afterSale, afterSaleReply, asksDiscount, cartCommand, DISCOUNT_MARK, discountText, pointedText, quotedNote, skuIn } from "../_shared/bot-sale.ts";
 import { asksBusiness, asksMath, businessData, BUSINESS_ASK, businessText, clientTexts, emailAsk, emailFix, mathText, parseOffer, pickedIndex, productLink, withLink } from "../_shared/bot-pick.ts";
@@ -455,6 +455,8 @@ serve(withAuth("user", async (req) => {
       }
       return await answerNow(`${cartNote}${cartSummary(items)}\n\nQuer mudar alguma coisa ou posso montar o pedido?`, "cart");
     }
+    // "Não foi isso que perguntei".
+    if (!photo && missedIt(incomingText)) return messages.filter((m) => m.direction === "out").slice(-6).some((m) => m.content === MISS_TEXT) ? await sellerHandoff(MISS_REASON, "missed", "Desculpe por não ter entendido. ") : await answerNow(MISS_TEXT, "missed");
     // "Tira a broca", "mais uma", "muda para 3": direto no carrinho.
     if (!photo && !quotedLast && /\b(?:tir|rem|ret|exclu|mud|alter|deix|corri|aument|diminu|mais)/i.test(incomingText)) {
       const { data: saved } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();
@@ -520,7 +522,7 @@ serve(withAuth("user", async (req) => {
     }
     // Sobre o produto em conversa: mais barato, estoque, foto ou link, voltagem e "quero os dois".
     const about = photo || asksPayLink(incomingText, lastOut?.content) || matchFaq(await loadFaq(sb), incomingText).sure ? null : await productAnswer(sb, {
-      text: incomingText, sku: currentSku, said: lastSaid, waitlist: true,
+      text: incomingText, sku: currentSku, said: quotedLast || lastSaid, waitlist: true, clientSaid: messages.filter((m) => m.direction === "in").map((m) => String(m.content || "")), botSaid: messages.filter((m) => m.direction === "out").map((m) => String(m.content || "")),
       shown: async () => {
         const { data: cards } = await sb.from("whatsapp_card_sends").select("skus, created_at").eq("conversation_id", conversation_id).eq("ok", true).order("created_at", { ascending: false }).limit(1).maybeSingle();
         const list: string[] = Date.now() - Date.parse(cards?.created_at || "") < 24 * 3600_000 && Array.isArray(cards?.skus) ? cards.skus : [], inText = shownSkus(lastSaid);
@@ -817,7 +819,7 @@ serve(withAuth("user", async (req) => {
     if (decision && !decision.handoff && ["none", "waitlist"].includes(decision.cartAction)) {
       const checked = guardPrices(decision.reply, { products: catalogProducts, cart: cartItems, known: [...faq.items.map((f) => f.a), systemPrompt, ...saidBy("out")] });
       if (checked.fixed) console.warn("[whatsapp-chatbot] valor da IA corrigido:", runId);
-      const facts = checked.reply ? guardFacts(checked.reply, { products: catalogProducts, links: (catalog.feed || []).map((f) => f.link), known: [...faq.items.map((f) => f.a), systemPrompt, ...saidBy("out")], customer: saidBy("in") }) : null;
+      const facts = checked.reply ? guardFacts(checked.reply, { products: catalogProducts, links: (catalog.feed || []).map((f) => f.link), known: [...faq.items.map((f) => f.a), systemPrompt, customerContext, ...saidBy("out")], customer: saidBy("in") }) : null;
       if (facts?.fixed.length) console.warn("[whatsapp-chatbot] resposta da IA corrigida:", facts.fixed.join(", "), runId);
       if (facts?.reply) decision.reply = facts.reply;
       else if (facts) { decision.handoff = true; decision.reason = "Resposta da IA sem dado confirmado: um vendedor precisa responder."; }

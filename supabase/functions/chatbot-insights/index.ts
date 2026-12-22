@@ -15,8 +15,7 @@ async function toTeach(sb: any, faq: Faq[]) {
   const { data: runs } = await sb.from("whatsapp_bot_runs").select("inbound_message_id, conversation_id, handoff_reason, created_at").eq("status", "handoff")
     .gte("created_at", new Date(Date.now() - 30 * 86400_000).toISOString()).order("created_at", { ascending: false }).limit(300);
   const unsure = (runs || []).filter((r: any) => ["Robô sem certeza da resposta", "Outros assuntos"].includes(groupReasons([r.handoff_reason])[0].label) && !/^LIGAR AGORA|^Lista grande/i.test(r.handoff_reason || "")).slice(0, 40);
-  if (!unsure.length) return [];
-  const { data: asked } = await sb.from("whatsapp_messages").select("id, content").in("id", unsure.map((r: any) => r.inbound_message_id));
+  const { data: asked } = !unsure.length ? { data: [] } : await sb.from("whatsapp_messages").select("id, content").in("id", unsure.map((r: any) => r.inbound_message_id));
   const out: { q: string; a: string; reason: string }[] = [];
   for (const r of unsure) {
     const q = scrub(searchableText(withoutAdBlock(String((asked || []).find((m: any) => m.id === r.inbound_message_id)?.content || "")))).slice(0, 200);
@@ -26,6 +25,18 @@ async function toTeach(sb: any, faq: Faq[]) {
     out.push({ q, a: scrub(reply?.content).slice(0, 600), reason: String(r.handoff_reason || "").slice(0, 160) });
     if (out.length >= 10) break;
   }
+  // Chat do site: a pergunta é a mensagem do cliente logo antes da passagem para uma pessoa.
+  try {
+    const { data: site } = await sb.from("site_chat_messages").select("id, session_id, meta").eq("role", "assistant").gte("created_at", new Date(Date.now() - 30 * 86400_000).toISOString()).order("id", { ascending: false }).limit(400);
+    const lost = (site || []).filter((m: any) => m.meta?.handoff && !m.meta.direct && groupReasons([m.meta.reason])[0]?.label === "Robô sem certeza da resposta").slice(0, 15);
+    for (const m of lost) {
+      if (out.length >= 14) break;
+      const { data: before } = await sb.from("site_chat_messages").select("content").eq("session_id", m.session_id).eq("role", "user").lt("id", m.id).order("id", { ascending: false }).limit(1).maybeSingle();
+      const q = scrub(before?.content).slice(0, 200);
+      if (q.split(/\s+/).length < 3 || out.some((x) => x.q.toLowerCase() === q.toLowerCase()) || matchFaq(faq, q).sure) continue;
+      out.push({ q, a: "", reason: `Chat do site: ${String(m.meta.reason || "").slice(0, 140)}` });
+    }
+  } catch (e) { console.error("[chatbot-insights] chat do site:", e); }
   return out;
 }
 

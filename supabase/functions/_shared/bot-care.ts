@@ -53,6 +53,10 @@ export function plainDetails(...html: string[]): string {
 export const PRIORITY = "🔴 PRIORIDADE:";
 const UPSET = /\b(palhacada|descaso|falta de respeito|desrespeito|que vergonha|uma vergonha|que absurdo|um absurdo|ridiculo|pessimo (?:atendimento|servico)|atendimento (?:pessimo|horrivel|ruim|lixo)|pior (?:loja|atendimento|empresa)|(?:ninguem|voces nao|vcs nao|nao) (?:me )?respond(?:e|em)|(?:ja|to|estou) (?:cansad[oa]|cheio|de saco cheio)|ja (?:falei|disse|pedi|perguntei) (?:\S+\s+){0,3}?(?:\d+|duas|tres|varias|mil) vezes|nunca mais (?:compro|volto)|me enganaram|fui enganad[oa]|voce nao (?:entende|entendeu|ajuda)|nao (?:ta|esta) (?:me )?(?:entendendo|ajudando)|idiotas?|incompetentes?|merda)\b/;
 export const isUpset = (text: string): boolean => UPSET.test(plain(text).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ")) && !/\babsurdo de (?:bom|barato)\b/.test(plain(text));
+/* "Não foi isso que perguntei": uma chance de explicar; na segunda, uma pessoa assume. */
+export const MISS_TEXT = "Desculpe, entendi errado. 😅\n\nMe explique de outro jeito, por favor: qual produto você procura ou qual é a sua dúvida? Se preferir falar com uma pessoa, escreva *atendente*.";
+export const MISS_REASON = "Robô não entendeu o cliente duas vezes seguidas.";
+export const missedIt = (text: string): boolean => /^(?:mas |nao |oi |entao )*(?:nao (?:foi|era|e|eh) (?:isso|isto|bem isso)(?: (?:o )?que (?:eu )?(?:perguntei|pedi|falei|disse|quero|queria|quis dizer|estou (?:perguntando|falando|procurando)))?|(?:voce |vc |voces |vcs )?nao (?:respondeu|respondeste|entendeu|entenderam)(?: (?:o que )?(?:a |o |eu )?(?:minha pergunta|pergunta|perguntei|pedi|que (?:eu )?(?:perguntei|pedi)))?|nada a ver|entendeu errado|(?:a )?resposta errada)(?: nao| ne)?$/.test(plain(text).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim());
 const bag = (t: string) => new Set(plain(t).replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 2));
 /** A resposta é praticamente a mesma de uma das últimas: insistir só irrita. */
 export function repeatsItself(reply: string, previous: string[]): boolean {

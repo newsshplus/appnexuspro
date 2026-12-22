@@ -8,7 +8,8 @@ const g = (t: string, o = {}) => guardFacts(t, { products: [P], links: [link], .
 
 describe("fechamento e conferência", () => {
   it("resposta certa passa igual", () => {
-    for (const t of [`Aqui está: ${link}`, "Temos em estoque! Quantas unidades você precisa?", "Quer 2 unidades?", "Não prometo entrega em 2 dias, o site calcula.", "Assim que chegar eu te aviso.", "São 3 unidades no seu carrinho.", "Garantia de 12 meses."]) expect(g(t), t).toEqual({ reply: t, fixed: [] });
+    for (const t of [`Aqui está: ${link}`, "Temos em estoque! Quantas unidades você precisa?", "Quer 2 unidades?", "Não prometo entrega em 2 dias, o site calcula.", "Assim que chegar eu te aviso.", "São 3 unidades no seu carrinho."]) expect(g(t), t).toEqual({ reply: t, fixed: [] });
+    expect(g("Garantia de 12 meses.", { known: ["Garantia de 12 meses"] }).fixed).toEqual([]); expect(g("Garantia de 12 meses.").fixed).toEqual(["garantia"]);
     expect(g("Entregamos em 3 dias em Joinville.", { known: ["Em Joinville entregamos em 3 dias."] }).fixed).toEqual([]);
   });
   it("tira o que a IA inventou", () => {
