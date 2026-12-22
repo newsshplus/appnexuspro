@@ -2,6 +2,8 @@ import { withAuth } from "../_shared/guard.ts";
 // Avisa por WhatsApp quem estava na lista de espera quando o produto volta ao estoque (confirmado no Magento em tempo real).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { backText } from "../_shared/bot-sale.ts";
+import { optedOut } from "../_shared/customer-target.ts";
 import { digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
@@ -38,6 +40,8 @@ serve(withAuth("admin", async (req) => {
       }
       const ctx = inboxCache.get(w.inbox_id);
       if (!ctx) continue;
+      // Pediu para parar depois de entrar na lista: não avisa.
+      if (await optedOut(sb, w.contact_phone, [w.conversation_id], w.created_at)) { summary.push({ id: w.id, skipped: "pediu para não receber" }); continue; }
       // API oficial da Meta: texto livre só dentro de 24h da última mensagem do cliente.
       let tgt: { inbox: any; secrets: any; conversationId: string | null; phone: string } = { inbox: ctx.inbox, secrets: ctx.secrets, conversationId: w.conversation_id, phone: digitsOnly(w.contact_phone) };
       if (ctx.inbox.provider === "meta_cloud_api") {
@@ -49,7 +53,8 @@ serve(withAuth("admin", async (req) => {
         }
       }
       const nome = String(w.contact_name || "").trim().split(/\s+/)[0] || "";
-      const text = `${nome ? `Olá ${nome}! ` : "Olá! "}Boa notícia: ${w.product_name || product.name} voltou ao estoque. 🎉\n\nQuer que eu adicione ao seu carrinho?`;
+      const wanted = Math.max(1, Math.min(100, Math.floor(Number(w.quantity) || 1)));
+      const text = backText(nome, w.product_name || product.name, product.sku, product.price, Number(product.stockQty) >= wanted ? wanted : 1);
       if (dryRun) { summary.push({ id: w.id, would_send: text }); sent++; continue; }
       const resp = await sendWhatsAppMessage({ provider: tgt.inbox.provider || "evolution_api", inbox: tgt.inbox, secrets: tgt.secrets, phone: tgt.phone, content: text });
       await sb.from("whatsapp_messages").insert({ conversation_id: tgt.conversationId, inbox_id: tgt.inbox.id, organization_id: tgt.inbox.organization_id, direction: "out", content: text, status: resp.ok ? "sent" : "failed", sent_by: null });

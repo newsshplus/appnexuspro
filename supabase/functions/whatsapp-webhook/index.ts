@@ -8,6 +8,8 @@ import { getInboxSecrets, inboxMatchesSecret } from "../_shared/inbox-secrets.ts
 import { constantTimeEqual, normalizeMetaMessage, verifyMetaSignature } from "../_shared/whatsapp-meta-webhook.ts";
 import { storeInboundMedia } from "../_shared/whatsapp-media.ts";
 import { adFromContext, buttonReplyFrom, withAdBlock } from "../_shared/chatbot-flow.ts";
+import { quotedFrom } from "../_shared/bot-sale.ts";
+import { linkQuoted } from "../_shared/quoted-message.ts";
 import { handleSurveyReply } from "../_shared/postsale.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 import { normalizeAstraWebhook } from "../_shared/whatsapp-astracall-webhook.ts";
@@ -135,6 +137,7 @@ async function processMetaPayload(sb: any, inbox: any, secrets: any, payload: an
           });
           const mediaId = message?.[message?.type]?.id;
           if (normalized.mediaType && mediaId) await storeInboundMedia(sb, inbox, secrets, savedMessage.id, { mediaId: String(mediaId), mime: normalized.mediaMime });
+          await linkQuoted(sb, conversation.id, savedMessage.id, quotedFrom(message));
           await scheduleChatbot(inbox.id, conversation.id, savedMessage.id);
         }
       }
@@ -274,6 +277,7 @@ serve(withAuth("public", async (req) => {
           pushName: message.pushName,
           messageTimestamp: message.timestamp,
           message: messagePayload,
+          quoted: message.quoted,
         }] } };
       }
     }
@@ -319,6 +323,7 @@ serve(withAuth("public", async (req) => {
           pushName: message.pushName,
           messageTimestamp: message.timestamp > 1e12 ? Math.floor(message.timestamp / 1000) : message.timestamp,
           message: messagePayload,
+          quoted: message.quoted,
         }] } };
       }
     }
@@ -449,6 +454,7 @@ serve(withAuth("public", async (req) => {
               messageKey: msg.key, mime: mediaNode.mimetype || mediaNode.mimeType || null,
             });
           }
+          await linkQuoted(supabase, conversation.id, savedMessage.id, msg.quoted ?? quotedFrom(m.extendedTextMessage, mediaNode, m, { contextInfo: msg.contextInfo }));
           await scheduleChatbot(inboxId, conversation.id, savedMessage.id);
         }
       }

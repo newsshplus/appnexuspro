@@ -6,6 +6,7 @@ import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { addAlternatives, buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
 import { cartSummary, changeCart, photoHandoffReason, skuWasShown } from "../_shared/chatbot-flow.ts";
 import { isUpset } from "../_shared/bot-care.ts";
+import { afterSale, asksDiscount, cartCommand, DISCOUNT_MARK, discountText } from "../_shared/bot-sale.ts";
 import { asksInvoice, BYE, callbackAt, isCourtesy, wantsOut } from "../_shared/bot-talk.ts";
 import { loadFaq, loadTeamHours, matchFaq, storeContext, teamReturns } from "../_shared/bot-knowledge.ts";
 import { acceptsQuote, parseQuote, parseShoppingList, QUOTE_LIST } from "../_shared/bot-quote.ts";
@@ -60,7 +61,7 @@ const guardedHandler = withAuth("admin", async (req) => {
     if (imageData) imageInfo = await identifyProductImage(sb, imageData, message.startsWith("[imagem") ? "" : message);
     const photoReason = imageInfo?.kind ? photoHandoffReason(imageInfo.kind) : null;
     if (photoReason) return json({ ok: true, simulated: true, persisted: false, sent_to_whatsapp: false, model: "-", provider: "-", reply: `(O atendimento real passaria para uma pessoa: ${photoReason})`, handoff: true, reason: photoReason, confidence: 1, cart_action: "none", cart: simCart, image: { ok: true, description: imageInfo!.description, error: null } });
-    if (!imageData && !findHumanHandoffRequest(message)) {
+    if (!imageData && (afterSale(message) || cartCommand(message) === "clear" || !findHumanHandoffRequest(message))) {
       const quoted = parseQuote([...history].reverse().find((h: TestMessage) => h.role === "assistant")?.content), list = parseShoppingList(message), until = Date.now() + 30_000;
       const direct = (reply: string, handoff = false) => json({ ok: true, simulated: true, persisted: false, sent_to_whatsapp: false, model: "-", provider: "-", reply, handoff, reason: handoff ? "Passa para uma pessoa" : "", confidence: 1, cart_action: "none", cart: simCart, catalog: { asked: true, magento_products: 0, feed_products: 0 } });
       const said = String([...history].reverse().find((h: TestMessage) => h.role === "assistant")?.content || ""), back = callbackAt(message);
@@ -68,6 +69,12 @@ const guardedHandler = withAuth("admin", async (req) => {
       if (isCourtesy(message, said)) return direct(said === BYE ? "(Sem resposta: a conversa já foi encerrada.)" : BYE);
       if (back) return direct(`Combinado! Te chamo ${back.label}. ⏰ (no simulador nada é agendado)`);
       if (asksInvoice(message)) return direct("(O atendimento real buscaria a nota do pedido feito pelo telefone do cliente.)");
+      const service = afterSale(message), cartAsk = cartCommand(message);
+      if (service) return direct(`(Pós-venda, ${service.label}: o atendimento real localiza o pedido e passa para a equipe com os dados.)`, true);
+      if (cartAsk === "clear") simCart = [];
+      if (cartAsk) return direct(`${cartSummary(simCart)}\n\n${simCart.length ? "Quer mudar alguma coisa ou posso montar o pedido?" : "Qual produto você procura?"}`);
+      if (asksDiscount(message) && history.some((h: TestMessage) => h.role === "assistant" && h.content.includes(DISCOUNT_MARK))) return direct("(Insistiu no desconto: o atendimento real passaria para um vendedor.)", true);
+      if (asksDiscount(message) && simCart.length && simCart.every((i) => i.unit_price > 0)) return direct(discountText("seu carrinho", simCart.reduce((s, i) => s + i.unit_price * i.quantity, 0)));
       if (isUpset(message)) return direct("(Cliente irritado: o atendimento real pede desculpas e passa para uma pessoa com prioridade.)", true);
       if (list.length > 15) return direct(`(Lista com ${list.length} itens: o atendimento real passaria para um vendedor.)`, true);
       if (quoted.length && acceptsQuote(message)) { const done = await acceptQuote(sb, quoted, simCart, until); if (done) { simCart = done.cart; return direct(done.reply); } }

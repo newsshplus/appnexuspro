@@ -8,12 +8,14 @@ import { HANDOFF_NOTICE, adImageUrl, audioNote, captionOf, cartSummary, changeCa
 import { accessoriesFor, accessoriesText } from "../_shared/accessories.ts";
 import { asksPayLink, isUpset, PRIORITY, QUEUE_NOTICE, queueText, repeatsItself, saysPaid, wantsBot } from "../_shared/bot-care.ts";
 import { asksInvoice, BYE, callbackAt, isCourtesy, isSticker, isUnreadable, knownCustomer, wantsBack, wantsOut } from "../_shared/bot-talk.ts";
+import { afterSale, afterSaleReply, asksDiscount, cartCommand, DISCOUNT_MARK, discountText, parseBack, pointedText, quotedNote, skuIn } from "../_shared/bot-sale.ts";
+import { loadQuoted } from "../_shared/quoted-message.ts";
 import { clearReminder, setReminder } from "../_shared/bot-reminder.ts";
 import { addOptout, removeOptout } from "../_shared/customer-target.ts";
 import { loadFaq, loadTeamHours, matchFaq, storeContext, teamReturns } from "../_shared/bot-knowledge.ts";
 import { acceptsQuote, asksReorder, parseQuote, parseShoppingList, QUOTE_AGAIN, QUOTE_LIST } from "../_shared/bot-quote.ts";
 import { acceptQuote, buildQuote } from "../_shared/bot-quote-run.ts";
-import { answerAboutOrder, answerInvoice, lastOrderItems } from "../_shared/order-lookup.ts";
+import { answerAboutOrder, answerInvoice, lastOrderItems, orderForService } from "../_shared/order-lookup.ts";
 import { ORDER_ASK, asksAboutOrder, phoneKey } from "../_shared/order-status.ts";
 import { loadMedia, toDataUrl, transcribeAudio } from "../_shared/whatsapp-media.ts";
 import { isCatalogQuestion, searchMagentoCatalog } from "../_shared/whatsapp-magento-catalog.ts";
@@ -133,7 +135,7 @@ async function waitingInQueue(sb: any, inbox: any, conversation: any, inbound: a
   const since = Date.parse(conversation.handoff_requested_at || "") || 0;
   const quiet = { ok: true, skipped: "human_owned" };
   // Reclamação e pedido de atendente continuam com uma pessoa.
-  const offer = !/PRIORIDADE|^Pedido de atendimento humano|comprovante|nota fiscal|documento|defeito|j[aá] pagou/i.test(conversation.handoff_reason || "");
+  const offer = !/PRIORIDADE|^Pedido de atendimento humano|comprovante|nota fiscal|documento|defeito|P[oó]s-venda|j[aá] pagou/i.test(conversation.handoff_reason || "");
   const recent = async () => (await sb.from("whatsapp_messages").select("id, direction, content, sent_by, created_at").eq("conversation_id", conversation.id).order("created_at", { ascending: false }).limit(30)).data || [];
   const noticed = (rows: any[]) => rows.some((m) => m.direction === "out" && Date.parse(m.created_at) >= since && String(m.content || "").startsWith(QUEUE_NOTICE));
   if (offer && wantsBot(inbound.content) && noticed(await recent())) {
@@ -243,6 +245,9 @@ serve(withAuth("user", async (req) => {
 
     // Só o que o cliente escreveu ou falou (o texto do anúncio não conta como pedido de atendente).
     const incomingText = burst.map((m) => searchableText(withoutAdBlock(String(m.content || "")))).join("\n").toLowerCase();
+    // "Quero esse" marcando a foto de um produto: qual mensagem ele marcou.
+    const marked = await loadQuoted(sb, conversation_id, burst.map((m) => m.id));
+    const quotedLast = marked.get(burst[burst.length - 1].id) || "";
     const lastSaid = String([...messages].reverse().find((m) => m.direction === "out")?.content || "");
     const answerNow = async (content: string, kind: string) => {
       const id = await say(sb, inbox, conversation, content);
@@ -270,7 +275,23 @@ serve(withAuth("user", async (req) => {
         return await answerNow(`Combinado! Te chamo ${back.label}. ⏰\n\nSe quiser falar antes, é só escrever por aqui.`, "callback");
       }
     }
-    const requestedHandoff = findHumanHandoffRequest(incomingText);
+    // Troca, defeito, cancelamento e endereço: a equipe recebe o caso com o pedido já localizado.
+    const service = afterSale(incomingText);
+    if (service) {
+      const order = await Promise.race([
+        orderForService(sb, conversation, incomingText).catch((e) => { console.error("[whatsapp-chatbot] pós-venda:", e); return null; }),
+        wait(10_000).then(() => null),
+      ]);
+      const reason = `${isUpset(incomingText) ? `${PRIORITY} cliente insatisfeito. ` : ""}Pós-venda: ${service.label}. ${order ? `Pedido ${order.number}${order.stage ? ` (${order.stage})` : ""}: ${order.items}` : "Pedido não localizado pelo telefone."}`;
+      const sectorName = matchSector(await loadSectors(sb, inbox_id), "SAC")?.name || "";
+      await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText, sectorName);
+      await markRun(sb, runId, "handoff", { handoff_reason: reason.slice(0, 500) });
+      customerAnswered = true;
+      await tellHandoff(sb, inbox, conversation, sectorName, afterSaleReply(service, order));
+      return json({ ok: true, handoff: true, reason: "after_sale", kind: service.kind });
+    }
+    const cartAsk = cartCommand(incomingText);
+    const requestedHandoff = cartAsk === "clear" ? null : findHumanHandoffRequest(incomingText);
     if (requestedHandoff) {
       const reason = `${isUpset(incomingText) ? `${PRIORITY} cliente insatisfeito. ` : ""}Pedido de atendimento humano: ${requestedHandoff}`;
       const sectors = await loadSectors(sb, inbox_id);
@@ -376,6 +397,36 @@ serve(withAuth("user", async (req) => {
       }, { onConflict: "conversation_id" });
       if (error) throw new Error("Não foi possível guardar o carrinho: " + error.message);
     };
+    // "O que tem no meu carrinho?" e "esvazia o carrinho": direto do que está guardado.
+    if (cartAsk && !photo) {
+      const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items, status").eq("conversation_id", conversation_id).maybeSingle();
+      const items = Array.isArray(cart?.items) ? cart.items : [];
+      if (!items.length) return await answerNow("Seu carrinho está vazio por aqui. 🛒\n\nQual produto você procura?", "cart");
+      if (cartAsk === "clear") {
+        await saveCart([]);
+        return await answerNow(`Pronto, esvaziei seu carrinho.${cart.status === "checkout_created" ? " O link que mandei antes ainda tem os produtos antigos, então pode desconsiderar." : ""}\n\nQuer procurar outro produto?`, "cart_cleared");
+      }
+      return await answerNow(`${cartSummary(items)}\n\nQuer mudar alguma coisa ou posso montar o pedido?`, "cart");
+    }
+    // "Tem desconto?": primeiro a condição que a loja já dá; se insistir ou propuser valor de novo, um vendedor negocia.
+    const discount = photo ? null : asksDiscount(incomingText);
+    if (discount && !matchFaq(await loadFaq(sb), incomingText).sure) {
+      if (messages.filter((m) => m.direction === "out").slice(-5).some((m) => String(m.content || "").includes(DISCOUNT_MARK))) {
+        const reason = `Cliente insiste em desconto${discount.offer ? ` e propôs R$ ${discount.offer.toLocaleString("pt-BR")}` : ""}: negociação com vendedor.`;
+        const sectorName = matchSector(await loadSectors(sb, inbox_id), "vendas")?.name || "";
+        await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText, sectorName);
+        await markRun(sb, runId, "handoff", { handoff_reason: reason });
+        customerAnswered = true;
+        await tellHandoff(sb, inbox, conversation, sectorName, "Além dessa condição, quem pode avaliar é um vendedor. ");
+        return json({ ok: true, handoff: true, reason: "discount" });
+      }
+      const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();
+      const items: any[] = Array.isArray(cart?.items) ? cart.items : [];
+      const sku = skuIn(quotedLast) || skuIn([...messages].reverse().find((m) => m.direction === "out" && /\bSKU\b/.test(String(m.content || "")))?.content);
+      if (!skuIn(quotedLast) && items.length && items.every((i) => Number(i.unit_price) > 0)) return await answerNow(discountText("seu carrinho", items.reduce((s, i) => s + Number(i.unit_price) * Number(i.quantity), 0)), "discount");
+      const p = sku ? (await searchMagentoCatalog(sb, sku)).products.find((x) => x.sku === sku) : null;
+      if (p?.price && p.inStock === true) return await answerNow(discountText(`${p.name} (SKU ${p.sku})`, p.price), "discount");
+    }
     // "Manda o link de novo" e "já paguei": usa a proposta que o robô criou nesta conversa.
     const paid = !photo && saysPaid(incomingText);
     if (!photo && (paid || asksPayLink(incomingText, lastOut?.content))) {
@@ -417,7 +468,7 @@ serve(withAuth("user", async (req) => {
     // Lista de materiais, "o mesmo da última vez" e o "sim" para o orçamento: contas feitas pelo sistema, sem depender da IA.
     if (!photo) {
       const said = burst.map((m) => searchableText(withoutAdBlock(String(m.content || "")))).join("\n");
-      const quoted = parseQuote(lastOut?.content), list = parseShoppingList(said), until = Date.now() + Math.max(8000, left() - 22_000);
+      const quoted = [...parseQuote(quotedLast || lastOut?.content), ...parseBack(quotedLast || lastOut?.content)], list = parseShoppingList(said), until = Date.now() + Math.max(8000, left() - 22_000);
       let answer: string | null = null, cartAfter: any[] | null = null;
       if (list.length > 15) {
         const reason = `Lista grande, com ${list.length} itens: montar orçamento com um vendedor.`;
@@ -486,7 +537,7 @@ serve(withAuth("user", async (req) => {
 
     let catalogProducts: any[] = [];
     let catalogContext = "";
-    const texts = burst.map((m) => String(m.content || ""));
+    const texts = burst.map((m) => marked.has(m.id) ? pointedText(String(m.content || ""), marked.get(m.id)!) : String(m.content || ""));
     let lookup: { description: string; queries: string[]; fromAd?: boolean } | null =
       imageInfo?.queries.length && SHOWS_PRODUCT.includes(imageInfo.kind || "produto") ? { description: imageInfo.description, queries: imageInfo.queries } : null;
     const catalogText = lookup ? (request || "[foto enviada pelo cliente]") : pickCatalogText(texts.map((t) => (adReferralProduct(t) ? t : searchableText(withoutAdBlock(t)))), isCatalogQuestion, (t) => !!adReferralProduct(t));
@@ -570,7 +621,7 @@ serve(withAuth("user", async (req) => {
     const system = buildBotSystem(systemPrompt, sectorList.map((x) => ({ name: x.name, keywords: x.keywords })));
     const prompt = buildBotUserPrompt({
       contactName: conversation.contact_name || "não identificado",
-      message: texts.filter(Boolean).join("\n") || "[" + (inbound.media_type || "mídia") + "]",
+      message: burst.map((m) => marked.has(m.id) ? quotedNote(String(m.content || ""), marked.get(m.id)!) : String(m.content || "")).filter(Boolean).join("\n") || "[" + (inbound.media_type || "mídia") + "]",
       transcript,
       catalogContext,
       cartItems,
@@ -606,7 +657,7 @@ serve(withAuth("user", async (req) => {
     // Produto da ação: o que está nos dados desta mensagem ou um já mostrado na conversa, reconferido no Magento agora.
     const actionProduct = async (sku: string) => {
       const here = catalogProducts.find((p) => p.sku === sku);
-      if (here || !sku || !skuWasShown(sku, transcript, cartItems)) return here || null;
+      if (here || !sku || !skuWasShown(sku, `${transcript}\n${[...marked.values()].join("\n")}`, cartItems)) return here || null;
       const r = await searchMagentoCatalog(sb, sku);
       return r.products.find((p) => p.sku === sku) || null;
     };

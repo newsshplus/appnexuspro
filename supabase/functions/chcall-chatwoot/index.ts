@@ -1,5 +1,7 @@
 // Endpoint compatível com a API pública Chatwoot usada pelo CHCall.
 // As credenciais são verificadas por caixa; nunca devolve Access Token.
+import { quotedFrom } from "../_shared/bot-sale.ts";
+import { linkQuoted } from "../_shared/quoted-message.ts";
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -206,6 +208,7 @@ serve(withAuth("public", async req => {
       if (saveError) throw saveError;
       if (saved?.id && !outgoing) {
         await recordWhatsAppMetric(sb, { organizationId: inbox.organization_id, inboxId: inbox.id, conversationId: conversation.id, messageId: saved.id, eventType: "inbound_received", eventKey: "inbound_received:" + saved.id, provider: "chcall_api", occurredAt: createdAt });
+        await linkQuoted(sb, conversation.id, saved.id, quotedFrom(body));
         await runChatbot(inbox.id, conversation.id, saved.id);
       }
       return json({ id: saved?.id ?? externalId, conversation_id: Number(phone), content });

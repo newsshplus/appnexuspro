@@ -1,3 +1,4 @@
+import { quotedFrom } from "./bot-sale.ts";
 import { adFromContext, buttonReplyFrom, withAdBlock } from "./chatbot-flow.ts";
 import type { AstraWebhookMessage, AstraWebhookEvent } from "./whatsapp-astracall-webhook.ts";
 
@@ -66,6 +67,7 @@ export function normalizeGoEvolutionWebhook(payload: unknown): AstraWebhookEvent
     mediaName: firstText(media?.node.fileName, media?.node.filename, media?.node.name) || null,
     mediaUrl: firstText(media?.node.url, media?.node.mediaUrl) || null,
     mediaBase64: firstText(media?.node.base64, message.base64, data.base64) || null,
+    quoted: quotedFrom(message.extendedTextMessage, media?.node, message, data),
   };
   return { kind: "message", message: normalized };
 }

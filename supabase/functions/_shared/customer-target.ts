@@ -17,15 +17,15 @@ export async function conversationsOf(sb: any, phone: string, inbox: { id: strin
 }
 
 const OPT_OUT = /^\s*(sair|parar|stop|remover|descadastrar|n[aã]o quero( mais)?)\s*[.!]?\s*$/i;
-/** Pediu para sair: na lista de descadastro ou na última mensagem que mandou em alguma das conversas. */
-export async function optedOut(sb: any, phone: string, conversationIds: string[] = []): Promise<boolean> {
+/** Pediu para sair: na lista de descadastro ou na última mensagem que mandou. `since`: só conta o pedido feito depois dessa data. */
+export async function optedOut(sb: any, phone: string, conversationIds: string[] = [], since = ""): Promise<boolean> {
   const key = phoneKey(phone);
   for (const id of conversationIds) {
     const { data: last } = await sb.from("whatsapp_messages").select("content").eq("conversation_id", id).eq("direction", "in").order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (OPT_OUT.test(String(last?.content || "")) || wantsOut(String(last?.content || ""))) { await sb.from("whatsapp_optouts").upsert({ phone: digitsOnly(normalizeBrPhone(phone)) }); return true; }
   }
-  const { data } = await sb.from("whatsapp_optouts").select("phone").ilike("phone", `%${key.slice(-8)}`).limit(20);
-  return (data || []).some((r: any) => phoneKey(r.phone) === key);
+  const { data } = await sb.from("whatsapp_optouts").select("phone, created_at").ilike("phone", `%${key.slice(-8)}`).limit(20);
+  return (data || []).some((r: any) => phoneKey(r.phone) === key && (!since || !(Date.parse(r.created_at) <= Date.parse(since))));
 }
 
 export async function addOptout(sb: any, phone: string): Promise<void> {

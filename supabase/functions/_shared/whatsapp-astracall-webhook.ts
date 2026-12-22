@@ -1,5 +1,6 @@
 // Normalização dos eventos recebidos do webhook AstraCall/CHCall.
 // Mantém o formato interno único usado pelo webhook WhatsApp do NexusPro.
+import { quotedFrom, type Quoted } from "./bot-sale.ts";
 import { adFromContext, buttonReplyFrom, withAdBlock } from "./chatbot-flow.ts";
 export type AstraWebhookMessage = {
   id: string;
@@ -13,6 +14,7 @@ export type AstraWebhookMessage = {
   mediaName: string | null;
   mediaUrl: string | null;
   mediaBase64: string | null;
+  quoted?: Quoted | null;
 };
 
 export type AstraWebhookEvent =
@@ -103,6 +105,7 @@ export function normalizeAstraWebhook(payload: unknown): AstraWebhookEvent {
       mediaName: text(data.fileName, data.filename, record(data.media).fileName, record(data.media).filename) || null,
       mediaUrl: text(data.mediaUrl, data.url, record(data.media).mediaUrl, record(data.media).url) || null,
       mediaBase64: text(data.base64, record(data.media).base64) || null,
+      quoted: quotedFrom(inner.extendedTextMessage, inner.imageMessage, inner.videoMessage, inner.audioMessage, inner.documentMessage, inner, data),
     },
   };
 }

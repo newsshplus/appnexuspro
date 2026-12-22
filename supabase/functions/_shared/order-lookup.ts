@@ -2,7 +2,7 @@
 import { magentoApi, type MagentoApi } from "./magento-orders.ts";
 import { invoiceText } from "./bot-talk.ts";
 import { freightOf, loadCarriers, orderTrack } from "./freight-track.ts";
-import { nfeKeyOf, orderAnswer, orderBelongsTo, orderNumbers, phoneKey, stageOf } from "./order-status.ts";
+import { nfeKeyOf, orderAnswer, orderBelongsTo, orderNumbers, phoneKey, STAGE_LABEL, stageOf } from "./order-status.ts";
 import { readTracking } from "./order-tracking.ts";
 
 export type OrderReply = { kind: "found"; text: string } | { kind: "ask" } | { kind: "unavailable" };
@@ -15,6 +15,15 @@ export async function answerInvoice(sb: any, conversation: { id: string; contact
   if (!order) return { kind: "ask" };
   const key = nfeKeyOf(order);
   return key ? { kind: "found", text: invoiceText(String(order.increment_id), key) } : { kind: "no_key", order: String(order.increment_id) };
+}
+
+/** Pedido do telefone desta conversa, para a equipe já receber a troca ou o cancelamento com os dados. */
+export async function orderForService(sb: any, conversation: { id: string; contact_phone: string }, text: string): Promise<{ number: string; stage: string; items: string } | null> {
+  const mine = (o: any) => orderBelongsTo(o, conversation.contact_phone), typed = orderNumbers(text);
+  const order = await findOrder(sb, await magentoApi(sb), conversation, typed, "", mine);
+  if (!order) return null;
+  const stage = stageOf(order);
+  return { number: String(order.increment_id), stage: stage ? STAGE_LABEL[stage] : "", items: (order.items || []).filter((i: any) => !i.parent_item_id).slice(0, 5).map((i: any) => `${Math.max(1, Math.floor(Number(i.qty_ordered) || 1))}x ${String(i.name || i.sku).slice(0, 60)}`).join("; ") };
 }
 
 /** Última compra feita pelo telefone desta conversa (canceladas não contam). */
