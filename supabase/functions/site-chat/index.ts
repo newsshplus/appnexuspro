@@ -5,6 +5,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
+import { conditions, guardPrices } from "../_shared/bot-price.ts";
 import { cartSummary, changeCart } from "../_shared/chatbot-flow.ts";
 import { searchMagentoCatalog } from "../_shared/whatsapp-magento-catalog.ts";
 import { buildCatalogContext } from "../_shared/whatsapp-catalog-context.ts";
@@ -142,6 +143,11 @@ serve(async (req) => {
     // Carrinho (mesmas validações do WhatsApp; stock sempre do Magento em tempo real).
     let cart: any[] = Array.isArray(session.cart) ? session.cart : [];
     let checkoutUrl: string | null = null;
+    if (!decision.handoff && decision.cartAction === "none") {
+      const checked = guardPrices(decision.reply, { products: catalog.magento.products, cart, known: [String(store.system_prompt || ""), ...history.filter((h) => h.role === "assistant").map((h) => h.content)] });
+      if (checked.reply) decision.reply = checked.reply;
+      else { decision.handoff = true; decision.reason = "Valor não confirmado no Magento."; decision.reply = "Vou confirmar esse valor com a nossa equipe. Se quiser, deixe seu WhatsApp ou e-mail."; }
+    }
     if (!decision.handoff && decision.cartAction === "waitlist") {
       // O chat do site ainda não tem lista de espera: encaminha para a equipe em vez de prometer um aviso automático.
       decision.handoff = true;
@@ -193,7 +199,7 @@ serve(async (req) => {
         else {
           checkoutUrl = String(checkout.checkout_url);
           await sb.from("site_chat_sessions").update({ checkout_order_id: checkout.pdv_order_id || null }).eq("id", sessionId);
-          decision.reply = `Pronto! Deixei seu carrinho montado na loja (produtos: ${cart.map((i) => `${i.quantity}x ${i.name}`).join(", ")}). Subtotal: ${Number(checkout.total_value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}, sem o frete.\n\nÉ só entrar com o seu login por este link seguro, conferir o endereço, escolher o frete e finalizar o pagamento: ${checkoutUrl}\n\nO pedido só é considerado pago após a confirmação da loja.`;
+          decision.reply = `Pronto! Deixei seu carrinho montado na loja (produtos: ${cart.map((i) => `${i.quantity}x ${i.name}`).join(", ")}). Subtotal: ${Number(checkout.total_value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} a prazo, sem o frete: ${conditions(Number(checkout.total_value))}.\n\nÉ só entrar com o seu login por este link seguro, conferir o endereço, escolher o frete e finalizar o pagamento: ${checkoutUrl}\n\nO pedido só é considerado pago após a confirmação da loja.`;
         }
       }
     }

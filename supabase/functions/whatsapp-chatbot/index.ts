@@ -10,6 +10,7 @@ import { asksPayLink, isUpset, PRIORITY, QUEUE_NOTICE, queueText, repeatsItself,
 import { asksInvoice, BYE, callbackAt, isCourtesy, isSticker, isUnreadable, knownCustomer, wantsBack, wantsOut } from "../_shared/bot-talk.ts";
 import { afterSale, afterSaleReply, asksDiscount, cartCommand, DISCOUNT_MARK, discountText, pointedText, quotedNote, skuIn } from "../_shared/bot-sale.ts";
 import { asksBusiness, asksMath, businessData, BUSINESS_ASK, businessText, clientTexts, emailAsk, emailFix, mathText, parseOffer, pickedIndex, productLink, withLink } from "../_shared/bot-pick.ts";
+import { asksPayment, comparedIndexes, conditions, guardPrices, paymentText, voltageAsk } from "../_shared/bot-price.ts";
 import { fetchCnpjInfo } from "../_shared/cnpj.ts";
 import { loadQuoted } from "../_shared/quoted-message.ts";
 import { clearReminder, setReminder } from "../_shared/bot-reminder.ts";
@@ -24,7 +25,7 @@ import { isCatalogQuestion, searchMagentoCatalog } from "../_shared/whatsapp-mag
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
 import { adReferralProduct, buildBotSystem, buildBotUserPrompt, canAutoReply, extractCustomerContact, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 import { compareWithCatalog, identifyAdProduct, identifyProductImage, type ImageIdentification } from "../_shared/whatsapp-image-identify.ts";
-import { addAlternatives, buildCatalogContext, catalogHandoffReason, skuFromLink } from "../_shared/whatsapp-catalog-context.ts";
+import { addAlternatives, buildCatalogContext, catalogHandoffReason, compareContext, skuFromLink } from "../_shared/whatsapp-catalog-context.ts";
 import { buildProductCards, classifySector, linksText, loadSectors, matchSector } from "../_shared/whatsapp-handoff-routing.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 
@@ -472,6 +473,14 @@ serve(withAuth("user", async (req) => {
         return await answerNow(mathText(`${p.name} (SKU ${p.sku})`, p.price, q, math.times, true), "math");
       }
     }
+    // "Quais as formas de pagamento?": a condição do site, com o valor do que está em conversa.
+    if (!photo && asksPayment(incomingText) && !matchFaq(await loadFaq(sb), incomingText).sure) {
+      const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items").eq("conversation_id", conversation_id).maybeSingle();
+      const items: any[] = Array.isArray(cart?.items) ? cart.items : [];
+      if (items.length && items.every((i) => Number(i.unit_price) > 0)) return await answerNow(paymentText("Seu carrinho", items.reduce((s, i) => s + Number(i.unit_price) * Number(i.quantity), 0)), "payment");
+      const sku = await currentSku(), p = sku ? (await searchMagentoCatalog(sb, sku)).products.find((x) => x.sku === sku) : null;
+      return await answerNow(paymentText(p ? `${p.name} (SKU ${p.sku})` : "", p?.inStock === true ? p.price : null), "payment");
+    }
     // "Manda o link de novo" e "já paguei": usa a proposta que o robô criou nesta conversa.
     const paid = !photo && saysPaid(incomingText);
     if (!photo && (paid || asksPayLink(incomingText, lastOut?.content))) {
@@ -583,6 +592,7 @@ serve(withAuth("user", async (req) => {
     let catalogProducts: any[] = [];
     let catalogContext = "";
     // "Quero o segundo" e link de produto: descobre de qual produto o cliente fala.
+    let compare: string[] = [];
     const notes = new Map<string, string>(), resolved = new Map<string, string>();
     const latestIn = burst[burst.length - 1], link = photo ? null : productLink(withoutAdBlock(String(latestIn.content || "")));
     if (link) {
@@ -594,13 +604,14 @@ serve(withAuth("user", async (req) => {
       }
     } else if (!photo && !marked.has(latestIn.id)) {
       const said = searchableText(withoutAdBlock(String(latestIn.content || "")));
-      if (pickedIndex(said, 5) !== null || /[uú]ltim/i.test(said)) {
+      if (pickedIndex(said, 5) !== null || /[uú]ltim|diferen|difere|compar|melhor|qual d|indica|recomenda/i.test(said)) {
         const { data: cards } = await sb.from("whatsapp_card_sends").select("skus, created_at").eq("conversation_id", conversation_id).eq("ok", true).order("created_at", { ascending: false }).limit(1).maybeSingle();
         const list: string[] = Date.now() - Date.parse(cards?.created_at || "") < 24 * 3600_000 && Array.isArray(cards?.skus) ? cards.skus : [];
         // A API oficial, a Evolution e a GoEvolution mostram até 3 fotos; o "último" é o último que o cliente viu.
         const seen = ["astracall_api", "chcall_api"].includes(inbox.provider) || /^(?:.*\n)*• /.test(lastSaid) ? list : list.slice(0, 3);
-        const i = pickedIndex(said, seen.length);
-        if (i !== null) { resolved.set(latestIn.id, `${said} (SKU ${seen[i]})`); notes.set(latestIn.id, `(o cliente escolheu o produto SKU ${seen[i]})`); }
+        const i = pickedIndex(said, seen.length), both = comparedIndexes(said, seen.length);
+        if (both) { compare = both.map((x) => seen[x]); notes.set(latestIn.id, `(o cliente quer comparar os produtos SKU ${compare.join(" e SKU ")})`); }
+        if (!both && i !== null) { resolved.set(latestIn.id, `${said} (SKU ${seen[i]})`); notes.set(latestIn.id, `(o cliente escolheu o produto SKU ${seen[i]})`); }
       }
     }
     const texts = burst.map((m) => resolved.get(m.id) ?? (marked.has(m.id) ? pointedText(String(m.content || ""), marked.get(m.id)!) : String(m.content || "")));
@@ -614,7 +625,8 @@ serve(withAuth("user", async (req) => {
       const ad = await identifyAdProduct(sb, adText, adImageUrl(adText), Math.min(16_000, left() - 25_000));
       if (ad) lookup = { description: ad.description, queries: ad.queries, fromAd: true };
     }
-    let catalog = await buildCatalogContext(sb, catalogText, history, lookup, "whatsapp");
+    const compared = compare.length ? await compareContext(sb, compare) : null;
+    let catalog = compared || await buildCatalogContext(sb, catalogText, history, lookup, "whatsapp");
     if (photoData && lookup && catalog.magento.products.length && left() > 28_000) {
       catalog = (await compareWithCatalog(sb, photoData, catalog, request, Math.min(14_000, left() - 18_000))).catalog;
     }
@@ -720,6 +732,15 @@ serve(withAuth("user", async (req) => {
       input_tokens: Number.isFinite(Number(aiData?.usage?.prompt_tokens)) ? Number(aiData.usage.prompt_tokens) : null,
       output_tokens: Number.isFinite(Number(aiData?.usage?.completion_tokens)) ? Number(aiData.usage.completion_tokens) : null,
     }).eq("id", runId);
+    const saidBy = (direction: string) => messages.filter((m) => m.direction === direction).map((m) => withoutAdBlock(String(m.content || "")));
+    if (decision && compared) decision.showCards = false;
+    // A IA escreveu um valor diferente do Magento: vai a condição certa, nunca o número errado.
+    if (decision && !decision.handoff && ["none", "waitlist"].includes(decision.cartAction)) {
+      const checked = guardPrices(decision.reply, { products: catalogProducts, cart: cartItems, known: [...faq.items.map((f) => f.a), systemPrompt, ...saidBy("out")] });
+      if (checked.fixed) console.warn("[whatsapp-chatbot] valor da IA corrigido:", runId);
+      if (checked.reply) decision.reply = checked.reply;
+      else { decision.handoff = true; decision.reason = "Valor não confirmado no Magento: um vendedor precisa informar o preço."; }
+    }
     // Produto da ação: o que está nos dados desta mensagem ou um já mostrado na conversa, reconferido no Magento agora.
     const actionProduct = async (sku: string) => {
       const here = catalogProducts.find((p) => p.sku === sku);
@@ -731,7 +752,7 @@ serve(withAuth("user", async (req) => {
       const action = decision.cartAction as "add_item" | "set_quantity" | "remove_item";
       const inCart = cartItems.find((item) => item.sku === decision!.sku);
       const quantity = decision.quantity;
-      let next: any[] | null = null;
+      let next: any[] | null = null, askVolt: string | null = null;
       if (action !== "add_item" && !inCart) {
         decision.reply = `${cartSummary(cartItems)}\n\nQual desses itens você quer alterar?`;
       } else if (action === "remove_item") {
@@ -752,6 +773,9 @@ serve(withAuth("user", async (req) => {
         } else if (product.inStock !== true || product.stockQty === null || product.stockQty < total) {
           decision.handoff = true;
           decision.reason = "Stock insuficiente ou não confirmado pelo Magento.";
+        } else if (action === "add_item" && !inCart && (askVolt = voltageAsk(product, quantity, saidBy("in"), saidBy("out")))) {
+          decision.reply = askVolt;
+          decision.showCards = false;
         } else {
           next = changeCart(cartItems, action, product, quantity);
           const extras = action === "add_item" && left() > 22_000 ? accessoriesText(await accessoriesFor(sb, product.sku, next.map((i: any) => i.sku))) : "";
@@ -825,7 +849,7 @@ serve(withAuth("user", async (req) => {
           if (cartUpdateError) throw new Error("Proposta criada, mas não foi possível actualizar o carrinho: " + cartUpdateError.message);
         }
         checkoutOrderId = checkout.pdv_order_id;
-        decision.reply = `Pronto! Deixei seu carrinho montado na loja (produtos: ${cartItems.map((i) => `${i.quantity}x ${i.name}`).join(", ")}). Subtotal: ${Number(checkout.total_value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}, sem o frete.
+        decision.reply = `Pronto! Deixei seu carrinho montado na loja (produtos: ${cartItems.map((i) => `${i.quantity}x ${i.name}`).join(", ")}). Subtotal: ${Number(checkout.total_value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} a prazo, sem o frete: ${conditions(Number(checkout.total_value))}.
 
 É só entrar com o seu login por este link seguro, conferir o endereço, escolher o frete e finalizar o pagamento: ${checkout.checkout_url}
 

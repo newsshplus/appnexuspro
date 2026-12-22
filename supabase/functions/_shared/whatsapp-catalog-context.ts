@@ -250,6 +250,17 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
   return { asked: intent, magento, feed, context: parts.join("\n\n") };
 }
 
+/** Contexto só com os produtos que o cliente quer comparar, conferidos agora no Magento. null = algum não foi confirmado. */
+export async function compareContext(sb: any, skus: string[]): Promise<CatalogContext | null> {
+  const found = (await Promise.all(skus.map(async (sku) => (await searchMagentoCatalog(sb, sku)).products.find((p) => p.sku === sku)))).filter((p): p is MagentoCatalogProduct => !!p);
+  if (found.length < 2 || found.length < skus.length) return null;
+  const feed = await searchFeedProducts(sb, skus, ""), details = formatDetails(found);
+  return {
+    asked: true, magento: { configured: true, available: true, products: found }, feed,
+    context: `O CLIENTE QUER COMPARAR ESTES PRODUTOS, na ordem em que foram mostrados. Mostra em linhas curtas só as diferenças que constam nos dados (uso, potência, capacidade, medida, voltagem, preço a prazo e no Pix/boleto) e diz para que uso cada um serve melhor. Se faltar um dado, não adivinhes. Termina perguntando qual uso ele vai fazer ou qual prefere.\n\nDADOS DO MAGENTO (tempo real: preço, stock, disponibilidade):\n${formatMagentoContext(found)}${details ? `\n\nFICHA E DESCRIÇÃO DO PRODUTO:\n${details}` : ""}${feed.length ? `\n\nDADOS DO FEED XML (NÃO use preço nem stock do feed):\n${formatFeedContext(feed)}` : ""}`,
+  };
+}
+
 /** Produto pedido sem estoque: procura outros do mesmo tipo que ESTÃO em estoque, para oferecer como parecidos. */
 export async function addAlternatives(sb: any, c: CatalogContext): Promise<CatalogContext> {
   const base = c.magento.products[0];

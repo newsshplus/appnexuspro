@@ -1,4 +1,5 @@
 // Regras puras do chatbot (sem rede e sem Deno): iguais para TODAS as APIs de WhatsApp e testadas em src/lib/chatbot-flow.test.ts.
+import { conditions } from "./bot-price.ts";
 
 export type FlowMessage = { id?: string; direction: string; content?: string | null; media_type?: string | null; media_url?: string | null; created_at?: string };
 export type CartItem = { sku: string; name: string; quantity: number; unit_price?: number | null };
@@ -173,7 +174,7 @@ export function cartSummary(items: CartItem[]): string {
   const lines = items.map((i) => `• ${i.quantity}x ${i.name}`);
   const priced = items.every((i) => Number(i.unit_price) > 0);
   const total = Math.round(items.reduce((s, i) => s + Number(i.unit_price || 0) * i.quantity, 0) * 100) / 100;
-  return `🛒 Seu carrinho:\n${lines.join("\n")}${priced ? `\nTotal: *${brl(total)}* a prazo (sem o frete)` : ""}`;
+  return `🛒 Seu carrinho:\n${lines.join("\n")}${priced ? `\nTotal: *${brl(total)}* a prazo (sem o frete), ${conditions(total)}` : ""}`;
 }
 
 /** SKU que o cliente ou o atendimento já citou na conversa: impede o robô de usar um código inventado. */

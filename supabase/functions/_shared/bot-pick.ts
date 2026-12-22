@@ -1,4 +1,5 @@
 // Regras puras: "quero o segundo", link de produto, conta de quantidade e parcelas, e-mail digitado errado e compra para empresa.
+import { cardPart, conditions, pixPart } from "./bot-price.ts";
 import { acceptsQuote } from "./bot-quote.ts";
 import { extractCnpj } from "./cnpj.ts";
 const plain = (t: unknown) => String(t ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -55,10 +56,10 @@ export function asksMath(text: string): { quantity: number | null; times: number
 }
 /** `offer`: pergunta que o "sim" do cliente põe no carrinho (ver parseOffer). */
 export function mathText(what: string, unit: number, quantity: number, times: number | null, offer: boolean): string {
-  const total = r2(unit * quantity), n = times ? Math.min(times, 10) : 10;
+  const total = r2(unit * quantity), few = times && times < 10 ? times : 0;
   return [
     `${quantity > 1 ? `${quantity}x ` : ""}${what}: *${brl(total)}* a prazo${quantity > 1 ? ` (${brl(r2(unit))} cada)` : ""}.`,
-    `${times && times > 10 ? "O parcelamento vai até 10x. " : ""}No cartão, ${n}x de *${brl(r2(total / n))}*. No Pix ou boleto, *${brl(r2(total * 0.9))}*.`,
+    few ? `${few === 1 ? `Em 1x no cartão, *${brl(total)}*` : `Em ${few}x, *${brl(r2(total / few))}* por parcela`}. Dá para fazer ${cardPart(total)}, ou ${pixPart(total)}.` : `${times && times > 10 ? "O parcelamento do site vai até 10x. " : ""}Fica ${conditions(total)}.`,
     "O frete é calculado no site.",
     offer ? `Quer que eu coloque ${quantity} no seu carrinho?` : "Quer que eu siga com o pedido?",
   ].join("\n\n");

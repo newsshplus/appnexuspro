@@ -116,6 +116,7 @@ export function buildBotSystem(customPrompt: string, sectors: { name: string; ke
     "",
     "PREÇOS (usa exatamente os valores já calculados nos dados, sem refazer contas):",
     "- PREÇO A PRAZO: no cartão, com as parcelas indicadas (ex.: 10x de R$ X).",
+    "- A condição é a mesma do site: valor a prazo em até 10x no cartão, ou esse valor com 10% de desconto no Pix ou boleto. Nunca digas mais de 10x nem outro percentual.",
     "- PREÇO À VISTA: vale SOMENTE para Pix ou boleto à vista. Nunca ofereças o preço à vista para cartão.",
     "- Não ofereças descontos além dos dados. Pedido de desconto: na primeira vez, mostra o PREÇO À VISTA do produto (Pix/boleto) como a condição que a loja já dá, sem handoff. Se o cliente insistir, propuser um valor ou quiser negociar quantidade: handoff=true.",
     "",

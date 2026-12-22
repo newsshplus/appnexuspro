@@ -7,6 +7,7 @@ import { addAlternatives, buildCatalogContext, catalogHandoffReason } from "../_
 import { cartSummary, changeCart, photoHandoffReason, skuWasShown } from "../_shared/chatbot-flow.ts";
 import { isUpset } from "../_shared/bot-care.ts";
 import { afterSale, asksDiscount, cartCommand, DISCOUNT_MARK, discountText } from "../_shared/bot-sale.ts";
+import { asksPayment, conditions, guardPrices, paymentText, voltageAsk } from "../_shared/bot-price.ts";
 import { asksBusiness, asksMath, businessText, emailAsk, emailFix, mathText } from "../_shared/bot-pick.ts";
 import { asksInvoice, BYE, callbackAt, isCourtesy, wantsOut } from "../_shared/bot-talk.ts";
 import { loadFaq, loadTeamHours, matchFaq, storeContext, teamReturns } from "../_shared/bot-knowledge.ts";
@@ -78,6 +79,7 @@ const guardedHandler = withAuth("admin", async (req) => {
       if (fix && !said.includes(fix.typed)) return direct(emailAsk(fix));
       if (asksBusiness(message)) return direct(businessText);
       if (math && !math.quantity && simCart.length && simCart.every((i) => i.unit_price > 0)) return direct(mathText("Seu carrinho", simCart.reduce((s, i) => s + i.unit_price * i.quantity, 0), 1, math.times, false));
+      if (asksPayment(message) && !matchFaq(await loadFaq(sb), message).sure) return direct(paymentText("Seu carrinho", simCart.length && simCart.every((i) => i.unit_price > 0) ? simCart.reduce((s, i) => s + i.unit_price * i.quantity, 0) : null));
       if (asksDiscount(message) && history.some((h: TestMessage) => h.role === "assistant" && h.content.includes(DISCOUNT_MARK))) return direct("(Insistiu no desconto: o atendimento real passaria para um vendedor.)", true);
       if (asksDiscount(message) && simCart.length && simCart.every((i) => i.unit_price > 0)) return direct(discountText("seu carrinho", simCart.reduce((s, i) => s + i.unit_price * i.quantity, 0)));
       if (isUpset(message)) return direct("(Cliente irritado: o atendimento real pede desculpas e passa para uma pessoa com prioridade.)", true);
@@ -180,7 +182,13 @@ const guardedHandler = withAuth("admin", async (req) => {
 
     // Mesmas regras do atendimento real para carrinho e checkout, mas sem gravar nada (carrinho vive só no simulador).
     const products = catalog.magento.products;
-    let cartNote = "";
+    let cartNote = "", askVolt: string | null = null;
+    const saidBy = (assistant: boolean) => history.filter((h: TestMessage) => (h.role === "assistant") === assistant).map((h: TestMessage) => h.content);
+    if (!decision.handoff && ["none", "waitlist"].includes(decision.cartAction)) {
+      const checked = guardPrices(decision.reply, { products, cart: simCart, known: [...faq.items.map((f) => f.a), systemPrompt, ...saidBy(true)] });
+      if (checked.reply) decision.reply = checked.reply;
+      else { decision.handoff = true; decision.reason = "Valor não confirmado no Magento: um vendedor precisa informar o preço."; }
+    }
     if (!decision.handoff && ["add_item", "set_quantity", "remove_item"].includes(decision.cartAction)) {
       const action = decision.cartAction as "add_item" | "set_quantity" | "remove_item";
       const inCart = simCart.find((i) => i.sku === decision!.sku);
@@ -201,6 +209,8 @@ const guardedHandler = withAuth("admin", async (req) => {
           decision.reply = `${product.name} está sem estoque no momento.\n\nQuer que eu te avise por aqui assim que chegar, ou prefere ver uma opção parecida?`;
         } else if (product.inStock !== true || product.stockQty === null || product.stockQty < total) {
           decision.handoff = true; decision.reason = "Stock insuficiente ou não confirmado pelo Magento.";
+        } else if (action === "add_item" && !inCart && (askVolt = voltageAsk(product, quantity, [...saidBy(false), message], saidBy(true)))) {
+          decision.reply = askVolt;
         } else {
           simCart = changeCart(simCart, action, product, quantity);
           decision.reply = `${action === "add_item" ? `Adicionei ${quantity}x ${product.name}.` : `Pronto, agora são ${quantity}x ${product.name}.`}\n\n${cartSummary(simCart)}\n\nQuer acrescentar mais algum produto ou posso montar o pedido?`;
@@ -234,7 +244,7 @@ const guardedHandler = withAuth("admin", async (req) => {
           decision.handoff = true;
           decision.reason = `Falha ao criar o checkout no Magento: ${String(checkout?.error || checkoutResponse.status).slice(0, 200)}`;
         } else {
-          decision.reply = `Pronto! Deixei seu carrinho montado na loja (produtos: ${simCart.map((i) => `${i.quantity}x ${i.name}`).join(", ")}). Subtotal: ${Number(checkout.total_value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}, sem o frete.
+          decision.reply = `Pronto! Deixei seu carrinho montado na loja (produtos: ${simCart.map((i) => `${i.quantity}x ${i.name}`).join(", ")}). Subtotal: ${Number(checkout.total_value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} a prazo, sem o frete: ${conditions(Number(checkout.total_value))}.
 
 É só entrar com o seu login por este link seguro, conferir o endereço, escolher o frete e finalizar o pagamento: ${checkout.checkout_url}
 

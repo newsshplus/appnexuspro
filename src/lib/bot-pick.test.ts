@@ -21,7 +21,7 @@ describe("escolhas do cliente", () => {
     expect(asksMath("quanto fica 2 desses em 4 vezes no cartão?")).toEqual({ quantity: 2, times: 4 }); expect(asksMath("se eu levar 10")).toEqual({ quantity: 10, times: null });
     for (const t of ["quanto custa a furadeira?", "quero 2 unidades de disco", "quanto fica?", "3x", "quanto fica o frete para 3 unidades"]) expect(asksMath(t), t).toBeNull();
     const m = mathText("Trena (SKU T-1)", 100, 3, 12, true).replace(/\u00a0/g, " ");
-    expect(m).toContain("*R$ 300,00*"); expect(m).toContain("até 10x"); expect(m).toContain("10x de *R$ 30,00*"); expect(m).toContain("*R$ 270,00*");
+    expect(m).toContain("*R$ 300,00*"); expect(m).toContain("até 10x"); expect(m).toContain("até 10x de *R$ 30,00*"); expect(m).toContain("*R$ 270,00*");
     expect(parseOffer(m)).toEqual([{ sku: "T-1", quantity: 3 }]);
   });
   it("e-mail", () => {
