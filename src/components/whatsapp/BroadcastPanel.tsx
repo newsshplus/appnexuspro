@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { createBroadcastDraft, filterRecipients, type Recipient } from "@/lib/broadcast-draft";
 import { buildCustomers, campaignSegments } from "@/lib/customer-segments";
+import { UF_GRID, normalizeUf } from "@/lib/customer-regions";
 import { loadPurchaseRows } from "@/lib/purchase-rows";
 
 type Inbox = { id: string; name: string };
@@ -17,7 +18,7 @@ const MAX_SEGMENT = 300;
 const QUOTE_MESSAGE = "Olá {nome}! Ainda tem interesse no orçamento que enviamos? Se algo travou, me conta que eu ajudo. Se não quiser receber mensagens, responda SAIR.";
 
 /** Contatos e mensagem sugerida do segmento, do maior valor para o menor. */
-async function loadSegment(id: string): Promise<{ list: Recipient[]; message: string }> {
+async function loadSegment(id: string, uf = ""): Promise<{ list: Recipient[]; message: string }> {
   if (id === "propostas") {
     const db = supabase as any, ago = (d: number) => new Date(Date.now() - d * 86400000).toISOString();
     const { data, error } = await db.from("pdv_orders").select("id,customer_name,customer_phone,total_value").in("status", ["sent", "awaiting_payment"])
@@ -30,7 +31,7 @@ async function loadSegment(id: string): Promise<{ list: Recipient[]; message: st
   }
   const all = buildCustomers((await loadPurchaseRows()).rows);
   const seg = campaignSegments(all).find((s) => s.id === id)!;
-  return { message: seg.message, list: all.filter((c) => c.phone && seg.match(c)).map((c) => ({ phone: c.phone, name: c.name })) };
+  return { message: seg.message, list: all.filter((c) => c.phone && seg.match(c) && (!uf || normalizeUf(c.state) === uf)).map((c) => ({ phone: c.phone, name: c.name })) };
 }
 
 const LABEL: Record<string, string> = { draft: "Rascunho", running: "Enviando", paused: "Pausada", done: "Concluída", cancelled: "Cancelada" };
@@ -45,6 +46,7 @@ export default function BroadcastPanel({ inboxes }: { inboxes: Inbox[] }) {
   const [numbers, setNumbers] = useState("");
   const [saving, setSaving] = useState(false);
   const [segBusy, setSegBusy] = useState(false);
+  const [segUf, setSegUf] = useState("");
 
   const load = useCallback(async () => {
     const { data, error } = await (supabase as any).from("whatsapp_broadcasts").select("id,name,status,inbox_id,message").order("created_at", { ascending: false }).limit(20);
@@ -78,14 +80,15 @@ export default function BroadcastPanel({ inboxes }: { inboxes: Inbox[] }) {
 
   const fillSegment = async (id: string) => {
     if (!id) return;
+    if (id === "propostas" && segUf) { toast.error("Orçamentos não têm estado. Escolha \"Todos os estados\" para este segmento."); return; }
     setSegBusy(true);
     try {
-      const seg = await loadSegment(id);
+      const seg = await loadSegment(id, segUf);
       const { recipients, removed } = await filterRecipients(seg.list);
       const chosen = recipients.slice(0, MAX_SEGMENT);
       setNumbers(chosen.map((r) => `${r.phone};${(r.name || "").replace(/[;,\t\r\n]/g, " ")}`).join("\n"));
       setMessage((m) => m.trim() || seg.message);
-      setName((n) => n.trim() || `${SEGMENT_OPTIONS.find((s) => s.id === id)?.label} · ${new Date().toLocaleDateString("pt-BR")}`);
+      setName((n) => n.trim() || `${SEGMENT_OPTIONS.find((s) => s.id === id)?.label}${segUf ? ` · ${segUf}` : ""} · ${new Date().toLocaleDateString("pt-BR")}`);
       if (chosen.length) toast.success(`${chosen.length} contato(s) carregado(s)${removed ? `; ${removed} retirado(s) por repetição, descanso de 15 dias ou pedido de saída` : ""}.`);
       else toast.info("Nenhum contato disponível neste segmento agora.");
     } catch (e: any) { toast.error("Não foi possível carregar o segmento: " + (e?.message || e)); }
@@ -105,6 +108,10 @@ export default function BroadcastPanel({ inboxes }: { inboxes: Inbox[] }) {
           <select defaultValue="" disabled={segBusy} onChange={(e) => { const v = e.target.value; e.target.value = ""; void fillSegment(v); }} className="h-9 rounded-md border bg-background px-2">
             <option value="">{segBusy ? "Carregando…" : "Escolher…"}</option>
             {SEGMENT_OPTIONS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+          <select aria-label="Estado do cliente" value={segUf} disabled={segBusy} onChange={(e) => setSegUf(e.target.value)} className="h-9 rounded-md border bg-background px-2">
+            <option value="">Todos os estados</option>
+            {Object.keys(UF_GRID).sort().map((u) => <option key={u} value={u}>{u}</option>)}
           </select>
         </label>
         <div className="grid gap-2 md:grid-cols-2">

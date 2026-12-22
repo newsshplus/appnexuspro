@@ -192,7 +192,7 @@ serve(withAuth("user", async (req) => {
         if (dataUrl) { const id = await identifyProductImage(sb, dataUrl, String(inbound.content || "")); if (id.ok) imageInfo = { description: id.description, queries: id.queries }; }
       } catch (_) { /* segue sem a imagem */ }
     }
-    const catalog = await buildCatalogContext(sb, String(inbound.content || "") || (imageInfo ? "[imagem enviada pelo cliente]" : ""), (messages || []).filter((m: any) => m.direction === "in").map((m: any) => String(m.content || "")).slice(0, -1), imageInfo);
+    const catalog = await buildCatalogContext(sb, String(inbound.content || "") || (imageInfo ? "[imagem enviada pelo cliente]" : ""), (messages || []).filter((m: any) => m.direction === "in").map((m: any) => String(m.content || "")).slice(0, -1), imageInfo, "whatsapp");
     if (catalog.asked) {
       const reason = catalogHandoffReason(catalog);
       if (reason) {

@@ -37,3 +37,7 @@ export async function fetchAll<T = any>(build: (from: number, to: number) => Pro
   }
   return out;
 }
+
+export function NeedsSql() {
+  return <Empty>Esta análise precisa do SQL <b>docs/ANALISES_PRODUTO_HORARIO.sql</b> no Supabase. Depois de rodar, atualize a página.</Empty>;
+}

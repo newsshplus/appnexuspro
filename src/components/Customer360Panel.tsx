@@ -1,3 +1,4 @@
+import ContactTimeHint from "@/components/ContactTimeHint";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Badge } from "@/components/ui/badge";
@@ -109,6 +110,7 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
           <div>
             <h2 className="text-xl font-semibold">{data.title}</h2>
             <p className="text-sm text-muted-foreground">{data.phones.length ? data.phones.join(" · ") : "sem telefone conhecido"}</p>
+            <ContactTimeHint conversationIds={data.convs.map((c) => c.id)} className="mt-1 text-sm" />
           </div>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
             {kpi("Pedidos", String(data.orders.length))}

@@ -83,7 +83,7 @@ serve(async (req) => {
     const userMessages = history.filter((h) => h.role === "user").map((h) => h.content);
     // Produto que o cliente está vendo na página: entra como contexto da conversa.
     const catalogHistory = pageSku ? [`produto ${pageSku}`, ...userMessages] : userMessages;
-    const catalog = await buildCatalogContext(sb, message, catalogHistory);
+    const catalog = await buildCatalogContext(sb, message, catalogHistory, null, "site");
 
     const contact = extractCustomerContact([...userMessages, message]);
     const email = contact.email || session.contact_email || null;

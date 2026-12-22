@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import CustomerRegionMap from "@/components/CustomerRegionMap";
 import { saleValue } from "@/lib/salesRules";
 import { AnimatedCard } from "@/components/AnimatedComponents";
 import { MapPin, ChevronDown, ChevronRight, TrendingUp, TrendingDown, Minus } from "lucide-react";
@@ -200,6 +201,7 @@ export const SalesGeographyPanel = ({ vendasFiltered, prevVendasFiltered }: Prop
           </table>
         </div>
       </div>
+      <CustomerRegionMap />
     </AnimatedCard>
   );
 };

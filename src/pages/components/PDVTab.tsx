@@ -11,6 +11,7 @@ import { PDVDiscountAuthDialog } from "@/components/PDVDiscountAuthDialog";
 import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
 import { PDVDiscountApprovalDialog, BlockedItem } from "@/components/PDVDiscountApprovalDialog";
 import { useAuth } from "@/hooks/useAuth";
+import PdvCartSuggestions from "@/components/PdvCartSuggestions";
 
 interface Product {
   id: string;
@@ -487,6 +488,9 @@ export function PDVTab({
       }
 
       if (adapted.length === 0) {
+        // Alimenta a aba "Buscas sem resultado". Opcional: nunca atrapalha a venda. E-mail, CPF e telefone não são gravados.
+        const miss = trimmed.toLowerCase().slice(0, 80);
+        if (miss.length >= 3 && !/@|\d{9,}/.test(miss.replace(/[\s().-]/g, ""))) void (supabase as any).from("catalog_search_misses").insert({ term: miss, source: "pdv" }).then(() => undefined, () => undefined);
         toast({
           title: "Nenhum produto encontrado",
           description: `Nada corresponde a "${trimmed}". Tente outro termo ou parte do SKU.`,
@@ -816,6 +820,7 @@ export function PDVTab({
                   })
                 )}
               </div>
+              <PdvCartSuggestions skus={cart.map((i) => i.product.product_id)} onAdd={(sku) => void searchProducts(sku)} busy={loadingSearch} />
             </div>
 
             <div className="space-y-3 border-t pt-3">

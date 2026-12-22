@@ -44,7 +44,7 @@ export default function ForecastTab() {
         const start = `${year}-${String(month).padStart(2, "0")}-01`;
         const end = `${year}-${String(month).padStart(2, "0")}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`;
         const [goals, sales] = await Promise.all([
-          (supabase as any).from("seller_goals").select("vendedor, meta_valor").eq("mes", month).eq("ano", year).then((r: any) => { if (r.error) throw r.error; return r.data || []; }),
+          fetchFaturamentoVendedorCanal(year, month),
           fetchFaturamentoDiaVendedor(start, end),
         ]);
         const map = new Map<string, Row>();
@@ -53,7 +53,8 @@ export default function ForecastTab() {
           if (!map.has(k)) map.set(k, { seller: name.trim(), goal: 0, sales: [] });
           return map.get(k)!;
         };
-        goals.forEach((g: any) => { ensure(g.vendedor).goal += Number(g.meta_valor || 0); });
+        // Metas pela função oficial (a mesma do Ranking e do Pagamento): meta repetida do mesmo canal conta uma vez.
+        goals.filter((g) => g.tem_meta).forEach((g) => { ensure(g.vendedor).goal += Number(g.meta_valor || 0); });
         sales.forEach((s) => { ensure(s.vendedor).sales.push({ date: s.dia, value: s.faturado }); });
         if (alive) setRows([...map.values()]);
       } catch (e: any) { toast.error("Erro ao carregar previsão: " + (e?.message || e)); }

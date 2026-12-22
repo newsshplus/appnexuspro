@@ -11,6 +11,10 @@ const DiscountTab = lazy(() => import("@/pages/intelligence/DiscountTab"));
 const AbcTab = lazy(() => import("@/pages/intelligence/AbcTab"));
 const HotLeadsTab = lazy(() => import("@/pages/intelligence/HotLeadsTab"));
 const ObjectionsTab = lazy(() => import("@/pages/intelligence/ObjectionsTab"));
+const PairsTab = lazy(() => import("@/pages/intelligence/PairsTab"));
+const SeasonTab = lazy(() => import("@/pages/intelligence/SeasonTab"));
+const ContactTimeTab = lazy(() => import("@/pages/intelligence/ContactTimeTab"));
+const SearchMissesTab = lazy(() => import("@/pages/intelligence/SearchMissesTab"));
 const DemandStockTab = lazy(() => import("@/pages/intelligence/DemandStockTab"));
 
 const TABS = [
@@ -18,6 +22,10 @@ const TABS = [
   { value: "previsao", label: "Previsão da meta", render: () => <ForecastTab /> },
   { value: "demanda", label: "Demanda × estoque", render: () => <DemandStockTab /> },
   { value: "abc", label: "Curva ABC", render: () => <AbcTab /> },
+  { value: "juntos", label: "Vendem juntos", render: () => <PairsTab /> },
+  { value: "sazonais", label: "Sazonais", render: () => <SeasonTab /> },
+  { value: "buscas", label: "Buscas sem resultado", render: () => <SearchMissesTab /> },
+  { value: "horario", label: "Melhor horário", render: () => <ContactTimeTab /> },
   { value: "leads", label: "Leads quentes", render: () => <HotLeadsTab /> },
   { value: "carrinhos", label: "Carrinhos prioritários", render: () => <CartsPriorityTab /> },
   { value: "funil", label: "Funil e respostas", render: () => <FunnelTab /> },

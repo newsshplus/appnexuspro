@@ -1,10 +1,10 @@
 import type { PurchaseRow } from "@/lib/churn-risk";
 
 /** Agrupa pedidos por cliente e define ondas de reativação e segmentos de campanha. Não altera cálculo de vendas. */
-export type CustomerRow = PurchaseRow & { product?: string; seller?: string };
+export type CustomerRow = PurchaseRow & { product?: string; seller?: string; state?: string; city?: string };
 export interface Customer {
   key: string; name: string; phone: string; email: string; seller: string;
-  orders: number; total: number; lastDate: string; daysSince: number; lastProduct: string;
+  orders: number; total: number; lastDate: string; daysSince: number; lastProduct: string; state?: string; city?: string;
 }
 
 /** Celular/fixo brasileiro só com DDD + número (10 ou 11 dígitos). Vazio se não servir para contato. */
@@ -41,12 +41,14 @@ export function buildCustomers(rows: CustomerRow[], now = new Date()): Customer[
   return [...by.entries()].map(([key, unsorted]) => {
     const list = [...unsorted].sort((a, b) => b.date.localeCompare(a.date));
     const lastDate = list[0].date.slice(0, 10);
+    const place = list.find((r) => r.state); // estado e cidade do mesmo pedido
     return {
       key, lastDate,
       name: list.find((r) => r.name)?.name || list[0].email || list[0].phone,
       phone: list.map((r) => cleanPhone(r.phone)).find(Boolean) || "",
       email: list.find((r) => r.email)?.email || "",
       seller: list.find((r) => r.seller)?.seller || "",
+      state: place?.state || "", city: place?.city || "",
       orders: new Set(list.map((r) => r.order || r.date)).size,
       total: list.reduce((a, r) => a + r.value, 0),
       daysSince: Math.max(0, Math.round((today - Date.parse(lastDate)) / 86400000)),

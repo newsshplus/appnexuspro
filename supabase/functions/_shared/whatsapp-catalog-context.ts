@@ -131,8 +131,20 @@ export type CatalogContext = {
   context: string;
 };
 
+/** Termo de busca sem dados pessoais (e-mail, telefone, CPF/CNPJ). Vazio se não sobrar um produto. */
+export function missTerm(raw: string): string {
+  const clean = String(raw || "").replace(/\S+@\S+/g, " ").replace(/https?:\/\/\S+/gi, " ").replace(/\+?\d[\d\s().\/-]{7,}\d/g, " ");
+  return searchTokens(extractCatalogSearchTerm(clean)).join(" ").slice(0, 80);
+}
+
+async function logSearchMiss(sb: any, raw: string, source: "whatsapp" | "site"): Promise<void> {
+  const term = missTerm(raw);
+  if (term.length < 3) return;
+  try { await sb.from("catalog_search_misses").insert({ term, source }); } catch (_) { /* registro opcional: nunca trava o atendimento */ }
+}
+
 /** Monta o contexto (Magento + feed) para uma mensagem. Somente leitura. */
-export async function buildCatalogContext(sb: any, rawMessage: string, rawHistory: string[] = [], image?: { description: string; queries: string[] } | null): Promise<CatalogContext> {
+export async function buildCatalogContext(sb: any, rawMessage: string, rawHistory: string[] = [], image?: { description: string; queries: string[] } | null, source?: "whatsapp" | "site"): Promise<CatalogContext> {
   // Mensagem de anúncio (Click to WhatsApp): pesquisa pelo nome/código da descrição do anúncio.
   const adProduct = adReferralProduct(rawMessage);
   const message = adProduct ? `quanto custa ${adProduct}` : rawMessage;
@@ -203,6 +215,10 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
   if (feed.length) parts.push(`DADOS DO FEED XML (descrição, marca, categoria, GTIN, link; NÃO use preço nem stock do feed):\n${formatFeedContext(feed)}`);
   if (!parts.length && loose) {
     parts.push("A busca automática não encontrou produto correspondente a esta mensagem. NÃO afirme que a loja vende nem que não vende: diga que vai confirmar com a equipe e pergunte o nome ou o SKU do produto.");
+  }
+  // Procurou de verdade e não existe: registra só o termo, para a aba "Buscas sem resultado".
+  if (source && intent && magento.configured && magento.available && !magento.products.length && !feed.length) {
+    await logSearchMiss(sb, hasImage ? image!.queries[0] : usedAd ? adQueries[0] : message, source);
   }
   // Mensagem solta (sem verbo de compra): usa o contexto se houver, mas nunca força encaminhamento por falta de produto.
   return { asked: intent, magento, feed, context: parts.join("\n\n") };

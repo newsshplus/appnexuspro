@@ -117,12 +117,15 @@ serve(withAuth("user", withSyncGuard(adminClient, {
     // --- TERMOS DE BUSCA E CARRINHOS (só na primeira execução; em lote, falha aqui não derruba os pedidos) ---
     if (firstRun) {
       try {
-        const r = await fetchT(`${cfg.magento_url}/V1/searchTerms?searchCriteria[pageSize]=100&searchCriteria[sortOrders][0][field]=popularity&searchCriteria[sortOrders][0][direction]=DESC`, 15000);
+        // Os mais buscados e, à parte, os mais buscados SEM resultado (raramente entram nos 100 primeiros).
+        for (const filter of ["", "searchCriteria[filterGroups][0][filters][0][field]=num_results&searchCriteria[filterGroups][0][filters][0][value]=0&"]) {
+        const r = await fetchT(`${cfg.magento_url}/V1/searchTerms?${filter}searchCriteria[pageSize]=100&searchCriteria[sortOrders][0][field]=popularity&searchCriteria[sortOrders][0][direction]=DESC`, 15000);
         if (r.ok) {
           const d = await r.json();
           const rows = (d.items || []).map((i: any) => ({ term: i.query_text, results_count: i.num_results, uses_count: i.popularity, report_date: today, updated_at: new Date().toISOString() }));
           if (rows.length) await supabase.from("magento_search_terms").upsert(rows, { onConflict: 'term, report_date' });
-        } else console.error(`Falha ao buscar termos de busca: ${r.status}`);
+        } else { console.error(`Falha ao buscar termos de busca: ${r.status}`); break; }
+        }
       } catch (e) { console.error("Erro sincronizando termos de busca:", e); }
 
       try {

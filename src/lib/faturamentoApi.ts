@@ -1,4 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
+import type { PairRow } from "@/lib/intelligence/basketPairs";
+import type { SeasonData } from "@/lib/intelligence/seasonality";
+import type { SlotRow } from "@/lib/intelligence/contactTime";
 
 /** Acesso às funções SQL oficiais de faturamento (única fonte; nada é recalculado no navegador). */
 export interface FaturamentoResumo { faturado: number; pedidos: number; itens: number; devolvido: number; liquido: number; ticket_medio: number; sem_valor: number }
@@ -51,3 +54,12 @@ export async function fetchVendasPaginado(p: VendasPaginadoParams) {
 
 export const fetchPainelVendas = (from: string, to: string, vendedor?: string | null) =>
   call("fn_painel_vendas", { p_from: from, p_to: to, p_vendedor: vendedor ?? null });
+
+// ---- Análises (docs/ANALISES_PRODUTO_HORARIO.sql) ----
+export const fetchProdutosJuntos = async (from: string, skus: string[] | null = null, min = 2, limit = 200): Promise<PairRow[]> =>
+  (await call("fn_produtos_juntos", { p_from: from, p_skus: skus, p_min: min, p_limit: limit })) || [];
+export const fetchSazonalidade = async (from: string): Promise<SeasonData> =>
+  (await call("fn_sazonalidade_sku", { p_from: from })) || { geral: {}, produtos: [] };
+export const fetchMelhorHorario = async (days: number): Promise<SlotRow[]> => (await call("fn_melhor_horario", { p_days: days })) || [];
+/** Função ou tabela ainda não criada: a tela pede para rodar o SQL em vez de mostrar erro técnico. */
+export const isMissingSql = (e: any) => /PGRST202|PGRST205|42883|42P01/.test(String(e?.code || "")) || /could not find the|does not exist/i.test(String(e?.message || ""));
