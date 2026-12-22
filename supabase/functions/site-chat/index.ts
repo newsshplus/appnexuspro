@@ -13,7 +13,7 @@ import { shownSkus } from "../_shared/bot-product.ts";
 import { asksContact, CONTACT_ASK, leadText, NOTICE_ASK, noticeText, phoneIn, serviceText, withContact } from "../_shared/bot-lead.ts";
 import { saveSiteLead, saveSiteNotice } from "../_shared/site-lead.ts";
 import { isUpset, missedIt, MISS_REASON, MISS_TEXT } from "../_shared/bot-care.ts";
-import { asksInvoice, BYE, isCourtesy } from "../_shared/bot-talk.ts";
+import { wantsOut, asksInvoice, BYE, isCourtesy } from "../_shared/bot-talk.ts";
 import { answerAboutOrder, answerInvoice } from "../_shared/order-lookup.ts";
 import { asksAboutOrder, asksOrderNumber, WHERE_NUMBER, ORDER_ASK, orderNumbers } from "../_shared/order-status.ts";
 import { unslang } from "../_shared/chatbot-flow.ts";
@@ -152,6 +152,7 @@ serve(async (req) => {
     // Troca, defeito, cancelamento e endereço: antes do pedido de atendente, para a equipe saber o motivo.
     const service = afterSale(message);
     if (service) return await answer(leadPhone ? "Entendi, vamos resolver." : serviceText(service), { handoff: true, reason: `Pós-venda: ${service.label}`, sector: "SAC" });
+    if (wantsOut(message)) return await answer("Este chat do site não manda mensagens automáticas. 😊\n\nSe você recebe nossos avisos no WhatsApp, responda *sair* por lá que eles param na hora.");
     const wanted = findHumanHandoffRequest(message);
     if (wanted) return await answer("Claro! Vou chamar uma pessoa da nossa equipe.", { handoff: true, reason: `Pediu atendimento (${wanted})` });
     if (isUpset(message)) return await answer("Sinto muito por isso. Vou passar para uma pessoa da nossa equipe resolver com você.", { handoff: true, reason: "🔴 Cliente irritado", sector: "SAC" });

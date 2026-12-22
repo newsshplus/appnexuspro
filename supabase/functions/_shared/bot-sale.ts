@@ -40,6 +40,9 @@ const FILLER = /^(?:tem|tens|teria|voce|voces|vcs?|algum|alguma|um|uma|mais|da|d
 /** Pedido de desconto sobre o que já está na conversa. Citou um produto, segue para o catálogo. `offer` = valor que propôs. */
 export function asksDiscount(text: string): { offer: number | null } | null {
   const t = bare(text).replace(/\?/g, " ").replace(/\s+/g, " ").trim();
+  // "Tem promoção?", "tem desconto se levar 2?".
+  if (/^(?:(?:e|esta|ta|tem|teem|voces|vcs|ela|ele|esse|essa|item|produto|com|alguma?|em|na|de|hoje|agora|nela|nele|nessa|nesse)\s)*(?:promo\w*|oferta)(?: (?:nela|nele|nessa|nesse|hoje|agora|pra|para|ela|ele|esse|essa|produto|item))*$/.test(t)
+    || /^(?:(?:e|tem|voces|vcs|fazem?|faz|da|dao|rola)\s)*(?:algum )?desconto (?:se (?:eu )?(?:levar|comprar|pegar)|levando|comprando|pegando|na compra de|pra|para|em) [2-4](?: (?:unidades?|pecas?|juntas?|delas|deles))*$/.test(t)) return { offer: null };
   // "Me vê um desconto aí", "dá pra fazer 280 à vista?", "fecho por 250".
   const cash = t.match(/^(?:(?:e|se|entao|da|pra|para|consegue|voces?|vcs?|pode|eu|te)\s)*(?:fazer|faz|fazem|fecho|pago|fecha|fechamos|levo por) (?:por |em |a |r )*(?:\d{2,6}|\d{1,3}(?: \d{2,3})+)(?: \d{2})?(?: (?:reais|a vista|no pix|avista|no dinheiro|hoje|agora|nela|nele|nessa|nesse))*$/);
   if (cash && !/\b(?:unidades?|x|vezes)\b/.test(t)) { const v = plain(text).match(/(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?/)!; return { offer: Number(v[1].replace(/\./g, "") + "." + (v[2] || "0")) }; }

@@ -74,9 +74,9 @@ export const asksFreeFreight = (text: string): boolean => {
 /** "Quanto fica o frete?", "entregam em Joinville?", "qual o prazo de entrega?". Junto com pergunta de produto, segue para a IA. */
 /** "Entrega hoje?", "preciso pra amanhã", "qual transportadora?": o prazo só o site sabe. "Quando chega?" sozinho pode ser de um pedido feito. */
 export function asksDeadline(text: string): boolean {
-  const t = bare(text), day = "(?:hoje|amanha|essa semana|esta semana|segunda|terca|quarta|quinta|sexta|sabado|domingo)";
+  const t = bare(text), day = "(?:hoje|amanha|essa semana|esta semana|segunda|terca|quarta|quinta|sexta|sabado|domingo|(?:o |a )?(?:natal|ano novo|dia d[aeo]s? \\w+|dia \\d{1,2}|fim de semana|fim do mes|feriado))";
   if (!t || t.split(" ").length > 12 || /\b(?:pedido|compr(?:ei|amos|ou)|rastre\w*|atras\w*|nao chegou|ainda|estoque|lig(?:a|ar|ue)|cham\w+|abert\w*|abre\w*|atend\w*|orcamento|resposta|nota)\b/.test(t)) return false;
-  return new RegExp(`\\b(?:entregam?|enviam?|mandam?|chega|despacham?)\\b.{0,25}\\b${day}\\b|\\b(?:preciso|quero|precisava)\\b.{0,20}\\b(?:para|pra|ate) ${day}$`).test(t)
+  return new RegExp(`\\b(?:entregam?|enviam?|mandam?|chega|despacham?)\\b.{0,25}\\b${day}\\b|\\bchega(?:ria|ra)? (?:antes d[aeo]|ate|pra|para) ${day}\\b|\\b(?:preciso|quero|precisava)\\b.{0,20}\\b(?:para|pra|ate) ${day}$`).test(t)
     || /\b(?:qual|quais|que) (?:e )?(?:a |as )?transportadoras?\b|\b(?:chega|entregam?) em quantos dias\b|\bquando chega se (?:eu )?(?:comprar|pedir)\b|\bqual (?:e )?(?:o )?(?:prazo(?: (?:de|da|para|pra) (?:a )?(?:entrega\w*|chegar|envio))?|tempo de entrega)(?: (?:aqui|ate|para|pra|em|no|na)\b.*)?$/.test(t);
 }
 export function asksFreight(text: string): boolean {

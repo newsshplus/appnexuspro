@@ -229,6 +229,10 @@ export function asksAboutOrder(text: string): boolean {
   // "Pedido 100012345", só com o número.
   if (/\b(pedido|compra)\b.*\b\d{8,12}\b/.test(t) && t.split(/\s+/).length <= 9 && !/\b(cancel\w*|troc\w*|devol\w*|nota|nf|pag\w*|boleto|pix|link|endereco|repet\w*|igual|mesm[oa]|defeito|errad\w*|quebrad\w*|reembols\w*|estorn\w*)\b/.test(t)) return true;
   if (asksOrderNumber(text)) return true;
+  // "Ainda não chegou", "meu pedido atrasou", "não recebi minha encomenda".
+  if (t.split(/\s+/).length <= 14 && !/\b(?:quebrad\w*|errad\w*|defeito|faltando|cancel\w*|reembols\w*|estorn\w*|nota|nf|boleto|pix|link|e-?mail|orcamento|resposta|retorno|estoque|codigo|senha|foto|mensagem)\b/.test(t)
+    && (/^(?:(?:oi|ola|bom dia|boa tarde|boa noite|mas|e|ate agora|ate hoje|o produto|a mercadoria|a furadeira)[\s,]+)*(?:ainda )?nao (?:chegou|entregaram|recebi)(?: (?:ainda|nada|ate agora|ate hoje|aqui|o (?:meu )?produto))*[\s.!?]*$/.test(t)
+      || /\b(?:pedido|compra|encomenda|entrega|mercadoria)\b.{0,25}\b(?:atras(?:ou|o|ada|ado|ando)|nao (?:chegou|veio|foi entregue)|demorou|demorando)\b|\bnao (?:recebi|chegou|entregaram)\b.{0,15}\b(?:meu|minha) (?:pedido|compra|encomenda|entrega|mercadoria)\b/.test(t))) return true;
   const mine = /\b(meu|minha|o|do|da) (pedido|compra|encomenda|entrega|mercadoria)\b|\bpedido (n|numero|#)?\s*\d{5,}/.test(t);
   return mine && /\b(cade|onde|status|situacao|andamento|chegou|chega|chegar|enviad\w*|enviaram|despach\w*|saiu|postad\w*|atrasad\w*|demorand\w*|previsao|acompanhar|pago|aprovad\w*|confirmad\w*|entregue)\b/.test(t);
 }
