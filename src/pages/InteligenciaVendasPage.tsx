@@ -30,19 +30,24 @@ const DemandStockTab = lazy(() => import("@/pages/intelligence/DemandStockTab"))
 const GrowthTab = lazy(() => import("@/pages/intelligence/GrowthTab"));
 const ProductForecastTab = lazy(() => import("@/pages/intelligence/ProductForecastTab"));
 const CancellationsTab = lazy(() => import("@/pages/intelligence/CancellationsTab"));
+const LosingProductsTab = lazy(() => import("@/pages/intelligence/LosingProductsTab"));
+const SimulatorTab = lazy(() => import("@/pages/intelligence/SimulatorTab"));
+const DataQualityTab = lazy(() => import("@/pages/intelligence/DataQualityTab"));
 
 const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.Element }[] = [
   { value: "briefing", label: "Briefing de hoje", render: () => <BriefingTab /> },
   { value: "recuperacao", label: "Recuperação e vendas futuras", render: () => <RecoveryTab /> },
   { value: "previsao", label: "Previsão da meta", render: () => <ForecastTab /> },
-  { value: "crescimento", label: "Crescimento", render: () => <GrowthTab /> },
+  { value: "crescimento", label: "Crescimento", admin: true, render: () => <GrowthTab /> },
   { value: "previsao-produtos", label: "Previsão por produto", render: () => <ProductForecastTab /> },
+  { value: "simulador", label: "Simulador", admin: true, render: () => <SimulatorTab /> },
   { value: "demanda", label: "Demanda × estoque", render: () => <DemandStockTab /> },
   { value: "parado", label: "Estoque parado", render: () => <IdleStockTab /> },
+  { value: "queda", label: "Produtos em queda", render: () => <LosingProductsTab /> },
   { value: "abc", label: "Curva ABC", render: () => <AbcTab /> },
   { value: "juntos", label: "Vendem juntos", render: () => <PairsTab /> },
   { value: "sazonais", label: "Sazonais", render: () => <SeasonTab /> },
-  { value: "buscas", label: "Buscas sem resultado", render: () => <SearchMissesTab /> },
+  { value: "buscas", label: "Buscas", render: () => <SearchMissesTab /> },
   { value: "horario", label: "Melhor horário", render: () => <ContactTimeTab /> },
   { value: "leads", label: "Leads quentes", render: () => <HotLeadsTab /> },
   { value: "parecidos", label: "Clientes parecidos", render: () => <LookalikeTab /> },
@@ -56,6 +61,7 @@ const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.E
   { value: "cancelamentos", label: "Cancelamentos", admin: true, render: () => <CancellationsTab /> },
   { value: "margem", label: "Margem", admin: true, render: () => <MarginTab /> },
   { value: "descontos", label: "Descontos", render: () => <DiscountTab /> },
+  { value: "qualidade", label: "Qualidade dos dados", admin: true, render: () => <DataQualityTab /> },
 ];
 
 /** Central de inteligência comercial: previsão, demanda × estoque, briefing, carrinhos, funil, descontos. */

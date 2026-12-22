@@ -19,7 +19,8 @@ import { useCachedData } from "@/hooks/useCachedData";
 import { sheetUrlToCsv } from "@/lib/google-sheets";
 import { supabase } from "@/integrations/supabase/client";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
-import { computeStockoutRisks } from "@/lib/compras-china-stockout";
+import ChinaBuyPlan, { type ChinaProduct } from "@/components/ChinaBuyPlan";
+import { computeStockoutRisks, parseBrDate } from "@/lib/compras-china-stockout";
 
 // Cache em memória (30 min) dos lotes de imagens do Magento: evita repetir chamadas ao trocar de tela.
 let usdBrlCache: { at: number; rate: number } | null = null;
@@ -1732,15 +1733,30 @@ export default function ComprasChinaPage() {
     })();
     return () => { alive = false; };
   }, []);
+  const arrived = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const r of cronograma) { if (r.chegadaGalpao) { if (r.invoice) m.set(norm(r.invoice), r.chegadaGalpao); if (r.numero) m.set(norm(r.numero), r.chegadaGalpao); } }
+    return m;
+  }, [cronograma]);
+  // Produtos comprados na China com o que está a caminho, para o plano de compra (só leitura).
+  const chinaProducts = useMemo(() => {
+    const m = new Map<string, ChinaProduct>();
+    for (const i of allItems) {
+      if (!i.skuNorm) continue;
+      const p = m.get(i.skuNorm) ?? { sku: i.skuNorm, name: i.catalog?.title || i.nome || i.skuNorm, supplier: i.fornecedor, stock: i.inventory?.qty ?? null, unitUsd: null, coming: [] };
+      if (i.unit && i.currency === "USD" && !i.currencyConflict) p.unitUsd = i.unit;
+      if (i.qty && !(arrived.get(norm(i.invoice)) || arrived.get(norm(i.quote)))) p.coming.push({ eta: parseBrDate(i.previsao), qty: i.qty });
+      m.set(i.skuNorm, p);
+    }
+    return [...m.values()];
+  }, [allItems, arrived]);
   const stockoutRisks = useMemo(() => {
-    const arrived = new Map<string, string>();
-    for (const r of cronograma) { if (r.chegadaGalpao) { if (r.invoice) arrived.set(norm(r.invoice), r.chegadaGalpao); if (r.numero) arrived.set(norm(r.numero), r.chegadaGalpao); } }
     return computeStockoutRisks(allItems.filter(i => i.skuNorm).map(i => ({
       sku: i.skuNorm, nome: i.catalog?.title || i.nome, fornecedor: i.fornecedor, quote: i.quote, previsao: i.previsao,
       chegadaGalpao: arrived.get(norm(i.invoice)) || arrived.get(norm(i.quote)) || "",
       qtyComing: i.qty, stock: i.inventory?.qty ?? null, qty90: i.sales ? i.sales.qty90 : null,
     })), { bufferDays: stockoutBuffer });
-  }, [allItems, cronograma, stockoutBuffer]);
+  }, [allItems, arrived, stockoutBuffer]);
 
   // Comparação entre fornecedores: códigos exactos OU nomes suficientemente semelhantes.
   // SKU/código diferente não elimina um possível produto equivalente.
@@ -2466,6 +2482,8 @@ export default function ComprasChinaPage() {
                 </CardContent>
               </Card>
             </div>
+
+            <ChinaBuyPlan products={chinaProducts} bufferDays={stockoutBuffer} />
 
             <Card>
               <CardHeader className="pb-2">

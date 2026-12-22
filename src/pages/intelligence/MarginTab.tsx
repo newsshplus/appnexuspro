@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { downloadCsv } from "@/lib/csv";
 import { fetchMargemProduto, isMissingSql } from "@/lib/faturamentoApi";
 import { marginRows, marginSummary, priceFor, type MarginData } from "@/lib/intelligence/margin";
+import MarginByWho from "@/components/MarginByWho";
 import { Empty, Kpi, Loading, NeedsSql, brl, pct } from "./shared";
 
 const FONTE: Record<string, string> = { magento: "Magento", compra: "última compra", misto: "Magento e compra" };
@@ -64,6 +65,7 @@ export default function MarginTab() {
                   <td className="p-2 text-right font-mono whitespace-nowrap">{alvo ? brl(alvo) : "—"}</td><td className="p-2">{FONTE[r.fonte] || r.fonte}</td>
                 </tr>); })}</tbody>
             </table></Card>)}
+          <MarginByWho days={days} low={low} />
           {data.produtos_sem_custo.length > 0 && <Card className="p-3 text-xs space-y-1"><h3 className="text-sm font-bold">Sem custo cadastrado (os que mais vendem)</h3><p className="text-muted-foreground">Cadastre o custo no Magento para entrarem na conta dos próximos pedidos.</p>
             {data.produtos_sem_custo.slice(0, 10).map((p) => <p key={p.sku} className="flex justify-between gap-2"><span className="truncate">{p.nome || p.sku} <span className="text-muted-foreground">({p.sku})</span></span><span className="shrink-0 font-mono">{brl(p.receita)}</span></p>)}</Card>}
         </>

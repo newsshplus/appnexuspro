@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
@@ -63,7 +64,7 @@ describe("limite do histórico de compras", () => {
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
-    render(<ComprasChinaPage />);
+    render(<QueryClientProvider client={new QueryClient()}><ComprasChinaPage /></QueryClientProvider>);
     for (const name of ["Custos & Histórico", "Produtos & cruzamento", "Cronograma", "Por fornecedor (0)", "DI / Fretes / Aux"]) {
       fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0, ctrlKey: false });
     }
@@ -71,7 +72,7 @@ describe("abertura de Compras China", () => {
   });
 
   it("inclui na tabela de recompra SKUs com stock Magento baixo sem linha nas folhas de fornecedores", () => {
-    render(<ComprasChinaPage />);
+    render(<QueryClientProvider client={new QueryClient()}><ComprasChinaPage /></QueryClientProvider>);
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Visão CEO" }), { button: 0, ctrlKey: false });
     expect(screen.getAllByText("STOCK-LOW-ONLY").length).toBeGreaterThanOrEqual(1);
   });
@@ -93,7 +94,7 @@ describe("abertura de Compras China", () => {
       itemCount: 1,
       totalUsd: 37.5,
     }];
-    render(<ComprasChinaPage />);
+    render(<QueryClientProvider client={new QueryClient()}><ComprasChinaPage /></QueryClientProvider>);
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Por fornecedor (1)" }), { button: 0, ctrlKey: false });
     expect(screen.getByText("Serra circular 7 polegadas")).toBeTruthy();
     expect(screen.getByText("SKU-ABC")).toBeTruthy();

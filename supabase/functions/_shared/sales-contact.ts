@@ -8,7 +8,7 @@ export const CONTACT_COLUMNS = "id,increment_id,customer_email,customer_phone,sh
 
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
 /** A planilha costuma perder aspas e zeros à esquerda do número do pedido. */
-const refOf = (s: unknown) => norm(s).replace(/["'#\s]/g, "").replace(/^0+/, "").replace(/\.0$/, "");
+export const refOf = (s: unknown) => norm(s).replace(/["'#\s]/g, "").replace(/^0+/, "").replace(/\.0$/, "");
 
 /** Preenche o que falta, sem trocar contato que já veio na venda. Devolve as mesmas linhas. */
 export function fillContacts<T extends ContactRow>(rows: T[], orders: MagentoContact[]): T[] {

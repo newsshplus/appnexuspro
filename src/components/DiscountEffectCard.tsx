@@ -1,15 +1,15 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
-import { supabase } from "@/integrations/supabase/client";
-import { discountEffect, type SiteOrder } from "@/lib/intelligence/discountEffect";
-import { brl, fetchAll, pct } from "@/pages/intelligence/shared";
+import { siteOrdersQuery } from "@/lib/intelligence/queries";
+import { discountEffect } from "@/lib/intelligence/discountEffect";
+import { brl, pct } from "@/pages/intelligence/shared";
 
 const LABEL = { cupom: "Com cupom", automatico: "Desconto automático", sem: "Sem desconto" } as const;
 
 /** O desconto do site trouxe venda nova ou só reduziu o valor de quem já ia comprar? */
 export default function DiscountEffectCard({ days }: { days: number }) {
-  const { data, isLoading, error } = useQuery({ queryKey: ["site-discounts"], staleTime: 30 * 60_000, retry: false, queryFn: () => fetchAll<SiteOrder>((a, b) => (supabase as any).from("magento_orders").select("id,increment_id,customer_name,customer_email,customer_phone,order_date,status,subtotal,discount_amount,total_amount,coupon_code,payment_method,shipping_method,source_platform").order("order_date", { ascending: false }).order("id").range(a, b), 40000) });
+  const { data, isLoading, error } = useQuery(siteOrdersQuery);
   const v = useMemo(() => (data ? discountEffect(data, new Date(Date.now() - days * 86_400_000).toISOString()) : null), [data, days]);
   return (
     <Card className="space-y-3 p-3 text-xs sm:p-4">

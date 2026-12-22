@@ -17,7 +17,7 @@ function guess(m: Months, target: string, ref: string, first: string, yearly: bo
   // Produto sem vendas no ano passado não tem sazonalidade para copiar.
   return old >= 3 && base > 0 ? base * Math.min(2, Math.max(0.5, (recent * last.length) / old)) : recent;
 }
-export function demandForecast(data: SeasonData, now = new Date()): DemandForecast | null {
+export function demandForecast(data: SeasonData, now = new Date(), horizon = 90): DemandForecast | null {
   const cur = monthKey(now.getFullYear(), now.getMonth()), keys = Object.keys(data.geral).filter((k) => Number(data.geral[k]) > 0).sort(), first = keys[0];
   if (!first || shift(cur, -3) < first) return null;
   const tests = [1, 2, 3].map((n) => shift(cur, -n)).filter((k) => shift(k, -3) >= first);
@@ -28,7 +28,7 @@ export function demandForecast(data: SeasonData, now = new Date()): DemandForeca
     return real > 0 ? { sku: (miss / real) * 100, total: (total / real) * 100 } : null;
   };
   const a = test(false), b = test(true), yearly = !!b && (!a || b.sku < a.sku), won = yearly ? b : a;
-  const dates = Array.from({ length: 90 }, (_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1 + i)), size = (k: string) => new Date(Number(k.slice(0, 4)), Number(k.slice(5)), 0).getDate();
+  const dates = Array.from({ length: horizon }, (_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1 + i)), size = (k: string) => new Date(Number(k.slice(0, 4)), Number(k.slice(5)), 0).getDate();
   const months = dates.map((d) => monthKey(d.getFullYear(), d.getMonth())), last = [1, 2, 3].map((n) => shift(cur, -n));
   const products = data.produtos.map((p): SkuForecast => {
     const per = new Map([...new Set(months)].map((k) => [k, guess(p.meses, k, cur, first, yearly) / size(k)])), daily = months.map((k) => per.get(k)!), sum = (n: number) => daily.slice(0, n).reduce((x, y) => x + y, 0);

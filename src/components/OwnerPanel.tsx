@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { fetchFaturamentoVendedorCanal, fetchPainelVendas } from "@/lib/faturamentoApi";
 import { businessDays, forecastMonth, type DailySale } from "@/lib/intelligence/forecast";
 import { channelMoves, companyForecast, monthOutlook } from "@/lib/intelligence/companyForecast";
+import OwnerDecisions from "@/components/OwnerDecisions";
 import { Empty, Kpi, Loading, brl, fetchAll, pct } from "@/pages/intelligence/shared";
 
 const db = supabase as any;
@@ -97,6 +98,8 @@ export default function OwnerPanel() {
       </div>
 
       {month && <p className="text-xs text-muted-foreground">{month.errorPct !== null ? `A previsão do mês foi testada neste mesmo ponto em ${month.tested} mês(es) já fechado(s) e errou em média ${pct(month.errorPct)}. É esse erro que define a faixa.` : "Ainda não há meses fechados para medir o erro da previsão; a faixa usa 25%."} {month.method === "ritmo" ? "Conta feita pelo ritmo de vendas do mês." : "Conta feita pelo mesmo mês do ano passado, que errou menos que o ritmo."} A projeção da meta continua com o cálculo de sempre.</p>}
+
+      <OwnerDecisions daily={data.daily} />
 
       <Card className="p-3 space-y-2 text-sm">
         <h3 className="font-bold flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-amber-600" />Pede atenção agora</h3>

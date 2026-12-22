@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { downloadCsv } from "@/lib/csv";
 import { isMissingSql } from "@/lib/faturamentoApi";
 import { groupMisses, type MissRow, type StoreTerm } from "@/lib/intelligence/searchMisses";
+import { useCrossSell } from "@/hooks/useCrossSell";
+import { searchedNotSold } from "@/lib/intelligence/productMoves";
 import { Empty, Loading, NeedsSql, fetchAll } from "./shared";
 
 const db = supabase as any;
@@ -39,6 +41,8 @@ export default function SearchMissesTab() {
     return () => { alive = false; };
   }, [days]);
 
+  const items = useCrossSell(true);
+  const weak = useMemo(() => (items.data ? searchedNotSold(store, items.data.rows, new Date(Date.now() - days * 86400000).toISOString().slice(0, 10)) : null), [store, items.data, days]);
   const rows = useMemo(() => groupMisses(misses, store), [misses, store]);
   return (
     <div className="p-3 sm:p-6 space-y-4">
@@ -62,6 +66,13 @@ export default function SearchMissesTab() {
                 <tbody>{rows.slice(0, 200).map((r) => <tr key={r.key} className="border-b last:border-0"><td className="p-2 font-bold">{r.term}</td><td className="p-2 text-right">{r.chat || "—"}</td><td className="p-2 text-right">{r.pdv || "—"}</td><td className="p-2 text-right">{r.store || "—"}</td><td className="p-2 text-right">{ddmm(r.last)}</td></tr>)}</tbody>
               </table>
             </Card>)}
+          <Card className="space-y-2 p-3 text-xs">
+            <h3 className="text-sm font-black">Muito buscados e pouco vendidos</h3>
+            <p className="text-muted-foreground">O produto aparece na busca da loja, mas quase ninguém compra. Confira preço, foto, estoque e se o resultado certo vem primeiro.{weak?.since ? ` Buscas contadas desde ${ddmm(weak.since)}.` : ""}</p>
+            {items.isLoading ? <p>Calculando…</p> : !weak ? <p>Não foi possível ler as vendas por produto agora.</p> : weak.list.length === 0 ? <p>Nenhum termo com 20 buscas ou mais nesta situação. A conta precisa de pelo menos duas leituras da loja no período.</p> : <div className="overflow-x-auto"><table className="w-full"><thead className="border-b text-left text-muted-foreground"><tr><th className="p-2">Busca</th><th className="p-2 text-right">Vezes</th><th className="p-2 text-right">Acha</th><th className="p-2 text-right">Vendidos</th><th className="p-2 text-right">A cada 100 buscas</th></tr></thead>
+              <tbody>{weak.list.slice(0, 40).map((w) => <tr key={w.term} className="border-b last:border-0"><td className="p-2 font-bold break-words">{w.term}</td><td className="p-2 text-right">{w.searches}</td><td className="p-2 text-right">{w.found}</td><td className="p-2 text-right">{w.sold}</td><td className="p-2 text-right">{w.per100.toFixed(1).replace(".", ",")}</td></tr>)}</tbody></table></div>}
+            {weak?.usual != null && <p className="text-muted-foreground">O normal da loja é {weak.usual.toFixed(1).replace(".", ",")} vendidos a cada 100 buscas. A venda conta todos os produtos com as palavras buscadas, tenham vindo da busca ou não.</p>}
+          </Card>
         </>
       )}
     </div>

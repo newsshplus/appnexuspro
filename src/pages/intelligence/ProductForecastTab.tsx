@@ -5,12 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { downloadCsv } from "@/lib/csv";
-import { fetchSazonalidade, isMissingSql } from "@/lib/faturamentoApi";
+import { isMissingSql } from "@/lib/faturamentoApi";
+import { seasonQuery } from "@/lib/intelligence/queries";
 import { demandForecast } from "@/lib/intelligence/demand";
 import { Empty, Loading, NeedsSql, pct } from "./shared";
 
-/** Vendas mês a mês por produto, com folga para comparar com o ano anterior. */
-export const seasonQuery = { queryKey: ["product-months"], staleTime: 60 * 60_000, retry: false, queryFn: () => { const n = new Date(); return fetchSazonalidade(new Date(Date.UTC(n.getFullYear() - 2, n.getMonth() - 6, 1)).toISOString().slice(0, 10)); } };
 const u = (v: number) => (v > 0 && v < 1 ? "<1" : Math.round(v).toLocaleString("pt-BR"));
 
 /** Previsão de unidades por tipo de produto e por produto em 30, 60 e 90 dias. */

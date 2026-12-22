@@ -7,7 +7,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
 import { downloadCsv } from "@/lib/csv";
 import { fetchDemandaSku } from "@/lib/faturamentoApi";
+import { useCrossSell } from "@/hooks/useCrossSell";
+import { buyersFor } from "@/lib/intelligence/productMoves";
 import { idleStock, type IdleRow, type Interested } from "@/lib/intelligence/idleStock";
+import { mailto } from "../../../supabase/functions/_shared/recovery";
 import { Empty, Kpi, Loading, brl, fetchAll } from "./shared";
 
 const db = supabase as any;
@@ -21,7 +24,9 @@ export default function IdleStockTab() {
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<string | null>(null);
-  const [target, setTarget] = useState<{ p: Interested; row: IdleRow } | null>(null);
+  const items = useCrossSell(true), similar = useMemo(() => (items.data ? buyersFor(items.data.rows) : null), [items.data]);
+  const [similarOpen, setSimilarOpen] = useState<string | null>(null);
+  const [target, setTarget] = useState<{ p: Interested; row: IdleRow; bought?: string } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -81,12 +86,16 @@ export default function IdleStockTab() {
               {r.interested.length > 0 && <button type="button" className="font-semibold text-primary" onClick={() => setOpen(open === r.sku ? null : r.sku)}>{open === r.sku ? "Esconder" : `Ver ${r.interested.length} interessado(s)`}</button>}
               {open === r.sku && <div className="divide-y rounded-md border">{r.interested.slice(0, 20).map((p) => (
                 <div key={p.phone} className="flex items-center justify-between gap-2 p-2"><span className="min-w-0 break-words"><b>{p.name}</b><span className="block text-muted-foreground">carrinho de {br(p.at)}</span></span><Button size="sm" variant="outline" className="h-7 shrink-0 text-xs" onClick={() => setTarget({ p, row: r })}>Chamar</Button></div>))}</div>}
+              {similar && <button type="button" className="block font-semibold text-primary" onClick={() => setSimilarOpen(similarOpen === r.sku ? null : r.sku)}>{similarOpen === r.sku ? "Esconder" : "Quem já comprou algo parecido"}</button>}
+              {similar && similarOpen === r.sku && (() => { const l = similar(r.sku, r.name); return l.length === 0 ? <p className="text-muted-foreground">Nenhum cliente com contato comprou este tipo de produto.</p> : <div className="divide-y rounded-md border">{l.map((p) => (
+                <div key={p.phone || p.email} className="flex items-center justify-between gap-2 p-2"><span className="min-w-0 break-words"><b>{p.name || p.email}</b><span className="block text-muted-foreground">comprou {p.bought} em {br(p.at)} · {brl(p.total)} neste tipo</span></span>
+                  <span className="flex shrink-0 gap-1">{p.email && <a className="inline-flex h-7 items-center rounded-md border px-2 text-xs" href={mailto(p.email, { subject: `${r.name} disponível`, body: `Olá${p.name ? `, ${p.name.split(/\s+/)[0]}` : ""}!\n\nVocê comprou ${p.bought} com a gente. Temos ${r.name} em estoque agora. Quer que eu prepare uma proposta?` })}>E-mail</a>}{p.phone && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setTarget({ p: { name: p.name || p.phone, phone: p.phone, at: p.at }, row: r, bought: p.bought })}>Chamar</Button>}</span></div>))}</div>; })()}
             </Card>))}
           {shown.length > 80 && <p className="text-[11px] text-muted-foreground">Mostrando 80 de {shown.length}. O CSV traz todos.</p>}
         </>
       )}
       <WhatsAppSendModal open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.p.name || ""} contactPhone={target?.p.phone || ""} onSuccess={() => setTarget(null)}
-        defaultMessage={target ? `Olá${first ? `, ${first}` : ""}! Você tinha se interessado por ${target.row.name}. Temos em estoque agora. Quer que eu prepare uma proposta para você?` : ""} />
+        defaultMessage={target ? `Olá${first ? `, ${first}` : ""}! ${target.bought ? `Você comprou ${target.bought} com a gente. Temos ${target.row.name} em estoque agora.` : `Você tinha se interessado por ${target.row.name}. Temos em estoque agora.`} Quer que eu prepare uma proposta para você?` : ""} />
     </div>
   );
 }
