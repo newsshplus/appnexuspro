@@ -162,8 +162,8 @@ export default function Ga4AnalyticsPage() {
           </div>
         )}
 
-        {(data?.configured === false || editing) && <Ga4Setup onSaved={() => { setEditing(false); void load(); }} />}
-        {data?.configured !== false && !editing && !loading && <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setEditing(true)}>Trocar a conta ou a propriedade do GA4</button>}
+        {(data?.configured === false || editing || !!error) && <Ga4Setup onSaved={() => { setEditing(false); void load(); }} />}
+        {data?.configured && !editing && !error && <button type="button" className="inline-flex h-10 items-center rounded-md border border-border px-3 text-sm hover:bg-accent" onClick={() => setEditing(true)}>Trocar as credenciais do GA4</button>}
 
         {data?.configured && (
           <>

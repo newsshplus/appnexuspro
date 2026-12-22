@@ -158,6 +158,7 @@ async function requestReport(
   endDate: string,
   dimensions: string[],
   metrics: string[],
+  extra: { limit?: number; filter?: { field: string; value: string } } = {},
 ) {
   const response = await fetch(
     `https://analyticsdata.googleapis.com/v1beta/properties/${propertyId}:runReport`,
@@ -171,8 +172,9 @@ async function requestReport(
         dateRanges: [{ startDate, endDate }],
         dimensions: dimensions.map((name) => ({ name })),
         metrics: metrics.map((name) => ({ name })),
-        limit: 100,
+        limit: extra.limit ?? 100,
         keepEmptyRows: false,
+        ...(extra.filter ? { dimensionFilter: { filter: { fieldName: extra.filter.field, stringFilter: { matchType: "EXACT", value: extra.filter.value } } } } : {}),
         ...(dimensions.length > 0 && dimensions[0] !== "date"
           ? { orderBys: [{ metric: { metricName: metrics[0] }, desc: true }] }
           : {}),
@@ -281,6 +283,24 @@ async function buildDashboard(propertyId: string, accessToken: string, startDate
   };
 }
 
+/** Por página: visitas, chegadas pela busca do Google e idas ao carrinho. Serve para cruzar com as vendas de cada produto. */
+async function buildPages(propertyId: string, accessToken: string, startDate: string, endDate: string) {
+  const ask = (dimension: string, metrics: string[], filter?: { field: string; value: string }) =>
+    requestReport(propertyId, accessToken, startDate, endDate, [dimension], metrics, { limit: 10_000, filter }).then((r) => rowsToObjects(r.rows, [dimension], metrics));
+  const [pages, organic, carts] = await Promise.all([
+    ask("pagePath", ["activeUsers", "screenPageViews"]),
+    ask("landingPage", ["sessions"], { field: "sessionDefaultChannelGroup", value: "Organic Search" }),
+    ask("pagePath", ["eventCount"], { field: "eventName", value: "add_to_cart" }),
+  ]);
+  return {
+    configured: true,
+    period: { startDate, endDate },
+    pages: pages.map((r) => ({ path: r.pagePath, users: r.activeUsers, views: r.screenPageViews })),
+    organic: organic.map((r) => ({ path: r.landingPage, sessions: r.sessions })),
+    carts: carts.map((r) => ({ path: r.pagePath, adds: r.eventCount })),
+  };
+}
+
 serve(withAuth("admin", async (req) => {
   if (req.method !== "POST") return json({ error: "Método não permitido." }, 405);
   try {
@@ -307,6 +327,7 @@ serve(withAuth("admin", async (req) => {
     if (body.action === "dashboard") {
       return json(await buildDashboard(config.propertyId, accessToken, startDate, endDate));
     }
+    if (body.action === "pages") return json(await buildPages(config.propertyId, accessToken, startDate, endDate));
     return json({ error: "Acção não suportada." }, 400);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro interno ao consultar GA4.";

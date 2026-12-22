@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { edgeErrorMessage } from "@/lib/edgeError";
 import { useAuth } from "@/hooks/useAuth";
+import Ga4Setup from "@/components/Ga4Setup";
 import CreditPolicyEditor from "@/components/score/CreditPolicyEditor";
 import { Input } from "@/components/ui/input";
 import AiProvidersManager from "@/components/AiProvidersManager";
@@ -232,6 +233,7 @@ const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
     { key: "seguranca", label: "Segurança", icon: <KeyRound className="w-4 h-4" /> },
     { key: "integracoes", label: "Integrações", icon: <Database className="w-4 h-4" /> },
     { key: "magento", label: "Magento 2", icon: <ShoppingCart className="w-4 h-4" /> },
+    { key: "ga4", label: "Google Analytics 4", icon: <Globe className="w-4 h-4" /> },
     { key: "feature-flags", label: "Feature Flags", icon: <BrainCircuit className="w-4 h-4" /> },
     { key: "notificacoes", label: "Notificações", icon: <Bell className="w-4 h-4" /> },
     { key: "fiscal", label: "Fiscal", icon: <Shield className="w-4 h-4" /> },
@@ -251,13 +253,13 @@ const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
       <AnimatedPage>
           {!embedded && <DashboardHeader title="Configurações" subtitle="Configurações do sistema NEXUS-CORE" />}
 
-          <div className="flex gap-6">
+          <div className="flex flex-col gap-4 md:flex-row md:gap-6">
             {/* Tabs sidebar */}
-            <AnimatedCard delay={0.05} hover={false} className="w-56 flex-shrink-0 rounded-lg border border-border bg-card p-3">
-              <div className="space-y-1">
+            <AnimatedCard delay={0.05} hover={false} className="w-full flex-shrink-0 md:w-56 rounded-lg border border-border bg-card p-3">
+              <div className="flex flex-wrap gap-1 md:block md:space-y-1">
                 {tabs.map(tab => (
                   <button key={tab.key} onClick={() => setActiveTab(tab.key)}
-                    className={`w-full flex items-center gap-2 px-3 py-2.5 rounded-md text-sm transition-colors ${
+                    className={`md:w-full flex items-center gap-2 px-3 py-2 md:py-2.5 rounded-md text-sm transition-colors ${
                       activeTab === tab.key ? "bg-primary/10 text-primary border border-primary/20" : "text-muted-foreground hover:text-foreground hover:bg-secondary"
                     }`}>
                     {tab.icon}
@@ -310,6 +312,8 @@ const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
                   </div>
                 </AnimatedCard>
               )}
+
+              {activeTab === "ga4" && <Ga4Setup onSaved={() => undefined} />}
 
               {activeTab === "magento" && (
                 <AnimatedCard delay={0.1} hover={false} className="rounded-lg border border-border bg-card p-6">

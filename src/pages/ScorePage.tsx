@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import ScoreGauge from "@/components/ScoreGauge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import CreditLimits from "@/components/score/CreditLimits";
 import CreditPolicyPanel from "@/components/score/CreditPolicyPanel";
 import ReactMarkdown from "react-markdown";
 
@@ -1096,7 +1097,7 @@ const ScorePage = () => {
   const { user, isAdmin } = useAuth();
   const { consumeToken } = useAiTokens();
   const [showCreditAlert, setShowCreditAlert] = useState(false);
-  const [activeTab, setActiveTab] = useState<"summary" | "score" | "portfolio">("summary");
+  const [activeTab, setActiveTab] = useState<"summary" | "score" | "portfolio" | "limits">("summary");
   const [portfolio, setPortfolio] = useState<any[]>([]);
   const [portfolioSearch, setPortfolioSearch] = useState("");
   const [portfolioVerdict, setPortfolioVerdict] = useState<"all" | "aprovado" | "aprovado_com_ressalvas" | "em_atencao" | "reprovado">("all");
@@ -1694,10 +1695,11 @@ const ScorePage = () => {
         </div>
 
         <Tabs value={activeTab} onValueChange={(v: any) => setActiveTab(v)} className="w-full">
-          <TabsList className="grid w-full grid-cols-3 mb-6 max-w-xl">
+          <TabsList className={`mb-6 grid h-auto w-full max-w-2xl grid-cols-2 ${isAdmin ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
             <TabsTrigger value="summary">Resumo de Análise</TabsTrigger>
             <TabsTrigger value="score">Score Crédito</TabsTrigger>
             <TabsTrigger value="portfolio" onClick={() => loadPortfolio()}>Carteira de Risco</TabsTrigger>
+            {isAdmin && <TabsTrigger value="limits">Limites sugeridos</TabsTrigger>}
           </TabsList>
 
           <TabsContent value="summary" className="mt-0">
@@ -2055,6 +2057,7 @@ const ScorePage = () => {
             )}
           </TabsContent>
 
+          {isAdmin && <TabsContent value="limits" className="mt-0"><CreditLimits /></TabsContent>}
           <TabsContent value="portfolio" className="mt-0">
             <Card>
               <CardHeader className="pb-3">

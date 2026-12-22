@@ -205,7 +205,7 @@ export const EXTRA_TOPICS: HelpTopic[] = [
     title: "Centro de Oportunidades e Google Analytics 4",
     summary: "Onde focar a venda e como o tráfego do site está.",
     purpose: "O Centro de Oportunidades destaca ações de venda priorizadas. O GA4 mostra tráfego, aquisição, campanhas, páginas de entrada e conversões.",
-    howTo: "Menu → Centro de Oportunidades (/opportunities) e Relatórios → Google Analytics 4 (/ga4).",
+    howTo: "Menu → Centro de Oportunidades (/opportunities) e Relatórios → Google Analytics 4 (/ga4). As credenciais ficam nessa tela e também em Administração → Configurações → Google Analytics 4.",
     steps: ["Abra o Centro de Oportunidades e trabalhe a lista de cima para baixo.", "No GA4, escolha o período.", "Compare canais e páginas de entrada."],
     filters: ["Período", "Canal / campanha"],
     troubleshooting: [{ problem: "GA4 sem dados", solution: "Na própria tela do GA4, envie o arquivo da conta de serviço e o ID da propriedade." }],

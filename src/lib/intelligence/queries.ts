@@ -3,6 +3,8 @@ import { fetchMargemProduto, fetchSazonalidade } from "@/lib/faturamentoApi";
 import { fetchAll } from "@/pages/intelligence/shared";
 import type { CancelSale } from "./cancellations";
 import type { SiteOrder } from "./discountEffect";
+import type { ProfitOrder } from "./realProfit";
+import { refOf } from "../../../supabase/functions/_shared/sales-contact";
 
 /** Leituras usadas por mais de uma tela: a mesma chave evita baixar os mesmos dados duas vezes. */
 const db = supabase as any;
@@ -15,3 +17,15 @@ export const stockQuery = { queryKey: ["product-stock"], staleTime: 10 * 60_000,
 export const margin90Query = { queryKey: ["product-margin", 90], staleTime: HOUR, retry: false, queryFn: () => fetchMargemProduto(dayAgo(90)) };
 export const cancelQuery = { queryKey: ["cancellations"], staleTime: 10 * 60_000, retry: false, queryFn: () => fetchAll<CancelSale>((a, b) => db.from("sales_orders").select("id,numero_pedido,data_pedido,nome_cliente,cliente,canal,categoria,forma_pagto,vendedora,status_class,valor_sem_frete,requisicao_parceiro,observacoes").gte("data_pedido", dayAgo(365)).in("status_class", ["faturada", "cancelada", "devolvida"]).order("data_pedido", { ascending: false }).order("id").range(a, b), 40000) };
 export const siteOrdersQuery = { queryKey: ["site-discounts"], staleTime: 30 * 60_000, retry: false, queryFn: () => fetchAll<SiteOrder>((a, b) => db.from("magento_orders").select("id,increment_id,customer_name,customer_email,customer_phone,order_date,status,subtotal,discount_amount,total_amount,coupon_code,payment_method,shipping_method,source_platform").order("order_date", { ascending: false }).order("id").range(a, b), 40000) };
+const OUT = "(canceled,cancelled,closed,fraud,holded,pending_payment)";
+/** Pedidos do Magento com itens, frete pago e custo de compra. Base do Lucro real, dos canais e do cruzamento com as visitas. */
+export const profitQuery = (days: number) => ({ queryKey: ["real-profit", days], staleTime: 30 * 60_000, retry: false, queryFn: async () => {
+  const from = dayAgo(days), [orders, freight, bought] = await Promise.all([
+    fetchAll<ProfitOrder>((a, b) => db.from("magento_orders").select("id,increment_id,customer_name,customer_email,customer_phone,order_date,status,subtotal,discount_amount,shipping_amount,payment_method,shipping_method,source_platform,magento_order_items(sku,name,qty_ordered,row_total,base_cost)").gte("order_date", from).not("status", "in", OUT).order("order_date", { ascending: false }).order("id").range(a, b)),
+    fetchAll<any>((a, b) => db.from("freight_records").select("id,numero_pedido_magento,valor_pago_transportadora").gt("valor_pago_transportadora", 0).gte("data_emissao", from).order("id").range(a, b)).then((rows) => ({ rows, ok: true }), () => ({ rows: [] as any[], ok: false })),
+    fetchAll<any>((a, b) => db.from("purchases").select("id,sku,unit_cost_total_brl,purchase_date").gt("unit_cost_total_brl", 0).order("purchase_date", { ascending: true }).order("id").range(a, b)).catch(() => []),
+  ]);
+  // Um pedido pode sair em mais de uma nota: os fretes somam.
+  const paid = new Map<string, number>(); for (const f of freight.rows) { const k = refOf(f.numero_pedido_magento); if (k) paid.set(k, (paid.get(k) || 0) + Number(f.valor_pago_transportadora)); }
+  return { orders, paid, freightOk: freight.ok, cost: new Map<string, number>(bought.map((b) => [String(b.sku || "").trim(), Number(b.unit_cost_total_brl)])) };
+} });

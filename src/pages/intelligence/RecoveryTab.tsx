@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import RecoveryLeads, { SOURCE_LABEL, reason } from "@/components/RecoveryLeads";
+import RecoveryProof from "@/components/RecoveryProof";
 import RecoveryTeam from "@/components/RecoveryTeam";
 import { useOutlook, useRecovery } from "@/hooks/useRecovery";
 import { supabase } from "@/integrations/supabase/client";
@@ -102,6 +103,8 @@ export default function RecoveryTab() {
         {team.length > 0 && <p className="pt-1 font-bold">Por vendedor</p>}
         {team.map((r) => <div key={r.id} className="flex justify-between gap-3"><span className="min-w-0 break-words">{names[r.id] || "Usuário sem vendedor vinculado"}</span><span className="shrink-0 text-muted-foreground">{r.bought} de {r.contacted} compraram · {brl(r.revenue)}</span></div>)}
       </Card>
+
+      {isAdmin && contacts && rows && <RecoveryProof contacts={contacts} rows={rows} />}
 
       {isAdmin && sellers.length > 0 && contacts && <RecoveryTeam leads={leads} contacts={contacts} sellers={sellers} rows={rows || []} register={register} />}
 

@@ -5,28 +5,17 @@ import CostSettings from "@/components/CostSettings";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useSavedConfig } from "@/hooks/useSavedConfig";
-import { supabase } from "@/integrations/supabase/client";
 import { downloadCsv } from "@/lib/csv";
-import { dayAgo } from "@/lib/intelligence/queries";
-import { NO_COSTS, realProfit, type ProfitOrder } from "@/lib/intelligence/realProfit";
-import { refOf } from "../../../supabase/functions/_shared/sales-contact";
-import { Empty, Kpi, Loading, brl, brl2, fetchAll, pct } from "./shared";
+import { profitQuery } from "@/lib/intelligence/queries";
+import { NO_COSTS, realProfit } from "@/lib/intelligence/realProfit";
+import { Empty, Kpi, Loading, brl, brl2, pct } from "./shared";
 
-const db = supabase as any, OUT = "(canceled,cancelled,closed,fraud,holded,pending_payment)", br = (s: string) => s.split("-").reverse().join("/"), dec = (v: number) => v.toFixed(2).replace(".", ",");
+const br = (s: string) => s.split("-").reverse().join("/"), dec = (v: number) => v.toFixed(2).replace(".", ",");
 
 /** Lucro real por pedido do Magento: produto, imposto, taxa, frete, comissão e embalagem. */
 export default function RealProfitTab() {
   const [days, setDays] = useState(90), cfg = useSavedConfig("lucro_custos", NO_COSTS);
-  const { data, isLoading, error } = useQuery({ queryKey: ["real-profit", days], staleTime: 30 * 60_000, retry: false, queryFn: async () => {
-    const from = dayAgo(days), [orders, freight, bought] = await Promise.all([
-      fetchAll<ProfitOrder>((a, b) => db.from("magento_orders").select("id,increment_id,customer_name,customer_email,customer_phone,order_date,status,subtotal,discount_amount,shipping_amount,payment_method,shipping_method,source_platform,magento_order_items(sku,qty_ordered,row_total,base_cost)").gte("order_date", from).not("status", "in", OUT).order("order_date", { ascending: false }).order("id").range(a, b)),
-      fetchAll<any>((a, b) => db.from("freight_records").select("id,numero_pedido_magento,valor_pago_transportadora").gt("valor_pago_transportadora", 0).gte("data_emissao", from).order("id").range(a, b)).then((rows) => ({ rows, ok: true }), () => ({ rows: [] as any[], ok: false })),
-      fetchAll<any>((a, b) => db.from("purchases").select("id,sku,unit_cost_total_brl,purchase_date").gt("unit_cost_total_brl", 0).order("purchase_date", { ascending: true }).order("id").range(a, b)).catch(() => []),
-    ]);
-    // Um pedido pode sair em mais de uma nota: os fretes somam.
-    const paid = new Map<string, number>(); for (const f of freight.rows) { const k = refOf(f.numero_pedido_magento); if (k) paid.set(k, (paid.get(k) || 0) + Number(f.valor_pago_transportadora)); }
-    return { orders, paid, freightOk: freight.ok, cost: new Map<string, number>(bought.map((b) => [String(b.sku || "").trim(), Number(b.unit_cost_total_brl)])) };
-  } });
+  const { data, isLoading, error } = useQuery(profitQuery(days));
   const v = useMemo(() => (data ? realProfit(data.orders, data.paid, data.cost, cfg.value) : null), [data, cfg.value]);
   const t = v?.total, gaps = v ? [...v.missing, ...(v.missingFee.length ? [`taxa de ${v.missingFee.join(", ")}`] : [])] : [];
   return (

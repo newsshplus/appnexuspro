@@ -34,6 +34,8 @@ const LosingProductsTab = lazy(() => import("@/pages/intelligence/LosingProducts
 const SimulatorTab = lazy(() => import("@/pages/intelligence/SimulatorTab"));
 const DataQualityTab = lazy(() => import("@/pages/intelligence/DataQualityTab"));
 const RealProfitTab = lazy(() => import("@/pages/intelligence/RealProfitTab"));
+const ChannelTab = lazy(() => import("@/pages/intelligence/ChannelTab"));
+const SuspiciousTab = lazy(() => import("@/pages/intelligence/SuspiciousTab"));
 const CashFlowTab = lazy(() => import("@/pages/intelligence/CashFlowTab"));
 const PriceTestTab = lazy(() => import("@/pages/intelligence/PriceTestTab"));
 const DecisionLogTab = lazy(() => import("@/pages/intelligence/DecisionLogTab"));
@@ -52,6 +54,7 @@ const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.E
   { value: "crescimento", label: "Crescimento", admin: true, render: () => <GrowthTab /> },
   { value: "previsao-produtos", label: "Previsão por produto", render: () => <ProductForecastTab /> },
   { value: "lucro", label: "Lucro real", admin: true, render: () => <RealProfitTab /> },
+  { value: "canais", label: "Produto por canal", admin: true, render: () => <ChannelTab /> },
   { value: "caixa", label: "Caixa 90 dias", admin: true, render: () => <CashFlowTab /> },
   { value: "dolar", label: "Dólar", admin: true, render: () => <DollarTab /> },
   { value: "simulador", label: "Simulador", admin: true, render: () => <SimulatorTab /> },
@@ -71,6 +74,7 @@ const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.E
   { value: "indicacao", label: "Indicação", render: () => <ReferralTab /> },
   { value: "carrinhos", label: "Carrinhos prioritários", render: () => <CartsPriorityTab /> },
   { value: "naopagos", label: "Pedidos sem pagamento", render: () => <UnpaidOrdersTab /> },
+  { value: "conferir", label: "Conferir pedidos", admin: true, render: () => <SuspiciousTab /> },
   { value: "retencao", label: "Clientes que voltam", render: () => <RetentionTab /> },
   { value: "funil", label: "Funil e respostas", render: () => <FunnelTab /> },
   { value: "respostas", label: "Respostas que vendem", render: () => <WinningRepliesTab /> },

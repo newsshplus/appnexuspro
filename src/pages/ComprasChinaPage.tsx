@@ -22,6 +22,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
 import ChinaBuyPlan, { type ChinaProduct } from "@/components/ChinaBuyPlan";
 import PreSale from "@/components/PreSale";
+import SupplierScore from "@/components/SupplierScore";
 import { computeStockoutRisks, parseBrDate } from "@/lib/compras-china-stockout";
 
 // Cache em memória (30 min) dos lotes de imagens do Magento: evita repetir chamadas ao trocar de tela.
@@ -1862,6 +1863,11 @@ export default function ComprasChinaPage() {
   }, [allItems]);
 
 
+  // Nota dos fornecedores: datas da aba IMPORTAÇÕES, preços já comparados acima e vendas por SKU.
+  const scoreShipments = useMemo(() => cronograma.map((r) => ({ supplier: r.fornecedor, order: r.numero, paid: r.pag30Status, shipped: r.embarqueChina, arrived: r.chegadaGalpao })), [cronograma]);
+  const scorePrices = useMemo(() => similarGroups.map((g) => ({ currency: g.currency, mixed: g.mixedCurrencies, items: g.items.map((i) => ({ supplier: i.fornecedor, unit: i.unit })) })), [similarGroups]);
+  const scoreProducts = useMemo(() => allItems.map((i) => ({ supplier: i.fornecedor, sku: i.sales ? i.sales.sku : "", sold: i.sales?.qty365 || 0 })), [allItems]);
+
   useEffect(() => {
     let cancelled = false;
     // Um único carregador abastece tanto o cruzamento como a aba Por fornecedor.
@@ -2961,6 +2967,7 @@ export default function ComprasChinaPage() {
 
 
           <TabsContent value="fornecedores" className="space-y-4">
+            <SupplierScore shipments={scoreShipments} prices={scorePrices} products={scoreProducts} />
             <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
               <Card className="lg:col-span-1">
                 <CardHeader className="pb-2"><CardTitle className="text-base">Fornecedores / abas</CardTitle></CardHeader>
