@@ -8,7 +8,9 @@ import { useSavedConfig } from "@/hooks/useSavedConfig";
 import { supabase } from "@/integrations/supabase/client";
 import { withCustomerKeys } from "@/lib/customer-segments";
 import { creditIdea, creditVerdict, fitOrder } from "@/lib/intelligence/creditIdea";
-import { companyKey, type Analysis } from "@/lib/intelligence/creditLimit";
+import { buyerKey, salesOf, type BaseRow } from "@/lib/intelligence/creditBase";
+import { type Analysis } from "@/lib/intelligence/creditLimit";
+import PurchaseProof from "@/components/score/PurchaseProof";
 import { loadPurchaseRows } from "@/lib/purchase-rows";
 import { Loading, brl } from "@/pages/intelligence/shared";
 import { readCreditDocs, type ConfirmedBureau } from "../../../supabase/functions/_shared/credit-docs";
@@ -31,8 +33,8 @@ export default function CreditIdeaCard({ company, document, score, amount, entry
   const extra = useQuery({ queryKey: ["credit-idea-rules", doc], retry: false, queryFn: async () => { const db = supabase as any, [g, e] = await Promise.all([db.from("system_settings").select("value").eq("key", "credit_grantor_cnpj").maybeSingle(), db.from("credit_policy_exceptions").select("rule_code,reason,authorized_by_email").eq("document_number", doc).gt("expires_at", new Date().toISOString())]); return { grantor: String(g.data?.value || "15718511000110"), exceptions: ((e.data || []) as any[]).map((x) => ({ code: x.rule_code, by: x.authorized_by_email || "administrador", reason: x.reason })) }; } });
   const docs = useMemo(() => readCreditDocs({ systemCnpj: doc, grantorCnpj: extra.data?.grantor || "15718511000110", texts, amount, partners: (Array.isArray(company.qsa) ? company.qsa : []).map((q: any) => String(q?.nome_socio || q?.nome || "")).filter(Boolean), confirmed: confirmedBureau(form) }), [doc, extra.data, texts, amount, company, form]);
   const cfg = useMemo(() => mergePolicyConfig(policy.value), [policy.value]), firstLimit = Number(first.value.value) || cfg.maxValueThreeInstallments;
-  const mine = useMemo(() => { const names = [companyKey(text(company.razao_social)), companyKey(text(company.nome_fantasia))].filter((n) => n.length >= 5); return ((sales.data || []) as any[]).filter((r) => names.includes(companyKey(r.name))); }, [sales.data, company]);
-  const codes = useMemo(() => [...new Set([`cnpj:${doc}`, ...mine.map((r) => r.key).filter(Boolean)])].map(leadCode), [mine, doc]), isLate = codes.some((c) => late.value[c]);
+  const found = useMemo(() => salesOf((sales.data || []) as BaseRow[], { legal: text(company.razao_social), trade: text(company.nome_fantasia), state: text(company.uf || company.estabelecimento?.estado?.sigla || company.estado?.sigla), city: text(company.municipio || company.cidade || company.estabelecimento?.cidade) }), [sales.data, company]), mine = found.rows;
+  const codes = useMemo(() => [...new Set([`cnpj:${doc}`, ...mine.map((r) => buyerKey(r.name, r.state)), ...found.old])].map(leadCode), [found, mine, doc]), isLate = codes.some((c) => late.value[c]);
   const status = text(company.descricao_situacao_cadastral || company.situacao).toUpperCase(), name = text(company.razao_social) || text(company.nome_fantasia) || "Empresa";
   const idea = useMemo(() => creditIdea({ company: name, isCnpj: doc.length === 14, active: status === "ATIVA", openedAt: company.data_inicio_atividade || company.data_abertura || null, capital: parseFloat(company.capital_social) || null, systemScore: score, sales: mine, analysis: last.data ?? null, late: isLate, firstLimit, owed: number(form.owed) || 0, live: { score: docs.bureauScore, limit: docs.bureauLimit, restrictions: docs.restrictions } }, cfg), [name, doc, status, company, score, mine, last.data, isLate, firstLimit, cfg, docs, form.owed]);
   const ready = !!(sales.data && last.isSuccess && late.ready && policy.ready && first.ready);
@@ -44,7 +46,7 @@ export default function CreditIdeaCard({ company, document, score, amount, entry
   const fit = fitOrder(idea, amount, cfg), verdict = result && creditVerdict(idea, result), TONE = { ok: "border-emerald-500/40 bg-emerald-500/5 text-emerald-600", aviso: "border-amber-500/40 bg-amber-500/5 text-amber-600", nao: "border-rose-500/40 bg-rose-500/5 text-rose-600" };
   const has = { bureau: docs.found.bureau || names.some((n) => /serasa|spc|bureau|scpc/i.test(n)), qsa: docs.found.qsa || names.some((n) => /qsa|s[oó]cio/i.test(n)), budget: docs.found.budget || names.some((n) => /or[cç]amento|proposta/i.test(n)) }, set = (k: keyof BureauForm, v: string) => onForm({ ...form, [k]: v } as BureauForm);
   const read = (n: number | null, money = false) => n === null ? "não lido" : money ? brl(n) : String(n);
-  const mark = async () => { try { await late.save((c) => { const n = { ...c }; for (const k of codes) if (isLate) delete n[k]; else n[k] = 1; return n; }); } catch (e: any) { toast.error(`Não foi possível salvar: ${e?.message || "falha ao gravar"}`); } };
+  const mark = async () => { try { await late.save((c) => { const n = { ...c }; for (const k of codes) if (isLate) delete n[k]; if (!isLate) for (const k of [`cnpj:${doc}`, ...mine.map((r) => buyerKey(r.name, r.state))]) n[leadCode(k)] = 1; return n; }); } catch (e: any) { toast.error(`Não foi possível salvar: ${e?.message || "falha ao gravar"}`); } };
   const saveFirst = async () => { const value = Number(edit.replace(/\./g, "").replace(",", ".")); if (!(value > 0)) { toast.error("Informe um valor maior que zero."); return; } try { await first.save(() => ({ value })); setEdit(""); toast.success("Teto salvo."); } catch (e: any) { toast.error(`Não foi possível salvar: ${e?.message || "falha ao gravar"}`); } };
   return (
     <Card className="space-y-3 p-4 text-xs"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-black">Avaliação de crédito desta empresa</h3><span className="rounded-full border px-2 py-0.5 font-semibold">{idea.provisional ? "Provisória, sem Serasa" : `Risco ${idea.risk}`}</span></div>
@@ -68,9 +70,11 @@ export default function CreditIdeaCard({ company, document, score, amount, entry
         : !verdict && <div className="rounded-lg border border-rose-500/40 bg-rose-500/5 p-3"><b className="text-sm text-rose-600">Não liberar a prazo agora</b><ul className="list-disc pl-4">{idea.blocks.map((b) => <li key={b}>{b}</li>)}</ul><p className="mt-1">Ofereça Pix ou boleto à vista com 10% de desconto, ou cartão em até 10x.</p></div>}
       {!verdict && fit && fit.kind !== "vista" && <p className="rounded-lg bg-muted/40 p-2"><b>Pedido de {brl(amount)}: </b>{fit.kind === "ok" ? `cabe com entrada de ${brl(fit.entry)} (${fit.entryPct}%).` : `só cabe com entrada de ${brl(fit.entry)} (${fit.entryPct}%).`}</p>}
       <p><b>De onde vem: </b>{idea.source === "historico" ? "histórico de compras" : "teto inicial"}{idea.buys ? ` (${idea.buys} dias de compra, ${brl(idea.bought)} em 2 anos)` : " (nenhuma compra encontrada com esse nome)"}. {idea.why.join("; ")}.</p>
+      <PurchaseProof rows={mine} days={730} />
+      {found.elsewhere.length > 0 && <p className="text-amber-600">Há compras com a mesma razão social em outro estado, que não somei: {found.elsewhere.map((e) => `${e.state} (${brl(e.value)})`).join(", ")}. Pode ser filial ou outra empresa.</p>}
       {idea.raise.length > 0 && <div><b>Para liberar mais</b><ul className="list-disc pl-4">{idea.raise.map((r) => <li key={r}>{r}</li>)}</ul></div>}
       <div className="flex flex-wrap items-end gap-2"><Button size="sm" variant="outline" disabled={!late.ready} onClick={() => void mark()}>{isLate ? "Tirar atraso" : "Já atrasou"}</Button>
         <label className="space-y-1"><span className="block text-muted-foreground">Teto da primeira compra a prazo</span><Input className="h-9 w-40" inputMode="decimal" placeholder={brl(firstLimit)} value={edit} onChange={(e) => setEdit(e.target.value)} /></label>{edit && <Button size="sm" variant="outline" onClick={() => void saveFirst()}>Salvar teto</Button>}</div>
-      <p className="text-muted-foreground">As compras são encontradas pelo nome da empresa. O sistema não recebe os boletos em aberto nem os atrasados: informe em "Já deve hoje". A decisão final continua na análise de crédito.</p>
+      <p className="text-muted-foreground">As compras são encontradas pela razão social, no mesmo estado. O sistema não recebe os boletos em aberto nem os atrasados: informe em "Já deve hoje". A decisão final continua na análise de crédito.</p>
     </Card>);
 }

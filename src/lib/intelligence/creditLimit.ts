@@ -4,7 +4,8 @@ export interface CreditSale { key: string; name: string; email: string; date: st
 export interface Analysis { company_name: string | null; document_type: string; verdict: string; created_at: string; snapshot?: any }
 export interface LimitRow { key: string; name: string; limit: number; year: number; monthly: number; biggest: number; buys: number; months: number; falling: boolean; why: string[]; analysis: "ok" | "vencida" | "falta" | "cpf"; bureau: number | null; blocked: boolean }
 
-const MARKET = /mercado ?livre|amazon|shopee|magalu|magazine|americanas|b2w|tiktok/i, FACTOR: Record<string, number> = { aprovado: 1, aprovado_com_ressalvas: 0.7, em_atencao: 0.4, reprovado: 0 };
+export const MARKET = /mercado ?liv|\bmeli\b|amazon|shopee|magalu|magazine|americanas|b2w|tiktok|casas ?bahia|via ?varejo|madeira ?madeira/i;
+const FACTOR: Record<string, number> = { aprovado: 1, aprovado_com_ressalvas: 0.7, em_atencao: 0.4, reprovado: 0 };
 export const companyKey = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").replace(/\b(LTDA|ME|EPP|EIRELI|MEI|SA|S A|CIA)\b/g, " ").replace(/\s+/g, " ").trim();
 export const VALID_DAYS = 180;
 

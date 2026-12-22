@@ -14,6 +14,7 @@ import { SalesBreakdownsMain, SalesBreakdownsMore } from "@/components/SalesBrea
 import { useCachedData } from "@/hooks/useCachedData";
 import { format, startOfMonth, endOfMonth, getDaysInMonth, getDate, startOfWeek, addDays, parseISO } from "date-fns";
 import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
+import TvPanel from "@/components/TvPanel";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { SellerPerformanceCards } from "@/components/SellerPerformanceCards";
 import BusinessHealthCard from "@/components/BusinessHealthCard";
@@ -140,7 +141,7 @@ const SHEETS_GID_KEY = "relatorios_sheets_gid";
 const WarRoomPage = () => {
   const { filterSales, canSeeAll, allowedSellers, filterReady } = useSalesFilter();
   const { startSync, updateProgress, endSync } = useSync();
-  const { canAudit, canUpload } = useAuth();
+  const { canAudit, canUpload, isAdmin: canSeeTv } = useAuth();
   const [auditVendedor, setAuditVendedor] = useState<string | null>(null);
   const { sellerAssignment } = useAuth();
   const { logAction } = useActivityLog();
@@ -1351,6 +1352,7 @@ const WarRoomPage = () => {
     <div className="nexus-page min-w-0 overflow-x-hidden p-3 sm:p-6 lg:p-8">
       <AnimatedPage>
         <DashboardHeader title="War Room" subtitle="Centro de comando comercial · vendas, equipa e operação" />
+        {canSeeTv && <TvPanel />}
         <section className="hidden sm:block mb-5 rounded-2xl border border-border bg-gradient-to-r from-card via-card to-primary/5 p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="hidden sm:block">

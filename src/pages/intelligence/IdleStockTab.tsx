@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
+import OutletPlanner from "@/components/OutletPlanner";
 import { downloadCsv } from "@/lib/csv";
 import { fetchDemandaSku } from "@/lib/faturamentoApi";
 import { useCrossSell } from "@/hooks/useCrossSell";
@@ -76,6 +77,7 @@ export default function IdleStockTab() {
             <Kpi icon={Wallet} label="Valor parado" value={brl(rows.reduce((a, r) => a + r.value, 0))} sub="a preço de venda" />
             <Kpi icon={Users} label="Com interessados" value={rows.filter((r) => r.interested.length).length} sub="deixaram no carrinho em 180 dias" />
           </div>
+          <OutletPlanner rows={rows} similar={similar} />
           <Input placeholder="Filtrar por produto ou SKU" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-sm" />
           {shown.slice(0, 80).map((r) => (
             <Card key={r.sku} className="p-3 text-xs space-y-2">

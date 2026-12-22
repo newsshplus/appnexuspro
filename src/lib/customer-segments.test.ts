@@ -23,6 +23,12 @@ describe("clientes e ondas", () => {
   it("não une quando o telefone tem dois e-mails", () => {
     expect(buildCustomers([row({ email: "a@x.com", phone: "47999991234" }), row({ email: "b@x.com", phone: "47999991234" })], now)).toHaveLength(2);
   });
+  it("contato da loja em vários nomes não junta clientes, mas grafias do mesmo nome juntam", () => {
+    const shop = ["Ana Lima", "Beta Agro", "Caio Reis"].map((name, i) => row({ name, email: "vendas@loja.com", phone: `4799999123${i}` }));
+    expect(buildCustomers(shop, now)).toHaveLength(3);
+    expect(buildCustomers(["João Silva", "JOAO DA SILVA", "Joao Silva ME"].map((name) => row({ name, email: "j@x.com" })), now)).toHaveLength(1);
+    expect(buildCustomers([row({ name: "Ana Lima", email: "a@x.com" }), row({ name: "Lima Obras Ltda", email: "a@x.com" })], now)).toHaveLength(1);
+  });
   it("cada cliente cai em no máximo uma onda", () => {
     for (const d of [0, 59, 60, 119, 120, 239, 240, 900]) expect(WAVES.filter((w) => w.match({ daysSince: d } as any)).length).toBe(d < 60 ? 0 : 1);
   });
