@@ -133,7 +133,7 @@ export type CatalogContext = {
 
 /** Termo de busca sem dados pessoais (e-mail, telefone, CPF/CNPJ). Vazio se não sobrar um produto. */
 export function missTerm(raw: string): string {
-  const clean = String(raw || "").replace(/\S+@\S+/g, " ").replace(/https?:\/\/\S+/gi, " ").replace(/\+?\d[\d\s().\/-]{7,}\d/g, " ");
+  const clean = String(raw || "").replace(/\S+@\S+/g, " ").replace(/https?:\/\/\S+/gi, " ").replace(/\+?\d[\d\s()./-]{7,}\d/g, " ");
   return searchTokens(extractCatalogSearchTerm(clean)).join(" ").slice(0, 80);
 }
 
