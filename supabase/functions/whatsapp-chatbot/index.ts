@@ -7,11 +7,14 @@ import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { HANDOFF_NOTICE, adImageUrl, audioNote, captionOf, cartSummary, changeCart, isMediaRead, lastBurst, photoHandoffReason, photoNote, pickCatalogText, searchableText, skuWasShown, withoutAdBlock } from "../_shared/chatbot-flow.ts";
 import { accessoriesFor, accessoriesText } from "../_shared/accessories.ts";
 import { asksPayLink, isUpset, PRIORITY, QUEUE_NOTICE, queueText, repeatsItself, saysPaid, wantsBot } from "../_shared/bot-care.ts";
+import { asksInvoice, BYE, callbackAt, isCourtesy, isSticker, isUnreadable, knownCustomer, wantsBack, wantsOut } from "../_shared/bot-talk.ts";
+import { clearReminder, setReminder } from "../_shared/bot-reminder.ts";
+import { addOptout, removeOptout } from "../_shared/customer-target.ts";
 import { loadFaq, loadTeamHours, matchFaq, storeContext, teamReturns } from "../_shared/bot-knowledge.ts";
 import { acceptsQuote, asksReorder, parseQuote, parseShoppingList, QUOTE_AGAIN, QUOTE_LIST } from "../_shared/bot-quote.ts";
 import { acceptQuote, buildQuote } from "../_shared/bot-quote-run.ts";
-import { answerAboutOrder, lastOrderItems } from "../_shared/order-lookup.ts";
-import { ORDER_ASK, asksAboutOrder } from "../_shared/order-status.ts";
+import { answerAboutOrder, answerInvoice, lastOrderItems } from "../_shared/order-lookup.ts";
+import { ORDER_ASK, asksAboutOrder, phoneKey } from "../_shared/order-status.ts";
 import { loadMedia, toDataUrl, transcribeAudio } from "../_shared/whatsapp-media.ts";
 import { isCatalogQuestion, searchMagentoCatalog } from "../_shared/whatsapp-magento-catalog.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
@@ -130,7 +133,7 @@ async function waitingInQueue(sb: any, inbox: any, conversation: any, inbound: a
   const since = Date.parse(conversation.handoff_requested_at || "") || 0;
   const quiet = { ok: true, skipped: "human_owned" };
   // Reclamação e pedido de atendente continuam com uma pessoa.
-  const offer = !/PRIORIDADE|^Pedido de atendimento humano|comprovante|nota fiscal|defeito|j[aá] pagou/i.test(conversation.handoff_reason || "");
+  const offer = !/PRIORIDADE|^Pedido de atendimento humano|comprovante|nota fiscal|documento|defeito|j[aá] pagou/i.test(conversation.handoff_reason || "");
   const recent = async () => (await sb.from("whatsapp_messages").select("id, direction, content, sent_by, created_at").eq("conversation_id", conversation.id).order("created_at", { ascending: false }).limit(30)).data || [];
   const noticed = (rows: any[]) => rows.some((m) => m.direction === "out" && Date.parse(m.created_at) >= since && String(m.content || "").startsWith(QUEUE_NOTICE));
   if (offer && wantsBot(inbound.content) && noticed(await recent())) {
@@ -240,6 +243,33 @@ serve(withAuth("user", async (req) => {
 
     // Só o que o cliente escreveu ou falou (o texto do anúncio não conta como pedido de atendente).
     const incomingText = burst.map((m) => searchableText(withoutAdBlock(String(m.content || "")))).join("\n").toLowerCase();
+    const lastSaid = String([...messages].reverse().find((m) => m.direction === "out")?.content || "");
+    const answerNow = async (content: string, kind: string) => {
+      const id = await say(sb, inbox, conversation, content);
+      if (id === null) throw new Error("Falha ao enviar a resposta.");
+      customerAnswered = true;
+      await markRun(sb, runId, "sent", id ? { response_message_id: id } : {});
+      return json({ ok: true, sent: true, kind });
+    };
+    const staySilent = async (reason: string) => { await markRun(sb, runId, "skipped", { handoff_reason: reason }); return json({ ok: true, skipped: "nothing_to_answer" }); };
+    if (wantsOut(incomingText)) {
+      await addOptout(sb, conversation.contact_phone);
+      await clearReminder(sb, conversation_id);
+      return await answerNow("Pronto, você não vai mais receber nossas mensagens automáticas. ✅\n\nSe precisar de algo, é só escrever por aqui. Para voltar a receber, escreva *voltar a receber*.", "optout");
+    }
+    if (wantsBack(incomingText)) {
+      await removeOptout(sb, conversation.contact_phone);
+      return await answerNow("Combinado, você volta a receber nossos avisos por aqui. 😊", "optin");
+    }
+    if (burst.every(isSticker) && lastSaid) return await staySilent("Figurinha: não pede resposta.");
+    if (!burst.some((m) => m.media_type && m.media_type !== "audio")) {
+      if (isCourtesy(incomingText, lastSaid)) return lastSaid === BYE ? await staySilent("Agradecimento repetido: a conversa já foi encerrada.") : await answerNow(BYE, "courtesy");
+      const back = callbackAt(incomingText);
+      if (back) {
+        await setReminder(sb, conversation_id, back.at);
+        return await answerNow(`Combinado! Te chamo ${back.label}. ⏰\n\nSe quiser falar antes, é só escrever por aqui.`, "callback");
+      }
+    }
     const requestedHandoff = findHumanHandoffRequest(incomingText);
     if (requestedHandoff) {
       const reason = `${isUpset(incomingText) ? `${PRIORITY} cliente insatisfeito. ` : ""}Pedido de atendimento humano: ${requestedHandoff}`;
@@ -261,6 +291,16 @@ serve(withAuth("user", async (req) => {
       customerAnswered = true;
       await tellHandoff(sb, inbox, conversation, sectorName, "Sinto muito pelo transtorno, você tem razão em cobrar. ");
       return json({ ok: true, handoff: true, reason: "customer_upset" });
+    }
+
+    // PDF, planilha e outros arquivos o robô não abre: uma pessoa precisa ver.
+    if (burst.some((m) => m.media_type === "document")) {
+      const reason = "Cliente enviou um documento: abrir e conferir.";
+      await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText);
+      await markRun(sb, runId, "handoff", { handoff_reason: reason });
+      customerAnswered = true;
+      await tellHandoff(sb, inbox, conversation, "", "Recebi seu arquivo! ");
+      return json({ ok: true, handoff: true, reason: "document" });
     }
 
     // Foto: lê o que realmente aparece, compara com o que o cliente pediu por escrito e guarda a leitura na mensagem.
@@ -294,6 +334,21 @@ serve(withAuth("user", async (req) => {
     const lastOut = [...messages].reverse().find((m) => m.direction === "out");
     const wasAsked = String(lastOut?.content || "").includes(ORDER_ASK);
     const typedContact = extractCustomerContact(burst.map((m) => String(m.content || "")));
+    // "Me manda a nota fiscal": chave da NF-e gravada no pedido.
+    const lately = messages.filter((m) => m.direction === "in").slice(-4).map((m) => withoutAdBlock(String(m.content || "")));
+    if (!photo && (asksInvoice(incomingText) || (wasAsked && lately.some(asksInvoice) && (typedContact.email || /\d{5,}/.test(incomingText))))) {
+      const email = extractCustomerContact(messages.filter((m) => m.direction === "in").map((m) => withoutAdBlock(String(m.content || "")))).email || "";
+      const found = await answerInvoice(sb, conversation, wasAsked ? lately.join("\n") : incomingText, email).catch((e) => { console.error("[whatsapp-chatbot] nota fiscal:", e); return null; });
+      if (found?.kind === "found") return await answerNow(found.text, "invoice");
+      if (found?.kind === "ask" && !wasAsked) return await answerNow(`${ORDER_ASK}, por favor, que eu busco a nota. 😊`, "invoice_ask");
+      const reason = found?.kind === "no_key" ? `Cliente pediu a nota fiscal do pedido ${found.order} e a chave não está no Magento.` : "Cliente pediu a nota fiscal e o pedido não foi localizado.";
+      const sectorName = matchSector(await loadSectors(sb, inbox_id), "financeiro")?.name || "";
+      await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText, sectorName);
+      await markRun(sb, runId, "handoff", { handoff_reason: reason });
+      customerAnswered = true;
+      await tellHandoff(sb, inbox, conversation, sectorName, "Vou pedir sua nota para a equipe. ");
+      return json({ ok: true, handoff: true, reason: "invoice" });
+    }
     if (asksAboutOrder(incomingText) || (wasAsked && (typedContact.email || /\d{5,}/.test(incomingText)))) {
       const known = extractCustomerContact(messages.filter((m) => m.direction === "in").map((m) => withoutAdBlock(String(m.content || "")))).email || "";
       // Número e e-mail podem vir em mensagens separadas.
@@ -494,6 +549,17 @@ serve(withAuth("user", async (req) => {
       } catch (_) { customerContext = "Cadastro não pôde ser consultado agora: peça para o cliente conferir o endereço no link."; }
     }
 
+    // Quem já comprou por este telefone não é tratado como novo.
+    let known = "";
+    const tail = phoneKey(conversation.contact_phone);
+    if (tail) {
+      try {
+        const { data: past } = await sb.from("sales_orders").select("numero_pedido, data_pedido, descricao, customer_phone").ilike("customer_phone", `%${tail.slice(-8)}`).eq("is_faturavel", true).order("data_pedido", { ascending: false }).limit(30);
+        known = knownCustomer((past || []).filter((r: any) => phoneKey(r.customer_phone) === tail));
+      } catch { /* histórico é opcional */ }
+    }
+    if (burst.some(isUnreadable)) catalogContext = `${catalogContext}\n\nO cliente mandou um vídeo, localização ou contato que não pôde ser aberto: diz isso com gentileza e pede que escreva o que precisa ou mande uma foto.`.trim();
+
     const route = await resolveAiRoute(sb, "copy", "openai/gpt-oss-120b");
     if (!route.apiKey) throw new Error("Nenhuma chave de IA está configurada na rota de texto.");
     await sb.from("whatsapp_bot_runs").update({ model: route.model }).eq("id", runId);
@@ -510,7 +576,7 @@ serve(withAuth("user", async (req) => {
       cartItems,
       cartStatus: shoppingCart?.status || "vazio",
       customerContext,
-      storeContext: storeContext(faq.items, teamReturns(teamHours)),
+      storeContext: [known, storeContext(faq.items, teamReturns(teamHours))].filter(Boolean).join("\n\n"),
     });
 
     // Modelo da rota primeiro; se falhar ou vier vazio, os outros provedores cadastrados (igual ao simulador).

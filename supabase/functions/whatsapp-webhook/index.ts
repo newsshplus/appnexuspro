@@ -390,7 +390,7 @@ serve(withAuth("public", async (req) => {
                               m.imageMessage?.caption ||
                               m.videoMessage?.caption ||
                               m.documentMessage?.caption ||
-                              (m.audioMessage ? "[áudio]" : m.imageMessage ? "[imagem]" : m.videoMessage ? "[vídeo]" : m.documentMessage ? "[documento]" : "[mídia]");
+                              (m.audioMessage ? "[áudio]" : m.imageMessage ? "[imagem]" : m.videoMessage ? "[vídeo]" : m.documentMessage ? "[documento]" : m.stickerMessage ? "[sticker]" : m.locationMessage ? "[localização]" : m.contactMessage || m.contactsArrayMessage ? "[contato]" : "[mídia]");
         // Anúncio do Facebook/Instagram: título, texto e foto do anúncio entram junto da primeira mensagem.
         const messageContent = fromMe ? messageText : withAdBlock(messageText, adFromContext(m.extendedTextMessage, m.imageMessage, m.videoMessage, msg, m));
 

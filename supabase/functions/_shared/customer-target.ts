@@ -1,4 +1,5 @@
 // Encontra por onde falar com um cliente da loja (pelo telefone do pedido) e registra a mensagem enviada na conversa.
+import { wantsOut } from "./bot-talk.ts";
 import { routeFor, type SendTarget } from "./channel-bridge.ts";
 import { getInboxSecrets } from "./inbox-secrets.ts";
 import { phoneKey } from "./order-status.ts";
@@ -21,10 +22,21 @@ export async function optedOut(sb: any, phone: string, conversationIds: string[]
   const key = phoneKey(phone);
   for (const id of conversationIds) {
     const { data: last } = await sb.from("whatsapp_messages").select("content").eq("conversation_id", id).eq("direction", "in").order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (OPT_OUT.test(String(last?.content || ""))) { await sb.from("whatsapp_optouts").upsert({ phone: digitsOnly(normalizeBrPhone(phone)) }); return true; }
+    if (OPT_OUT.test(String(last?.content || "")) || wantsOut(String(last?.content || ""))) { await sb.from("whatsapp_optouts").upsert({ phone: digitsOnly(normalizeBrPhone(phone)) }); return true; }
   }
   const { data } = await sb.from("whatsapp_optouts").select("phone").ilike("phone", `%${key.slice(-8)}`).limit(20);
   return (data || []).some((r: any) => phoneKey(r.phone) === key);
+}
+
+export async function addOptout(sb: any, phone: string): Promise<void> {
+  const { error } = await sb.from("whatsapp_optouts").upsert({ phone: digitsOnly(normalizeBrPhone(phone)) });
+  if (error) throw new Error("Não foi possível registrar o descadastro: " + error.message);
+}
+export async function removeOptout(sb: any, phone: string): Promise<void> {
+  const key = phoneKey(phone);
+  const { data } = await sb.from("whatsapp_optouts").select("phone").ilike("phone", `%${key.slice(-8)}`).limit(20);
+  const mine = (data || []).filter((r: any) => phoneKey(r.phone) === key).map((r: any) => r.phone);
+  if (mine.length) await sb.from("whatsapp_optouts").delete().in("phone", mine);
 }
 
 /** Destino de envio. `cold`: permite abrir conversa nova pelo número direto (nunca pela API oficial, que exige modelo aprovado). */

@@ -1,10 +1,21 @@
 // "Cadê meu pedido?": localiza o pedido de quem está na conversa e monta a resposta com status e trajeto.
 import { magentoApi, type MagentoApi } from "./magento-orders.ts";
+import { invoiceText } from "./bot-talk.ts";
 import { freightOf, loadCarriers, orderTrack } from "./freight-track.ts";
 import { nfeKeyOf, orderAnswer, orderBelongsTo, orderNumbers, phoneKey, stageOf } from "./order-status.ts";
 import { readTracking } from "./order-tracking.ts";
 
 export type OrderReply = { kind: "found"; text: string } | { kind: "ask" } | { kind: "unavailable" };
+
+/** Nota fiscal da compra: só pedido do telefone da conversa, ou número E e-mail certos. */
+export async function answerInvoice(sb: any, conversation: { id: string; contact_phone: string }, text: string, email: string): Promise<{ kind: "found"; text: string } | { kind: "no_key"; order: string } | { kind: "ask" }> {
+  const typed = orderNumbers(text);
+  const mine = (o: any) => orderBelongsTo(o, conversation.contact_phone) || (typed.includes(String(o.increment_id)) && !!email && String(o.customer_email || "").toLowerCase() === email.toLowerCase());
+  const order = await findOrder(sb, await magentoApi(sb), conversation, typed, email, mine);
+  if (!order) return { kind: "ask" };
+  const key = nfeKeyOf(order);
+  return key ? { kind: "found", text: invoiceText(String(order.increment_id), key) } : { kind: "no_key", order: String(order.increment_id) };
+}
 
 /** Última compra feita pelo telefone desta conversa (canceladas não contam). */
 export async function lastOrderItems(sb: any, conversation: { id: string; contact_phone: string }): Promise<{ sku: string; name: string; quantity: number }[]> {

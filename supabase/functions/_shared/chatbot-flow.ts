@@ -79,7 +79,7 @@ export function buttonReplyFrom(message: any, data: any = {}): string {
 
 /* ---------- Foto e áudio lidos pela IA ---------- */
 
-const PLACEHOLDER = /^\[(?:image|imagem|imagem recebido pelo chcall|audio|áudio|áudio recebido pelo chcall|video|vídeo|document|documento|ficheiro|sticker|m[ií]dia)[^\]]*\]$/i;
+const PLACEHOLDER = /^\[(?:image|imagem|imagem recebido pelo chcall|audio|áudio|áudio recebido pelo chcall|video|vídeo|document|documento|ficheiro|sticker|localiza[cç][aã]o|contat?c?to|m[ií]dia)[^\]]*\]$/i;
 const PHOTO = /\[foto lida: ([^\]|]*)(?:\|([^\]]*))?\]/i;
 const AUDIO = /^\[áudio transcrito\]\s*/i;
 

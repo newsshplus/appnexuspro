@@ -2,6 +2,7 @@ import { withAuth } from "../_shared/guard.ts";
 // Aviso de pedido no WhatsApp: acompanha status, recados e rastreio dos pedidos do Magento e avisa o cliente quando algo muda.
 // Config em daily_digest_config: order_watch_enabled, order_watch_inbox_id, order_watch_cold, order_watch_since.
 // Cron a cada 10 min (8h–20h). {increment_id}: confere um pedido agora (usado quando o vendedor envia o rastreio pelo Nexus).
+import { reminderRound } from "../_shared/bot-reminder.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { loadConfig } from "../_shared/channel-bridge.ts";
@@ -25,6 +26,8 @@ serve(withAuth("admin", async (req) => {
   const body = await req.json().catch(() => ({}));
   const dryRun = body?.dry_run === true;
   const only = String(body?.increment_id || "").trim();
+  // O mesmo cron (10 min) envia os retornos que o cliente marcou com o robô, com ou sem o aviso de pedido ligado.
+  if (!dryRun && !only) await reminderRound(sb).then((x) => (x.sent || x.dropped) && console.log("[bot-reminder]", JSON.stringify(x)), (e) => console.error("[bot-reminder]", e));
   const cfg = await loadConfig(sb);
   if (!dryRun && (!cfg.order_watch_enabled || !cfg.order_watch_inbox_id)) return json({ ok: true, skipped: "aviso de pedido desligado" });
   if (!cfg.order_watch_inbox_id) return json({ error: "Escolha a caixa de envio e salve antes de ver a prévia." }, 400);

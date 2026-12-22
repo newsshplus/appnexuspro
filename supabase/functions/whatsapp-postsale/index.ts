@@ -1,6 +1,7 @@
 import { withAuth } from "../_shared/guard.ts";
 // Pós-venda: N dias depois do pedido faturado, pergunta a nota (1-5) a quem já tem conversa na caixa escolhida.
 // Config em daily_digest_config: postsale_days (0 = desligado) e postsale_inbox_id. Cron a cada 30 min, 9h–19h de Brasília.
+import { optedOut } from "../_shared/customer-target.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { digitsOnly } from "../_shared/phone.ts";
@@ -52,6 +53,7 @@ serve(withAuth("admin", async (req) => {
     // um aviso por cliente a cada 30 dias
     const { data: recent } = await sb.from("whatsapp_postsale_surveys").select("id").eq("conversation_id", conv.id).gte("sent_at", new Date(Date.now() - 30 * 86400_000).toISOString()).limit(1);
     if (recent?.length) continue;
+    if (await optedOut(sb, conv.contact_phone, [conv.id])) continue; // pediu para não receber mensagens
     const first = String(conv.contact_name || o.name).split(" ")[0];
     const text = `Olá${first ? " " + first : ""}! Aqui é da equipe. Seu pedido ${o.n} já deve ter chegado. 📦\n\nDe 1 a 5, que nota você dá para a sua experiência com a gente? Responda só com o número. Sua opinião ajuda muito! 🙏`;
     if (dryRun) { preview.push({ order: o.n, to: `…${tail}`, text }); sent++; continue; }

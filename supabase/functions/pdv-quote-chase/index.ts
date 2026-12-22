@@ -2,6 +2,7 @@ import { withAuth } from "../_shared/guard.ts";
 // Cobrança de orçamento esquecido: proposta do PDV enviada/aguardando pagamento há N dias, sem pagamento, ganha UM lembrete
 // por WhatsApp (só para quem já tem conversa na caixa escolhida). Config em daily_digest_config: quote_chase_days (0 = desligado)
 // e quote_chase_inbox_id. Cron a cada 30 min, 9h–19h de Brasília.
+import { optedOut } from "../_shared/customer-target.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { digitsOnly } from "../_shared/phone.ts";
@@ -48,6 +49,7 @@ serve(withAuth("admin", async (req) => {
     // Se o cliente falou conosco depois da proposta, a conversa já está andando: não cobra.
     const { data: lastIn } = await sb.from("whatsapp_messages").select("created_at").eq("conversation_id", conv.id).eq("direction", "in").gt("created_at", q.created_at).limit(1);
     if (lastIn?.length) continue;
+    if (await optedOut(sb, conv.contact_phone, [conv.id])) continue; // pediu para não receber mensagens
     const first = String(q.customer_name || conv.contact_name || "").split(" ")[0];
     const text = step === 2
       ? `Olá${first ? " " + first : ""}! Seu orçamento${q.total_value ? ` de ${brl(Number(q.total_value))}` : ""} ainda está reservado para você.${String(cfg.quote_chase_step2_text || "").trim() ? "\n\n" + String(cfg.quote_chase_step2_text).trim().slice(0, 400) : ""}${q.payment_link ? `\n\nÉ só fechar por aqui: ${q.payment_link}` : ""}\n\nSe algo te impediu de fechar (preço, prazo, outro produto), me conta que eu ajudo. 🙂`

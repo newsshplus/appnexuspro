@@ -6,6 +6,7 @@ import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
 import { addAlternatives, buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
 import { cartSummary, changeCart, photoHandoffReason, skuWasShown } from "../_shared/chatbot-flow.ts";
 import { isUpset } from "../_shared/bot-care.ts";
+import { asksInvoice, BYE, callbackAt, isCourtesy, wantsOut } from "../_shared/bot-talk.ts";
 import { loadFaq, loadTeamHours, matchFaq, storeContext, teamReturns } from "../_shared/bot-knowledge.ts";
 import { acceptsQuote, parseQuote, parseShoppingList, QUOTE_LIST } from "../_shared/bot-quote.ts";
 import { acceptQuote, buildQuote } from "../_shared/bot-quote-run.ts";
@@ -62,6 +63,11 @@ const guardedHandler = withAuth("admin", async (req) => {
     if (!imageData && !findHumanHandoffRequest(message)) {
       const quoted = parseQuote([...history].reverse().find((h: TestMessage) => h.role === "assistant")?.content), list = parseShoppingList(message), until = Date.now() + 30_000;
       const direct = (reply: string, handoff = false) => json({ ok: true, simulated: true, persisted: false, sent_to_whatsapp: false, model: "-", provider: "-", reply, handoff, reason: handoff ? "Passa para uma pessoa" : "", confidence: 1, cart_action: "none", cart: simCart, catalog: { asked: true, magento_products: 0, feed_products: 0 } });
+      const said = String([...history].reverse().find((h: TestMessage) => h.role === "assistant")?.content || ""), back = callbackAt(message);
+      if (wantsOut(message)) return direct("(O atendimento real tiraria este cliente das mensagens automáticas e confirmaria.)");
+      if (isCourtesy(message, said)) return direct(said === BYE ? "(Sem resposta: a conversa já foi encerrada.)" : BYE);
+      if (back) return direct(`Combinado! Te chamo ${back.label}. ⏰ (no simulador nada é agendado)`);
+      if (asksInvoice(message)) return direct("(O atendimento real buscaria a nota do pedido feito pelo telefone do cliente.)");
       if (isUpset(message)) return direct("(Cliente irritado: o atendimento real pede desculpas e passa para uma pessoa com prioridade.)", true);
       if (list.length > 15) return direct(`(Lista com ${list.length} itens: o atendimento real passaria para um vendedor.)`, true);
       if (quoted.length && acceptsQuote(message)) { const done = await acceptQuote(sb, quoted, simCart, until); if (done) { simCart = done.cart; return direct(done.reply); } }

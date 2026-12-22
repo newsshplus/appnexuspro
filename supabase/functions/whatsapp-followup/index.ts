@@ -8,6 +8,9 @@ import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
 import { ORDER_NOTICE_MARK } from "../_shared/order-status.ts";
 import { CART_NOTICE_MARK, HANDOFF_NOTICE, followupText, type FollowupContext } from "../_shared/chatbot-flow.ts";
+import { gaveUp } from "../_shared/bot-talk.ts";
+import { pendingReminders } from "../_shared/bot-reminder.ts";
+import { optedOut } from "../_shared/customer-target.ts";
 import { bridgeFor, loadConfig } from "../_shared/channel-bridge.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -49,6 +52,7 @@ serve(withAuth("admin", async (req) => {
   const { data: rules } = await supabase.from("whatsapp_followup_rules").select("*").eq("enabled", true);
   const summary: Record<string, unknown>[] = [];
   const bridgeCfg = await loadConfig(supabase);
+  const booked = await pendingReminders(supabase); // o cliente já disse quando quer ser chamado
 
   for (const rule of rules ?? []) {
     const steps: { delay_hours: number; message: string }[] = Array.isArray(rule.steps) ? rule.steps : [];
@@ -70,7 +74,7 @@ serve(withAuth("admin", async (req) => {
     let sent = 0;
     for (const c of convs ?? []) {
       if (sent >= rule.max_per_run) break;
-      if (c.handoff_status === "pending") continue; // há humano a assumir
+      if (c.handoff_status === "pending" || booked.has(c.id)) continue; // há humano a assumir ou retorno marcado
 
       const { data: last } = await supabase.from("whatsapp_messages").select("direction, created_at, status, content")
         .eq("conversation_id", c.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
@@ -95,6 +99,11 @@ serve(withAuth("admin", async (req) => {
       const next = steps[stepDone];
       const elapsed = Date.now() - new Date(last.created_at).getTime();
       if (elapsed < (Number(next.delay_hours) || 24) * HOUR) continue;
+
+      // Pediu para parar ou desistiu da compra: não insiste.
+      if (await optedOut(supabase, c.contact_phone, [c.id])) continue;
+      const { data: said } = await supabase.from("whatsapp_messages").select("content").eq("conversation_id", c.id).eq("direction", "in").order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (gaveUp(said?.content)) continue;
 
       let useBridge = false;
       // API oficial da Meta só permite texto livre dentro de 24h da última mensagem do cliente (templates não suportados aqui).
