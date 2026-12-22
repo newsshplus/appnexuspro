@@ -1,3 +1,4 @@
+import { adFromMetaReferral, buttonReplyText, withAdBlock } from "./chatbot-flow.ts";
 // Helpers puros para validação e normalização dos eventos da Meta WhatsApp.
 export function constantTimeEqual(a: string, b: string): boolean {
   const x = new TextEncoder().encode(a);
@@ -22,7 +23,7 @@ export function normalizeMetaMessage(message: any): { content: string; mediaType
   const type = String(message?.type || "");
   const node = message?.[type] || {};
   const content = type === "text" ? node.body
-    : type === "interactive" ? (node.button_reply?.title || node.list_reply?.title || "[interação]")
+    : type === "interactive" ? (buttonReplyText(node.button_reply?.id ?? node.list_reply?.id, node.button_reply?.title ?? node.list_reply?.title) || "[interação]")
     : type === "button" ? (node.text || "[botão]")
     : type === "location" ? "[localização]"
     : type === "contacts" ? "[contacto]"
@@ -33,7 +34,7 @@ export function normalizeMetaMessage(message: any): { content: string; mediaType
   const mediaType = ["image", "audio", "video", "document", "sticker"].includes(type)
     ? (type === "sticker" ? "image" : type) : null;
   return {
-    content: String(content || "[mensagem]"),
+    content: withAdBlock(String(content || "[mensagem]"), adFromMetaReferral(message?.referral)),
     mediaType,
     mediaMime: node.mime_type || null,
     mediaName: node.filename || null,

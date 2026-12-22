@@ -5,6 +5,8 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
+import { cartSummary, changeCart } from "../_shared/chatbot-flow.ts";
+import { searchMagentoCatalog } from "../_shared/whatsapp-magento-catalog.ts";
 import { buildCatalogContext } from "../_shared/whatsapp-catalog-context.ts";
 import { buildBotSystem, buildBotUserPrompt, extractCustomerContact, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 
@@ -145,6 +147,18 @@ serve(async (req) => {
       decision.handoff = true;
       decision.reason = "Cliente quer ser avisado quando o produto sem estoque voltar.";
       decision.reply = "Anotei seu interesse! Vou passar para a nossa equipe, que te avisa assim que o produto voltar ao estoque.";
+    }
+    if (!decision.handoff && (decision.cartAction === "set_quantity" || decision.cartAction === "remove_item")) {
+      const inCart = cart.find((i) => i.sku === decision.sku);
+      if (!inCart) decision.reply = `${cartSummary(cart)}\n\nQual desses itens você quer alterar?`;
+      else if (decision.cartAction === "remove_item") {
+        cart = changeCart(cart, "remove_item", inCart, 0);
+        decision.reply = `Pronto, tirei ${inCart.name}.\n\n${cartSummary(cart)}`;
+      } else {
+        const product = (await searchMagentoCatalog(sb, inCart.sku)).products.find((p) => p.sku === inCart.sku);
+        if (decision.quantity < 1 || !product || product.inStock !== true || product.stockQty === null || product.stockQty < decision.quantity) { decision.handoff = true; decision.reason = "Estoque insuficiente ou não confirmado."; }
+        else { cart = changeCart(cart, "set_quantity", product, decision.quantity); decision.reply = `Pronto, agora são ${decision.quantity}x ${product.name}.\n\n${cartSummary(cart)}`; }
+      }
     }
     if (!decision.handoff && decision.cartAction === "add_item") {
       const product = catalog.magento.products.find((p) => p.sku === decision.sku);

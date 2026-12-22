@@ -248,3 +248,26 @@ describe("NexusPro WhatsApp provider adapter", () => {
   });
 
 });
+
+describe("card de produto em todas as APIs", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const product = { kind: "product" as const, body: "*Serra*\nR$ 10,00", url: "https://loja/serra", imageUrl: "https://loja/serra.jpg", buttonText: "Ver produto" };
+  const send = async (provider: string) => {
+    const f = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", f);
+    const r = await sendWhatsAppMessage({ provider, inbox: { evolution_api_url: "https://api.x", instance_name: "s" }, secrets: { evolutionApiKey: "k", metaAccessToken: "t", metaPhoneNumberId: "1", metaApiVersion: "v23.0" }, phone: "55", content: "x", interactive: product });
+    return { ok: r.ok, body: JSON.parse(String((f.mock.calls[0][1] as RequestInit).body)) };
+  };
+  it("Meta usa foto com botão de link", async () => {
+    const { body } = await send("meta_cloud_api");
+    expect(body.interactive).toMatchObject({ type: "cta_url", header: { type: "image", image: { link: product.imageUrl } }, action: { name: "cta_url", parameters: { display_text: "Ver produto", url: product.url } } });
+  });
+  it("Evolution e GoEvolution mandam a foto com preço e link na legenda", async () => {
+    for (const p of ["evolution_api", "go_evolution_api"]) {
+      const { ok, body } = await send(p);
+      expect(ok).toBe(true);
+      expect(body.caption).toContain(product.url);
+      expect(body.media || body.url).toBe(product.imageUrl);
+    }
+  });
+});

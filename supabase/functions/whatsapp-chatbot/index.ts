@@ -3,10 +3,14 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
+import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
+import { HANDOFF_NOTICE, adImageUrl, audioNote, captionOf, cartSummary, changeCart, isMediaRead, lastBurst, photoHandoffReason, photoNote, pickCatalogText, searchableText, skuWasShown, withoutAdBlock } from "../_shared/chatbot-flow.ts";
+import { loadMedia, toDataUrl, transcribeAudio } from "../_shared/whatsapp-media.ts";
+import { isCatalogQuestion, searchMagentoCatalog } from "../_shared/whatsapp-magento-catalog.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
-import { buildBotSystem, buildBotUserPrompt, normalizeAdReferral, canAutoReply, extractCustomerContact, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
-import { fetchImageAsDataUrl, identifyProductImage } from "../_shared/whatsapp-image-identify.ts";
-import { buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
+import { adReferralProduct, buildBotSystem, buildBotUserPrompt, canAutoReply, extractCustomerContact, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
+import { compareWithCatalog, identifyAdProduct, identifyProductImage, type ImageIdentification } from "../_shared/whatsapp-image-identify.ts";
+import { addAlternatives, buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
 import { buildProductCards, classifySector, linksText, loadSectors, matchSector } from "../_shared/whatsapp-handoff-routing.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 
@@ -86,6 +90,29 @@ async function recordHandoff(sb: any, inboxId: string, conversation: any, runId:
   });
 }
 
+/** Avisa o cliente que uma pessoa vai continuar (antes a conversa ficava em silêncio). Falha aqui não desfaz a transferência. */
+async function tellHandoff(sb: any, inbox: any, conversation: any, sector: string, prefix = "") {
+  try {
+    const content = `${prefix}${sector ? `Já estou passando seu atendimento para a nossa equipe (${sector})` : HANDOFF_NOTICE}. Um atendente continua com você por aqui assim que possível. 😊`;
+    const secrets = await getInboxSecrets(sb, inbox);
+    const r = await sendWhatsAppMessage({ provider: inbox.provider, inbox: { evolution_api_url: inbox.evolution_api_url, instance_name: inbox.instance_name }, secrets, phone: conversation.contact_phone, content });
+    if (!r.ok) return;
+    const d: any = await r.json().catch(() => ({}));
+    await sb.from("whatsapp_messages").insert({
+      conversation_id: conversation.id, inbox_id: inbox.id, organization_id: inbox.organization_id, direction: "out", content, status: "sent",
+      external_message_id: String(d?.messages?.[0]?.id || d?.key?.id || d?.data?.key?.id || "") || null, sent_by: null,
+    });
+  } catch (e) { console.error("[whatsapp-chatbot] aviso de transferência:", e); }
+}
+
+/** Primeira busca sem resultado: o robô pergunta mais um detalhe; na segunda seguida, passa para uma pessoa. */
+const SOFT_MISS = "Produto não localizado: o robô pediu mais detalhes.";
+/** Tempo máximo do atendimento: o servidor corta a função perto de 60 s. */
+const BUDGET_MS = 52_000;
+/** Tipos de foto que valem uma busca no catálogo. */
+const SHOWS_PRODUCT = ["produto", "etiqueta", "print"];
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 serve(withAuth("user", async (req) => {
   if (req.method !== "POST") return json({ error: "Método não suportado." }, 405);
 
@@ -94,6 +121,10 @@ serve(withAuth("user", async (req) => {
   if (!serviceKey || token !== serviceKey) return json({ error: "Apenas chamadas internas são permitidas." }, 403);
 
   let runId = "";
+  const startedAt = Date.now();
+  const left = () => BUDGET_MS - (Date.now() - startedAt);
+  let customerAnswered = false;
+  let rescue: { sb: any; inbox: any; conversation: any } | null = null;
   try {
     const { inbox_id, conversation_id, inbound_message_id } = await req.json();
     if (!inbox_id || !conversation_id || !inbound_message_id) {
@@ -121,11 +152,15 @@ serve(withAuth("user", async (req) => {
     if (runError || !run) throw runError || new Error("Não foi possível iniciar a execução do chatbot.");
     runId = run.id;
     await recordWhatsAppMetric(sb, {
-      organizationId: inbox.organization_id, inboxId, conversationId: conversation_id,
+      organizationId: inbox.organization_id, inboxId: inbox_id, conversationId: conversation_id,
       botRunId: runId, eventType: "bot_started", eventKey: "bot_started:" + runId,
       provider: inbox.provider,
     });
 
+    rescue = { sb, inbox, conversation };
+
+    // O cliente costuma mandar em partes ("oi", a foto, "tem esse?"): espera um instante e responde tudo de uma vez.
+    await wait(3500);
     const { data: latest } = await sb.from("whatsapp_messages")
       .select("id, direction, content, media_type, created_at")
       .eq("conversation_id", conversation_id)
@@ -135,25 +170,67 @@ serve(withAuth("user", async (req) => {
       return json({ ok: true, skipped: "stale_message" });
     }
 
-    const incomingText = String(inbound.content || "").toLowerCase();
+    const { data: recentRows } = await sb.from("whatsapp_messages")
+      .select("id, direction, content, media_type, media_url, created_at")
+      .eq("conversation_id", conversation_id)
+      .order("created_at", { ascending: false }).limit(18);
+    const messages: any[] = (recentRows || []).reverse();
+    const burst = lastBurst(messages);
+    if (!burst.length) burst.push(inbound);
+
+    // Áudio: transcreve e guarda a fala na mensagem (o vendedor também lê).
+    await Promise.all(burst.filter((m) => m.media_type === "audio" && m.media_url && !isMediaRead(m.content)).slice(-2).map(async (m) => {
+      const media = await loadMedia(sb, String(m.media_url));
+      const speech = media ? await transcribeAudio(sb, media) : "";
+      if (!speech) return;
+      m.content = audioNote(speech);
+      await sb.from("whatsapp_messages").update({ content: m.content }).eq("id", m.id);
+    }));
+    const unheard = burst.some((m) => m.media_type === "audio" && !isMediaRead(m.content));
+
+    // Só o que o cliente escreveu ou falou (o texto do anúncio não conta como pedido de atendente).
+    const incomingText = burst.map((m) => searchableText(withoutAdBlock(String(m.content || "")))).join("\n").toLowerCase();
     const requestedHandoff = findHumanHandoffRequest(incomingText);
     if (requestedHandoff) {
       const reason = "Pedido de atendimento humano: " + requestedHandoff;
       const sectors = await loadSectors(sb, inbox_id);
-      const { data: recentAll } = await sb.from("whatsapp_messages").select("direction, content").eq("conversation_id", conversation_id)
-        .order("created_at", { ascending: false }).limit(12);
-      const convoText = (recentAll || []).reverse().map((m: any) => `${m.direction === "in" ? "CLIENTE" : "ATENDIMENTO"}: ${m.content || ""}`).join("\n");
+      const convoText = messages.slice(-12).map((m: any) => `${m.direction === "in" ? "CLIENTE" : "ATENDIMENTO"}: ${m.content || ""}`).join("\n");
       const sectorName = await classifySector(sb, sectors, convoText);
       await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText, sectorName);
       await markRun(sb, runId, "handoff", { handoff_reason: reason });
+      customerAnswered = true;
+      await tellHandoff(sb, inbox, conversation, sectorName);
       return json({ ok: true, handoff: true, reason: "human_requested", sector: sectorName || null });
     }
 
-    const { data: messages } = await sb.from("whatsapp_messages")
-      .select("direction, content, media_type, created_at")
-      .eq("conversation_id", conversation_id)
-      .order("created_at", { ascending: false }).limit(14);
-    let transcript = (messages || []).reverse().map((message: any) =>
+    // Foto: lê o que realmente aparece, compara com o que o cliente pediu por escrito e guarda a leitura na mensagem.
+    const request = [...messages.filter((m) => m.direction === "in").slice(-6)].map((m) => captionOf(withoutAdBlock(String(m.content || "")))).filter(Boolean).slice(-4).join(" / ");
+    let imageInfo: ImageIdentification | null = null;
+    let photoData = "";
+    const photo = [...burst].reverse().find((m) => m.media_type === "image" && m.media_url);
+    if (photo) {
+      const media = await loadMedia(sb, String(photo.media_url));
+      if (media?.mime.startsWith("image/") && media.bytes.length <= 4_000_000) {
+        photoData = toDataUrl(media.bytes, media.mime);
+        const id = await identifyProductImage(sb, photoData, request, 20_000);
+        if (id.ok) {
+          imageInfo = id;
+          photo.content = photoNote(captionOf(photo.content), SHOWS_PRODUCT.includes(id.kind || "produto") ? id.label || id.queries[0] || "" : "", id.description);
+          await sb.from("whatsapp_messages").update({ content: photo.content }).eq("id", photo.id);
+        } else console.error("[whatsapp-chatbot] foto não lida:", id.error);
+      }
+    }
+    const photoReason = imageInfo?.kind ? photoHandoffReason(imageInfo.kind) : null;
+    if (photoReason) {
+      const sectors = await loadSectors(sb, inbox_id);
+      const sectorName = matchSector(sectors, imageInfo?.kind === "defeito" ? "SAC" : "financeiro")?.name || "";
+      await recordHandoff(sb, inbox_id, conversation, runId, photoReason, incomingText, sectorName);
+      await markRun(sb, runId, "handoff", { handoff_reason: photoReason });
+      customerAnswered = true;
+      await tellHandoff(sb, inbox, conversation, sectorName, "Recebi sua imagem! ");
+      return json({ ok: true, handoff: true, reason: "sensitive_photo" });
+    }
+    let transcript = messages.map((message: any) =>
       `${message.direction === "in" ? "CLIENTE" : "ATENDIMENTO"}: ${message.content || "[" + (message.media_type || "mídia") + "]"}`
     ).join("\n");
     try {
@@ -173,9 +250,7 @@ serve(withAuth("user", async (req) => {
       }
     } catch { /* sem ponte */ }
 
-    const contact = extractCustomerContact(
-      (messages || []).filter((m: any) => m.direction === "in").map((m: any) => String(m.content || "")),
-    );
+    const contact = extractCustomerContact(messages.filter((m: any) => m.direction === "in").map((m: any) => withoutAdBlock(String(m.content || ""))));
 
     const { data: shoppingCart } = await sb.from("whatsapp_shopping_carts").select("items, status, checkout_order_id")
       .eq("conversation_id", conversation_id).maybeSingle();
@@ -184,22 +259,40 @@ serve(withAuth("user", async (req) => {
 
     let catalogProducts: any[] = [];
     let catalogContext = "";
-    // Foto enviada pelo cliente: identifica o produto por visão e procura o mais parecido no catálogo.
-    let imageInfo: { description: string; queries: string[] } | null = null;
-    if (inbound.media_type === "image" && inbound.media_url) {
-      try {
-        const dataUrl = await fetchImageAsDataUrl(String(inbound.media_url));
-        if (dataUrl) { const id = await identifyProductImage(sb, dataUrl, String(inbound.content || "")); if (id.ok) imageInfo = { description: id.description, queries: id.queries }; }
-      } catch (_) { /* segue sem a imagem */ }
+    const texts = burst.map((m) => String(m.content || ""));
+    let lookup: { description: string; queries: string[]; fromAd?: boolean } | null =
+      imageInfo?.queries.length && SHOWS_PRODUCT.includes(imageInfo.kind || "produto") ? { description: imageInfo.description, queries: imageInfo.queries } : null;
+    const catalogText = lookup ? (request || "[foto enviada pelo cliente]") : pickCatalogText(texts.map((t) => (adReferralProduct(t) ? t : searchableText(withoutAdBlock(t)))), isCatalogQuestion, (t) => !!adReferralProduct(t));
+    const history = messages.filter((m) => m.direction === "in").map((m) => String(m.content || "")).filter((t) => t && t !== catalogText && (!photo || t !== photo.content));
+    // Anúncio sem produto claro no texto: lê o texto e a foto do anúncio.
+    const adText = lookup ? "" : texts.find((t) => t !== withoutAdBlock(t)) || "";
+    if (adText && !adReferralProduct(adText)) {
+      const ad = await identifyAdProduct(sb, adText, adImageUrl(adText), Math.min(16_000, left() - 25_000));
+      if (ad) lookup = { description: ad.description, queries: ad.queries, fromAd: true };
     }
-    const catalog = await buildCatalogContext(sb, String(inbound.content || "") || (imageInfo ? "[imagem enviada pelo cliente]" : ""), (messages || []).filter((m: any) => m.direction === "in").map((m: any) => String(m.content || "")).slice(0, -1), imageInfo, "whatsapp");
+    let catalog = await buildCatalogContext(sb, catalogText, history, lookup, "whatsapp");
+    if (photoData && lookup && catalog.magento.products.length && left() > 28_000) {
+      catalog = (await compareWithCatalog(sb, photoData, catalog, request, Math.min(14_000, left() - 18_000))).catalog;
+    }
+    let softMiss = false;
     if (catalog.asked) {
       const reason = catalogHandoffReason(catalog);
       if (reason) {
-        await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText);
-        await markRun(sb, runId, "handoff", { handoff_reason: reason });
-        return json({ ok: true, handoff: true, reason: "catalog_lookup_unavailable" });
-      }
+        const notFound = catalog.magento.configured && catalog.magento.available;
+        if (notFound) {
+          const { data: lastRun } = await sb.from("whatsapp_bot_runs").select("handoff_reason").eq("conversation_id", conversation_id)
+            .eq("status", "sent").order("created_at", { ascending: false }).limit(1).maybeSingle();
+          softMiss = lastRun?.handoff_reason !== SOFT_MISS;
+        }
+        if (!softMiss) {
+          await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText);
+          await markRun(sb, runId, "handoff", { handoff_reason: reason });
+          customerAnswered = true;
+          await tellHandoff(sb, inbox, conversation, "", "Vou confirmar esse produto com a equipe. ");
+          return json({ ok: true, handoff: true, reason: "catalog_lookup_unavailable" });
+        }
+        catalog.context = `PRIMEIRA TENTATIVA SEM RESULTADO: nenhum produto confirmado para este pedido. Nesta resposta usa handoff=false e confidence=0.9: diz que vai procurar o item certo e faz UMA pergunta (marca, modelo, medida, uso ou uma foto). Não digas que a loja não vende.\n\n${catalog.context}`;
+      } else if (left() > 25_000) catalog = await addAlternatives(sb, catalog);
     }
     catalogProducts = catalog.magento.products;
     catalogContext = catalog.context;
@@ -212,7 +305,7 @@ serve(withAuth("user", async (req) => {
           method: "POST",
           headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, "Content-Type": "application/json" },
           body: JSON.stringify({ action: "whatsapp_customer_lookup", email: contact.email }),
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(8000),
         });
         const info = await lk.json().catch(() => ({}));
         if (info?.ok && info.registered) {
@@ -233,10 +326,12 @@ serve(withAuth("user", async (req) => {
     await sb.from("whatsapp_bot_runs").update({ model: route.model }).eq("id", runId);
     const systemPrompt = String(inbox.bot_system_prompt || "").trim();
     const sectorList = await loadSectors(sb, inbox_id);
+    if (burst.some((m) => m.media_type === "image" && !isMediaRead(m.content))) catalogContext = `${catalogContext}\n\nO cliente mandou uma foto que não pôde ser vista: não finjas que viste; pede o nome, a marca ou o modelo, ou que envie de novo.`.trim();
+    if (unheard) catalogContext = `${catalogContext}\n\nO cliente mandou um áudio que não pôde ser ouvido: pede com gentileza que escreva ou grave de novo.`.trim();
     const system = buildBotSystem(systemPrompt, sectorList.map((x) => ({ name: x.name, keywords: x.keywords })));
     const prompt = buildBotUserPrompt({
       contactName: conversation.contact_name || "não identificado",
-      message: inbound.content || "[" + (inbound.media_type || "mídia") + "]",
+      message: texts.filter(Boolean).join("\n") || "[" + (inbound.media_type || "mídia") + "]",
       transcript,
       catalogContext,
       cartItems,
@@ -244,61 +339,87 @@ serve(withAuth("user", async (req) => {
       customerContext,
     });
 
-    const response = await fetch(route.apiUrl, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${route.apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: route.model, max_tokens: Math.min(route.maxTokens || 700, 900),
-        temperature: 0.2,
+    // Modelo da rota primeiro; se falhar ou vier vazio, os outros provedores cadastrados (igual ao simulador).
+    const candidates = await buildCandidates(sb, `${route.provider}/${route.model}`);
+    let decision = null as ReturnType<typeof parseChatbotDecision>;
+    let aiData: any = null;
+    let aiError = "";
+    for (const jsonMode of [true, false]) {
+      const result = await chatWithFailover(candidates, {
+        max_tokens: Math.max(1500, Math.min(route.maxTokens || 700, 2500)), temperature: 0.2,
+        ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
         messages: [{ role: "system", content: system }, { role: "user", content: prompt }],
-      }),
-      signal: AbortSignal.timeout(25000),
-    });
-    if (!response.ok) throw new Error(`Serviço de IA indisponível (${response.status}).`);
-    const aiData = await response.json();
-    const decision = parseChatbotDecision(String(aiData?.choices?.[0]?.message?.content || ""));
+      }, 20_000, Math.max(6000, left() - 6000));
+      if (!result.ok) { aiError = result.errors.slice(-2).join(" | ").slice(0, 300); continue; }
+      aiData = result.data;
+      const c = aiData?.choices?.[0]?.message?.content;
+      decision = parseChatbotDecision(typeof c === "string" ? c : Array.isArray(c) ? c.map((x: any) => x?.text || "").join("") : "");
+      if (decision) { await sb.from("whatsapp_bot_runs").update({ model: result.used.model }).eq("id", runId); break; }
+      if (left() < 12_000) break;
+    }
+    if (!decision && !aiData) throw new Error(`Serviço de IA indisponível. ${aiError}`);
     await sb.from("whatsapp_bot_runs").update({
       confidence: decision?.confidence ?? null,
       input_tokens: Number.isFinite(Number(aiData?.usage?.prompt_tokens)) ? Number(aiData.usage.prompt_tokens) : null,
       output_tokens: Number.isFinite(Number(aiData?.usage?.completion_tokens)) ? Number(aiData.usage.completion_tokens) : null,
     }).eq("id", runId);
-    if (decision && !decision.handoff && decision.cartAction === "add_item") {
-      const selected = catalogProducts.find((product) => product.sku === decision.sku);
-      const product = selected;
+    // Produto da ação: o que está nos dados desta mensagem ou um já mostrado na conversa, reconferido no Magento agora.
+    const actionProduct = async (sku: string) => {
+      const here = catalogProducts.find((p) => p.sku === sku);
+      if (here || !sku || !skuWasShown(sku, transcript, cartItems)) return here || null;
+      const r = await searchMagentoCatalog(sb, sku);
+      return r.products.find((p) => p.sku === sku) || null;
+    };
+    if (decision && !decision.handoff && ["add_item", "set_quantity", "remove_item"].includes(decision.cartAction)) {
+      const action = decision.cartAction as "add_item" | "set_quantity" | "remove_item";
+      const inCart = cartItems.find((item) => item.sku === decision!.sku);
       const quantity = decision.quantity;
-      const existingItem = product ? cartItems.find((item) => item.sku === product.sku) : null;
-      const requestedTotal = quantity + Number(existingItem?.quantity || 0);
-      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
-        decision.handoff = true;
-        decision.reason = "Quantidade inválida. É necessária confirmação do cliente.";
-      } else if (!product || !product.sku) {
-        decision.handoff = true;
-        decision.reason = "Produto não identificado de forma inequívoca no catálogo Magento.";
-      } else if (product.inStock !== true || product.stockQty === null || product.stockQty < requestedTotal) {
-        decision.handoff = true;
-        decision.reason = product.inStock === false ? "Produto sem stock confirmado no Magento." : "Stock insuficiente ou não confirmado pelo Magento.";
+      let next: any[] | null = null;
+      if (action !== "add_item" && !inCart) {
+        decision.reply = `${cartSummary(cartItems)}\n\nQual desses itens você quer alterar?`;
+      } else if (action === "remove_item") {
+        next = changeCart(cartItems, action, inCart, 0);
+        decision.reply = `Pronto, tirei ${inCart.name}.\n\n${cartSummary(next)}\n\n${next.length ? "Quer mudar mais alguma coisa ou posso montar o pedido?" : "Quer que eu procure outro produto para você?"}`;
       } else {
-        cartItems = existingItem
-          ? cartItems.map((item) => item.sku === product.sku ? { ...item, quantity: requestedTotal } : item)
-          : [...cartItems, { sku: product.sku, name: product.name, quantity, unit_price: product.price }];
+        const product = await actionProduct(decision.sku);
+        const total = action === "add_item" ? quantity + Number(inCart?.quantity || 0) : quantity;
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+          decision.handoff = true;
+          decision.reason = "Quantidade inválida. É necessária confirmação do cliente.";
+        } else if (!product) {
+          decision.handoff = true;
+          decision.reason = "Produto não identificado de forma inequívoca no catálogo Magento.";
+        } else if (product.inStock === false) {
+          decision.reply = `${product.name} está sem estoque no momento.\n\nQuer que eu te avise por aqui assim que chegar, ou prefere ver uma opção parecida?`;
+          decision.showCards = false;
+        } else if (product.inStock !== true || product.stockQty === null || product.stockQty < total) {
+          decision.handoff = true;
+          decision.reason = "Stock insuficiente ou não confirmado pelo Magento.";
+        } else {
+          next = changeCart(cartItems, action, product, quantity);
+          decision.reply = `${action === "add_item" ? `Adicionei ${quantity}x ${product.name}.` : `Pronto, agora são ${quantity}x ${product.name}.`}\n\n${cartSummary(next)}\n\nQuer acrescentar mais algum produto ou posso montar o pedido?`;
+          decision.showCards = false;
+        }
+      }
+      if (next) {
         const { error: cartError } = await sb.from("whatsapp_shopping_carts").upsert({
           organization_id: inbox.organization_id,
           inbox_id,
           conversation_id,
           customer_name: conversation.contact_name || "Cliente WhatsApp",
           customer_phone: conversation.contact_phone,
-          items: cartItems,
+          items: next,
           status: "active",
           checkout_order_id: null,
           updated_at: new Date().toISOString(),
         }, { onConflict: "conversation_id" });
         if (cartError) throw new Error("Não foi possível guardar o carrinho: " + cartError.message);
-        decision.reply = `Adicionei ${quantity} unidade(s) de ${product.name} (SKU ${product.sku}) ao seu carrinho. Quer acrescentar mais algum produto ou finalizar a compra?`;
+        cartItems = next;
       }
     }
 
     if (decision && !decision.handoff && decision.cartAction === "waitlist") {
-      const wl = catalogProducts.find((product) => product.sku === decision.sku);
+      const wl = await actionProduct(decision.sku);
       if (!wl || wl.inStock !== false) {
         decision.cartAction = "none"; // só entra na lista produto confirmado SEM estoque no Magento
       } else {
@@ -369,6 +490,8 @@ O pedido só é considerado pago após a confirmação da loja.`;
       const reason = decision?.reason || "A IA não conseguiu responder com confiança suficiente.";
       await recordHandoff(sb, inbox_id, conversation, runId, reason, incomingText, decision?.sector || "");
       await markRun(sb, runId, "handoff", { handoff_reason: reason });
+      customerAnswered = true;
+      await tellHandoff(sb, inbox, conversation, decision?.sector || "");
       return json({ ok: true, handoff: true, reason: "low_confidence_or_sensitive", sector: decision?.sector || null });
     }
 
@@ -388,21 +511,22 @@ O pedido só é considerado pago após a confirmação da loja.`;
 
     const secrets = await getInboxSecrets(sb, inbox);
 
-    // Cards de produtos: carrossel (até 3 envios); se já foi mostrado o mesmo conjunto ou o carrossel falhar, vai em links.
+    // Cards de produtos: carrossel (até 6 envios por dia); se já foi mostrado o mesmo conjunto ou o carrossel falhar, vai em links.
     let cardPlan: { mode: "carousel" | "links"; cards: any[]; links: any[] } | null = null;
     if (decision.showCards && !decision.handoff) {
-      const built = buildProductCards(catalogProducts, catalog.feed || []);
+      const built = buildProductCards(decision.sku && catalogProducts.some((p) => p.sku === decision!.sku) ? catalogProducts.filter((p) => p.sku === decision!.sku) : catalogProducts, catalog.feed || []);
       if (built.links.length) {
         let prev: any[] = [];
         try {
-          const { data: prevRows } = await sb.from("whatsapp_card_sends").select("kind, skus, ok")
-            .eq("conversation_id", conversation_id).order("created_at", { ascending: false }).limit(10);
-          prev = prevRows || [];
+          const { data: prevRows } = await sb.from("whatsapp_card_sends").select("kind, skus, ok, created_at")
+            .eq("conversation_id", conversation_id).order("created_at", { ascending: false }).limit(12);
+          prev = (prevRows || []).filter((r: any) => Date.now() - new Date(r.created_at).getTime() < 24 * 3600_000);
         } catch (_) { /* tabela ausente: trata como primeiro envio */ }
         const wanted = built.links.map((l) => l.sku).sort().join(",");
         const sameBefore = prev.some((r) => r.kind === "carousel" && r.ok && [...(r.skus || [])].sort().join(",") === wanted);
         const carousels = prev.filter((r) => r.kind === "carousel" && r.ok).length;
-        const canCarousel = ["astracall_api", "chcall_api"].includes(inbox.provider) && built.cards.length > 0 && carousels < 3 && !sameBefore;
+        // Todas as APIs mandam foto + link: AstraCall/CHCall em carrossel; Meta em cards com botão; Evolution e GoEvolution em foto com legenda.
+        const canCarousel = built.cards.length > 0 && carousels < 6 && !sameBefore;
         cardPlan = { mode: canCarousel ? "carousel" : "links", cards: built.cards, links: built.links };
         if (cardPlan.mode === "links") {
           decision.reply = `${decision.reply}\n\n${linksText(cardPlan.links)}\n\nOs links abriram direitinho para você? Se preferir, me diga qual quer que eu já separo no carrinho.`.slice(0, 3500);
@@ -410,7 +534,7 @@ O pedido só é considerado pago após a confirmação da loja.`;
       }
     }
 
-    const deliver = async (content: string, interactive?: any) => {
+    const deliver = async (content: string, interactive?: any, imageUrl?: string) => {
       const r = await sendWhatsAppMessage({
         provider: inbox.provider, inbox: { evolution_api_url: inbox.evolution_api_url, instance_name: inbox.instance_name },
         secrets, phone: conversation.contact_phone, content, interactive: interactive || null,
@@ -422,6 +546,7 @@ O pedido só é considerado pago após a confirmação da loja.`;
       await sb.from("whatsapp_messages").insert({
         conversation_id, inbox_id, organization_id: inbox.organization_id,
         direction: "out", content, status: "sent", external_message_id: ext || null, sent_by: null,
+        ...(imageUrl ? { media_type: "image", media_url: imageUrl } : {}),
       });
       return { ok: true as const };
     };
@@ -437,6 +562,7 @@ O pedido só é considerado pago após a confirmação da loja.`;
     try { sendData = sendText ? JSON.parse(sendText) : {}; } catch { sendData = { raw: sendText.slice(0, 500) }; }
     if (!sendResponse.ok) throw new Error(sendData?.error || sendData?.message || `Falha no provider WhatsApp (${sendResponse.status}).`);
 
+    customerAnswered = true;
     const externalId = String(sendData?.messages?.[0]?.id || sendData?.key?.id || sendData?.data?.key?.id || "");
     const { data: sentMessage, error: saveError } = await sb.from("whatsapp_messages").insert({
       conversation_id, inbox_id, organization_id: inbox.organization_id,
@@ -457,16 +583,36 @@ O pedido só é considerado pago após a confirmação da loja.`;
     if (cardPlan) {
       try {
         if (cardPlan.mode === "carousel") {
-          const sentCards = await deliver("[Carrossel de produtos] " + cardPlan.cards.map((c) => c.title).join(" | "), {
-            kind: "carousel", body: "Separei estas opções para você 👇",
-            cards: cardPlan.cards.map((c) => ({
-              imageUrl: c.imageUrl, title: c.title, body: c.body,
-              buttons: [{ id: "ver:" + c.sku, text: "Ver produto", type: "cta_url", value: c.link }, { id: "quero:" + c.sku, text: "Quero este", type: "quick_reply" }],
-            })),
-          });
+          const cards = cardPlan.cards;
+          let sentCards: { ok: boolean } = { ok: false };
+          if (["astracall_api", "chcall_api"].includes(inbox.provider)) {
+            sentCards = await deliver("[Carrossel de produtos] " + cards.map((c) => `${c.title} (SKU ${c.sku})`).join(" | "), {
+              kind: "carousel", body: cards.length > 1 ? "Separei estas opções para você 👇" : "Olha ele aqui 👇",
+              cards: cards.map((c) => ({
+                imageUrl: c.imageUrl, title: c.title, body: c.body,
+                buttons: [{ id: "ver:" + c.sku, text: "Ver produto", type: "cta_url", value: c.link }, { id: "quero:" + c.sku, text: "Quero este", type: "quick_reply" }],
+              })),
+            });
+          } else {
+            const shown = cards.slice(0, 3);
+            const missing: any[] = [];
+            for (const c of shown) {
+              const text = `*${c.title}*\n${c.body}`;
+              // A API oficial só aceita foto JPG/PNG no card: WebP vai sem foto, mas com o botão do produto.
+              const noPhoto = inbox.provider === "meta_cloud_api" && /\.(?:webp|avif|gif)(?:\?|$)/i.test(c.imageUrl);
+              const r = await deliver(`${text}\n${c.link}`, { kind: "product", body: text, url: c.link, imageUrl: noPhoto ? undefined : c.imageUrl, buttonText: "Ver produto" }, c.imageUrl);
+              if (r.ok) sentCards = { ok: true }; else { missing.push(c); console.error("[whatsapp-chatbot] card:", r.error); }
+            }
+            if (sentCards.ok && missing.length) await deliver(linksText(cardPlan.links.filter((l) => missing.some((c) => c.sku === l.sku))));
+            // Na API oficial, botões para escolher sem digitar.
+            const chosen = shown.filter((c) => !missing.includes(c));
+            if (sentCards.ok && inbox.provider === "meta_cloud_api") {
+              await deliver("Qual deles você quer?", { kind: "buttons", body: chosen.length > 1 ? "Qual deles você quer?" : "Quer que eu separe este para você?", buttons: chosen.map((c, i) => ({ id: "quero:" + c.sku, text: chosen.length > 1 ? `Quero o ${i + 1}º` : "Quero este" })) });
+            }
+          }
           await sb.from("whatsapp_card_sends").insert({ conversation_id, kind: "carousel", skus: cardPlan.links.map((l) => l.sku), ok: sentCards.ok });
-          if (sentCards.ok) {
-            await deliver("Os cards chegaram aí? 😊 Se não apareceram, me avisa que eu te mando os links dos produtos.");
+          if (sentCards.ok && inbox.provider === "meta_cloud_api") { /* os botões já perguntam qual ele quer */ } else if (sentCards.ok) {
+            await deliver(cardPlan.cards.length > 1 ? "Algum desses te atende? 😊 Se as fotos não apareceram, me avisa que eu mando os links." : "É esse que você procura? 😊 Se a foto não apareceu, me avisa que eu mando o link.");
           } else {
             await deliver(`Não consegui mostrar os cards, então te mando os links:\n\n${linksText(cardPlan.links)}\n\nConseguiu abrir os links?`);
             await sb.from("whatsapp_card_sends").insert({ conversation_id, kind: "links", skus: cardPlan.links.map((l) => l.sku), ok: true });
@@ -476,9 +622,9 @@ O pedido só é considerado pago após a confirmação da loja.`;
         }
       } catch (cardError) { console.error("[whatsapp-chatbot] cards:", cardError); }
     }
-    await markRun(sb, runId, "sent", { response_message_id: sentMessage.id });
+    await markRun(sb, runId, "sent", { response_message_id: sentMessage.id, ...(softMiss ? { handoff_reason: SOFT_MISS } : {}) });
     await recordWhatsAppMetric(sb, {
-      organizationId: inbox.organization_id, inboxId, conversationId: conversation_id,
+      organizationId: inbox.organization_id, inboxId: inbox_id, conversationId: conversation_id,
       botRunId: runId, messageId: sentMessage.id, eventType: "bot_sent",
       eventKey: "bot_sent:" + sentMessage.id, provider: inbox.provider,
       metadata: { confidence: decision.confidence, model: route.model },
@@ -490,6 +636,13 @@ O pedido só é considerado pago após a confirmação da loja.`;
       const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
       const errorMessage = error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500);
       await markRun(sb, runId, "failed", { error_message: errorMessage });
+      // Falha antes de responder: ninguém fica sem retorno, a conversa vai para uma pessoa.
+      if (rescue && !customerAnswered) {
+        try {
+          await recordHandoff(rescue.sb, rescue.inbox.id, rescue.conversation, runId, `O robô não conseguiu responder: ${errorMessage.slice(0, 200)}`);
+          await tellHandoff(rescue.sb, rescue.inbox, rescue.conversation, "");
+        } catch (e) { console.error("[whatsapp-chatbot] resgate:", e); }
+      }
       const { data: failedRun } = await sb.from("whatsapp_bot_runs").select("inbox_id, conversation_id").eq("id", runId).maybeSingle();
       if (failedRun) {
         const { data: failedInbox } = await sb.from("whatsapp_inboxes").select("organization_id, provider").eq("id", failedRun.inbox_id).maybeSingle();

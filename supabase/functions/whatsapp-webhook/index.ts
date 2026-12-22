@@ -6,6 +6,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets, inboxMatchesSecret } from "../_shared/inbox-secrets.ts";
 import { constantTimeEqual, normalizeMetaMessage, verifyMetaSignature } from "../_shared/whatsapp-meta-webhook.ts";
+import { storeInboundMedia } from "../_shared/whatsapp-media.ts";
+import { adFromContext, buttonReplyFrom, withAdBlock } from "../_shared/chatbot-flow.ts";
 import { handleSurveyReply } from "../_shared/postsale.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 import { normalizeAstraWebhook } from "../_shared/whatsapp-astracall-webhook.ts";
@@ -33,7 +35,7 @@ async function triggerChatbot(inboxId: string, conversationId: string, inboundMe
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ inbox_id: inboxId, conversation_id: conversationId, inbound_message_id: inboundMessageId }),
-      signal: AbortSignal.timeout(28000),
+      signal: AbortSignal.timeout(58000),
     });
     if (!response.ok) console.error("[whatsapp-webhook] chatbot não concluiu:", response.status, await response.text());
   } catch (error) {
@@ -131,6 +133,8 @@ async function processMetaPayload(sb: any, inbox: any, secrets: any, payload: an
             messageId: savedMessage.id, eventType: "inbound_received", eventKey: "inbound_received:" + savedMessage.id,
             provider: inbox.provider, occurredAt: createdAt,
           });
+          const mediaId = message?.[message?.type]?.id;
+          if (normalized.mediaType && mediaId) await storeInboundMedia(sb, inbox, secrets, savedMessage.id, { mediaId: String(mediaId), mime: normalized.mediaMime });
           await scheduleChatbot(inbox.id, conversation.id, savedMessage.id);
         }
       }
@@ -276,7 +280,9 @@ serve(withAuth("public", async (req) => {
 
     // AstraCall envia eventos nativos { session, event, data }; converte-os para o
     // contrato interno do webhook sem alterar o caminho Evolution já existente.
-    if (inbox.provider === "astracall_api") {
+    // CHCall sem a integração Chatwoot recebe os mesmos eventos por aqui (com ela, chegam por chcall-chatwoot e não podem duplicar).
+    const chcallNative = inbox.provider === "chcall_api" && (await getInboxSecrets(supabase, inbox)).chcallEnabled !== true && normalizeAstraWebhook(body).kind !== "ignore";
+    if (inbox.provider === "astracall_api" || chcallNative) {
       const astra = normalizeAstraWebhook(body);
       if (astra.kind === "connection") {
         const status = astra.state === "open" ? "connected" : astra.state === "close" ? "disconnected" : "connecting";
@@ -379,12 +385,14 @@ serve(withAuth("public", async (req) => {
         if (!phone) continue;
         const pushName = fromMe ? "" : (msg.pushName || "");
         const m = msg.message || {};
-        const messageContent = m.conversation ||
+        const messageText = buttonReplyFrom(m) || m.conversation ||
                               m.extendedTextMessage?.text ||
                               m.imageMessage?.caption ||
                               m.videoMessage?.caption ||
                               m.documentMessage?.caption ||
                               (m.audioMessage ? "[áudio]" : m.imageMessage ? "[imagem]" : m.videoMessage ? "[vídeo]" : m.documentMessage ? "[documento]" : "[mídia]");
+        // Anúncio do Facebook/Instagram: título, texto e foto do anúncio entram junto da primeira mensagem.
+        const messageContent = fromMe ? messageText : withAdBlock(messageText, adFromContext(m.extendedTextMessage, m.imageMessage, m.videoMessage, msg, m));
 
         const mediaType = m.imageMessage ? "image" :
                          m.videoMessage ? "video" :
@@ -435,6 +443,12 @@ serve(withAuth("public", async (req) => {
             messageId: savedMessage.id, eventType: "inbound_received", eventKey: "inbound_received:" + savedMessage.id,
             provider: inbox.provider, occurredAt: ts,
           });
+          if (mediaType && mediaNode) {
+            await storeInboundMedia(supabase, inbox, await getInboxSecrets(supabase, inbox), savedMessage.id, {
+              base64: mediaNode.base64 || m.base64 || msg.base64 || null, url: mediaNode.mediaUrl || m.mediaUrl || mediaNode.url || null,
+              messageKey: msg.key, mime: mediaNode.mimetype || mediaNode.mimeType || null,
+            });
+          }
           await scheduleChatbot(inboxId, conversation.id, savedMessage.id);
         }
       }

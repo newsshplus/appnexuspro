@@ -51,6 +51,9 @@ verify_jwt = false
 [functions.magento-sync]
 verify_jwt = false
 
+[functions.whatsapp-media]
+verify_jwt = false
+
 [functions.whatsapp-suggest-reply]
 verify_jwt = false
 

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 type Step = { delay_hours: number; message: string };
 const DEFAULT_STEPS: Step[] = [
+  { delay_hours: 3, message: "Olá {nome}! Ficou alguma dúvida? Estou por aqui para ajudar." },
   { delay_hours: 24, message: "Olá {nome}! Passando para saber se ainda posso ajudar com a sua compra." },
   { delay_hours: 72, message: "Olá {nome}, ainda tem interesse? Posso preparar uma condição especial para você." },
   { delay_hours: 168, message: "Olá {nome}, vou encerrar seu atendimento por aqui. Se precisar, é só chamar!" },
@@ -78,7 +79,7 @@ export default function FollowupSettings({ inboxId }: { inboxId: string }) {
             <span>h (Brasília)</span>
           </div>
           <Button type="button" size="sm" className="w-full h-7 text-[10px]" disabled={saving} onClick={() => save()}>Salvar cadência</Button>
-          <p className="text-[9px] text-muted-foreground">Só reativa clientes que já conversaram e pararam de responder; para sozinho quando o cliente responde. Use {"{nome}"} para o primeiro nome. Na API oficial da Meta só envia dentro de 24h da última mensagem do cliente.</p>
+          <p className="text-[9px] text-muted-foreground">Só reativa clientes que já conversaram e pararam de responder; para sozinho quando o cliente responde. O carrinho aberto (com o link do pedido) ou o último produto mostrado entra sozinho no fim da mensagem; quem já pagou não recebe. Se preferir escolher o lugar, use {"{nome}"}, {"{carrinho}"}, {"{produto}"} e {"{link}"}. Uma primeira etapa de até 20 h continua no número oficial; depois de 24 h sem resposta do cliente, segue pelo número direto, se configurado.</p>
         </div>
       )}
     </div>

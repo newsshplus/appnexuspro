@@ -1,4 +1,5 @@
 import { adReferralProduct, adReferralQueries } from "./whatsapp-chatbot.ts";
+import { searchableText } from "./chatbot-flow.ts";
 import { isModelCode, extractCatalogSearchTerm, isCatalogQuestion, searchMagentoCatalog, searchTokens, stemWord, type MagentoCatalogProduct, type MagentoCatalogSearch } from "./whatsapp-magento-catalog.ts";
 
 // Contexto de catálogo compartilhado pelo chatbot real (whatsapp-chatbot) e pelo simulador (whatsapp-chatbot-test),
@@ -144,13 +145,15 @@ async function logSearchMiss(sb: any, raw: string, source: "whatsapp" | "site"):
 }
 
 /** Monta o contexto (Magento + feed) para uma mensagem. Somente leitura. */
-export async function buildCatalogContext(sb: any, rawMessage: string, rawHistory: string[] = [], image?: { description: string; queries: string[] } | null, source?: "whatsapp" | "site"): Promise<CatalogContext> {
+export async function buildCatalogContext(sb: any, rawMessage: string, rawHistory: string[] = [], image?: { description: string; queries: string[]; fromAd?: boolean } | null, source?: "whatsapp" | "site"): Promise<CatalogContext> {
   // Mensagem de anúncio (Click to WhatsApp): pesquisa pelo nome/código da descrição do anúncio.
+  rawHistory = rawHistory.map(searchableText);
   const adProduct = adReferralProduct(rawMessage);
   const message = adProduct ? `quanto custa ${adProduct}` : rawMessage;
   const history = rawHistory.map((m) => { const ad = adReferralProduct(m); return ad ? `quanto custa ${ad}` : m; });
   const empty: MagentoCatalogSearch = { configured: false, available: false, products: [] };
-  const intent = isCatalogQuestion(message);
+  // Foto (do cliente ou do anúncio) com produto reconhecido é sempre um pedido de produto, mesmo sem texto.
+  const intent = isCatalogQuestion(message) || !!image?.queries.length;
   const loose = !intent && isLooseProductMessage(message);
   if (!intent && !loose) return { asked: false, magento: empty, feed: [], context: "" };
 
@@ -210,7 +213,8 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
     else if (image.queries.length) magento = { ...magento, products: [] };
   }
   const parts: string[] = [];
-  if (image?.description) parts.push(`O CLIENTE ENVIOU UMA FOTO. O que a visão identificou: ${image.description}.\n${magento.products.length ? "Os produtos abaixo são os MAIS PARECIDOS encontrados no catálogo: apresenta o(s) mais próximo(s) e pergunta se era isso que ele procurava. ATENÇÃO: se NENHUM deles for realmente do mesmo tipo de produto da foto (ex.: a foto é uma empilhadeira e o resultado é um carrinho de plataforma), NÃO os apresentes como iguais: diz que não encontrou igual e pergunta detalhes (capacidade de carga, altura de elevação, uso)." : "Não achei nada parecido no catálogo: descreve o que parece ser e pergunta detalhes (capacidade/peso suportado, medidas, voltagem, uso) para procurar algo próximo."}`);
+  if (image?.fromAd) parts.push(`O CLIENTE VEIO DE UM ANÚNCIO. Produto do anúncio: ${image.description}. Ignora qualquer aviso de "produto não identificado": responde sobre este produto usando os dados abaixo e confirma com o cliente se é ele.`);
+  else if (image?.description) parts.push(`O CLIENTE ENVIOU UMA FOTO. O que a visão identificou: ${image.description}.\n${magento.products.length ? "Os produtos abaixo são os MAIS PARECIDOS encontrados no catálogo: apresenta o(s) mais próximo(s) e pergunta se era isso que ele procurava. ATENÇÃO: se NENHUM deles for realmente do mesmo tipo de produto da foto (ex.: a foto é uma empilhadeira e o resultado é um carrinho de plataforma), NÃO os apresentes como iguais: diz que não encontrou igual e pergunta detalhes (capacidade de carga, altura de elevação, uso)." : "Não achei nada parecido no catálogo: descreve o que parece ser e pergunta detalhes (capacidade/peso suportado, medidas, voltagem, uso) para procurar algo próximo."}`);
   if (magento.products.length) parts.push(`DADOS DO MAGENTO (tempo real: preço, stock, disponibilidade):\n${formatMagentoContext(magento.products)}`);
   if (feed.length) parts.push(`DADOS DO FEED XML (descrição, marca, categoria, GTIN, link; NÃO use preço nem stock do feed):\n${formatFeedContext(feed)}`);
   if (!parts.length && loose) {
@@ -222,6 +226,23 @@ export async function buildCatalogContext(sb: any, rawMessage: string, rawHistor
   }
   // Mensagem solta (sem verbo de compra): usa o contexto se houver, mas nunca força encaminhamento por falta de produto.
   return { asked: intent, magento, feed, context: parts.join("\n\n") };
+}
+
+/** Produto pedido sem estoque: procura outros do mesmo tipo que ESTÃO em estoque, para oferecer como parecidos. */
+export async function addAlternatives(sb: any, c: CatalogContext): Promise<CatalogContext> {
+  const base = c.magento.products[0];
+  if (!base || c.magento.products.some((p) => p.inStock !== false)) return c;
+  const kind = searchTokens(base.name).filter((t) => !/\d/.test(t)).slice(0, 2).join(" ");
+  if (!kind) return c;
+  const r = await searchMagentoCatalog(sb, kind);
+  const known = new Set(c.magento.products.map((p) => p.sku));
+  const found = r.products.filter((p) => p.inStock === true && !known.has(p.sku)).slice(0, 3);
+  if (!found.length) return c;
+  const feed = await searchFeedProducts(sb, found.map((p) => p.sku), base.name);
+  return {
+    ...c, magento: { ...c.magento, products: [...c.magento.products, ...found] }, feed: [...c.feed, ...feed.filter((f) => found.some((p) => p.sku === f.product_id))],
+    context: `${c.context}\n\nALTERNATIVAS EM ESTOQUE (parecidas, NÃO iguais ao pedido; oferece também avisar quando o original voltar):\n${formatMagentoContext(found)}`,
+  };
 }
 
 /** Motivo do encaminhamento para pessoa quando o Magento não confirma o produto (null = tudo certo). */

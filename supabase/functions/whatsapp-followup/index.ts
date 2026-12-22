@@ -6,10 +6,35 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { sendWhatsAppMessage } from "../_shared/whatsapp-provider.ts";
+import { HANDOFF_NOTICE, followupText, type FollowupContext } from "../_shared/chatbot-flow.ts";
 import { bridgeFor, loadConfig } from "../_shared/channel-bridge.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const HOUR = 3600_000;
+
+/** Carrinho aberto ou último produto mostrado, para a retomada falar do que o cliente queria. "comprou" = não cobrar retorno. */
+async function contextFor(sb: any, conversationId: string): Promise<FollowupContext | "comprou"> {
+  try {
+    const { data: cart } = await sb.from("whatsapp_shopping_carts").select("items, status, checkout_order_id").eq("conversation_id", conversationId).maybeSingle();
+    const items = Array.isArray(cart?.items) ? cart.items : [];
+    if (items.length && cart.status !== "closed") {
+      let checkoutUrl: string | null = null;
+      if (cart.checkout_order_id) {
+        const { data: order } = await sb.from("pdv_orders").select("status, payment_link").eq("id", cart.checkout_order_id).maybeSingle();
+        if (order?.status === "paid") return "comprou";
+        if (order && !["canceled", "expired"].includes(String(order.status))) checkoutUrl = order.payment_link || null;
+      }
+      return { items, checkoutUrl };
+    }
+    const { data: shown } = await sb.from("whatsapp_card_sends").select("skus").eq("conversation_id", conversationId).eq("ok", true).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    const sku = shown?.skus?.[0];
+    if (sku) {
+      const { data: p } = await sb.from("google_feed_products").select("title, link").eq("product_id", sku).maybeSingle();
+      if (p?.title) return { product: { name: p.title, link: p.link } };
+    }
+  } catch (e) { console.error("[whatsapp-followup] contexto", e); }
+  return {};
+}
 
 serve(withAuth("admin", async (req) => {
   if (req.method === "OPTIONS") return new Response("ok");
@@ -46,9 +71,10 @@ serve(withAuth("admin", async (req) => {
       if (sent >= rule.max_per_run) break;
       if (c.handoff_status === "pending") continue; // há humano a assumir
 
-      const { data: last } = await supabase.from("whatsapp_messages").select("direction, created_at, status")
+      const { data: last } = await supabase.from("whatsapp_messages").select("direction, created_at, status, content")
         .eq("conversation_id", c.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (!last || last.direction !== "out" || last.status === "failed") continue; // cliente respondeu ou nunca falamos
+      if (String(last.content || "").includes(HANDOFF_NOTICE)) continue; // o cliente espera a nossa equipe
       const { count: inbound } = await supabase.from("whatsapp_messages").select("id", { count: "exact", head: true })
         .eq("conversation_id", c.id).eq("direction", "in");
       if (!inbound) continue; // nunca fale primeiro: só reativa quem já conversou
@@ -77,7 +103,9 @@ serve(withAuth("admin", async (req) => {
       }
 
       const nome = String(c.contact_name || "").trim().split(/\s+/)[0] || "";
-      const text = String(next.message || "").replace(/\{nome\}/gi, nome).replace(/\s{2,}/g, " ").replace(/\s+([,!.?])/g, "$1").trim();
+      const context = await contextFor(supabase, c.id);
+      if (context === "comprou") continue;
+      const text = followupText(String(next.message || ""), nome, context);
       if (!text) continue;
 
       if (dryRun) { summary.push({ conversation: c.id, would_send: text, step: stepDone + 1, via_bridge: useBridge }); sent++; continue; }

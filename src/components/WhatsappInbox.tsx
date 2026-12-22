@@ -1,5 +1,6 @@
 "use client";
 
+import { MessageMedia } from "@/components/whatsapp/MessageMedia";
 import { Suspense, useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -17,7 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  Sparkles, MessageSquare, Send, Paperclip, Mic, MicOff, Search, CheckCheck, Clock, Loader2, ImageIcon, Inbox as InboxIcon, UserRound, Bot, History,
+  Sparkles, MessageSquare, Send, Paperclip, Mic, MicOff, Search, CheckCheck, Clock, Loader2, Inbox as InboxIcon, UserRound, Bot, History,
   Phone, FileText, FileAudio, LockKeyhole, Link2, Plus, Trash2, ListChecks, ArrowLeft, Users, UserSearch
 } from "lucide-react";
 import { toast } from "sonner";
@@ -1090,15 +1091,8 @@ export default function WhatsappInbox() {
                             : "bg-secondary text-secondary-foreground rounded-bl-none border border-border"
                         }`}
                       >
-                        {msg.media_type === "image" && msg.media_url ? (
-                          <img src={msg.media_url} alt="" className="rounded-lg max-w-full sm:max-w-xs mb-1" />
-                        ) : msg.media_type === "audio" && msg.media_url ? (
-                          <audio controls src={msg.media_url} className="w-full max-w-[14rem] mb-1" />
-                        ) : msg.media_type === "document" && msg.media_url ? (
-                          <a href={msg.media_url} target="_blank" rel="noreferrer" className="flex items-center gap-2 underline mb-1">
-                            <ImageIcon className="w-4 h-4" />
-                            {msg.media_name || "Documento"}
-                          </a>
+                        {msg.media_type && msg.media_url ? (
+                          <MessageMedia msg={msg} />
                         ) : (
                           <p className="whitespace-pre-wrap">{msg.content || "[mídia]"}</p>
                         )}

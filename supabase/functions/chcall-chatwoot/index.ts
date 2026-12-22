@@ -106,7 +106,7 @@ const messageText = (body: Record<string, any>) => {
 async function runChatbot(inboxId: string, conversationId: string, messageId: string) {
   const base = Deno.env.get("SUPABASE_URL") || "", key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
   if (!base || !key) return;
-  const task = fetch(`${base}/functions/v1/whatsapp-chatbot`, { method: "POST", headers: { Authorization: `Bearer ${key}`, apikey: key, "Content-Type": "application/json" }, body: JSON.stringify({ inbox_id: inboxId, conversation_id: conversationId, inbound_message_id: messageId }), signal: AbortSignal.timeout(25000) }).then(async r => { if (!r.ok) console.error("[chcall-chatwoot] chatbot:", r.status, await r.text()); }).catch(e => console.error("[chcall-chatwoot] chatbot:", e));
+  const task = fetch(`${base}/functions/v1/whatsapp-chatbot`, { method: "POST", headers: { Authorization: `Bearer ${key}`, apikey: key, "Content-Type": "application/json" }, body: JSON.stringify({ inbox_id: inboxId, conversation_id: conversationId, inbound_message_id: messageId }), signal: AbortSignal.timeout(58000) }).then(async r => { if (!r.ok) console.error("[chcall-chatwoot] chatbot:", r.status, await r.text()); }).catch(e => console.error("[chcall-chatwoot] chatbot:", e));
   const runtime = (globalThis as any).EdgeRuntime;
   if (typeof runtime?.waitUntil === "function") runtime.waitUntil(task); else await task;
 }

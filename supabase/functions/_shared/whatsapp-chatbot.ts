@@ -3,7 +3,7 @@ export type ChatbotDecision = {
   handoff: boolean;
   reason: string;
   confidence: number;
-  cartAction: "none" | "add_item" | "checkout" | "waitlist";
+  cartAction: "none" | "add_item" | "set_quantity" | "remove_item" | "checkout" | "waitlist";
   sku: string;
   quantity: number;
   /** Setor humano que a IA entendeu pela conversa (nome exato de um setor ativo). */
@@ -12,15 +12,26 @@ export type ChatbotDecision = {
   showCards?: boolean;
 };
 
-const HUMAN_HANDOFF_TERMS = [
-  "atendente", "humano", "pessoa", "falar com alguém", "falar com alguem",
-  "reclamação", "reclamacao", "reclamar", "cancelar", "cancelamento",
-  "estorno", "reembolso", "chargeback", "procon", "advogado", "processo",
+// Palavras inteiras e em contexto: "suporta o peso de uma pessoa" e "processo de solda" são dúvidas de produto, não pedido de atendente.
+const HUMAN_HANDOFF_RULES: [string, RegExp][] = [
+  ["atendente", /\batendentes?\b/],
+  ["humano", /\b(?:atendimento|atendente|falar|ser|um|uma|com)\s+(?:\S+\s+)?human[oa]\b|^\s*human[oa]\s*[.!?]*$/],
+  ["pessoa", /\b(?:falar|fala|conversar|atendid[oa]|atendimento|chama|chamar|passa|passar|transfere|transferir)\b.{0,20}\bpessoa\b|\bpessoa\s+(?:real|de verdade)\b/],
+  ["falar com alguém", /\bfalar com algu[eé]m\b/],
+  ["reclamação", /\breclama(?:cao|ção|coes|ções|r)\b/],
+  ["cancelamento", /\bcancel(?:ar|a|e|ei|em|amento)\b/],
+  ["estorno", /\bestorn\w*\b/],
+  ["reembolso", /\breembols\w*\b/],
+  ["chargeback", /\bchargeback\b/],
+  ["procon", /\bprocon\b/],
+  ["advogado", /\badvogad[oa]\b/],
+  ["processo", /\b(?:abrir|abro|entrar com|entro com|mover|meter)\b.{0,15}\bprocesso\b|\bprocessar\s+(?:voc[eê]s?|a loja|a empresa)\b/],
 ];
 
 export function findHumanHandoffRequest(text: string): string | null {
-  const normalized = String(text || "").toLowerCase();
-  return HUMAN_HANDOFF_TERMS.find((term) => normalized.includes(term)) || null;
+  // "\b" do JavaScript não entende acento: compara sem acentos.
+  const normalized = String(text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return HUMAN_HANDOFF_RULES.find(([, re]) => re.test(normalized))?.[0] || null;
 }
 
 export function parseChatbotDecision(raw: string): ChatbotDecision | null {
@@ -38,7 +49,7 @@ export function parseChatbotDecision(raw: string): ChatbotDecision | null {
       handoff: value.handoff === true || value.transferir === true,
       reason: String(value.reason || value.motivo || "").trim().slice(0, 240),
       confidence: Math.max(0, Math.min(1, confidence)),
-      cartAction: ["add_item", "checkout", "waitlist"].includes(String(value.cart_action || "").toLowerCase()) ? String(value.cart_action).toLowerCase() as "add_item" | "checkout" | "waitlist" : "none",
+      cartAction: ["add_item", "set_quantity", "remove_item", "checkout", "waitlist"].includes(String(value.cart_action || "").toLowerCase()) ? String(value.cart_action).toLowerCase() as ChatbotDecision["cartAction"] : "none",
       sku: String(value.sku || "").trim().slice(0, 100),
       sector: String(value.sector || value.setor || "").trim().slice(0, 80),
       showCards: value.show_cards === true || value.mostrar_cards === true,
@@ -119,14 +130,16 @@ export function buildBotSystem(customPrompt: string, sectors: { name: string; ke
     "4) Com carrinho, e-mail e endereço confirmado, usa cart_action=checkout. O link leva o cliente ao login da loja; lá ele vê o carrinho pronto, escolhe o frete e conclui o pagamento. Explica isso de forma simples. O frete é calculado pela loja no checkout; não inventes valor de frete.",
     "5) Nunca afirmes que o pagamento foi feito; só o Magento confirma.",
     "",
-    "CARDS DE PRODUTOS: quando o cliente pedir/procurar um produto e os dados trouxerem produtos em estoque, devolve show_cards=true e uma resposta curta de apresentação (os cards com foto, preço e botão são enviados pelo sistema; não repitas a lista completa). Se o cliente disser que não recebeu/não viu os cards, mantém show_cards=true.",
+    "CARDS DE PRODUTOS: quando o cliente pedir/procurar um produto e os dados trouxerem produtos em estoque, devolve show_cards=true e uma resposta curta de apresentação (os cards com foto, preço e link são enviados pelo sistema; não repitas a lista completa). Para mostrar UM produto só (dúvida sobre ele, pedido de foto ou de link), devolve show_cards=true e o sku exato dele: o sistema envia a foto com o link. Se o cliente disser que não recebeu/não viu os cards, mantém show_cards=true.",
     sectors.length
       ? "SETORES HUMANOS DISPONÍVEIS (escolhe pelo ASSUNTO DA CONVERSA INTEIRA, não só pela última frase):\n" + sectors.map((x) => `- ${x.name}${x.keywords.length ? " (assuntos: " + x.keywords.join(", ") + ")" : ""}`).join("\n") + "\nQuando handoff=true (ou o cliente pedir uma pessoa), preenche sector com o NOME EXATO do setor mais adequado (ex.: pagamento/boleto/nota fiscal → financeiro; pedido atrasado/troca/reclamação → SAC; orçamento/negociação/compra grande → vendas). Se nenhum servir, deixa sector vazio."
       : "",
     "TELE VENDAS (venda por telefone): se o cliente quiser falar com consultor/vendedor, cotar por telefone ou compra maior, pergunta UMA vez: \"Prefere que um consultor te LIGUE agora ou continuar por aqui no WhatsApp?\". Se escolher ligação: handoff=true, sector=\"Tele vendas\", reason começando por \"LIGAR AGORA:\" + resumo do que ele quer; responde que o consultor vai ligar em instantes. Se preferir WhatsApp, continua atendendo (ou handoff para o setor adequado se pedir pessoa).",
+    "FOTO, ÁUDIO E MENSAGENS EM SEQUÊNCIA: no histórico, '[foto lida: ...]' é o que a visão leu na foto do cliente e '[áudio transcrito]' é o que ele falou; usa como se ele tivesse escrito e nunca digas que não consegues ver a foto ou ouvir o áudio. Se houver COMPARAÇÃO VISUAL nos dados, segue-a: IGUAL → apresenta como o produto da foto e confirma; PARECIDO → diz que é uma opção parecida e em que difere; nunca apresentes um DIFERENTE. Se o que o cliente pediu por escrito não bate com a foto, diz isso com gentileza e pergunta qual dos dois ele quer.",
+    "PRODUTO NÃO ENCONTRADO OU SEM ESTOQUE: se os dados trouxerem ALTERNATIVAS EM ESTOQUE, apresenta-as como parecidas (nunca como iguais). Se os dados disserem PRIMEIRA TENTATIVA SEM RESULTADO, NÃO uses handoff: faz uma única pergunta que ajude a achar (marca, modelo, medida, uso ou uma foto).",
     "Se exigir reclamação, cancelamento, estorno, confirmação de pagamento, negociação ou decisão humana, ou se não tiveres certeza suficiente: handoff=true. Não afirmes que uma ação foi realizada se não foi.",
     "Devolve exclusivamente um JSON com as chaves reply, handoff, reason, confidence, cart_action, sku, quantity, sector e show_cards.",
-    "cart_action só pode ser none, add_item, checkout ou waitlist. waitlist: quando o produto estiver SEM ESTOQUE, oferece avisar o cliente quando voltar (\"Quer que eu te avise assim que chegar?\"); só quando ele aceitar, usa cart_action=waitlist com o SKU exato e confirma que vai avisar por aqui. Nunca prometas prazo de chegada. add_item apenas quando o cliente pedir claramente para comprar/adicionar e o SKU existir exatamente nos dados fornecidos. checkout apenas quando houver carrinho com itens, e-mail do cadastro informado e o cliente pedir para fechar. Em dúvida usa none e pergunta o que falta.",
+    "cart_action só pode ser none, add_item, set_quantity, remove_item, checkout ou waitlist. set_quantity troca a quantidade de um item que já está no carrinho (quantity = nova quantidade total) e remove_item tira o item: usa o sku exato do CARRINHO ACTUAL. waitlist: quando o produto estiver SEM ESTOQUE, oferece avisar o cliente quando voltar (\"Quer que eu te avise assim que chegar?\"); só quando ele aceitar, usa cart_action=waitlist com o SKU exato e confirma que vai avisar por aqui. Nunca prometas prazo de chegada. add_item apenas quando o cliente pedir claramente para comprar/adicionar e o SKU existir nos dados fornecidos ou já tiver sido apresentado no histórico desta conversa. checkout apenas quando houver carrinho com itens, e-mail do cadastro informado e o cliente pedir para fechar. Em dúvida usa none e pergunta o que falta.",
     "quantity é um inteiro entre 1 e 100.",
     customPrompt,
   ].filter(Boolean).join("\n");

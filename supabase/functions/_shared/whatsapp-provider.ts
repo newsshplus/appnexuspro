@@ -4,7 +4,7 @@ export interface WhatsAppProviderSecrets { evolutionApiKey?:string; metaAccessTo
 export interface WhatsAppInteractiveButton { id:string; text:string; type?:"quick_reply"|"cta_url"|"cta_call"|"cta_copy"; value?:string }
 export interface WhatsAppInteractiveListRow { id:string; title:string; description?:string }
 export interface WhatsAppCarouselCard { imageUrl:string; title:string; body?:string; buttons:WhatsAppInteractiveButton[] }
-export interface WhatsAppInteractive { kind:"buttons"|"list"|"carousel"|"interactive"; title?:string; body:string; footer?:string; buttonText?:string; buttons?:WhatsAppInteractiveButton[]; rows?:WhatsAppInteractiveListRow[]; cards?:WhatsAppCarouselCard[] }
+export interface WhatsAppInteractive { kind:"buttons"|"list"|"carousel"|"interactive"|"product"; imageUrl?:string; url?:string; title?:string; body:string; footer?:string; buttonText?:string; buttons?:WhatsAppInteractiveButton[]; rows?:WhatsAppInteractiveListRow[]; cards?:WhatsAppCarouselCard[] }
 export interface WhatsAppSendInput { provider:string; inbox:{id?:string;evolution_api_url?:string|null;instance_name?:string|null}; secrets:WhatsAppProviderSecrets; phone:string; content:string; mediaUrl?:string|null; mediaType?:string|null; mediaName?:string|null; interactive?:WhatsAppInteractive|null }
 const timeout=()=>typeof AbortSignal.timeout==="function"?AbortSignal.timeout(25000):undefined;
 const error=(message:string,status:number)=>new Response(JSON.stringify({error:message}),{status,headers:{"Content-Type":"application/json"}});
@@ -14,11 +14,17 @@ export async function sendWhatsAppMessage(input:WhatsAppSendInput):Promise<Respo
  const {provider,inbox,secrets,phone,content,mediaUrl,mediaType,mediaName,interactive}=input;
  const supportedProviders=["meta_cloud_api","astracall_api","chcall_api","go_evolution_api","evolution_api"];
  if(!supportedProviders.includes(provider))return error("Fornecedor WhatsApp não suportado.",422);
+ if(interactive?.kind==="product"&&provider!=="meta_cloud_api"){
+  // Sem card nativo com foto e botão: manda a foto do produto com nome, preço e link na legenda.
+  const caption=[interactive.body,interactive.url].filter(Boolean).join("\n\n");
+  return sendWhatsAppMessage({...input,interactive:null,content:caption,mediaUrl:interactive.imageUrl||null,mediaType:interactive.imageUrl?"image":null,mediaName:interactive.imageUrl?"produto.jpg":null});
+ }
  if(provider==="meta_cloud_api"){
   const {metaAccessToken:token,metaPhoneNumberId:id,metaApiVersion:version}=secrets;
   if(!token||!id||!version||!/^v[0-9]+\.[0-9]+$/.test(version))return error("Credenciais da Meta Cloud API incompletas ou versão inválida.",409);
   const endpoint=`https://graph.facebook.com/${version}/${encodeURIComponent(id)}/messages`; let payload:any={messaging_product:"whatsapp",recipient_type:"individual",to:phone};
   if(interactive?.kind==="buttons")payload={...payload,type:"interactive",interactive:{type:"button",body:{text:interactive.body},action:{buttons:(interactive.buttons||[]).filter(b=>!b.type||b.type==="quick_reply").slice(0,3).map(b=>({type:"reply",reply:{id:b.id,title:b.text}}))}}};
+  else if(interactive?.kind==="product"&&interactive.url)payload={...payload,type:"interactive",interactive:{type:"cta_url",...(interactive.imageUrl?{header:{type:"image",image:{link:interactive.imageUrl}}}:{}),body:{text:interactive.body.slice(0,1024)},...(interactive.footer?{footer:{text:interactive.footer.slice(0,60)}}:{}),action:{name:"cta_url",parameters:{display_text:(interactive.buttonText||"Ver produto").slice(0,20),url:interactive.url}}}};
   else if(interactive?.kind==="list")payload={...payload,type:"interactive",interactive:{type:"list",body:{text:interactive.body},action:{button:interactive.buttonText||"Ver opções",sections:[{title:interactive.title||"Opções",rows:(interactive.rows||[]).slice(0,10).map(r=>({id:r.id,title:r.title,description:r.description}))}]} }};
   else if(interactive)return error("Carrossel e botões de URL/chamada/cópia não estão disponíveis neste formato da API oficial Meta.",422);
   else if(mediaUrl){const type=["image","video","audio","document"].includes(mediaType||"")?String(mediaType):"document";const media=mediaUrl.startsWith("http")?{link:mediaUrl}:{id:mediaValue(mediaUrl)};payload={...payload,type,[type]:{...media,...(type==="document"?{filename:mediaName||"ficheiro"}:{}),...(content?{caption:content}:{})}};}

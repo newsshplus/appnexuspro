@@ -1,3 +1,4 @@
+import { adFromContext, buttonReplyFrom, withAdBlock } from "./chatbot-flow.ts";
 import type { AstraWebhookMessage, AstraWebhookEvent } from "./whatsapp-astracall-webhook.ts";
 
 const record = (value: unknown): Record<string, any> =>
@@ -48,7 +49,8 @@ export function normalizeGoEvolutionWebhook(payload: unknown): AstraWebhookEvent
     : Object.keys(audio).length ? { node: audio, type: "audio" }
     : Object.keys(document).length ? { node: document, type: "document" }
     : Object.keys(sticker).length ? { node: sticker, type: "image" } : null;
-  const text = firstText(message.conversation, record(message.extendedTextMessage).text,
+  const ad = adFromContext(message.extendedTextMessage, image, video, data, message);
+  const text = firstText(buttonReplyFrom(message, data), message.conversation, record(message.extendedTextMessage).text,
     image.caption, video.caption, document.caption, data.text, data.body);
   const timestampRaw = Number(data.timestamp ?? data.messageTimestamp) || Date.now();
   const timestamp = timestampRaw > 1e12 ? Math.floor(timestampRaw / 1000) : timestampRaw;
@@ -56,14 +58,14 @@ export function normalizeGoEvolutionWebhook(payload: unknown): AstraWebhookEvent
     id,
     chat: remoteJid,
     fromMe: key.fromMe === true || data.fromMe === true,
-    text: text || (media ? media.type === "image" ? "[imagem]" : media.type === "video" ? "[vídeo]" : media.type === "audio" ? "[áudio]" : "[documento]" : ""),
+    text: withAdBlock(text || (media ? media.type === "image" ? "[imagem]" : media.type === "video" ? "[vídeo]" : media.type === "audio" ? "[áudio]" : "[documento]" : ""), ad),
     pushName: firstText(data.pushName, data.senderName),
     timestamp,
     mediaType: media?.type || null,
     mediaMime: firstText(media?.node.mimetype, media?.node.mimeType) || null,
     mediaName: firstText(media?.node.fileName, media?.node.filename, media?.node.name) || null,
     mediaUrl: firstText(media?.node.url, media?.node.mediaUrl) || null,
-    mediaBase64: firstText(media?.node.base64) || null,
+    mediaBase64: firstText(media?.node.base64, message.base64, data.base64) || null,
   };
   return { kind: "message", message: normalized };
 }

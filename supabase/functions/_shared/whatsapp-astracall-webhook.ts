@@ -1,5 +1,6 @@
 // Normalização dos eventos recebidos do webhook AstraCall/CHCall.
 // Mantém o formato interno único usado pelo webhook WhatsApp do NexusPro.
+import { adFromContext, buttonReplyFrom, withAdBlock } from "./chatbot-flow.ts";
 export type AstraWebhookMessage = {
   id: string;
   chat: string;
@@ -87,13 +88,15 @@ export function normalizeAstraWebhook(payload: unknown): AstraWebhookEvent {
     : ["image", "video", "audio", "document"].includes(rawType) ? rawType
     : mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : mime.startsWith("audio/") ? "audio"
     : data.mediaUrl || data.url || data.base64 || record(data.media).url || record(data.media).base64 ? "document" : null;
-  const messageText = text(data.text, data.conversation, data.body, record(data.message).conversation,
+  const inner = record(data.message);
+  const ad = adFromContext(inner.extendedTextMessage, inner.imageMessage, inner.videoMessage, data, inner);
+  const messageText = text(buttonReplyFrom(inner, data), data.text, data.caption, data.conversation, data.body, record(data.message).conversation,
     record(data.message).extendedTextMessage && record(record(data.message).extendedTextMessage).text);
   return {
     kind: "message",
     message: {
       id, chat, fromMe: data.fromMe === true || key.fromMe === true,
-      text: messageText || (mediaType ? `[${mediaType}]` : ""),
+      text: withAdBlock(messageText || (mediaType ? `[${mediaType}]` : ""), ad),
       pushName: text(data.pushName, data.senderName),
       timestamp: Number(data.timestamp ?? data.messageTimestamp) || Date.now() / 1000,
       mediaType, mediaMime: mime || null,

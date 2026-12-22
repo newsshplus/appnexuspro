@@ -3,8 +3,10 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveAiRoute } from "../_shared/ai-route.ts";
 import { buildCandidates, chatWithFailover } from "../_shared/ai-providers.ts";
-import { buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
-import { identifyProductImage } from "../_shared/whatsapp-image-identify.ts";
+import { addAlternatives, buildCatalogContext, catalogHandoffReason } from "../_shared/whatsapp-catalog-context.ts";
+import { cartSummary, changeCart, photoHandoffReason, skuWasShown } from "../_shared/chatbot-flow.ts";
+import { searchMagentoCatalog } from "../_shared/whatsapp-magento-catalog.ts";
+import { compareWithCatalog, identifyProductImage } from "../_shared/whatsapp-image-identify.ts";
 import { extractCustomerContact, buildBotSystem, buildBotUserPrompt, normalizeAdReferral, findHumanHandoffRequest, parseChatbotDecision } from "../_shared/whatsapp-chatbot.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -51,9 +53,14 @@ const guardedHandler = withAuth("admin", async (req) => {
     // Mesmo contexto de catálogo do chatbot real (Magento em tempo real + feed XML), apenas leitura.
     let imageInfo: Awaited<ReturnType<typeof identifyProductImage>> | null = null;
     if (imageData) imageInfo = await identifyProductImage(sb, imageData, message.startsWith("[imagem") ? "" : message);
-    const catalog = await buildCatalogContext(sb, message, history.filter((h: TestMessage) => h.role !== "assistant").map((h: TestMessage) => h.content), imageInfo?.ok ? { description: imageInfo.description, queries: imageInfo.queries } : null);
+    const photoReason = imageInfo?.kind ? photoHandoffReason(imageInfo.kind) : null;
+    if (photoReason) return json({ ok: true, simulated: true, persisted: false, sent_to_whatsapp: false, model: "-", provider: "-", reply: `(O atendimento real passaria para uma pessoa: ${photoReason})`, handoff: true, reason: photoReason, confidence: 1, cart_action: "none", cart: simCart, image: { ok: true, description: imageInfo!.description, error: null } });
+    let catalog = await buildCatalogContext(sb, message, history.filter((h: TestMessage) => h.role !== "assistant").map((h: TestMessage) => h.content), imageInfo?.ok ? { description: imageInfo.description, queries: imageInfo.queries } : null);
+    let visual: Awaited<ReturnType<typeof compareWithCatalog>>["matches"] = [];
+    if (imageData && imageInfo?.ok && catalog.magento.products.length) ({ catalog, matches: visual } = await compareWithCatalog(sb, imageData, catalog, message, 14_000));
     const handoffReason = catalogHandoffReason(catalog);
-    if (handoffReason) {
+    const softMiss = !!handoffReason && catalog.magento.configured && catalog.magento.available;
+    if (handoffReason && !softMiss) {
       // O atendimento real encaminha para uma pessoa sem chamar a IA nesses casos.
       return json({
         ok: true, simulated: true, persisted: false, sent_to_whatsapp: false,
@@ -63,6 +70,9 @@ const guardedHandler = withAuth("admin", async (req) => {
         catalog: { asked: true, magento_configured: catalog.magento.configured, magento_available: catalog.magento.available, magento_products: 0, feed_products: catalog.feed.length },
       });
     }
+    // No atendimento real, a primeira busca sem resultado vira pergunta; a segunda seguida vai para uma pessoa.
+    if (softMiss) catalog.context = `PRIMEIRA TENTATIVA SEM RESULTADO: nenhum produto confirmado para este pedido. Nesta resposta usa handoff=false e confidence=0.9: diz que vai procurar o item certo e faz UMA pergunta (marca, modelo, medida, uso ou uma foto). Não digas que a loja não vende.\n\n${catalog.context}`;
+    else catalog = await addAlternatives(sb, catalog);
     const transcript = history.map((item: TestMessage) => `${item.role === "assistant" ? "ATENDIMENTO" : "CLIENTE"}: ${item.content}`).join("\n") || "Sem histórico.";
     // Mesma consulta de cadastro do atendimento real (somente leitura no Magento).
     let customerContext = "";
@@ -138,23 +148,31 @@ const guardedHandler = withAuth("admin", async (req) => {
     // Mesmas regras do atendimento real para carrinho e checkout, mas sem gravar nada (carrinho vive só no simulador).
     const products = catalog.magento.products;
     let cartNote = "";
-    if (!decision.handoff && decision.cartAction === "add_item") {
-      const product = products.find((x) => x.sku === decision.sku);
+    if (!decision.handoff && ["add_item", "set_quantity", "remove_item"].includes(decision.cartAction)) {
+      const action = decision.cartAction as "add_item" | "set_quantity" | "remove_item";
+      const inCart = simCart.find((i) => i.sku === decision!.sku);
       const quantity = decision.quantity;
-      const existing = product ? simCart.find((i) => i.sku === product.sku) : null;
-      const total = quantity + Number(existing?.quantity || 0);
-      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
-        decision.handoff = true; decision.reason = "Quantidade inválida. É necessária confirmação do cliente.";
-      } else if (!product || !product.sku) {
-        decision.handoff = true; decision.reason = "Produto não identificado de forma inequívoca no catálogo Magento.";
-      } else if (product.inStock !== true || product.stockQty === null || product.stockQty < total) {
-        decision.handoff = true; decision.reason = product.inStock === false ? "Produto sem stock confirmado no Magento." : "Stock insuficiente ou não confirmado pelo Magento.";
+      if (action !== "add_item" && !inCart) decision.reply = `${cartSummary(simCart)}\n\nQual desses itens você quer alterar?`;
+      else if (action === "remove_item") {
+        simCart = changeCart(simCart, action, inCart, 0);
+        decision.reply = `Pronto, tirei ${inCart.name}.\n\n${cartSummary(simCart)}`;
       } else {
-        simCart = existing
-          ? simCart.map((i) => i.sku === product.sku ? { ...i, quantity: total } : i)
-          : [...simCart, { sku: product.sku, name: product.name, quantity, unit_price: product.price }];
-        decision.reply = `Adicionei ${quantity} unidade(s) de ${product.name} (SKU ${product.sku}) ao seu carrinho. Quer acrescentar mais algum produto ou finalizar a compra?`;
-        cartNote = "Carrinho simulado atualizado (nada foi gravado).";
+        let product = products.find((x) => x.sku === decision!.sku) || null;
+        if (!product && skuWasShown(decision.sku, transcript, simCart)) product = (await searchMagentoCatalog(sb, decision.sku)).products.find((x) => x.sku === decision!.sku) || null;
+        const total = action === "add_item" ? quantity + Number(inCart?.quantity || 0) : quantity;
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+          decision.handoff = true; decision.reason = "Quantidade inválida. É necessária confirmação do cliente.";
+        } else if (!product) {
+          decision.handoff = true; decision.reason = "Produto não identificado de forma inequívoca no catálogo Magento.";
+        } else if (product.inStock === false) {
+          decision.reply = `${product.name} está sem estoque no momento.\n\nQuer que eu te avise por aqui assim que chegar, ou prefere ver uma opção parecida?`;
+        } else if (product.inStock !== true || product.stockQty === null || product.stockQty < total) {
+          decision.handoff = true; decision.reason = "Stock insuficiente ou não confirmado pelo Magento.";
+        } else {
+          simCart = changeCart(simCart, action, product, quantity);
+          decision.reply = `${action === "add_item" ? `Adicionei ${quantity}x ${product.name}.` : `Pronto, agora são ${quantity}x ${product.name}.`}\n\n${cartSummary(simCart)}\n\nQuer acrescentar mais algum produto ou posso montar o pedido?`;
+          cartNote = "Carrinho simulado atualizado (nada foi gravado).";
+        }
       }
     }
     if (!decision.handoff && decision.cartAction === "checkout") {
@@ -210,7 +228,7 @@ O pedido só é considerado pago após a confirmação da loja.`;
       cart: simCart,
       cart_note: cartNote,
       customer: customerContext ? customerContext.split(".")[0] + (lookupError ? ` (erro: ${lookupError})` : "") : null,
-      image: imageInfo ? { ok: imageInfo.ok, description: imageInfo.description, error: imageInfo.error || null } : null,
+      image: imageInfo ? { ok: imageInfo.ok, description: imageInfo.description + (visual.length ? `. Comparação com as fotos da loja: ${visual.map((v) => `${v.sku} ${v.match}`).join(", ")}` : ""), error: imageInfo.error || null } : null,
       catalog: { asked: catalog.asked, magento_products: catalog.magento.products.length, feed_products: catalog.feed.length },
     });
   } catch (error) {

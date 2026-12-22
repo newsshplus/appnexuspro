@@ -192,6 +192,27 @@ export function supportsVision(c: Candidate): boolean {
   }
 }
 
+/**
+ * Candidatos que enxergam imagem: buildCandidates traz só o modelo padrão de cada provedor (na Groq é um de texto),
+ * então aqui entram também os modelos com visão que cada provedor tem disponíveis (até 2 por provedor).
+ */
+export async function buildVisionCandidates(sb: any): Promise<Candidate[]> {
+  const base = await buildCandidates(sb, null);
+  const { models } = await listAvailableModels(sb);
+  const out = base.filter(supportsVision);
+  for (const provider of [...new Set(base.map((c) => c.provider))]) {
+    const own = base.filter((c) => c.provider === provider);
+    const usable = models.filter((m) => m.provider === provider && supportsVision({ ...own[0], model: m.model }))
+      .sort((a, b) => Number(b.live) - Number(a.live)).map((m) => m.model);
+    if (provider === "groq" && !usable.length) usable.push(GROQ_ALIASES["llama-3.2-90b-vision-preview"]);
+    for (const model of usable.slice(0, 2)) for (const key of [...new Set(own.map((c) => c.key))]) {
+      const id = `${provider}/${model}`;
+      if (!out.some((c) => c.id === id && c.key === key)) out.push({ ...own[0], id, key, model, name: `${own[0].name.replace(own[0].model, "").trim()} ${model}` });
+    }
+  }
+  return out;
+}
+
 /** Resposta em JSON ou em SSE ("data: {...}"): alguns gateways (9Router) transmitem mesmo sem pedir. Junta os trechos. */
 function parseChatBody(text: string): any {
   const t = text.trim();
@@ -222,13 +243,16 @@ type Msgs = unknown[] | ((c: Candidate) => unknown[] | null);
  * Chama os candidatos em ordem até um responder. 402 (sem crédito) interrompe com esse status.
  * `messages` pode ser uma função por candidato (ex.: mandar imagem só para modelos com visão); devolver null pula o candidato.
  */
-export async function chatWithFailover(cands: Candidate[], body: Record<string, unknown> & { messages: Msgs }, timeoutMs = 60_000): Promise<ChatResult> {
+export async function chatWithFailover(cands: Candidate[], body: Record<string, unknown> & { messages: Msgs }, timeoutMs = 60_000, totalMs = Infinity): Promise<ChatResult> {
   const errors: string[] = [];
+  const deadline = Date.now() + totalMs;
   for (const c of cands) {
     const messages = typeof body.messages === "function" ? (body.messages as (c: Candidate) => unknown[] | null)(c) : body.messages;
     if (!messages) { errors.push(`${c.name}: pulado (sem suporte a imagem)`); continue; }
+    const left = deadline - Date.now();
+    if (left < 1500) { errors.push("tempo total esgotado"); break; }
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), timeoutMs);
+    const t = setTimeout(() => ctrl.abort(), Math.min(timeoutMs, left));
     try {
       const r = await fetch(c.url, {
         method: "POST", signal: ctrl.signal,
