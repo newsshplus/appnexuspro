@@ -10,6 +10,9 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+// "Até 21/12" precisa incluir o dia 21 inteiro: só a data, o Magento entende como meia-noite.
+const endOfDay = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? `${d} 23:59:59` : String(d));
+
 const adminClient = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 serve(withAuth("user", withSyncGuard(adminClient, {
   key: "magento_orders", ttlMs: 3 * 60 * 1000, lockMs: 8 * 60 * 1000,
@@ -155,7 +158,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
     let dateFilter = `searchCriteria[filterGroups][0][filters][0][field]=created_at&searchCriteria[filterGroups][0][filters][0][value]=${filterDate}&searchCriteria[filterGroups][0][filters][0][condition_type]=gteq`;
     
     if (requestedEndDate) {
-      dateFilter += `&searchCriteria[filterGroups][1][filters][0][field]=created_at&searchCriteria[filterGroups][1][filters][0][value]=${requestedEndDate}&searchCriteria[filterGroups][1][filters][0][condition_type]=lteq`;
+      dateFilter += `&searchCriteria[filterGroups][1][filters][0][field]=created_at&searchCriteria[filterGroups][1][filters][0][value]=${encodeURIComponent(endOfDay(requestedEndDate))}&searchCriteria[filterGroups][1][filters][0][condition_type]=lteq`;
     }
 
     let currentPage = payload.currentPage || 1;
@@ -298,6 +301,8 @@ serve(withAuth("user", withSyncGuard(adminClient, {
       if (timedOut) break; // página incompleta: será refeita (upserts são idempotentes)
       totalSynced += items.length;
       if (items.length < pageSize) break;
+      // Além da última página o Magento repete a última: o total diz quando acabou.
+      if (Number(ordersData.total_count) > 0 && currentPage * pageSize >= Number(ordersData.total_count)) { lastPageItemsCount = 0; break; }
       currentPage++;
     }
 

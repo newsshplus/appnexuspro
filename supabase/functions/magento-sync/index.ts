@@ -198,7 +198,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
       }
       if (endDate) {
         orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][field]`, 'created_at');
-        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][value]`, endDate);
+        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][value]`, /^\d{4}-\d{2}-\d{2}$/.test(String(endDate)) ? `${endDate} 23:59:59` : endDate); // inclui o último dia inteiro
         orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][condition_type]`, 'lteq');
         groupIdx++;
       }
