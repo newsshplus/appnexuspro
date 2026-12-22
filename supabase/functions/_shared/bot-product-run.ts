@@ -1,5 +1,5 @@
 import { comparedIndexes } from "./bot-price.ts";
-import { asksCode, asksIncluded, asksRestock, includedText, restockText, askedParts, asksBetter, betterText, betterThan, partsText, asksPrice, priceText, asksBrand, asksDifference, brandText, differenceText, asksCheaper, asksPhoto, asksSpec, asksStock, asksWhichVoltage, buysNow, cheaperText, cheaperThan, NO_CHEAPER, pickedMany, photoText, specText, stockText, voltageNote, voltageText } from "./bot-product.ts";
+import { asksUse, picksOne, pickedFrom, usageText, asksCode, asksIncluded, asksRestock, includedText, restockText, askedParts, asksBetter, betterText, betterThan, partsText, asksPrice, priceText, asksBrand, asksDifference, brandText, differenceText, asksCheaper, asksPhoto, asksSpec, asksStock, asksWhichVoltage, buysNow, cheaperText, cheaperThan, NO_CHEAPER, pickedMany, photoText, specText, stockText, voltageNote, voltageText } from "./bot-product.ts";
 import { parseOffer } from "./bot-pick.ts";
 import { voltageAsk } from "./bot-price.ts";
 import { skuIn } from "./bot-sale.ts";
@@ -53,6 +53,21 @@ export async function productAnswer(sb: any, o: { text: string; sku: () => Promi
     const own = r.products.filter((p) => p.name.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "").includes(brand.replace(" ", ""))), list = own.filter((p) => p.inStock === true && Number(p.price) > 0).slice(0, 3);
     // Achou a marca mas nada confirmado em estoque nos primeiros: pode haver mais, segue para a IA.
     return own.length && !list.length ? null : { kind: "brand", reply: brandText(brand, list), shown: list.map((p) => p.sku) };
+  }
+  if (picksOne(o.text, 5)) {
+    const seen = await o.shown(), pick = picksOne(o.text, seen.length);
+    if (pick) {
+      const list = await Promise.all(seen.map(async (sku) => (await searchMagentoCatalog(sb, sku)).products.find((x) => x.sku === sku)));
+      const full = list.filter((p): p is NonNullable<typeof p> => !!p), p = full.length === list.length ? pickedFrom(full, pick) : null;
+      if (p?.inStock === false) return { kind: "restock", reply: restockText(p, o.waitlist) };
+      if (p?.price && p.inStock === true) return { kind: "picked", reply: priceText(p, false), shown: [p.sku] };
+    }
+  }
+  const use = asksUse(o.text);
+  if (use) {
+    const sku = await o.sku(), p = sku ? (await searchMagentoCatalog(sb, sku)).products.find((x) => x.sku === sku) : null;
+    const reply = p?.price && p.inStock === true ? usageText(p, use) : null;
+    return reply ? { kind: "use", reply } : null;
   }
   // Só vale para o produto da última fala do robô; oferta feita ("Quer que eu coloque 2?") tem caminho próprio.
   const offer = parseOffer(o.said), asked = offer.length > 1 ? null : buysNow(o.text);

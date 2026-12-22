@@ -1,10 +1,12 @@
 import { Suspense, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
 import { useAuth } from "@/hooks/useAuth";
 import { Loading } from "@/pages/intelligence/shared";
 
 const BriefingTab = lazy(() => import("@/pages/intelligence/BriefingTab"));
+const RecoveryTab = lazy(() => import("@/pages/intelligence/RecoveryTab"));
 const ForecastTab = lazy(() => import("@/pages/intelligence/ForecastTab"));
 const CartsPriorityTab = lazy(() => import("@/pages/intelligence/CartsPriorityTab"));
 const FunnelTab = lazy(() => import("@/pages/intelligence/FunnelTab"));
@@ -27,6 +29,7 @@ const DemandStockTab = lazy(() => import("@/pages/intelligence/DemandStockTab"))
 
 const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.Element }[] = [
   { value: "briefing", label: "Briefing de hoje", render: () => <BriefingTab /> },
+  { value: "recuperacao", label: "Recuperação e vendas futuras", render: () => <RecoveryTab /> },
   { value: "previsao", label: "Previsão da meta", render: () => <ForecastTab /> },
   { value: "demanda", label: "Demanda × estoque", render: () => <DemandStockTab /> },
   { value: "parado", label: "Estoque parado", render: () => <IdleStockTab /> },
@@ -50,9 +53,11 @@ const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.E
 
 /** Central de inteligência comercial: previsão, demanda × estoque, briefing, carrinhos, funil, descontos. */
 export default function InteligenciaVendasPage() {
-  const [tab, setTab] = useState("briefing");
+  const [params] = useSearchParams();
   const { isAdmin } = useAuth();
   const tabs = TABS.filter((t) => isAdmin || !t.admin);
+  const asked = params.get("painel");
+  const [tab, setTab] = useState(tabs.some((t) => t.value === asked) ? asked! : "briefing");
   return (
     <Tabs value={tab} onValueChange={setTab} className="w-full">
       <div className="px-3 sm:px-6 pt-3">

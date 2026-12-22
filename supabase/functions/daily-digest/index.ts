@@ -4,6 +4,7 @@ import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { digitsOnly } from "../_shared/phone.ts";
+import { sendRecoveryAlerts } from "../_shared/recovery-alert.ts";
 import { sendToManagers } from "../_shared/channel-bridge.ts";
 import { brDayWindow, computeSellerMetrics, fmtDur, fmtMin } from "../_shared/seller-metrics.ts";
 
@@ -102,6 +103,7 @@ serve(withAuth("admin", async (req) => {
       cart_recovery_hours: Math.max(0, Math.min(72, Number(c.cart_recovery_hours) || 0)),
       cart_recovery_inbox_id: c.cart_recovery_inbox_id ? String(c.cart_recovery_inbox_id) : "",
       enabled: c.enabled === true,
+      recovery_alert: c.recovery_alert !== false,
       inbox_id: c.inbox_id ? String(c.inbox_id) : "",
       phones: (Array.isArray(c.phones) ? c.phones : String(c.phones || "").split(/[,;\s]+/)).map((p: string) => digitsOnly(p)).filter((p: string) => p.length >= 10).slice(0, 10),
       missed_call_inbox_id: c.missed_call_inbox_id ? String(c.missed_call_inbox_id) : "",
@@ -122,10 +124,17 @@ serve(withAuth("admin", async (req) => {
     if (error) return json({ error: error.message }, 400);
     return json({ ok: true, config: cfg });
   }
+  if (action === "recovery_alerts") {
+    try { return json({ ok: true, ...(await sendRecoveryAlerts(sb)) }); } catch (e) { return json({ error: (e as any)?.message || "Falha ao avisar os vendedores." }, 400); }
+  }
   if (action === "preview") return json({ text: await buildDigest(sb) });
 
   // send: pelo cron respeita "enabled"; manual (force) ignora
   const cfg = await readConfig(sb);
+  // O aviso ao vendedor é interno e não depende do resumo do gestor; se falhar, o resumo segue.
+  if (!body?.force && cfg.recovery_alert !== false) {
+    try { console.log("recovery alerts", JSON.stringify(await sendRecoveryAlerts(sb))); } catch (e) { console.error("recovery alerts failed", (e as any)?.message || e); }
+  }
   if (!body?.force && !cfg.enabled) return json({ ok: true, skipped: "resumo diário desligado" });
   if (!cfg.inbox_id || !(cfg.phones || []).length) return json({ error: "Configure a caixa de envio e o telefone do gestor." }, 400);
   const text = await buildDigest(sb);

@@ -37,8 +37,9 @@ export const isGreeting = (text: string): boolean => /^(?:(?:oi+e?|ola|opa|e ai|
 /** Cliente que volta com produtos no carrinho: continua de onde parou. */
 export const welcomeBack = (summary: string): string => `Olá, que bom te ver de volta! 😊 Guardei seu carrinho:\n\n${summary}\n\nQuer continuar e montar o pedido ou procura outro produto?`;
 const HOW = "1. Me diga o produto e a quantidade\n2. Eu monto o carrinho e te mando o link do site\n3. Você entra com o seu login, informa o CEP e vê o frete\n4. Paga no cartão em até 10x, ou no Pix ou boleto com *10% de desconto*";
+const READY = "Seu carrinho já está pronto: escreva *montar pedido* que eu te mando o link.";
 const LAW = "Em compra pela internet você pode desistir em até *7 dias* depois de receber, pelo Código de Defesa do Consumidor";
-function offTopic(t: string): Help | null {
+function offTopic(t: string, ready = false): Help | null {
   if (t.split(" ").length > 18) return null;
   if (!/\b(?:pedido \d+|comprei|recebi|veio|chegou|quero (?:trocar|devolver)|oleo|broca|disco|bateria|endereco)\b/.test(t) && (/\b(?:aceita\w*|fazem?|como funciona|qual|tem|posso|da (?:pra|para)|pode)\b.*\b(?:troca|trocar|devolucao|devolver)\b/.test(t) || /\bse (?:eu )?(?:nao (?:gostar|servir|der certo|quiser mais)|me arrepender)\b/.test(t)) && t.split(" ").length <= 12)
     return { kind: "return_policy", reply: `Pode ficar tranquilo(a). ${LAW}. É só avisar a equipe dentro do prazo, de preferência com a embalagem original.\n\nProduto com defeito é outro caso: nossa equipe verifica com você pela garantia.\n\nSe já comprou e quer trocar, me mande o número do pedido. Posso ajudar com mais alguma coisa?` };
@@ -62,7 +63,23 @@ function offTopic(t: string): Help | null {
   if (t.split(" ").length <= 10 && /\b(?:aceita\w*|posso|pode|da (?:pra|para)|consigo|pag\w*|passa\w*|tem|fica|sai)\b/.test(t) && (/\b(?:debito|dinheiro|especie|cheque|crediario|carne|fiado|vale (?:alimentacao|refeicao|compra)|picpay|paypal|mercado pago|consorcio|financiamento)\b/.test(t) || /\b(?:dois|2|mais de um|varios) cartoes\b|\bmetade\b.*\b(?:pix|cartao|boleto)\b/.test(t)))
     return { kind: "other_payment", reply: "As formas de pagamento são as do site: cartão de crédito em até 10x, ou Pix e boleto com *10% de desconto*. O que não aparecer na tela de pagamento eu não consigo confirmar por aqui.\n\nSe precisar combinar de outro jeito, escreva *atendente* que um vendedor vê com você." };
   if (/\b(?:manda|envia|passa|qual|me da|quero|tem|cade)\b.*\b(?:chave (?:do |de )?pix|pix de voces)\b|^(?:me )?(?:passa|manda|envia) (?:o |a )?(?:pix|chave)$/.test(t))
-    return { kind: "pix_key", reply: `Para sua segurança, não passamos chave Pix pelo chat: o código é gerado no site, no nome da loja, ao finalizar o pedido.\n\nÉ assim:\n${HOW}\n\nQual produto você quer?` };
+    return { kind: "pix_key", reply: `Para sua segurança, não passamos chave Pix pelo chat: o código é gerado no site, no nome da loja, ao finalizar o pedido.\n\n${ready ? READY : `É assim:\n${HOW}\n\nQual produto você quer?`}` };
+  if (/^(?:(?:pode|entao|me|sim|ok)\s)*(?:gera|gerar|manda|mandar|envia|enviar|emite|emitir|faz|quero) (?:o |um |meu )?boleto(?: (?:pra mim|para mim|por favor|entao))*$/.test(t))
+    return { kind: "boleto_how", reply: `O boleto é gerado no site, ao finalizar o pedido, já com *10% de desconto*.\n\n${ready ? READY : `É assim:\n${HOW}\n\nQual produto você quer?`}` };
+  if (t.split(" ").length <= 12 && /\b(?:como|onde|preciso|precisa|tenho que|tem que|nao tenho|nao sei|quero|fazer)\b.*\b(?:cadastr\w+|criar (?:uma |a )?conta)\b/.test(t) && !/\b(?:produto|numero|curriculo|fornecedor|revend\w*|lista|dados|errad\w*)\b/.test(t))
+    return { kind: "register", reply: `O cadastro é feito no próprio site, com o seu e-mail, e serve para acompanhar o pedido depois. 😊 Confira se o CPF ou CNPJ e o endereço ficaram certos, porque a nota e a entrega usam esses dados.\n\n${ready ? READY : "Me diga o produto que você quer, que eu monto o carrinho e te mando o link."} Se travar em alguma parte, me conte o que aparece na tela.` };
+  if (/\bnao (?:sei|consigo|entendo como) (?:comprar|mexer|usar|fazer (?:o )?pedido)\b.*\b(?:site|internet|online|celular)\b|\bme ajuda a (?:comprar|fazer o pedido)\b/.test(t))
+    return { kind: "how_to_buy", reply: `Eu te ajudo, é simples: 🛒\n${HOW}\n\n${ready ? READY : "Qual produto você quer?"} Se preferir ajuda de uma pessoa, escreva *atendente*.` };
+  if (t.split(" ").length <= 10 && /\bentreg\w+\b.*\b(?:outro|diferente)\b.*\bendereco\b|\bentreg\w+\b.*\bendereco (?:diferente|de outra pessoa)\b/.test(t))
+    return { kind: "other_address", reply: "O endereço de entrega é informado no site, antes de pagar, e é por ele que o frete é calculado. Confira com calma, porque depois do pagamento é mais difícil mudar. 📦\n\nPosso montar seu carrinho?" };
+  if (/^(?:(?:oi|ola|eu|gente|mas)\s)*mudei de (?:endereco|casa)(?: (?:agora|recentemente))*$/.test(t))
+    return { kind: "moved", reply: "Obrigado por avisar! Se você já tem um pedido a caminho, me mande o número dele e o endereço novo completo, com CEP, e escreva *atendente* para a equipe conferir se ainda dá para mudar.\n\nSe é para uma compra nova, é só atualizar o endereço no site antes de pagar." };
+  if (/^(?:(?:oi|ola|eu|acho que|gente|poxa)\s)*(?:comprei|pedi|fiz o pedido) errad[oa](?: (?:e agora|no site|sem querer))*$/.test(t))
+    return { kind: "wrong_buy", reply: "Sem problema, vou pedir para a equipe ver isso com você antes do envio. Para adiantar, mande o número do pedido e o que precisa mudar. ", handoff: "Cliente diz que comprou errado: conferir antes do envio.", sector: "sac" };
+  if (/^(?:(?:oi|ola|obrigad[oa]|valeu|e|um|para|pra|voces?|a todos|tambem|igualmente|bom dia|boa tarde|boa noite)\s)*(?:feliz (?:natal|ano novo)|boas festas|prospero ano novo)(?: (?:e|um|feliz|prospero|ano novo|natal|boas festas|para|pra|voces?|todos|toda|equipe|tambem|a|obrigad[oa]))*$/.test(t))
+    return { kind: "holiday", reply: `${/natal/.test(t) ? "Feliz Natal! 🎄" : "Boas festas! 🎉"} Obrigado pelo carinho. Se precisar de algo, é só me chamar por aqui.` };
+  if (t.split(" ").length <= 8 && /^(?:(?:e|mas|ela|ele|voces?|vc|acha que)\s)*(?:(?:e|eh) (?:bom|boa)(?: mesmo)?(?: (?:ess[ea]|est[ea]|o|a) (?:produto|item|modelo|marca))?|vale (?:mesmo )?a pena|(?:tem|qual a) (?:alguma )?(?:avaliac\w+|nota dos clientes)|quem (?:ja )?comprou (?:gostou|recomenda))$/.test(t))
+    return { kind: "reviews", reply: "Eu não tenho avaliações de clientes para te mostrar, então prefiro não inventar. O que posso fazer é conferir se serve para o seu uso. 👍\n\nMe conte onde e com que frequência você vai usar, ou pergunte potência, peso, garantia e o que acompanha, que eu vejo no site." };
   if (/\bcomo (?:eu )?(?:faco|faz|funciona|posso fazer)\b.*\b(?:comprar|compra|pedido|pedir)\b|^como (?:eu )?(?:compro|comprar|peco)\b/.test(t))
     return { kind: "how_to_buy", reply: `É simples: 🛒\n${HOW}\n\nQual produto você quer?` };
   const many = t.match(/\b(\d{2}) ?(?:x|vezes|parcelas)\b/);
@@ -85,7 +102,8 @@ export function helpAnswer(text: string, o: { bot: string[]; remind: boolean; ph
   // "Não" depois de uma oferta: não insiste.
   if (/^(?:(?:nao|agora|hoje|por enquanto|ainda|quero|precisa|preciso|vou querer|esse|essa|esta|este|e|ta bom|desse|dessa)\s*)+$/.test(t) && /\bnao\b/.test(t) && /Quer que eu coloque|posso montar o pedido\?|montar o pedido ou/.test(said))
     return { kind: "declined", reply: /carrinho:|montar o pedido/.test(said) ? "Tudo bem! Seu carrinho fica guardado por aqui. 🛒\n\nQuer mudar alguma coisa ou procurar outro produto?" : "Sem problema! O que não serviu: preço, voltagem ou modelo?\n\nMe diga que eu procuro outra opção para você." };
-  const other = offTopic(t);
+  const lastCart = [...o.bot].reverse().find((b) => /carrinho/i.test(b)) || "";
+  const other = offTopic(t, /Seu carrinho:\s*\n\s*•/.test(lastCart));
   if (other) return other;
   const pay = trouble(t);
   if (pay) return !pay.handoff && o.bot.slice(-6).some((b) => b.includes(HELP_MARK)) ? { kind: pay.kind, reply: "Entendi, vou pedir para uma pessoa te ajudar a concluir. ", handoff: `Cliente não consegue concluir a compra: ${String(text).trim().slice(0, 200)}`, sector: "vendas" } : pay;

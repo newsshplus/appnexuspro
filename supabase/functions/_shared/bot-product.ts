@@ -188,6 +188,46 @@ export function includedText(p: Item & { details?: string }, noun: string): stri
 }
 export const asksCode = (text: string): boolean => /^(?:(?:e|me|passa|manda|diz|qual|o|a|e|eh|tem|numero|do|da)\s)*(?:sku|codigo|referencia|ref)(?: (?:do|da|de|dele|dela|desse|dessa|produto|item|loja|no|site))*$/.test(bare(text));
 
+/* ---------- "Serve pra concreto?" ---------- */
+const USES = "concreto|madeiras?|metal|metais|aco|ferro|aluminio|tijolos?|alvenaria|paredes?|pisos?|azulejos?|porcelanato|marmore|granito|vidro|plastico|drywall|gesso|pvc";
+export function asksUse(text: string): string | null {
+  const m = bare(text).match(new RegExp(`^(?:(?:e|ela|ele|essa|esse|isso|a|o|furadeira|serra|maquina|broca|disco)\\s)*(?:(?:serve|funciona|presta|da|e boa?|e bom|pode usar|posso usar)(?: (?:para|pra|em|no|na|com))?|fura|corta|parafusa|aguenta|lixa)(?: (?:furar|cortar|lixar|parafusar|usar|perfurar|trabalhar com|em|no|na|parede de|parede|tambem))* (${USES})(?: (?:tambem|bem|de boa|facil|dura?o?))*$`)) || bare(text).match(/^(?:(?:e|ela|ele|essa|esse|a|o)\s)*(?:serve|aguenta|e (?:para|pra)|e boa (?:para|pra)|e bom (?:para|pra)|para|pra)(?: (?:o|para|pra))* uso (profissional|industrial|domestico|residencial)$/);
+  return m ? m[1].replace(/s$/, "") : null;
+}
+/** Só afirma quando o site afirma; sem menção (ou com ressalva) segue para a IA. */
+export function usageText(p: Item & { details?: string }, use: string): string | null {
+  const word = new RegExp(`\\b${use}(?:s|es)?\\b`), no = /\b(?:nao|exceto|sem|evite|apenas|somente|exclusiv\w*|opciona(?:l|is)|vendid\w*)\b/;
+  const lines = [p.name, ...String(p.details || "").split(/\n|[;•]|\.\s/)].map((l) => l.trim()).filter((l) => word.test(bare(l)));
+  if (!lines.length || lines.some((l) => no.test(bare(l)))) return null;
+  return `Sim! O site indica para ${p.name} (SKU ${p.sku}): ${lines[0].slice(0, 200)}\n\nQuer que eu coloque 1 no seu carrinho?`;
+}
+
+/* ---------- Escolha entre as opções mostradas: "a segunda", "a de 180", "a bosch", "a mais barata" ---------- */
+const WANT = "(?:(?:quero|queria|prefiro|gostei|vou querer|vou levar|levo|pode ser|entao|sim|me ve|manda|qual|e|eh|seria|dessas|delas|deles|desses)\\s)*";
+type Pick = { index?: number; end?: "low" | "high"; price?: number; word?: string };
+export function picksOne(text: string, total: number): Pick | null {
+  const t = bare(text), only1 = (r: string) => t.match(new RegExp(`^${WANT}${r}(?: (?:mesmo|entao|por favor|delas|deles|dessas|desses|opcao|modelo|item|produto))*$`));
+  if (total < 2 || !t || t.split(" ").length > 8) return null;
+  const nth = only1("d?(?:o|a|esse|essa|opcao|numero|a opcao|o numero|a numero|o modelo) (primeir|segund|terceir|quart|quint)[oa]") || only1("(primeir|terceir)[oa]");
+  const n = nth ? ["primeir", "segund", "terceir", "quart", "quint"].indexOf(nth[1]) : Number(only1("(?:a |o )?(?:opcao|numero|modelo) (\\d)")?.[1] || 0) - 1;
+  if (n >= 0) return n < total ? { index: n } : null;
+  const end = only1("(?:o|a) (?:que (?:e|eh|sai|fica) )?mais (barat[oa]|em conta|car[oa])");
+  if (end) return { end: end[1].startsWith("car") ? "high" : "low" };
+  const price = only1("d?(?:o|a|esse|essa) de (?:r )?(\\d{2,5})(?: reais)?");
+  if (price) return { price: Number(price[1]) };
+  const word = only1("d?(?:o|a|esse|essa) (?:da |do )?([a-z]{4,20})")?.[1];
+  return word && !/^(?:vista|prazo|venda|loja|site|outr[oa]|mesm[oa]|gente|melhor|maior|menor|segunda|terca|quarta|quinta|sexta|frete|prec?o|valor|link|foto|pix|boleto|cartao|que|carrinho|pedido|seguinte|ultim[oa]|dois|duas)$/.test(word) ? { word } : null;
+}
+export function pickedFrom<T extends { name: string; price: number | null }>(list: T[], pick: Pick): T | null {
+  if (pick.index !== undefined) return list[pick.index] || null;
+  if (list.some((p) => !p.price)) return null;
+  if (pick.end) { const by = [...list].sort((a, b) => a.price! - b.price!); if (pick.end === "high") by.reverse(); return by[0].price === by[1].price ? null : by[0]; }
+  // "A de 220" pode ser voltagem: só vale como preço se o número não estiver no nome.
+  const hits = pick.word ? list.filter((p) => new RegExp(`\\b${pick.word}\\b`).test(bare(p.name)))
+    : list.some((p) => new RegExp(`\\b${pick.price}`).test(bare(p.name))) ? [] : list.filter((p) => [p.price!, p.price! * 0.9].some((v) => Math.abs(v - pick.price!) < 1));
+  return hits.length === 1 ? hits[0] : null;
+}
+
 /* ---------- Produto sem estoque: "quando volta?", "tem parecido?" ---------- */
 export function asksRestock(text: string): "date" | "similar" | null {
   const t = bare(text);
@@ -205,7 +245,7 @@ export function buysNow(text: string): number | null {
   const buy = /\b(?:vou (?:levar|querer|comprar|ficar com)|levo|fico com|quero (?:comprar|levar)|(?:coloca|colocar|bota|adiciona|poe|separa|separar)|me ve|quero)\b/;
   if (!buy.test(t)) return null;
   const n = t.match(/\b(\d{1,3}|uma?|duas|dois|tres|quatro|cinco) ?(?:unidades?|unids?|unds?|un|pecas?|pcs)?\b/), rest = t.replace(buy, " ").replace(n?.[0] || " ", " ").replace(/\b(?:carrinho|comprar|levar|sim|unidades?|entao)\b/g, " ").replace(/\s+/g, " ").trim();
-  const clear = !!n || /\b(?:ess[ea]|est[ea]|ele|ela|carrinho|levar|levo|comprar|fico|ficar)\b/.test(t);
+  const clear = !!n || /\b(?:ess[ea]|est[ea]|ele|ela|carrinho|levar|levo|comprar|querer|fico|ficar)\b/.test(t);
   if (!clear || !only(rest, 6)) return null;
   const q = n ? ({ um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5 } as Record<string, number>)[n[1]] || Number(n[1]) : 1;
   return q >= 1 && q <= 100 ? q : null;

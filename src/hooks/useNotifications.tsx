@@ -28,9 +28,16 @@ export const useNotifications = () => {
         .from("notifications" as any)
         .select("*")
         .order("created_at", { ascending: false })
-        .limit(50);
+        .limit(200);
       
       if (notifsError) throw notifsError;
+
+      // Aviso dirigido a outra pessoa não aparece no sino (o admin lê todos na tela própria).
+      const { data: mine, error: mineError } = await supabase
+        .from("notification_targets" as any)
+        .select("notification_id")
+        .eq("user_id", user.id);
+      const targeted = mineError ? null : new Set((mine || []).map((t: any) => t.notification_id));
 
       // Fetch reads for this user
       const { data: reads, error: readsError } = await supabase
@@ -42,7 +49,7 @@ export const useNotifications = () => {
 
       const readIds = new Set((reads || []).map((r: any) => r.notification_id));
 
-      const mapped: Notification[] = (notifs || []).map((n: any) => ({
+      const mapped: Notification[] = (notifs || []).filter((n: any) => n.target_type !== "specific" || !targeted || targeted.has(n.id)).slice(0, 50).map((n: any) => ({
         id: n.id,
         title: n.title,
         message: n.message,

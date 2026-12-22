@@ -6,6 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
+import RecoveryLeads from "@/components/RecoveryLeads";
+import { useRecovery } from "@/hooks/useRecovery";
 import { pendingMissed } from "@/lib/my-day";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -29,6 +31,8 @@ export default function MyDayPanel() {
   const [tasks, setTasks] = useState<any[]>([]);
   const [failed, setFailed] = useState<string[]>([]);
   const [target, setTarget] = useState<any>(null);
+
+  const recovery = useRecovery();
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -59,7 +63,7 @@ export default function MyDayPanel() {
   };
 
   if (loading) return <div className="flex justify-center p-10"><Loader2 className="h-6 w-6 animate-spin" /></div>;
-  const empty = !convs.length && !missed.length && !quotes.length && !tasks.length;
+  const empty = !convs.length && !missed.length && !quotes.length && !tasks.length && !recovery.loading && !recovery.error && !recovery.leads.length;
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2"><p className="text-sm text-muted-foreground">O que está pendente com você agora.</p><Button size="sm" variant="outline" onClick={() => void load()}>Atualizar</Button></div>
@@ -79,6 +83,12 @@ export default function MyDayPanel() {
       </Block>
       <Block title="Orçamentos para cobrar" count={quotes.length}>
         {quotes.map((q) => <Row key={q.id} title={`${q.customer_name || q.customer_phone || "Cliente"} · ${brl(q.total_value)}`} sub={`há ${ago(q.created_at)}`}><Button size="sm" variant="outline" disabled={!q.customer_phone} onClick={() => chase(q)}>Cobrar</Button></Row>)}
+      </Block>
+      {recovery.loading && <p className="text-xs text-muted-foreground">Calculando clientes para recuperar…</p>}
+      {recovery.error && <p className="text-sm text-amber-600">Não foi possível calcular os clientes para recuperar.</p>}
+      <Block title="Clientes para recuperar" count={recovery.leads.length}>
+        <RecoveryLeads leads={recovery.leads.slice(0, 5)} register={recovery.register} showSeller={recovery.isAdmin} />
+        {recovery.leads.length > 5 && <Button size="sm" variant="outline" onClick={() => navigate("/vendas?tab=inteligencia&painel=recuperacao")}>Ver todos e o resultado</Button>}
       </Block>
       <WhatsAppSendModal open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} defaultMessage={target?.message || ""} onSuccess={() => { if (target?.kind === "quote") setQuotes((x) => x.filter((q) => q.id !== target.id)); setTarget(null); }} />
     </div>

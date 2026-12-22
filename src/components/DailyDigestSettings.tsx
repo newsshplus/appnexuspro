@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 
 const db = supabase as any;
-type Cfg = { enabled: boolean; inbox_id: string; phones: string[]; missed_call_inbox_id: string; slow_reply_minutes: number; slow_reply_notify_manager: boolean; postsale_days: number; postsale_inbox_id: string; quote_chase_days: number; quote_chase_inbox_id: string; bridge_enabled: boolean; bridge_direct_inbox_id: string; bridge_official_number: string; bridge_max_per_hour: number; quote_chase_step2_days: number; quote_chase_step2_text: string; order_watch_enabled: boolean; order_watch_inbox_id: string; order_watch_cold: boolean; order_watch_email: boolean; cart_recovery_hours: number; cart_recovery_inbox_id: string };
+type Cfg = { enabled: boolean; recovery_alert?: boolean; inbox_id: string; phones: string[]; missed_call_inbox_id: string; slow_reply_minutes: number; slow_reply_notify_manager: boolean; postsale_days: number; postsale_inbox_id: string; quote_chase_days: number; quote_chase_inbox_id: string; bridge_enabled: boolean; bridge_direct_inbox_id: string; bridge_official_number: string; bridge_max_per_hour: number; quote_chase_step2_days: number; quote_chase_step2_text: string; order_watch_enabled: boolean; order_watch_inbox_id: string; order_watch_cold: boolean; order_watch_email: boolean; cart_recovery_hours: number; cart_recovery_inbox_id: string };
 
 /** Configura o resumo diário do gestor no WhatsApp e o aviso automático ao cliente que ligou e não foi atendido. */
 export default function DailyDigestSettings() {
@@ -61,6 +61,7 @@ export default function DailyDigestSettings() {
           <p className="text-sm text-muted-foreground">Vendas de ontem, ligações por vendedor, tempo de resposta no WhatsApp em horário comercial, leads perdidos para o bolsão e integrações paradas.</p></CardHeader>
         <CardContent className="space-y-3">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cfg.enabled} onChange={(e) => setCfg({ ...cfg, enabled: e.target.checked })} /> Enviar automaticamente todo dia</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cfg.recovery_alert !== false} onChange={(e) => setCfg({ ...cfg, recovery_alert: e.target.checked })} /> Avisar cada vendedor no sino do sistema sobre clientes para recuperar (não envia nada ao cliente)</label>
           <div><Label>Enviar pela caixa</Label>{sel(cfg.inbox_id, (v) => setCfg({ ...cfg, inbox_id: v }), "Escolher caixa")}
             <p className="mt-1 text-xs text-muted-foreground">Na API oficial da Meta, o texto livre só chega se o gestor tiver falado com a caixa nas últimas 24 h. Prefira uma caixa Evolution.</p></div>
           <div><Label>Telefones que recebem (com DDI/DDD, separados por vírgula)</Label><Input value={phones} onChange={(e) => setPhones(e.target.value)} placeholder="5547999999999, 5511988888888" /></div>
