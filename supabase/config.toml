@@ -171,3 +171,6 @@ verify_jwt = false
 
 [functions.sales-training]
 verify_jwt = false
+
+[functions.new-companies]
+verify_jwt = false

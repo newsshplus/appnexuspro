@@ -4,6 +4,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getRequestUser } from "../_shared/auth.ts";
 import { fetchCnpjInfo, isValidCnpj, onlyDigits } from "../_shared/cnpj.ts";
+import { cnpjaInfo } from "../_shared/cnpja.ts";
 import { scoreQualification, cnpjStatus } from "../_shared/crm-qualification.ts";
 
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
@@ -27,8 +28,8 @@ serve(withAuth("user", async (req) => {
     }
 
     const r = await fetchCnpjInfo(cnpj);
-    if (!r.ok) return json({ error: r.error, not_found: r.notFound }, r.notFound ? 404 : 502);
-    const i = r.info;
+    const i = r.ok ? r.info : await cnpjaInfo(sb, cnpj); // empresa nova ainda não está na consulta gratuita
+    if (!i) return json({ error: r.ok ? "" : r.error, not_found: !r.ok && r.notFound }, !r.ok && r.notFound ? 404 : 502);
     const name = String(body?.contact_name || "").trim() || i.razao_social || `Empresa ${cnpj}`;
     const phone = String(body?.phone || "").trim() || (i.telefone || null);
     const email = String(body?.email || "").trim() || i.email;
@@ -41,7 +42,7 @@ serve(withAuth("user", async (req) => {
     const row = {
       full_name: name, company: i.razao_social, phone, email, source: "import",
       lifecycle_stage: body?.lifecycle_stage === "lead" ? "lead" : "customer",
-      assigned_to: user.id, created_by: user.id, qualification_score: score, ...fields,
+      assigned_to: user.id, created_by: user.id, ...(body?.tag === "Empresa nova" ? { tags: ["Empresa nova"] } : {}), qualification_score: score, ...fields,
     };
     let { data, error } = await sb.from("crm_contacts").insert(row).select(SELECT).single();
     if (error && (error as any).code === "23505") {

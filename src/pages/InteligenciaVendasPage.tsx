@@ -47,6 +47,7 @@ const LaunchTab = lazy(() => import("@/pages/intelligence/LaunchTab"));
 
 const RefillTab = lazy(() => import("@/pages/intelligence/RefillTab"));
 const NewRegionTab = lazy(() => import("@/pages/intelligence/NewRegionTab"));
+const NewCompaniesTab = lazy(() => import("@/pages/intelligence/NewCompaniesTab"));
 const TendersTab = lazy(() => import("@/pages/intelligence/TendersTab"));
 const TrainingTab = lazy(() => import("@/pages/intelligence/TrainingTab"));
 const VisitsTab = lazy(() => import("@/pages/intelligence/VisitsTab"));
@@ -81,6 +82,7 @@ const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.E
   { value: "visitas", label: "Visitas", render: () => <VisitsTab /> },
   { value: "regiao", label: "Nova região", admin: true, render: () => <NewRegionTab /> },
   { value: "indicacao", label: "Indicação e parceiros", render: () => <ReferralTab /> },
+  { value: "empresas-novas", label: "Empresas recém-abertas", render: () => <NewCompaniesTab /> },
   { value: "licitacoes", label: "Licitações", render: () => <TendersTab /> },
   { value: "treino", label: "Treino de vendas", render: () => <TrainingTab /> },
   { value: "carrinhos", label: "Carrinhos prioritários", render: () => <CartsPriorityTab /> },

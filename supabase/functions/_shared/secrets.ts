@@ -7,7 +7,7 @@
 export const SECRET_SETTING_KEYS = [
   "groq_api_key", "groq_api_key_1", "groq_api_key_2", "groq_api_key_3",
   "grok_api_key", "openai_api_key", "gemini_api_key", "openrouter_key", "ninerouter_key",
-  "stability_api_key", "unsplash_api_key", "scraper_api_key",
+  "stability_api_key", "unsplash_api_key", "scraper_api_key", "cnpja_api_key",
   "magento_access_token", "magento_access_token_secret", "magento_consumer_key", "magento_consumer_secret",
   "magento_username", "magento_password",
   "evolution_api_key", "admin_token", "integration_token",
