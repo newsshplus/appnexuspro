@@ -8,6 +8,7 @@ import type { Pitch } from "./pitches";
 export const ANALYSES: Record<string, { label: string; tab: string; ask: string }> = {
   problema: { label: "Cliente que teve problema", tab: "problema", ask: "Ficou tudo resolvido com aquele pedido? O que faltou da nossa parte?" },
   reabrir: { label: "Orçamento para reabrir", tab: "reabrir", ask: "Ainda precisa do produto? Posso refazer com o valor de hoje?" },
+  pedido: { label: "Pedido do futuro", tab: "pedidos-futuros", ask: "Listei o que você costuma levar. Está certo assim ou quer mudar a quantidade?" },
   semana: { label: "Próximas 4 semanas", tab: "semanas", ask: "O que vai precisar no próximo pedido, e em que quantidade?" },
   trocar: { label: "Hora de trocar", tab: "trocar", ask: "O produto ainda está atendendo bem? Quantas horas por dia ele trabalha?" },
   epoca: { label: "Cliente da época", tab: "epoca", ask: "No ano passado você comprou nesta época. Vai precisar de novo?" },

@@ -45,6 +45,15 @@ export const INTELIGENCIA: HelpTopic[] = [
     problems: [["Só com esta lista, não fecha", "O valor pede mais compras do que é comum conseguir com contato. É um aviso honesto: ajuste o valor, o prazo ou conte com clientes novos."], ["O valor vendido parece atrasado", "Toque em Atualizar Tudo. A conta é a mesma do faturamento oficial."], ["Um cliente do plano não aparece na lista", "Já comprou, recusou, foi contatado, tem retorno marcado ou está com outra pessoa."]],
     tips: ["De segunda a sexta, o sino avisa o que falta: ao administrador, o andamento; a cada vendedor, quantos clientes dele esperam contato.", "O plano não altera a meta da empresa nem a dos vendedores, e nada é enviado a cliente."],
   }),
+  p("pedidos-futuros", H, "Pedidos do futuro", {
+    what: "Monta o próximo pedido de cada cliente antes de ele pedir: produtos, quantidade, data provável e preço de hoje no site. Também volta a datas passadas para mostrar o que teria dito e o que aconteceu. Só administrador.",
+    when: "Use toda semana para oferecer o pedido pronto, e antes de comprar mercadoria, para ver o que vai faltar.",
+    steps: ["Leia Quanto dá para confiar: é o acerto medido na sua própria loja.", "Em Próximos 30 dias, veja os produtos em Compre antes que peçam.", "Escolha um cliente e confira o pedido montado.", "Toque em E-mail para abrir o texto com o pedido, revise e envie você. Ou toque em Ligar.", "Registre o resultado em Como foi?.", "Toque em Voltar no tempo e escolha uma data.", "Filtre por Não compraram mais para chamar quem sumiu desde aquela data."],
+    cards: true,
+    read: [["De chance", "chance de o cliente comprar qualquer coisa em 30 dias, aprendida com o histórico da loja."], ["Hoje no site", "preço atual vezes a quantidade. Se o site não tem o preço, aparece quanto o cliente pagou antes."], ["Deve virar venda", "soma dos produtos previstos, já descontada a chance de não comprar."], ["Em risco por estoque", "parte desse valor que depende de produto em falta no site."], ["Com produto previsto", "o cliente comprou e levou ao menos um item que o sistema tinha apontado."]],
+    problems: [["Ainda não há histórico suficiente", "São precisos pelo menos 8 meses de vendas por produto e clientes que voltaram a comprar."], ["A diferença ainda pode ser acaso", "A conta não separou bem quem compra de quem não compra. Use como sugestão, sem prometer resultado."], ["Um cliente não aparece", "Já recebeu contato há pouco tempo, não tem telefone nem e-mail ou não tem chance acima do comum."]],
+    tips: ["Ao voltar no tempo, o sistema usa só as vendas até aquela data. Ele não olha o resultado antes de responder."],
+  }),
   p("resultados", H, "Qual análise vende", {
     what: "Mostra quanto os clientes compraram em até 30 dias depois do contato, separado por análise e por pessoa.",
     when: "Uma vez por mês, para decidir em que lista a equipe deve gastar tempo.",
