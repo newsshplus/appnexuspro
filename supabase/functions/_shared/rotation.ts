@@ -1,5 +1,6 @@
 // Férias e folgas da equipe, e o prazo para um carrinho sorteado passar a outra pessoa. Guardado em system_settings, só o administrador altera.
 export const ROTATION_KEY = "sales_rotation";
+export const AUTO_KEY = "sales_auto_status";
 export interface Away { from: string; to: string }
 export interface Rotation { away: Record<string, Away>; /** Dias úteis sem contato até passar adiante. 0 = não passa. */ days: number }
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -27,4 +28,15 @@ export async function bell(sb: any, sender: string, to: string, title: string, m
   if (error) throw error;
   const { error: e2 } = await sb.from("notification_targets").insert({ notification_id: n.id, user_id: to });
   if (e2) { await sb.from("notifications").delete().eq("id", n.id); throw e2; }
+}
+
+/** Situação da última rodada do registro automático e do repasse, para o administrador. */
+export function autoNote(raw: string | null | undefined, now = Date.now()): { status: "ok" | "warning" | "error"; text: string } {
+  let s: any; try { s = JSON.parse(raw || ""); } catch { s = null; }
+  if (!s?.at) return { status: "warning", text: "Ainda não rodou. Toque em Atualizar Tudo." };
+  const when = new Date(Date.parse(s.at) - 3 * 3600_000).toISOString(), at = `${brDate(when.slice(0, 10))} às ${when.slice(11, 16)}`;
+  if (s.error) return { status: "error", text: `Falhou em ${at}: ${s.error}` };
+  const text = `Última rodada em ${at}: ${s.contacts} ${s.contacts === 1 ? "contato registrado" : "contatos registrados"}, ${s.moved} ${s.moved === 1 ? "carrinho passado" : "carrinhos passados"} adiante${s.stuck ? `, ${s.stuck} à espera do gestor` : ""}.`;
+  // Domingo não há rodada da manhã.
+  return now - Date.parse(s.at) > 2.5 * 86_400_000 ? { status: "warning", text: `${text} Está parado desde então: toque em Atualizar Tudo.` } : { status: "ok", text };
 }

@@ -2,6 +2,7 @@ import { withAuth } from "../_shared/guard.ts";
 // Clientes para recuperar de quem está logado. Só leitura; não envia nada.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { cartDeadlines } from "../_shared/cart-pass.ts";
 import { recoveryFor } from "../_shared/recovery-mine.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -11,6 +12,11 @@ serve(withAuth("user", async (req) => {
   // O dono da lista sai da sessão, nunca do corpo da requisição.
   const { data } = await sb.auth.getUser((req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim());
   if (!data?.user) return json({ error: "Entre com o seu usuário para ver a lista." }, 401);
+  const body = await req.json().catch(() => ({}));
+  if (body?.action === "deadlines") {
+    try { const { data: boss } = await sb.from("user_roles").select("user_id").eq("user_id", data.user.id).eq("role", "admin").limit(1); return json({ deadlines: await cartDeadlines(sb, boss?.length ? null : data.user.id) }); }
+    catch (e) { console.error("recovery-list prazos", (e as any)?.message || e); return json({ error: "Não foi possível ler os prazos agora." }, 500); }
+  }
   try {
     const r = await recoveryFor(sb, data.user.id);
     return r ? json(r) : json({ error: "Seu usuário ainda não está vinculado a um vendedor. Peça ao administrador." }, 403);

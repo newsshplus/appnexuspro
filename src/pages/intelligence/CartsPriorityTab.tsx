@@ -11,6 +11,8 @@ import { toast } from "sonner";
 import { scoreCart, type CartScore } from "@/lib/intelligence/cartScore";
 import { cartRecoveryMessage } from "@/lib/intelligence/messages";
 import SalesRotation from "@/components/SalesRotation";
+import { useDeadlines } from "@/hooks/useRotation";
+import type { Deadline } from "../../../supabase/functions/_shared/cart-pass";
 import CartSplit from "@/components/CartSplit";
 import CartResults from "@/components/CartResults";
 import ReachOut from "@/components/ReachOut";
@@ -29,6 +31,11 @@ interface Cart {
 }
 const DAY = 86400000, SHOW = 60;
 const itemsOf = (c: Cart) => (c.items || []).map((i: any) => `${i.qty || 1}x ${i.name}`).join(", ");
+/** Prazo do carrinho sorteado, em horário de Brasília. */
+export function deadlineText(d: Deadline, now = Date.now()): string {
+  if (d.due === null) return `Já passou por ${d.people} ${d.people === 1 ? "pessoa" : "pessoas"} sem contato. Espera a decisão do administrador.`;
+  return d.due <= now ? "O prazo venceu: passa para outra pessoa na próxima atualização." : `Sem contato, passa para outra pessoa a partir de ${new Date(d.due).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}.`;
+}
 interface Ranked extends Cart { s: CartScore; contactedAt: number | null }
 
 const TONE = { quente: "bg-rose-500/15 text-rose-600", morno: "bg-amber-500/15 text-amber-600", frio: "bg-muted text-muted-foreground" } as const;
@@ -61,7 +68,8 @@ export default function CartsPriorityTab() {
     finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
-  useOnDataChanged(load);
+  const deadlines = useDeadlines(), again = deadlines.refetch;
+  useOnDataChanged(useCallback(() => { void load(); void again(); }, [load, again]));
 
   const names = useMemo(() => new Map(team.data || []), [team.data]);
   const { contacts, refused, rows } = useMemo(() => cartContacts(carts, touches || [], log), [log, touches, carts]);
@@ -122,6 +130,7 @@ export default function CartsPriorityTab() {
                   <div className="shrink-0 text-right"><p className="text-sm font-black">{brl(c.total_value)}</p><Badge variant="outline" className={TONE[c.s.label]}>{c.s.score} · {c.s.label}</Badge></div>
                 </div>
                 <p className="text-muted-foreground">{hrs == null ? "" : `Parado há ${hrs < 48 ? `${Math.round(hrs)}h` : `${Math.round(hrs / 24)} dias`}. `}{c.s.reasons.length > 0 && `Pesou na nota: ${c.s.reasons.join(", ")}.`}{c.contactedAt && <span className="text-emerald-600"> Já contatado.</span>}</p>
+                {!c.contactedAt && deadlines.data?.[c.id] && <p className="font-semibold text-amber-600">{deadlineText(deadlines.data[c.id])}</p>}
                 {phone && <Button size="sm" className="h-8 gap-1 text-xs" onClick={() => setTarget(c)}><MessageCircle className="h-3.5 w-3.5" /> Chamar no WhatsApp</Button>}
                 <ReachOut {...pitch.carrinho({ id: c.magento_quote_id, name: c.customer_name || "", phone, email: (c.customer_email || "").trim(), value: Number(c.total_value) || 0, what })} />
               </Card>

@@ -4,13 +4,15 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { useRotation } from "@/hooks/useRotation";
+import { useQuery } from "@tanstack/react-query";
+import { readAuto, useRotation } from "@/hooks/useRotation";
 import { awayUntil, brDate, brDay, type Away, type Rotation } from "../../supabase/functions/_shared/rotation";
 
 /** Para o gestor: quem está de férias ou folga fica fora do sorteio, e em quanto tempo o carrinho sem contato passa adiante. */
 export default function SalesRotation({ team, onClose }: { team: [string, string][]; onClose: () => void }) {
   const { rotation, failed, retry, save } = useRotation(), [days, setDays] = useState("1"), [away, setAway] = useState<Record<string, Partial<Away>>>({}), [busy, setBusy] = useState(false);
   useEffect(() => { if (rotation) { setDays(String(rotation.days)); setAway(Object.fromEntries(Object.entries(rotation.away).filter(([, a]) => a.to >= brDay()))); } }, [rotation]);
+  const auto = useQuery({ queryKey: ["sales-auto-status"], staleTime: 60_000, retry: false, queryFn: readAuto });
   // O campo de data só avisa a página quando a data está completa; apagar é percebido ao sair dele.
   const put = (id: string, k: keyof Away, v: string) => setAway((s) => ({ ...s, [id]: { ...s[id], [k]: v } }));
   const store = async () => {
@@ -38,6 +40,7 @@ export default function SalesRotation({ team, onClose }: { team: [string, string
         <label className="block">Carrinho sorteado e sem contato passa para outra pessoa depois de
           <select className="mt-1 block h-8 rounded-md border bg-background px-2" value={days} onChange={(e) => setDays(e.target.value)}>{["0", "1", "2", "3", "5"].map((d) => <option key={d} value={d}>{d === "0" ? "Não passar" : d === "1" ? "1 dia útil" : `${d} dias úteis`}</option>)}</select></label>
         <p className="text-muted-foreground">Passa por até 3 pessoas; depois disso, você é avisado para decidir. Cliente que já tem vendedor nunca muda.</p>
+        {auto.data && <p className={auto.data.status === "ok" ? "text-muted-foreground" : "text-amber-600"}><b>Registro automático e repasse.</b> {auto.data.text}</p>}
         <div className="flex gap-2"><Button size="sm" className="h-8 text-xs" disabled={busy} onClick={() => void store()}>{busy && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Salvar</Button><Button size="sm" variant="ghost" className="h-8 text-xs" disabled={busy} onClick={onClose}>Fechar</Button></div>
       </>}
     </Card>);

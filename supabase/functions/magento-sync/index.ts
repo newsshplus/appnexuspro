@@ -1,6 +1,5 @@
-import { passCarts, saveDraws, type Draw } from "../_shared/cart-pass.ts";
+import { runAuto, saveDraws, type Draw } from "../_shared/cart-pass.ts";
 import { assignLoose, loadCartOwners, ownerForCart, pickOwner } from "../_shared/cart-owner.ts";
-import { saveAutoContacts } from "../_shared/auto-contacts.ts";
 import { markBought } from "../_shared/cart-bought.ts";
 import { cartPerson, magentoTime, cartValue, sameCart } from "../_shared/cart-value.ts";
 import { applyEnvSecrets } from "../_shared/secrets.ts";
@@ -301,8 +300,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
     // Só com folga de tempo: o aviso da manhã repete estas duas etapas do registro.
     if (Date.now() - startedAt < 30000) {
       try { draws.push(...await assignLoose(supabase, owners)) } catch (e) { console.error('Carrinhos sem vendedor:', (e as Error)?.message || e) }
-      // Primeiro registra quem já falou com o cliente; só então o carrinho sem contato pode passar adiante.
-      try { await saveAutoContacts(supabase); await passCarts(supabase, owners) } catch (e) { console.error('Contatos automáticos e repasse:', (e as Error)?.message || e) }
+      await runAuto(supabase, () => owners)
     }
     try { await saveDraws(supabase, draws) } catch (e) { console.error('Sorteio não registrado:', (e as Error)?.message || e) }
     // A tela de recuperação mostra quando os carrinhos entraram pela última vez e o motivo de uma falha.

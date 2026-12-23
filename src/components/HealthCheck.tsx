@@ -1,3 +1,4 @@
+import { readAuto } from "@/hooks/useRotation";
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { edgeAuthHeaders, edgeFunctionUrl } from "@/integrations/supabase/config";
@@ -163,6 +164,11 @@ export function HealthCheck() {
       }
       setResults([...newResults]);
     }
+
+    // Registro automático de contatos e repasse de carrinhos: roda no servidor, sem tela, e falharia calado
+    const autoStart = Date.now();
+    try { const a = await readAuto(); newResults.push({ name: "Vendas: contato automático e repasse", status: a.status, message: a.text, duration: Date.now() - autoStart }); }
+    catch (e: any) { newResults.push({ name: "Vendas: contato automático e repasse", status: "warning", message: e?.message || "Não foi possível ler", duration: Date.now() - autoStart }); }
 
     // 3. Estrutura do banco: aponta qual SQL falta rodar (um recurso sem a tabela costuma falhar calado)
     const probes = await Promise.all(DB_REQUIREMENTS.map(async (q): Promise<CheckResult> => {

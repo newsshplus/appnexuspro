@@ -1,7 +1,6 @@
 // Aviso diário no sino do sistema: quantos clientes de cada vendedor valem contato hoje. Não envia nada a cliente.
-import { saveAutoContacts } from "./auto-contacts.ts";
 import { loadCartOwners } from "./cart-owner.ts";
-import { passCarts } from "./cart-pass.ts";
+import { runAuto } from "./cart-pass.ts";
 import { awayNow, bell, brDate } from "./rotation.ts";
 import { drawFor, sellerPool } from "./draw.ts";
 import { weekMoney } from "./recovery-week.ts";
@@ -58,7 +57,7 @@ export async function sendRecoveryAlerts(sb: any, now = new Date()): Promise<{ s
   if (!managers.length) return { sent: 0, skipped: "nenhum administrador cadastrado" };
   // Antes de cobrar o vendedor, o sistema registra as conversas e ligações que ele já fez.
   const rows = await loadSales(sb);
-  try { await saveAutoContacts(sb, now.getTime(), rows); await passCarts(sb, await loadCartOwners(sb, now.getTime()), now.getTime()); } catch (e) { console.error("Contatos automáticos e repasse:", (e as any)?.message || e); }
+  await runAuto(sb, () => loadCartOwners(sb, now.getTime()), now.getTime(), rows);
   const [pool, away] = await Promise.all([sellerPool(sb, now.getTime()), awayNow(sb, now.getTime())]);
   const [{ deals }, { data: log }] = await Promise.all([
     loadDeals(sb),

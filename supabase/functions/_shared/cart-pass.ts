@@ -1,9 +1,10 @@
 // Carrinho sorteado que ninguém atendeu passa para outra pessoa. Cliente que já tem vendedor nunca muda de mãos. Nada é enviado ao cliente.
+import { saveAutoContacts } from "./auto-contacts.ts";
 import { knownOwner, type CartOwners } from "./cart-owner.ts";
 import { drawSeller } from "./draw.ts";
-import { CONTACT_ACTION } from "./recovery.ts";
-import { awayUntil, bell, readRotation } from "./rotation.ts";
-import { businessMinutes, loadHours } from "./seller-metrics.ts";
+import { CONTACT_ACTION, type Purchase } from "./recovery.ts";
+import { AUTO_KEY, awayUntil, bell, readRotation, type Rotation } from "./rotation.ts";
+import { businessMinutes, loadHours, type Hours } from "./seller-metrics.ts";
 import { codesOf, readTouch } from "./touches.ts";
 
 export const DRAW_ACTION = "carrinho_sorteado", MAX_PEOPLE = 3;
@@ -29,29 +30,48 @@ export async function saveDraws(sb: any, draws: Draw[]): Promise<void> {
   for (const [user, l] of group(draws)) await bell(sb, boss, user, "Novos carrinhos para você", `Você recebeu ${many(l.length)} do site por sorteio, somando ${total(l)}. Fale com ${l.length === 1 ? "o cliente" : "os clientes"} por WhatsApp, ligação ou e-mail; sem contato, o carrinho pode passar para outra pessoa. ${WHERE}`);
 }
 
-export async function passCarts(sb: any, owners: CartOwners, now = Date.now()): Promise<{ moved: number; stuck: number }> {
-  const none = { moved: 0, stuck: 0 }, rot = await readRotation(sb); if (!rot.days) return none;
+interface Turn { users: Set<string>; user: string; at: number; end: boolean }
+interface Waiting { cart: any; turn: Turn; /** Quando o prazo vence. null = não gira mais. */ due: number | null }
+/** Fim do prazo em horário comercial. */
+export function dueAt(from: number, minutes: number, hours: Hours): number {
+  let lo = from, hi = from + 60 * DAY; if (businessMinutes(new Date(lo), new Date(hi), hours) < minutes) return hi;
+  while (hi - lo > 30_000) { const mid = (lo + hi) / 2; if (businessMinutes(new Date(from), new Date(mid), hours) >= minutes) hi = mid; else lo = mid; }
+  return hi;
+}
+/** Carrinhos sorteados que ainda estão com a pessoa do sorteio e sem nenhum contato. */
+async function waitingCarts(sb: any, rot: Rotation, now: number, only: (w: Waiting) => boolean): Promise<Waiting[]> {
   const logs = await pages((a, b) => sb.from("activity_logs").select("id,details,created_at").eq("action", DRAW_ACTION).gte("created_at", new Date(now - 31 * DAY).toISOString()).order("created_at").order("id").range(a, b));
-  const hist = new Map<string, { users: Set<string>; user: string; at: number; end: boolean }>();
+  const hist = new Map<string, Turn>();
   for (const l of logs.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
     let d: any; try { d = JSON.parse(l.details); } catch { continue; } if (!d?.k || !d.u) continue;
     const h = hist.get(d.k) ?? { users: new Set<string>(), user: "", at: 0, end: false }; h.users.add(d.u); h.user = d.u; h.at = Date.parse(l.created_at); h.end = !!d.end; hist.set(d.k, h);
   }
-  const ids = [...hist].filter(([, h]) => !h.end).map(([id]) => id); if (!ids.length) return none;
-  const hours = await loadHours(sb), day = Math.max(60, ...Object.values(hours).filter((h) => h.open).map((h) => h.closes - h.opens));
-  const late = (h: { user: string; at: number }) => !!awayUntil(rot, h.user, now) || businessMinutes(new Date(h.at), new Date(now), hours) >= rot.days * day;
-  let carts: any[] = [];
-  for (let i = 0; i < ids.length; i += 100) { const { data, error } = await sb.from("abandoned_carts").select("id,customer_email,phone,total_value,updated_at,recovered_at,assigned_seller_id").in("id", ids.slice(i, i + 100)); if (error) throw error; carts.push(...(data || [])); }
-  carts = carts.filter((c) => { const h = hist.get(c.id)!; return !c.recovered_at && c.assigned_seller_id === h.user && now - Date.parse(c.updated_at) <= 30 * DAY && late(h); }); if (!carts.length) return none;
+  const ids = [...hist.keys()]; if (!ids.length) return [];
+  const hours = await loadHours(sb), day = Math.max(60, ...Object.values(hours).filter((h) => h.open).map((h) => h.closes - h.opens)), due = (t: Turn) => (t.end ? null : awayUntil(rot, t.user, now) ? now : dueAt(t.at, rot.days * day, hours));
+  let list: Waiting[] = [];
+  for (let i = 0; i < ids.length; i += 100) { const { data, error } = await sb.from("abandoned_carts").select("id,customer_email,phone,total_value,updated_at,recovered_at,assigned_seller_id").in("id", ids.slice(i, i + 100)); if (error) throw error; for (const c of data || []) { const turn = hist.get(c.id)!; if (!c.recovered_at && c.assigned_seller_id === turn.user && now - Date.parse(c.updated_at) <= 30 * DAY) list.push({ cart: c, turn, due: due(turn) }); } }
+  list = list.filter(only); if (!list.length) return [];
   // Qualquer contato com o cliente depois do carrinho, em qualquer tela, segura o carrinho com quem está.
   const log = await pages((a, b) => sb.from("activity_logs").select("id,user_id,details,created_at").eq("action", CONTACT_ACTION).gte("created_at", new Date(now - 31 * DAY).toISOString()).order("id").range(a, b)), last = new Map<string, number>();
   for (const l of log) { const t = readTouch(l); if (t?.at) for (const c of t.codes) last.set(c, Math.max(last.get(c) || 0, t.at)); }
   const sent = new Set<string>();
-  for (let i = 0; i < carts.length; i += 100) { const { data, error } = await sb.from("cart_recovery_log").select("cart_id").in("cart_id", carts.slice(i, i + 100).map((c) => c.id)); if (error) throw error; for (const x of data || []) sent.add(x.cart_id); }
-  carts = carts.filter((c) => !sent.has(c.id) && !codesOf({ email: c.customer_email || "", phone: c.phone || "" }).some((k) => (last.get(k) || 0) >= Date.parse(c.updated_at))).slice(0, 40);
+  for (let i = 0; i < list.length; i += 100) { const { data, error } = await sb.from("cart_recovery_log").select("cart_id").in("cart_id", list.slice(i, i + 100).map((w) => w.cart.id)); if (error) throw error; for (const x of data || []) sent.add(x.cart_id); }
+  return list.filter(({ cart: c }) => !sent.has(c.id) && !codesOf({ email: c.customer_email || "", phone: c.phone || "" }).some((k) => (last.get(k) || 0) >= Date.parse(c.updated_at)));
+}
+export interface Deadline { /** null = já passou por quem podia atender e espera o gestor. */ due: number | null; people: number }
+/** Até quando cada carrinho sorteado fica com a pessoa. `user` nulo = todos, para o administrador. */
+export async function cartDeadlines(sb: any, user: string | null, now = Date.now()): Promise<Record<string, Deadline>> {
+  const rot = await readRotation(sb); if (!rot.days) return {};
+  return Object.fromEntries((await waitingCarts(sb, rot, now, (w) => !user || w.turn.user === user)).map((w) => [w.cart.id, { due: w.due, people: w.turn.users.size }]));
+}
+
+export async function passCarts(sb: any, owners: CartOwners, now = Date.now()): Promise<{ moved: number; stuck: number }> {
+  const none = { moved: 0, stuck: 0 }, rot = await readRotation(sb); if (!rot.days) return none;
+  const late = await waitingCarts(sb, rot, now, (w) => w.due !== null && w.due <= now); if (!late.length) return none;
   const gone: Draw[] = [], got: Draw[] = [], stuck: Draw[] = [];
-  for (const c of carts) {
-    const h = hist.get(c.id)!, value = Number(c.total_value) || 0, free = owners.pool.filter((id) => !h.users.has(id));
+  for (const { cart: c, turn: h } of late) {
+    if (got.length + stuck.length >= 40) break;
+    const value = Number(c.total_value) || 0, free = owners.pool.filter((id) => !h.users.has(id));
     if (!owners.pool.length || (await knownOwner(sb, owners, c.customer_email || ""))) continue;
     const next = h.users.size >= MAX_PEOPLE ? null : drawSeller(free);
     if (!next) {
@@ -71,4 +91,11 @@ export async function passCarts(sb: any, owners: CartOwners, now = Date.now()): 
     if (text) for (const b of bosses) await bell(sb, bosses[0], b, "Carrinhos sorteados sem contato", `${text} ${WHERE}`);
   }
   return { moved: got.length, stuck: stuck.length };
+}
+
+/** Registro dos contatos e repasse, nesta ordem: só passa adiante depois de saber quem já falou com o cliente. O resultado fica no Diagnóstico. */
+export async function runAuto(sb: any, owners: () => Promise<CartOwners> | CartOwners, now = Date.now(), sales: Purchase[] = []): Promise<void> {
+  let contacts = 0, r = { moved: 0, stuck: 0 }, error = "";
+  try { contacts = await saveAutoContacts(sb, now, sales); r = await passCarts(sb, await owners(), now); } catch (e) { error = String((e as any)?.message || e).slice(0, 200); console.error("Contatos automáticos e repasse:", error); }
+  try { await sb.from("system_settings").upsert({ key: AUTO_KEY, value: JSON.stringify({ at: new Date(now).toISOString(), contacts, ...r, error }) }, { onConflict: "key" }); } catch (e) { console.error("Situação do registro automático não gravada:", (e as any)?.message || e); }
 }

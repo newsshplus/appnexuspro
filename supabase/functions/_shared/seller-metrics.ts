@@ -18,7 +18,7 @@ export function brDayWindow(offsetDays = 1, now = new Date()): Window {
   return { from, to: new Date(from.getTime() + 86400_000) };
 }
 
-type Hours = Record<number, { open: boolean; opens: number; closes: number }>; // weekday 1=seg..7=dom, minutos desde 00:00
+export type Hours = Record<number, { open: boolean; opens: number; closes: number }>; // weekday 1=seg..7=dom, minutos desde 00:00
 const hm = (t: string) => { const [h, m] = String(t || "0:0").split(":"); return Number(h) * 60 + Number(m || 0); };
 
 export async function loadHours(sb: any): Promise<Hours> {

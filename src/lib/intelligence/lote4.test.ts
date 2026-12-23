@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { dueOn, newContacts, saveAutoContacts } from "../../../supabase/functions/_shared/auto-contacts";
 import { loadCartOwners } from "../../../supabase/functions/_shared/cart-owner";
-import { passCarts } from "../../../supabase/functions/_shared/cart-pass";
+import { cartDeadlines, dueAt, passCarts, runAuto } from "../../../supabase/functions/_shared/cart-pass";
 import { sellerPool } from "../../../supabase/functions/_shared/draw";
-import { parseRotation } from "../../../supabase/functions/_shared/rotation";
+import { autoNote, parseRotation } from "../../../supabase/functions/_shared/rotation";
 import { ownerOf } from "../../../supabase/functions/_shared/recovery-alert";
 import { weekMoney } from "../../../supabase/functions/_shared/recovery-week";
 import { buyersOf } from "../../../supabase/functions/_shared/recovery";
@@ -121,5 +121,18 @@ describe("férias e repasse de carrinho", () => {
   it("quem saiu de férias passa o carrinho sorteado na hora, e ninguém livre não gera repasse", async () => {
     const c = cart("k"), away = { a: { from: "2026-12-20", to: "2026-12-30" } }; expect(await pass(db({ away }, [c], [drawn("k", "a", 0.05)]))).toEqual({ moved: 1, stuck: 0 }); expect(c.assigned_seller_id).toBe("b");
     expect(await pass(db({ away: { ...away, b: away.a } }, [cart("k")], [drawn("k", "a", 5)]))).toEqual({ moved: 0, stuck: 0 });
+  });
+  it("prazo em horário comercial, só do que é da pessoa e está sem contato", async () => {
+    const hours = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((d) => [d, { open: d <= 5, opens: 540, closes: 1080 }])) as any, due = dueAt(Date.parse("2026-12-18T19:00:00Z"), 540, hours); // sexta, 16h
+    expect(Math.abs(due - Date.parse("2026-12-21T19:00:00Z"))).toBeLessThan(60_000);
+    const sb = () => db({}, [cart("k"), cart("m", { assigned_seller_id: "b" }), cart("fim"), cart("falou")], [drawn("k", "a", 0.05), drawn("m", "b", 5), drawn("fim", "a", 5, { end: 1 }), drawn("falou", "a", 0.05), { action: "recuperacao_venda", user_id: "a", created_at: iso(0.01), details: touchDetails({ name: "", phone: "", email: "falou@x.com" }, "carrinho", "email") }]);
+    const mine = await cartDeadlines(sb(), "a", now); expect(Object.keys(mine)).toEqual(["k", "fim"]); expect(mine.k.due! > now).toBe(true); expect(mine.fim.due).toBeNull(); expect(Object.keys(await cartDeadlines(sb(), null, now))).toEqual(["k", "m", "fim"]);
+    expect(await cartDeadlines(db({ days: 0 }, [cart("k")], [drawn("k", "a", 1)]), null, now)).toEqual({});
+  });
+  it("falha ao registrar contatos não passa carrinho e fica anotada", async () => {
+    const c = cart("k"), sb = db({}, [c], [drawn("k", "a", 9)]), saved: any[] = [], from = sb.from;
+    sb.from = (tb: string) => { if (tb === "whatsapp_conversations") throw new Error("fora do ar"); const q = from(tb); if (tb === "system_settings") q.upsert = (v: any) => { saved.push(v); return q; }; return q; };
+    await runAuto(sb, () => loadCartOwners(sb, now), now); expect(c.assigned_seller_id).toBe("a"); expect(autoNote(saved[0].value, now)).toEqual({ status: "error", text: "Falhou em 23/12 às 12:00: fora do ar" });
+    const ok = JSON.stringify({ at: iso(0), contacts: 1, moved: 2, stuck: 0, error: "" }); expect([autoNote(ok, now).status, autoNote(ok, now + 3 * D).status, autoNote(null).status]).toEqual(["ok", "warning", "warning"]);
   });
 });
