@@ -19,7 +19,7 @@ export function useRotation() {
 /** Até quando cada carrinho sorteado fica com a pessoa: vendedor vê os dele, administrador vê todos. */
 export function useDeadlines() {
   const { user } = useAuth();
-  return useQuery({ queryKey: ["cart-deadlines", user?.id], enabled: !!user, staleTime: 60_000, retry: false, queryFn: async (): Promise<Record<string, Deadline>> => { const { data, error } = await supabase.functions.invoke("recovery-list", { body: { action: "deadlines" } }); if (error) throw new Error(await edgeErrorMessage(error)); return data?.deadlines || {}; } });
+  return useQuery({ queryKey: ["cart-deadlines", user?.id], enabled: !!user, staleTime: 60_000, retry: false, queryFn: async (): Promise<{ due: Record<string, Deadline>; /** Produto e dia em que voltou ao estoque. */ back: Record<string, string> }> => { const { data, error } = await supabase.functions.invoke("recovery-list", { body: { action: "deadlines" } }); if (error) throw new Error(await edgeErrorMessage(error)); return { due: data?.deadlines || {}, back: data?.back || {} }; } });
 }
 export async function readAuto() { const { data, error } = await (supabase as any).from("system_settings").select("value").eq("key", AUTO_KEY).limit(1); if (error) throw error; return autoNote(data?.[0]?.value); }
 export const readLastSeen = () => readSeen(supabase);

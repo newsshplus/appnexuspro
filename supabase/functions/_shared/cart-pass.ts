@@ -1,5 +1,6 @@
 // Carrinho sorteado que ninguém atendeu passa para outra pessoa. Cliente que já tem vendedor nunca muda de mãos. Nada é enviado ao cliente.
 import { saveAutoContacts } from "./auto-contacts.ts";
+import { trackStock } from "./back-stock.ts";
 import { knownOwner, type CartOwners } from "./cart-owner.ts";
 import { drawSeller } from "./draw.ts";
 import { CONTACT_ACTION, type Purchase } from "./recovery.ts";
@@ -125,6 +126,7 @@ export async function enrollOldCarts(sb: any, owners: CartOwners, now = Date.now
 export async function runAuto(sb: any, owners: () => Promise<CartOwners> | CartOwners, now = Date.now(), sales: Purchase[] = []): Promise<void> {
   let contacts = 0, r = { moved: 0, stuck: 0, waiting: 0 }, error = "";
   try { contacts = await saveAutoContacts(sb, now, sales); const o = await owners(); await enrollOldCarts(sb, o, now); r = await passCarts(sb, o, now); } catch (e) { error = String((e as any)?.message || e).slice(0, 200); console.error("Contatos automáticos e repasse:", error); }
+  try { await trackStock(sb, now); } catch (e) { console.error("Volta de estoque:", (e as any)?.message || e); }
   let before: any = {}; try { const { data } = await sb.from("system_settings").select("value").eq("key", AUTO_KEY).limit(1); before = JSON.parse(data?.[0]?.value || "{}") || {}; } catch { /* sem situação anterior */ }
   // Avisa só quando começa a falhar, não a cada rodada.
   if (error && !before.error) try { const bosses = await managersOf(sb); for (const b of bosses) await bell(sb, bosses[0], b, "Registro automático de contatos parou", "Os contatos feitos pelo sistema não foram registrados e nenhum carrinho passou adiante nesta rodada. O motivo está em Painel Admin > Diagnóstico."); } catch (e) { console.error("Aviso de falha não enviado:", (e as any)?.message || e); }

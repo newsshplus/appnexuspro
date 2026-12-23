@@ -72,7 +72,7 @@ export default function CartsPriorityTab() {
     finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
-  const deadlines = useDeadlines(), again = deadlines.refetch;
+  const deadlines = useDeadlines(), back = deadlines.data?.back, again = deadlines.refetch;
   useOnDataChanged(useCallback(() => { void load(); void again(); }, [load, again]));
 
   const names = useMemo(() => new Map(team.data || []), [team.data]);
@@ -93,14 +93,14 @@ export default function CartsPriorityTab() {
     return { rows: rows.filter((c) => !mine || touched.has(c.id) || (c.owner === user?.id && !others.has(c.id))), contacts: own };
   }, [rows, contacts, mine, user?.id]);
   // Sem preço e estoque a lista continua valendo, só não mostra o que mudou.
-  const site = useQuery(catalogQuery).data, news = useMemo(() => new Map(open.map((c) => [c.id, cartNews(c.items, site)])), [open, site]), cheaper = useMemo(() => open.filter((c) => { const n = news.get(c.id); return n?.drops.length && !n.out.length; }), [open, news]);
+  const site = useQuery(catalogQuery).data, news = useMemo(() => new Map(open.map((c) => [c.id, cartNews(c.items, site, back, c.updated_at)])), [open, site, back]), cheaper = useMemo(() => open.filter((c) => { const n = news.get(c.id); return (n?.drops.length || n?.back.length) && !n.out.length; }), [open, news]);
   const shown = only ? open.filter((c) => only.ids.includes(c.id)) : open;
   const waiting = open.filter((c) => !c.contactedAt);
   // Sem dono, ou com alguém que não é mais vendedor.
   const people = team.data, loose = useMemo(() => (isAdmin && people?.length ? open.filter((c) => !c.contactedAt && (!c.assigned_seller_id || !people.some(([id]) => id === c.assigned_seller_id))).map((c) => ({ id: c.id, value: Number(c.total_value) || 0, email: c.customer_email || "", owner: c.assigned_seller_id })) : []), [isAdmin, people, open]);
 
   const quentes = open.filter((c) => c.s.label === "quente");
-  const message = target ? cartRecoveryMessage({ name: target.customer_name, items: target.items || [], template, news: newsText(cartNews(target.items, site)) }) : "";
+  const message = target ? cartRecoveryMessage({ name: target.customer_name, items: target.items || [], template, news: newsText(cartNews(target.items, site, back, target.updated_at)) }) : "";
 
   return (
     <div className="p-3 sm:p-6 space-y-4">
@@ -130,7 +130,7 @@ export default function CartsPriorityTab() {
       {!loading && !mine && loose.length > 0 && <CartSplit carts={loose} team={people || []} onDone={() => void load()} />}
       {loading ? <Loading /> : open.length === 0 ? <Empty>Nenhum carrinho aberto{mine ? " atribuído a você" : ""}.</Empty> : (
         <div id="lista-carrinhos" className="scroll-mt-20 space-y-2">
-          {!only && cheaper.length > 0 && <p className="text-xs"><b className="text-emerald-600">{cheaper.length} {cheaper.length === 1 ? "carrinho tem" : "carrinhos têm"} produto que ficou mais barato</b> desde que o cliente escolheu. <button type="button" className="font-semibold underline" onClick={() => setOnly({ name: "preço que caiu", ids: cheaper.map((c) => c.id) })}>Começar por eles</button></p>}
+          {!only && cheaper.length > 0 && <p className="text-xs"><b className="text-emerald-600">{cheaper.length} {cheaper.length === 1 ? "carrinho tem" : "carrinhos têm"} novidade boa</b>: o preço caiu ou o produto voltou ao estoque. <button type="button" className="font-semibold underline" onClick={() => setOnly({ name: "preço que caiu ou produto que voltou", ids: cheaper.map((c) => c.id) })}>Começar por eles</button></p>}
           {only && <p className="text-xs">Só os carrinhos com <b>{only.name}</b>. <button type="button" className="font-semibold underline" onClick={() => setOnly(null)}>Ver todos</button></p>}
           {only && !shown.length && <Empty>Nenhum carrinho aberto nesta seleção. Quem não quis comprar já saiu da lista.</Empty>}
           {shown.slice(0, SHOW).map((c) => {
@@ -142,7 +142,8 @@ export default function CartsPriorityTab() {
                   <div className="shrink-0 text-right"><p className="text-sm font-black">{brl(c.total_value)}</p><Badge variant="outline" className={TONE[c.s.label]}>{c.s.score} · {c.s.label}</Badge></div>
                 </div>
                 <p className="text-muted-foreground">{hrs == null ? "" : `Parado há ${hrs < 48 ? `${Math.round(hrs)}h` : `${Math.round(hrs / 24)} dias`}. `}{c.s.reasons.length > 0 && `Pesou na nota: ${c.s.reasons.join(", ")}.`}{c.contactedAt && <span className="text-emerald-600"> Já contatado.</span>}</p>
-                {!c.contactedAt && deadlines.data?.[c.id] && <p className="font-semibold text-amber-600">{deadlineText(deadlines.data[c.id])}</p>}
+                {!c.contactedAt && deadlines.data?.due[c.id] && <p className="font-semibold text-amber-600">{deadlineText(deadlines.data.due[c.id])}</p>}
+                {!!n?.back.length && <p className="text-emerald-600"><b>Voltou ao estoque:</b> {n.back.join(", ")}. Já está na mensagem.</p>}
                 {n?.drops.map((d) => <p key={d.name} className="text-emerald-600"><b>Ficou mais barato.</b> {d.name}: estava {brl(d.was)}, hoje {brl(d.now)}. Já está na mensagem.</p>)}
                 {!!n?.out.length && <p className="text-amber-600"><b>Sem estoque no site:</b> {n.out.join(", ")}. A mensagem já diz isso; confira se há previsão ou um parecido antes de enviar.</p>}
                 {phone && <Button size="sm" className="h-8 gap-1 text-xs" onClick={() => setTarget(c)}><MessageCircle className="h-3.5 w-3.5" /> Chamar no WhatsApp</Button>}

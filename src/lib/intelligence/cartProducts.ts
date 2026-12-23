@@ -11,18 +11,19 @@ export interface SiteNow { price: Map<string, number>; qty: Map<string, number>;
 export const isOut = (sku: string, cat: SiteNow): boolean => cat.qty.has(sku) && cat.qty.get(sku)! <= 0 && !cat.sells?.has(sku);
 /** Só vale como motivo uma queda de 3% ou mais: menos que isso é arredondamento. */
 const fell = (was: number, today: number) => today > 0 && was > 0 && today <= was * 0.97;
-export interface CartNews { /** Produtos que faltam no site. */ out: string[]; drops: { name: string; was: number; now: number }[] }
+export interface CartNews { /** Produtos que faltam no site. */ out: string[]; drops: { name: string; was: number; now: number }[]; /** Faltavam e voltaram depois do carrinho. */ back: string[] }
 /** O que mudou no site desde que o cliente montou o carrinho. */
-export function cartNews(items: CartLite["items"], cat: SiteNow | null | undefined): CartNews {
-  const r: CartNews = { out: [], drops: [] }; if (!cat) return r;
-  for (const i of items || []) { const k = skuKey(i.sku), name = i.name || k, was = num(i.price), now = cat.price.get(k) || 0; if (!k) continue; if (isOut(k, cat)) { if (!r.out.includes(name)) r.out.push(name); } else if (fell(was, now) && !r.drops.some((d) => d.name === name)) r.drops.push({ name, was, now }); }
+export function cartNews(items: CartLite["items"], cat: SiteNow | null | undefined, back: Record<string, string> = {}, at?: string | null): CartNews {
+  const r: CartNews = { out: [], drops: [], back: [] }; if (!cat) return r;
+  const day = at ? new Date(Date.parse(at) - 3 * 3600_000).toISOString().slice(0, 10) : "9999";
+  for (const i of items || []) { const k = skuKey(i.sku), name = i.name || k, was = num(i.price), now = cat.price.get(k) || 0; if (!k) continue; if (isOut(k, cat)) { if (!r.out.includes(name)) r.out.push(name); continue; } if (back[k] >= day && !r.back.includes(name)) r.back.push(name); if (fell(was, now) && !r.drops.some((d) => d.name === name)) r.drops.push({ name, was, now }); }
   return r;
 }
 const money = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 /** Frase verdadeira para a mensagem ao cliente. Vazia quando nada mudou. */
 export function newsText(n: CartNews): string {
   const list = (l: string[]) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} e ${l[l.length - 1]}` : l[0]);
-  return [n.drops.length ? `Boa notícia: desde que você montou o carrinho, o preço baixou. ${n.drops.map((d) => `${d.name}: de ${money(d.was)} por ${money(d.now)}`).join("; ")}.` : "", n.out.length ? `No momento, ${list(n.out)} ${n.out.length > 1 ? "estão" : "está"} sem estoque. Posso avisar quando voltar ou indicar um parecido.` : ""].filter(Boolean).join(" ");
+  return [n.back.length ? `${list(n.back)} ${n.back.length > 1 ? "voltaram" : "voltou"} ao estoque.` : "", n.drops.length ? `Boa notícia: desde que você montou o carrinho, o preço baixou. ${n.drops.map((d) => `${d.name}: de ${money(d.was)} por ${money(d.now)}`).join("; ")}.` : "", n.out.length ? `No momento, ${list(n.out)} ${n.out.length > 1 ? "estão" : "está"} sem estoque. Posso avisar quando voltar ou indicar um parecido.` : ""].filter(Boolean).join(" ");
 }
 export const MIN_CARTS = 3;
 const DAY = 86_400_000, num = (v: unknown) => Number(v) || 0;

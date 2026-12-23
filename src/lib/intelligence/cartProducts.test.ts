@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { nextStock, returnedBy, trackStock } from "../../../supabase/functions/_shared/back-stock";
 import { cartRecoveryMessage } from "./messages";
 import { cartNews, newsText, stuckProducts, type CartLite, type SiteSale } from "./cartProducts";
 
@@ -28,8 +29,24 @@ describe("produtos parados no carrinho", () => {
   });
   it("diz ao cliente só o que mudou de verdade", () => {
     const site = { ...cat([["CAIU", 80], ["IGUAL", 99], ["ENCOMENDA", 100]], [["FALTA", 0], ["CAIU", 4], ["ENCOMENDA", 0]]), sells: new Set(["ENCOMENDA"]) }, it = (sku: string) => ({ sku, name: sku, price: 100, qty: 1 });
-    const n = cartNews([it("caiu"), it("caiu"), it("falta"), it("igual"), it("encomenda"), it("semdado")], site); expect(n).toEqual({ out: ["falta"], drops: [{ name: "caiu", was: 100, now: 80 }] });
+    const n = cartNews([it("caiu"), it("caiu"), it("falta"), it("igual"), it("encomenda"), it("semdado")], site); expect(n).toEqual({ out: ["falta"], drops: [{ name: "caiu", was: 100, now: 80 }], back: [] });
     expect(newsText(n).replace(/\s/g, " ")).toBe("Boa notícia: desde que você montou o carrinho, o preço baixou. caiu: de R$ 100,00 por R$ 80,00. No momento, falta está sem estoque. Posso avisar quando voltar ou indicar um parecido.");
     expect(newsText(cartNews([it("caiu")], null))).toBe(""); expect(cartRecoveryMessage({ name: "Ana", items: [{ name: "X" }] })).not.toMatch(/condição especial/); expect(cartRecoveryMessage({ template: "Oi {{name}}", name: "Ana", news: "Baixou." })).toBe("Oi Ana Baixou.");
+  });
+  it("percebe a volta do estoque uma vez e só para carrinho de antes da volta", () => {
+    const inCarts = new Set(["A", "B", "C"]), s = (a: number, b: number) => new Map([["A", { qty: a, sells: false }], ["B", { qty: b, sells: true }]]), first = nextStock({ out: {}, back: {} }, inCarts, s(0, 0), now);
+    expect(first).toEqual({ next: { out: { A: "2026-12-23" }, back: {} }, returned: [] });
+    const unread = nextStock(first.next, inCarts, new Map(), now); expect(unread.next).toEqual(first.next);
+    const ret = nextStock(first.next, inCarts, s(5, 0), now + 86_400_000); expect(ret).toEqual({ next: { out: {}, back: { A: "2026-12-24" } }, returned: ["A"] });
+    expect(nextStock(ret.next, inCarts, s(5, 0), now + 2 * 86_400_000).returned).toEqual([]); expect(nextStock(ret.next, inCarts, s(0, 0), now + 2 * 86_400_000).next.back).toEqual({}); expect(nextStock(ret.next, inCarts, s(5, 0), now + 20 * 86_400_000).next.back).toEqual({});
+    const site = cat([], [["A", 5]]), it = [{ sku: "a", name: "Mesa", price: 10 }]; expect(newsText(cartNews(it, site, ret.next.back, "2026-12-20T12:00:00Z"))).toBe("Mesa voltou ao estoque."); expect(cartNews(it, site, ret.next.back, "2026-12-26T12:00:00Z").back).toEqual([]);
+    const c = (id: string | null, sku: string) => ({ items: [{ sku, name: "Mesa" }], updated_at: "", assigned_seller_id: id }); expect([...returnedBy([c("ana", "a"), c("ana", "A"), c("bia", "z"), c(null, "a")], ["A"])]).toEqual([["ana", { carts: 2, names: ["Mesa"] }], ["", { carts: 1, names: ["Mesa"] }]]);
+  });
+  it("grava a falta e, na volta, avisa uma vez quem atende", async () => {
+    const t: Record<string, any[]> = { system_settings: [], user_roles: [{ user_id: "chefe", role: "admin" }], magento_inventory: [{ sku: "a", qty: 0, is_in_stock: false }], abandoned_carts: [{ id: "1", source_type: "quote", items: [{ sku: "a", name: "Mesa" }], updated_at: ago(3), assigned_seller_id: "ana", recovered_at: null }, { id: "2", source_type: "quote", items: [{ sku: "a", name: "Mesa" }], updated_at: ago(3), assigned_seller_id: null, recovered_at: null }] }, sent: any[] = [];
+    const sb = { from: (n: string) => { let rows = t[n] || []; const q: any = { select: () => q, order: () => q, limit: () => q, gte: () => q, range: () => q, eq: (k: string, v: any) => { rows = rows.filter((r) => r[k] === v); return q; }, is: () => q, in: (k: string, v: any[]) => { rows = rows.filter((r) => v.includes(r[k])); return q; }, single: () => q, upsert: (v: any) => { t[n] = [v]; return q; }, insert: (v: any) => { sent.push(v); return q; }, then: (ok: any) => ok({ data: n === "notifications" ? { id: "n" } : rows, error: null }) }; return q; } };
+    expect(await trackStock(sb, now)).toBe(0); expect(JSON.parse(t.system_settings[0].value).out).toEqual({ A: "2026-12-23" });
+    t.magento_inventory[0] = { sku: "a", qty: 6, is_in_stock: true }; expect(await trackStock(sb, now)).toBe(1); expect(sent.filter((x) => x.user_id).map((x) => x.user_id)).toEqual(["ana", "chefe"]); expect(sent[0].message).toBe("1 carrinho aberto tem produto que voltou ao estoque: Mesa. Avise os clientes em Vendas > Inteligência > Carrinhos prioritários.");
+    expect(await trackStock(sb, now)).toBe(0); expect(sent).toHaveLength(4); expect(JSON.stringify(t.system_settings)).not.toMatch(/ana|@/);
   });
 });
