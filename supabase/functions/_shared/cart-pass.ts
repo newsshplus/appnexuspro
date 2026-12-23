@@ -97,5 +97,8 @@ export async function passCarts(sb: any, owners: CartOwners, now = Date.now()): 
 export async function runAuto(sb: any, owners: () => Promise<CartOwners> | CartOwners, now = Date.now(), sales: Purchase[] = []): Promise<void> {
   let contacts = 0, r = { moved: 0, stuck: 0 }, error = "";
   try { contacts = await saveAutoContacts(sb, now, sales); r = await passCarts(sb, await owners(), now); } catch (e) { error = String((e as any)?.message || e).slice(0, 200); console.error("Contatos automáticos e repasse:", error); }
+  let before: any = {}; try { const { data } = await sb.from("system_settings").select("value").eq("key", AUTO_KEY).limit(1); before = JSON.parse(data?.[0]?.value || "{}") || {}; } catch { /* sem situação anterior */ }
+  // Avisa só quando começa a falhar, não a cada rodada.
+  if (error && !before.error) try { const bosses = await managersOf(sb); for (const b of bosses) await bell(sb, bosses[0], b, "Registro automático de contatos parou", "Os contatos feitos pelo sistema não foram registrados e nenhum carrinho passou adiante nesta rodada. O motivo está em Painel Admin > Diagnóstico."); } catch (e) { console.error("Aviso de falha não enviado:", (e as any)?.message || e); }
   try { await sb.from("system_settings").upsert({ key: AUTO_KEY, value: JSON.stringify({ at: new Date(now).toISOString(), contacts, ...r, error }) }, { onConflict: "key" }); } catch (e) { console.error("Situação do registro automático não gravada:", (e as any)?.message || e); }
 }

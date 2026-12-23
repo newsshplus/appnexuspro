@@ -308,7 +308,7 @@ O pedido só é considerado pago após a confirmação da loja.`;
 
 // Captura também falhas que ocorram dentro do guard (antes de o handler ser chamado),
 // para que o simulador nunca esconda a causa real atrás de um HTTP 500 vazio.
-serve(async (req) => {
+serve(async (req: Request) => {
   try {
     return await guardedHandler(req);
   } catch (error) {

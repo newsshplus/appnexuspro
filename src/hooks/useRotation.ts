@@ -3,6 +3,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { edgeErrorMessage } from "@/lib/edgeError";
 import type { Deadline } from "../../supabase/functions/_shared/cart-pass";
+import { drawReach } from "../../supabase/functions/_shared/draw";
 import { AUTO_KEY, ROTATION_KEY, autoNote, readRotation, type Rotation } from "../../supabase/functions/_shared/rotation";
 
 const KEY = ["sales-rotation"];
@@ -21,3 +22,5 @@ export function useDeadlines() {
   return useQuery({ queryKey: ["cart-deadlines", user?.id], enabled: !!user, staleTime: 60_000, retry: false, queryFn: async (): Promise<Record<string, Deadline>> => { const { data, error } = await supabase.functions.invoke("recovery-list", { body: { action: "deadlines" } }); if (error) throw new Error(await edgeErrorMessage(error)); return data?.deadlines || {}; } });
 }
 export async function readAuto() { const { data, error } = await (supabase as any).from("system_settings").select("value").eq("key", AUTO_KEY).limit(1); if (error) throw error; return autoNote(data?.[0]?.value); }
+/** Quem o sorteio alcança. Só o administrador consulta. */
+export const readReach = (ids: string[] = []) => drawReach(supabase, ids);

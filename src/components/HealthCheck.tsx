@@ -1,4 +1,4 @@
-import { readAuto } from "@/hooks/useRotation";
+import { readAuto, readReach } from "@/hooks/useRotation";
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { edgeAuthHeaders, edgeFunctionUrl } from "@/integrations/supabase/config";
@@ -169,6 +169,10 @@ export function HealthCheck() {
     const autoStart = Date.now();
     try { const a = await readAuto(); newResults.push({ name: "Vendas: contato automático e repasse", status: a.status, message: a.text, duration: Date.now() - autoStart }); }
     catch (e: any) { newResults.push({ name: "Vendas: contato automático e repasse", status: "warning", message: e?.message || "Não foi possível ler", duration: Date.now() - autoStart }); }
+
+    const reachStart = Date.now();
+    try { const r = await readReach(); if (r.inboxes.length) newResults.push({ name: "WhatsApp: vendedores para o sorteio", status: r.empty.length ? "warning" : "ok", message: r.empty.length ? `Sem vendedor com permissão de envio: ${r.empty.join(", ")}. A conversa vai direto para o bolsão.` : "Todas as caixas têm quem receba", duration: Date.now() - reachStart }); }
+    catch (e: any) { newResults.push({ name: "WhatsApp: vendedores para o sorteio", status: "warning", message: e?.message || "Não foi possível ler", duration: Date.now() - reachStart }); }
 
     // 3. Estrutura do banco: aponta qual SQL falta rodar (um recurso sem a tabela costuma falhar calado)
     const probes = await Promise.all(DB_REQUIREMENTS.map(async (q): Promise<CheckResult> => {

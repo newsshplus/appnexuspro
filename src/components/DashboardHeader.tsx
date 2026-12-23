@@ -76,7 +76,6 @@ export const SYNC_JOBS: SyncJob[] = [
     label: "Magento — pedidos, cotações e carrinhos",
     fn: "magento-sync",
     body: { startDate: "@FROM", endDate: "@TO", syncOrders: true, syncQuotes: true },
-    softError: true,
     summarize: (data) => (data?.cached ? data?.message : data?.success === false ? data?.error || data?.message : `${data?.ordersCount ?? 0} pedidos, ${data?.quotesCount ?? 0} carrinhos${data?.warning ? `. ${data.warning}` : ""}`),
   },
   {

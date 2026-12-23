@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { dueOn, newContacts, saveAutoContacts } from "../../../supabase/functions/_shared/auto-contacts";
 import { loadCartOwners } from "../../../supabase/functions/_shared/cart-owner";
 import { cartDeadlines, dueAt, passCarts, runAuto } from "../../../supabase/functions/_shared/cart-pass";
-import { sellerPool } from "../../../supabase/functions/_shared/draw";
+import { drawReach, sellerPool } from "../../../supabase/functions/_shared/draw";
 import { autoNote, parseRotation } from "../../../supabase/functions/_shared/rotation";
 import { ownerOf } from "../../../supabase/functions/_shared/recovery-alert";
 import { weekMoney } from "../../../supabase/functions/_shared/recovery-week";
 import { buyersOf } from "../../../supabase/functions/_shared/recovery";
-import { cartResults } from "./cartResults";
+import { cartResults, speedVerdict } from "./cartResults";
 import { codesOf, readTouch, touchDetails } from "./contacts";
 import { splitCarts } from "./splitCarts";
 import { refusedOrder, unpaidContacts, unpaidOrders, type SiteOrder } from "./unpaidOrders";
@@ -134,5 +134,19 @@ describe("férias e repasse de carrinho", () => {
     sb.from = (tb: string) => { if (tb === "whatsapp_conversations") throw new Error("fora do ar"); const q = from(tb); if (tb === "system_settings") q.upsert = (v: any) => { saved.push(v); return q; }; return q; };
     await runAuto(sb, () => loadCartOwners(sb, now), now); expect(c.assigned_seller_id).toBe("a"); expect(autoNote(saved[0].value, now)).toEqual({ status: "error", text: "Falhou em 23/12 às 12:00: fora do ar" });
     const ok = JSON.stringify({ at: iso(0), contacts: 1, moved: 2, stuck: 0, error: "" }); expect([autoNote(ok, now).status, autoNote(ok, now + 3 * D).status, autoNote(null).status]).toEqual(["ok", "warning", "warning"]);
+  });
+  it("mostra quem o sorteio alcança e as caixas sem ninguém", async () => {
+    const t: any = { user_roles: [{ user_id: "a" }, { user_id: "b" }, { user_id: "x" }], seller_assignments: [{ user_id: "a", seller_name: "Ana" }, { user_id: "b", seller_name: "Bia" }, { user_id: "g", seller_name: "Gil" }], whatsapp_inboxes: [{ id: "1", name: "Loja" }, { id: "2", name: "Peças" }], whatsapp_inbox_permissions: [{ user_id: "a", inbox_id: "1", can_send: true }, { user_id: "b", inbox_id: "2", can_send: false }, { user_id: "g", inbox_id: "2", can_send: true }] };
+    const sb = { from: (n: string) => { const r: any = { data: t[n], error: null }; return { select: () => ({ ...r, eq: () => r }) }; } };
+    expect(await drawReach(sb, ["a", "b", "g"])).toEqual({ people: { a: { carts: true, inboxes: ["Loja"] }, b: { carts: true, inboxes: [] }, g: { carts: false, inboxes: [] } }, inboxes: ["Loja", "Peças"], empty: ["Peças"] });
+  });
+  it("rapidez do contato: só contatos maduros e só afirma com prova", () => {
+    const r = cartResults([10, 10, 40, 20, 20].map((d, i) => ({ id: `c${i}`, at: now - d * D, value: 1, boughtAt: i === 2 ? now - 39 * D : i === 3 ? now - 2 * D : null, boughtValue: 1, owner: null })), [1, 1, 2, 10, 50].map((h, i) => ({ cartId: `c${i}`, at: now - [10, 10, 40, 20, 20][i] * D + h * 3_600_000, userId: "a", how: "whatsapp" as const })), now);
+    expect(r.speed).toEqual({ rows: [{ id: "4h", contacted: 1, bought: 1 }, { id: "24h", contacted: 1, bought: 0 }, { id: "depois", contacted: 1, bought: 0 }], verdict: "cedo" });
+    const v = (x: number, y: number) => speedVerdict([{ id: "4h", contacted: 50, bought: x }, { id: "24h", contacted: 0, bought: 0 }, { id: "depois", contacted: 50, bought: y }]); expect([v(20, 5), v(6, 5), v(5, 20), v(0, 0)]).toEqual(["rapido", "sem_diferenca", "depois", "sem_diferenca"]);
+  });
+  it("avisa o gestor só quando o registro começa a falhar", async () => {
+    const run = async (last: string) => { const sb = db({}, [cart("k")], []), from = sb.from, sent: any[] = []; sb.from = (tb: string) => { if (tb === "whatsapp_conversations") throw new Error("fora do ar"); if (tb === "notifications") return { insert: (v: any) => { sent.push(v); return { select: () => ({ single: async () => ({ data: { id: "n" }, error: null }) }) }; } }; if (tb === "system_settings") { const q: any = { select: () => q, eq: () => q, upsert: async () => ({}), limit: async () => ({ data: [{ value: last }], error: null }) }; return q; } return from(tb); }; await runAuto(sb, () => loadCartOwners(sb, now), now); return sent.length; };
+    expect(await run('{"error":""}')).toBeGreaterThan(0); expect(await run('{"error":"fora do ar"}')).toBe(0);
   });
 });

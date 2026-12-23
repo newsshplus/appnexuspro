@@ -35,8 +35,8 @@ export async function summarize(sb: any, opts: { transcript: string; origin: str
         { role: "user", content: `${opts.purpose}\n\nResponda em até 6 linhas curtas, com estes itens (omita o que não houver): Interesse/produtos, O que foi tratado, Objeções ou dúvidas, Combinados e pendências, Tom do cliente.\n\nContexto: ${header}\n\nConversa:\n${opts.transcript.slice(0, 9000)}` },
       ], temperature: 0.2, max_tokens: 500,
     }, 30_000);
-    const out = String(res.data?.choices?.[0]?.message?.content || "").trim();
-    if (res.ok && out) return `${header}\n\n${out}`.slice(0, 4000);
+    const out = res.ok ? String(res.data?.choices?.[0]?.message?.content || "").trim() : "";
+    if (out) return `${header}\n\n${out}`.slice(0, 4000);
   } catch (_) { /* cai no resumo simples */ }
   const lastLines = opts.transcript.split("\n").slice(-6).join("\n");
   return `${header}\n\nÚltimas mensagens:\n${lastLines}`.slice(0, 4000);

@@ -9,16 +9,26 @@ export function verdictOf(contacted: number, bought: number, expected: number, v
   const z = (bought - expected) / Math.sqrt(variance || 1); return z >= 1.96 ? "funciona" : z <= -1.96 ? "atrapalha" : "sem_prova";
 }
 
+/** Compara o contato no primeiro dia com o que veio depois. Só afirma com 30 em cada lado e diferença que dificilmente é acaso. */
+export function speedVerdict([a, b, late]: SpeedRow[]): "cedo" | "rapido" | "sem_diferenca" | "depois" {
+  const n = a.contacted + b.contacted, x = a.bought + b.bought; if (n < MIN_CONTACTS || late.contacted < MIN_CONTACTS) return "cedo";
+  const p = (x + late.bought) / (n + late.contacted), sd = Math.sqrt(p * (1 - p) * (1 / n + 1 / late.contacted)), z = sd ? (x / n - late.bought / late.contacted) / sd : 0;
+  return z >= 1.96 ? "rapido" : z <= -1.96 ? "depois" : "sem_diferenca";
+}
+
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 /** Prazo da comparação com quem não recebeu contato. */
 export const COMPARE_DAYS = 15;
 export interface CartRow { id: string; at: number; value: number; boughtAt: number | null; boughtValue: number; owner: string | null }
 export interface CartContact { cartId: string; at: number; userId: string; how: Reached }
 export interface CartTally { id: string; contacted: number; bought: number; revenue: number }
+export interface SpeedRow { id: "4h" | "24h" | "depois"; contacted: number; bought: number }
 export interface CartResults extends CartTally {
   /** Metade dos primeiros contatos saiu em até tantas horas. */
   hours: number | null; people: CartTally[]; how: CartTally[];
   idle: { n: number; value: number }; idleBy: { id: string; n: number; value: number }[];
+  /** Primeiro contato há 15 dias ou mais, por quanto tempo o carrinho esperou, e quem comprou nos 15 dias seguintes. */
+  speed: { rows: SpeedRow[]; verdict: "cedo" | "rapido" | "sem_diferenca" | "depois" };
   compare: { contacted: number; bought: number; expected: number; verdict: Verdict } | null;
 }
 
@@ -48,8 +58,10 @@ export function cartResults(carts: CartRow[], contacts: CartContact[], now = Dat
     cmp.contacted++; cmp.expected += hits / peers.length; variance += soft * (1 - soft) * (1 + 1 / peers.length);
     if (cart.boughtAt !== null && cart.boughtAt <= at + span) cmp.bought++;
   }
+  const speed: SpeedRow[] = (["4h", "24h", "depois"] as const).map((id) => ({ id, contacted: 0, bought: 0 }));
+  for (const { cart, at } of firsts) { if (now - at < span) continue; const w = (at - cart.at) / HOUR, s = speed[w <= 4 ? 0 : w <= 24 ? 1 : 2]; s.contacted++; if (cart.boughtAt !== null && cart.boughtAt <= at + span) s.bought++; }
   const order = (m: Map<string, CartTally>) => [...m.values()].sort((a, b) => b.revenue - a.revenue || b.contacted - a.contacted); waits.sort((a, b) => a - b);
-  return { ...all, hours: waits.length ? waits[Math.floor((waits.length - 1) / 2)] : null, people: order(people), how: order(how), idle, idleBy: [...idleBy.values()].sort((a, b) => b.value - a.value), compare: cmp.contacted ? { ...cmp, verdict: verdictOf(cmp.contacted, cmp.bought, cmp.expected, variance) } : null };
+  return { ...all, hours: waits.length ? waits[Math.floor((waits.length - 1) / 2)] : null, people: order(people), how: order(how), idle, idleBy: [...idleBy.values()].sort((a, b) => b.value - a.value), speed: { rows: speed, verdict: speedVerdict(speed) }, compare: cmp.contacted ? { ...cmp, verdict: verdictOf(cmp.contacted, cmp.bought, cmp.expected, variance) } : null };
 }
 
 export interface CartRecord { id: string; customer_email: string | null; phone: string | null; total_value: number | null; updated_at: string | null; recovered_at: string | null; recovered_value: number | null; assigned_seller_id: string | null }
