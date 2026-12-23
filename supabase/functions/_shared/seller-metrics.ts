@@ -1,5 +1,6 @@
 // Métricas por vendedor (só leitura): ligações, tempo de resposta no WhatsApp em horário comercial, leads perdidos para o bolsão.
 // Usado pelo resumo diário (daily-digest) e pelo painel de desempenho (seller-performance).
+import { isHoliday } from "./holidays.ts";
 const BR_OFFSET_MS = -3 * 3600_000; // Brasília, sem horário de verão
 
 export type Window = { from: Date; to: Date };
@@ -32,16 +33,16 @@ export async function loadHours(sb: any): Promise<Hours> {
 }
 
 const localParts = (d: Date) => { const l = new Date(d.getTime() + BR_OFFSET_MS); return { day: Date.UTC(l.getUTCFullYear(), l.getUTCMonth(), l.getUTCDate()), wd: ((l.getUTCDay() + 6) % 7) + 1, min: l.getUTCHours() * 60 + l.getUTCMinutes() }; };
-export const inBusinessHours = (d: Date, h: Hours) => { const p = localParts(d); const w = h[p.wd]; return !!w?.open && p.min >= w.opens && p.min < w.closes; };
+export const inBusinessHours = (d: Date, h: Hours) => { const p = localParts(d); const w = h[p.wd]; return !!w?.open && !isHoliday(new Date(p.day).toISOString().slice(0, 10)) && p.min >= w.opens && p.min < w.closes; };
 
-/** Minutos de horário comercial entre a e b (ignora noites, fins de semana e folgas). */
-export function businessMinutes(a: Date, b: Date, h: Hours, off?: (day: string) => boolean): number {
+/** Minutos de horário comercial entre a e b (ignora noites, fins de semana, folgas e feriados nacionais). */
+export function businessMinutes(a: Date, b: Date, h: Hours): number {
   if (b <= a) return 0;
   let total = 0;
   const startDay = localParts(a).day, endDay = localParts(b).day;
   for (let day = startDay; day <= endDay && total < 100000; day += 86400_000) {
     const wd = ((new Date(day).getUTCDay() + 6) % 7) + 1;
-    const w = h[wd]; if (!w?.open || off?.(new Date(day).toISOString().slice(0, 10))) continue;
+    const w = h[wd]; if (!w?.open || isHoliday(new Date(day).toISOString().slice(0, 10))) continue;
     const dayOpen = day - BR_OFFSET_MS + w.opens * 60_000, dayClose = day - BR_OFFSET_MS + w.closes * 60_000;
     const s = Math.max(a.getTime(), dayOpen), e = Math.min(b.getTime(), dayClose);
     if (e > s) total += (e - s) / 60_000;

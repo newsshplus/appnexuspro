@@ -243,7 +243,7 @@ export const INTELIGENCIA: HelpTopic[] = [
     admin: true,
     what: "Compara a chance de vender com o tempo até uma pessoa responder no WhatsApp.",
     when: "Para mostrar à equipe quanto custa demorar.",
-    steps: ["Compare as faixas de tempo.", "Veja a frase no alto: ela diz se a diferença é maior que o acaso.", "Defina um limite de resposta e ligue o Alerta de demora em WhatsApp e Atendimento > Resumo diário."],
+    steps: ["Compare as faixas de tempo.", "Veja a frase no alto: ela diz se a diferença é maior que o acaso.", "Defina um limite de resposta e ligue o Alerta de demora em WhatsApp e Atendimento > Resumo diário. Feriado nacional não gera alerta."],
     read: [["Traço", "menos de 15 conversas naquela faixa."], ["Ninguém respondeu", "sem resposta de uma pessoa. O robô pode ter resolvido parte."]],
   }),
   p("insistir", A, "Quantas vezes insistir", {

@@ -4,7 +4,6 @@ import { trackStock } from "./back-stock.ts";
 import { knownOwner, type CartOwners } from "./cart-owner.ts";
 import { drawSeller } from "./draw.ts";
 import { CONTACT_ACTION, type Purchase } from "./recovery.ts";
-import { isHoliday } from "./holidays.ts";
 import { AUTO_KEY, awayUntil, bell, readRotation, readSeen, seenLately, type Rotation } from "./rotation.ts";
 import { businessMinutes, loadHours, type Hours } from "./seller-metrics.ts";
 import { codesOf, readTouch } from "./touches.ts";
@@ -36,8 +35,8 @@ interface Turn { users: Set<string>; user: string; at: number; end: boolean }
 interface Waiting { cart: any; turn: Turn; /** Quando o prazo vence. null = não gira mais. */ due: number | null }
 /** Fim do prazo em horário comercial, sem contar feriado nacional. */
 export function dueAt(from: number, minutes: number, hours: Hours): number {
-  let lo = from, hi = from + 60 * DAY; if (businessMinutes(new Date(lo), new Date(hi), hours, isHoliday) < minutes) return hi;
-  while (hi - lo > 30_000) { const mid = (lo + hi) / 2; if (businessMinutes(new Date(from), new Date(mid), hours, isHoliday) >= minutes) hi = mid; else lo = mid; }
+  let lo = from, hi = from + 60 * DAY; if (businessMinutes(new Date(lo), new Date(hi), hours) < minutes) return hi;
+  while (hi - lo > 30_000) { const mid = (lo + hi) / 2; if (businessMinutes(new Date(from), new Date(mid), hours) >= minutes) hi = mid; else lo = mid; }
   return hi;
 }
 /** Carrinhos sorteados que ainda estão com a pessoa do sorteio e sem nenhum contato. */

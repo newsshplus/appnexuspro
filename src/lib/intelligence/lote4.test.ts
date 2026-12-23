@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { dueOn, newContacts, saveAutoContacts } from "../../../supabase/functions/_shared/auto-contacts";
 import { loadCartOwners } from "../../../supabase/functions/_shared/cart-owner";
 import { isHoliday } from "../../../supabase/functions/_shared/holidays";
+import { businessMinutes, inBusinessHours } from "../../../supabase/functions/_shared/seller-metrics";
 import { cartDeadlines, dueAt, enrollOldCarts, passCarts, runAuto } from "../../../supabase/functions/_shared/cart-pass";
 import { drawReach, sellerPool } from "../../../supabase/functions/_shared/draw";
 import { autoNote, parseRotation, markSeen } from "../../../supabase/functions/_shared/rotation";
@@ -138,6 +139,7 @@ describe("férias e repasse de carrinho", () => {
     expect(["2026-12-25", "2026-04-03", "2027-03-26", "2025-04-18", "2026-11-20"].every(isHoliday)).toBe(true); expect(["2026-12-24", "2026-04-05", "2026-02-17"].some(isHoliday)).toBe(false);
     const hours = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((d) => [d, { open: d <= 5, opens: 540, closes: 1080 }])) as any; // quinta 24/12, 15h40 -> segunda 28/12
     expect(Math.abs(dueAt(Date.parse("2026-12-24T18:40:00Z"), 540, hours) - Date.parse("2026-12-28T18:40:00Z"))).toBeLessThan(60_000);
+    expect(["2026-12-24T15:00:00Z", "2026-12-25T15:00:00Z", "2026-12-28T15:00:00Z"].map((d) => inBusinessHours(new Date(d), hours))).toEqual([true, false, true]); expect(businessMinutes(new Date("2026-12-25T13:00:00Z"), new Date("2026-12-25T18:00:00Z"), hours)).toBe(0);
   });
   it("para depois que todos tentaram e avisa o gestor uma vez", async () => {
     const c = cart("k", { assigned_seller_id: "b" }), sb = db({}, [c], [drawn("k", "a", 9), drawn("k", "b", 5)]);
