@@ -300,6 +300,8 @@ serve(withAuth("user", withSyncGuard(adminClient, {
     // Só com folga de tempo: o aviso da manhã repete estas duas etapas do registro.
     if (Date.now() - startedAt < 30000) {
       try { draws.push(...await assignLoose(supabase, owners)) } catch (e) { console.error('Carrinhos sem vendedor:', (e as Error)?.message || e) }
+      // O sorteio desta rodada é gravado antes: sem isso ele pareceria carrinho antigo.
+      try { await saveDraws(supabase, draws.splice(0)) } catch (e) { console.error('Sorteio não registrado:', (e as Error)?.message || e) }
       await runAuto(supabase, () => owners)
     }
     try { await saveDraws(supabase, draws) } catch (e) { console.error('Sorteio não registrado:', (e as Error)?.message || e) }

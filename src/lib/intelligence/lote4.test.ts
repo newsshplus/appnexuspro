@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { dueOn, newContacts, saveAutoContacts } from "../../../supabase/functions/_shared/auto-contacts";
 import { loadCartOwners } from "../../../supabase/functions/_shared/cart-owner";
-import { cartDeadlines, dueAt, passCarts, runAuto } from "../../../supabase/functions/_shared/cart-pass";
+import { cartDeadlines, dueAt, enrollOldCarts, passCarts, runAuto } from "../../../supabase/functions/_shared/cart-pass";
 import { drawReach, sellerPool } from "../../../supabase/functions/_shared/draw";
 import { autoNote, parseRotation } from "../../../supabase/functions/_shared/rotation";
 import { ownerOf } from "../../../supabase/functions/_shared/recovery-alert";
@@ -113,6 +113,15 @@ describe("férias e repasse de carrinho", () => {
     expect(await pass(sb)).toEqual({ moved: 1, stuck: 0 }); expect(carts.map((c) => c.assigned_seller_id)).toEqual(["b", "a", "a", "a", "b", "a", "a"]);
     expect(sb.bells).toEqual(["Novos carrinhos para você", "Carrinhos passados adiante", "Carrinhos sorteados sem contato"]); expect(await pass(sb)).toEqual({ moved: 0, stuck: 0 });
     expect(await pass(db({ days: 0 }, [cart("k")], [drawn("k", "a", 5)]))).toEqual({ moved: 0, stuck: 0 });
+  });
+  it("carrinhos antigos entram no prazo uma única vez, sem trocar de mãos na hora", async () => {
+    const carts = [cart("velho"), cart("outro", { assigned_seller_id: "b" }), cart("sorteado"), cart("cliente"), cart("pago", { recovered_at: iso(1) }), cart("chefia", { assigned_seller_id: "chefe" })].map((c) => ({ ...c, source_type: "quote" })), logs = [drawn("sorteado", "a", 0.05)];
+    const old = (days?: number) => { const sb = db({ days }, carts, logs, { magento_orders: [{ customer_email: "cliente@x.com", increment_id: "77" }], sales_orders: [{ requisicao_parceiro: "77", vendedora: "Ana" }] }), from = sb.from; sb.from = (tb: string) => { const q = from(tb); if (tb === "system_settings") { q.upsert = (v: any) => { saved.push(v); return q; }; const eq = q.eq; q.eq = (k: string, v: any) => (v === "sales_old_carts" ? { limit: async () => ({ data: saved, error: null }) } : eq(k, v)); } return q; }; return sb; }, saved: any[] = [];
+    const go = async (sb: any) => enrollOldCarts(sb, await loadCartOwners(sb, now), now);
+    expect(await go(old(0))).toBe(0); expect(saved).toEqual([]);
+    const sb = old(); expect(await go(sb)).toBe(2); expect(logs.slice(1).map((l) => JSON.parse(l.details))).toEqual([{ k: "velho", u: "a" }, { k: "outro", u: "b" }]);
+    expect(sb.bells).toEqual(["Seus carrinhos agora têm prazo", "Seus carrinhos agora têm prazo", "Carrinhos antigos entraram no prazo"]); expect(await pass(sb)).toEqual({ moved: 0, stuck: 0 });
+    logs.length = 0; expect(await go(sb)).toBe(0); expect(logs).toEqual([]);
   });
   it("para depois que todos tentaram e avisa o gestor uma vez", async () => {
     const c = cart("k", { assigned_seller_id: "b" }), sb = db({}, [c], [drawn("k", "a", 9), drawn("k", "b", 5)]);

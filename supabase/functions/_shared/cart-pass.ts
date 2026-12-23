@@ -93,10 +93,34 @@ export async function passCarts(sb: any, owners: CartOwners, now = Date.now()): 
   return { moved: got.length, stuck: stuck.length };
 }
 
+export const OLD_CARTS_KEY = "sales_old_carts";
+/** Uma única vez: carrinhos que já tinham vendedor antes de existir o registro do sorteio entram no prazo, contado a partir de agora. */
+export async function enrollOldCarts(sb: any, owners: CartOwners, now = Date.now()): Promise<number> {
+  const { data: done, error: e } = await sb.from("system_settings").select("value").eq("key", OLD_CARTS_KEY).limit(1); if (e) throw e;
+  const rot = await readRotation(sb); if (done?.length || !rot.days || !owners.sellers.length) return 0;
+  const team = new Set(owners.sellers.map((s) => s.user_id)), since = new Date(now - 30 * DAY).toISOString();
+  const [carts, logs] = await Promise.all([
+    pages((a, b) => sb.from("abandoned_carts").select("id,customer_email,total_value,assigned_seller_id").eq("source_type", "quote").is("recovered_at", null).not("assigned_seller_id", "is", null).gte("updated_at", since).order("id").range(a, b)),
+    pages((a, b) => sb.from("activity_logs").select("id,details").eq("action", DRAW_ACTION).order("id").range(a, b)),
+  ]);
+  const known = new Set(logs.map((l) => { try { return JSON.parse(l.details).k; } catch { return ""; } })), list: Draw[] = [], open = carts.filter((c) => team.has(c.assigned_seller_id) && !known.has(c.id));
+  // Cliente que já compra com um vendedor continua fora do repasse.
+  for (let i = 0; i < open.length; i += 10) for (const c of await Promise.all(open.slice(i, i + 10).map(async (c) => ((await knownOwner(sb, owners, c.customer_email || "")) ? null : c)))) if (c) list.push({ cart: c.id, user: c.assigned_seller_id, value: Number(c.total_value) || 0 });
+  // Tudo de uma vez: ou entram todos, ou a próxima rodada tenta de novo.
+  if (list.length) { const { error } = await sb.from("activity_logs").insert(list.map((d) => drawRow(d.cart, d.user))); if (error) throw error; }
+  const { error } = await sb.from("system_settings").upsert({ key: OLD_CARTS_KEY, value: JSON.stringify({ at: new Date(now).toISOString(), carts: list.length }) }, { onConflict: "key" }); if (error) throw error;
+  const bosses = await managersOf(sb), term = `${rot.days} ${rot.days === 1 ? "dia útil" : "dias úteis"}`;
+  if (bosses[0] && list.length) {
+    for (const [user, l] of group(list)) if (!awayUntil(rot, user, now)) await bell(sb, bosses[0], user, "Seus carrinhos agora têm prazo", `Você tem ${many(l.length)} do site, somando ${total(l)}. A partir de agora, o prazo é de ${term} para falar com ${l.length === 1 ? "o cliente" : "cada cliente"}; sem contato, o carrinho pode passar para outra pessoa. ${WHERE}`);
+    for (const b of bosses) await bell(sb, bosses[0], b, "Carrinhos antigos entraram no prazo", `${many(list.length)}, somando ${total(list)}, ${list.length === 1 ? "entrou" : "entraram"} no repasse automático com ${term} para o primeiro contato. ${WHERE}`);
+  }
+  return list.length;
+}
+
 /** Registro dos contatos e repasse, nesta ordem: só passa adiante depois de saber quem já falou com o cliente. O resultado fica no Diagnóstico. */
 export async function runAuto(sb: any, owners: () => Promise<CartOwners> | CartOwners, now = Date.now(), sales: Purchase[] = []): Promise<void> {
   let contacts = 0, r = { moved: 0, stuck: 0 }, error = "";
-  try { contacts = await saveAutoContacts(sb, now, sales); r = await passCarts(sb, await owners(), now); } catch (e) { error = String((e as any)?.message || e).slice(0, 200); console.error("Contatos automáticos e repasse:", error); }
+  try { contacts = await saveAutoContacts(sb, now, sales); const o = await owners(); await enrollOldCarts(sb, o, now); r = await passCarts(sb, o, now); } catch (e) { error = String((e as any)?.message || e).slice(0, 200); console.error("Contatos automáticos e repasse:", error); }
   let before: any = {}; try { const { data } = await sb.from("system_settings").select("value").eq("key", AUTO_KEY).limit(1); before = JSON.parse(data?.[0]?.value || "{}") || {}; } catch { /* sem situação anterior */ }
   // Avisa só quando começa a falhar, não a cada rodada.
   if (error && !before.error) try { const bosses = await managersOf(sb); for (const b of bosses) await bell(sb, bosses[0], b, "Registro automático de contatos parou", "Os contatos feitos pelo sistema não foram registrados e nenhum carrinho passou adiante nesta rodada. O motivo está em Painel Admin > Diagnóstico."); } catch (e) { console.error("Aviso de falha não enviado:", (e as any)?.message || e); }
