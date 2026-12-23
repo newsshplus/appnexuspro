@@ -7,6 +7,8 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSavedConfig } from "@/hooks/useSavedConfig";
+import { receivablesQuery } from "@/hooks/useReceivables";
+import { totals } from "@/lib/intelligence/receivables";
 import { downloadCsv } from "@/lib/csv";
 import { NO_CASH, cashFlow, chinaDue, delayOf, payMix, type CashConfig } from "@/lib/intelligence/cashFlow";
 import { cancelQuery, dailySalesQuery, dayAgo } from "@/lib/intelligence/queries";
@@ -21,7 +23,7 @@ export default function CashFlowTab() {
   const cfg = useSavedConfig<CashConfig>("caixa_config", NO_CASH), costs = useSavedConfig("lucro_custos", NO_COSTS), sales = useQuery(cancelQuery);
   const daily = useQuery(dailySalesQuery);
   const china = useCachedData<ComprasChinaData>("compras_china_v6", loadComprasChina, { maxAgeMs: 10 * 60_000 });
-  const c = cfg.value, today = local();
+  const c = cfg.value, today = local(), bills = useQuery(receivablesQuery), overdue = useMemo(() => totals(bills.data || [], today).late, [bills.data, today]);
   const mix = useMemo(() => payMix((sales.data || []) as any, dayAgo(90)), [sales.data]), due = useMemo(() => (china.data ? chinaDue(china.data.cronograma, today) : []), [china.data, today]);
   const v = useMemo(() => (daily.data && mix.length ? cashFlow({ daily: daily.data, mix, config: c, tax: costs.value.tax, fees: costs.value.fees, china: due }) : null), [daily.data, mix, c, costs.value, due]);
   const [bal, setBal] = useState(""), [fx, setFx] = useState(""), [delays, setDelays] = useState<Record<string, string>>({}), [bill, setBill] = useState({ name: "", value: "", date: "", monthly: true });
@@ -36,6 +38,7 @@ export default function CashFlowTab() {
       <div className="flex flex-wrap items-start justify-between gap-3"><div className="max-w-2xl"><h2 className="flex items-center gap-2 text-lg font-black"><Landmark className="h-5 w-5 text-primary" /> Caixa dos próximos 90 dias</h2><p className="text-xs text-muted-foreground">Vendas já feitas e previstas entram quando o dinheiro cai na conta. O frete cobrado fica fora, porque é repassado.</p></div><Button size="sm" variant="outline" disabled={!v} onClick={() => downloadCsv("caixa-90-dias.csv", ["De", "Até", "Entra", "Sai", "Saldo", "Saldo com venda fraca"], v!.weeks.map((w) => [br(w.from), br(w.to), Math.round(w.in), Math.round(w.out), Math.round(w.end), Math.round(w.endLow)]))}>CSV</Button></div>
       {cfg.failed && <Card className="border-amber-500/60 p-3 text-xs">Não consegui ler o saldo e as contas salvas. Atualize a página antes de usar estes números.</Card>}
       {!cfg.failed && missing.length > 0 && <Card className="border-amber-500/60 p-3 text-xs"><b>A conta ainda não está completa.</b> Falta informar: {missing.join("; ")}.</Card>}
+      {overdue > 0 && <Card className="p-3 text-xs">Em Contas a receber há <b>{brl(overdue)}</b> vencidos. Esse dinheiro não entra nesta previsão, porque a data é incerta.</Card>}
       {old && <Card className="border-amber-500/60 p-3 text-xs">O saldo é de {br(c.balanceAt)}. Atualize para a conta começar do valor certo.</Card>}
       {china.error && !china.data && <Card className="border-amber-500/60 p-3 text-xs">Não consegui ler a planilha da China: os pagamentos dela não estão na conta.</Card>}
       {!v ? <Empty>Não foi possível montar a previsão: são precisos pelo menos 3 meses de vendas.</Empty> : <>

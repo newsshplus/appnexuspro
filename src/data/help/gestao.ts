@@ -114,7 +114,7 @@ export const GESTAO: HelpTopic[] = [
     what: "Sugere um limite para cada empresa, com base nas notas dela nos últimos 12 meses.",
     steps: ["Busque a empresa.", "Toque em Ver as notas e confira o total.", "Se ela já atrasou, marque o atraso. O limite cai.", "Compare com a última análise de crédito.", "Use o valor como teto e registre a sua decisão."],
     read: [["Conta", "parte de dois meses da compra média, sem passar de 1,5 vez a maior compra do ano."], ["Análise e bureau", "só diminuem o valor, nunca aumentam."]],
-    tips: ["O sistema não recebe boletos em atraso. Por isso é importante marcar.", "Marketplace e pessoa física ficam fora."],
+    tips: ["Esta lista não desconta o que está em Contas a receber. Por isso é importante marcar quem atrasou.", "Marketplace e pessoa física ficam fora."],
   }),
   i("ia-reclame", "Reclame Aqui", "Reclame Aqui", "reclame", {
     ask: "Como está a reputação da empresa?",

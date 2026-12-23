@@ -330,6 +330,14 @@ export const INTELIGENCIA: HelpTopic[] = [
     problems: [["Sobra o mesmo tanto que vendeu há pouco", "Podem ser pedidos que ainda não saíram. O cartão avisa. Separe esses pedidos antes de contar."], ["O produto não volta para a lista", "Quem bateu descansa 120 dias, e quem deu diferença descansa 30. Para contar antes, use a busca."]],
     tips: ["O número do sistema só aparece depois de digitar, para a contagem não ser influenciada.", "Em Compras China > Resultado, o botão Pôr na contagem manda para cá os produtos que faltam em um contêiner."],
   }),
+  p("receber", A, "Contas a receber", {
+    what: "Mostra quem cobrar hoje entre os boletos e vendas a prazo, com o texto certo para cada tempo de atraso. Administrador e financeiro veem tudo. O vendedor vê só o que foi passado a ele.",
+    when: "Todo dia, para cobrar. Uma vez por semana, para importar a planilha do banco.",
+    steps: ["Baixe do banco ou do sistema de notas a lista de boletos em Excel ou CSV.", "Toque em Importar planilha, escolha o arquivo, confira o resumo e toque em Gravar.", "Para uma venda só, toque em Lançar, busque o pedido e informe parcelas e primeiro vencimento.", "Em Cobrar hoje, comece pelo primeiro cartão e use E-mail ou Ligar.", "Toque em Anotar e registre o que foi falado e a data prometida.", "Quando o dinheiro entrar, toque em Pagou. Aceita pagamento parcial."],
+    read: [["Prometeu e não pagou", "vem primeiro na lista."], ["Esperando promessa ou resposta", "quem prometeu uma data futura ou foi cobrado há menos de 3 dias."], ["Costuma pagar", "atraso normal desse cliente, com 3 pagamentos ou mais."], ["Quem mais deve", "parte do total em aberto que está com cada cliente."]],
+    problems: [["Não consegui ler a planilha", "O arquivo precisa de uma linha de títulos com cliente, vencimento e valor."], ["O cliente pagou e continua na lista", "O sistema não consulta o banco. Dê baixa ou importe a planilha atualizada."], ["O vencimento mudou no banco", "O título novo entra pela planilha. Em Todos os títulos, cancele o antigo."]],
+    tips: ["Importar o mesmo arquivo de novo não duplica.", "Na avaliação de crédito, o que a empresa deve é preenchido por aqui, e atraso de mais de 7 dias bloqueia venda a prazo.", "O sino avisa pela manhã quando algo vence ou uma promessa não é cumprida."],
+  }),
   p("garantias", A, "Garantias e defeitos", {
     what: "Guarda cada reclamação de cliente do começo ao fim: prazo, fotos, solução, custo e quem causou. Cada vendedor vê os casos que abriu ou recebeu, e o administrador vê todos.",
     when: "Assim que o cliente reclamar. O administrador olha Custos e cobrança uma vez por semana.",
