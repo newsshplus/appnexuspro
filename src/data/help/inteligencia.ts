@@ -322,6 +322,14 @@ export const INTELIGENCIA: HelpTopic[] = [
     steps: ["Escolha Por tipo ou Por produto.", "Leia no alto o erro médio da previsão.", "Compare com o estoque atual e o que está a caminho.", "Baixe o CSV para montar o pedido."],
     problems: [["Aviso de que faltam meses", "Importe o histórico do Magento na tela Curva ABC."]],
   }),
+  p("contagem", E, "Contagem de estoque", {
+    what: "Escolhe 10 produtos por dia para contar na prateleira, começando pelos que têm sinais de saldo errado. Mostra quanto falta ou sobra em dinheiro e o que ajustar no Magento. Só administrador.",
+    when: "Todo dia, em uns 15 minutos, com o celular na mão. Sempre antes de fechar uma compra grande.",
+    steps: ["Confira no fim da página quando o estoque foi lido. Se houve venda depois, atualize.", "Leia no cartão por que o produto foi escolhido.", "Conte na prateleira, digite o número e toque em Conferir.", "Se der diferença, toque em Contar de novo para confirmar.", "Escolha o motivo da falta e toque em Está certo, salvar.", "Em Falta ajustar no Magento, corrija o saldo no site e toque em Já ajustei.", "Para contar outro produto, busque pelo SKU ou nome."],
+    read: [["Não vende há", "o produto vendia com frequência e parou. Costuma ser saldo que só existe no sistema."], ["Saldo certo", "parte dos produtos contados que bateu. Como a lista começa pelos suspeitos, o estoque todo tende a estar melhor que isso."], ["Saldo certo agora", "o que você contou, menos o que vendeu nos dias seguintes."], ["Faltando e Sobrando", "a preço de custo. Sem custo registrado, usa o preço do site."]],
+    problems: [["Sobra o mesmo tanto que vendeu há pouco", "Podem ser pedidos que ainda não saíram. O cartão avisa. Separe esses pedidos antes de contar."], ["O produto não volta para a lista", "Quem bateu descansa 120 dias, e quem deu diferença descansa 30. Para contar antes, use a busca."]],
+    tips: ["O número do sistema só aparece depois de digitar, para a contagem não ser influenciada.", "Em Compras China > Resultado, o botão Pôr na contagem manda para cá os produtos que faltam em um contêiner."],
+  }),
   p("demanda", E, "Demanda × estoque", {
     what: "Produtos que os clientes querem comprar e que estão sem estoque ou vão acabar.",
     when: "Duas vezes por semana e antes de campanhas.",

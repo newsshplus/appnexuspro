@@ -1,6 +1,7 @@
 /** O que cada análise responde, com outras palavras que a pessoa pode usar na busca. */
 export const GUIDE: Record<string, [question: string, words: string]> = {
   plano: ["Quanto quero vender, dá para chegar lá e com quem falar?", "plano venda valor prazo objetivo alcançar vender mais campanha"],
+  contagem: ["O estoque do sistema está certo?", "contar inventário prateleira saldo errado falta sobra perda furto avaria"],
   "pedidos-futuros": ["O que cada cliente vai pedir, antes de ele pedir?", "próximo pedido pronto futuro voltar no tempo passado acerto máquina"],
   lista: ["Com quem eu falo agora, e por quê?", "prioridade contatar ligar cliente todos motivos"],
   briefing: ["O que precisa de atenção hoje?", "resumo do dia começar"],

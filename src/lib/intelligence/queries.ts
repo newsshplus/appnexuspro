@@ -1,3 +1,4 @@
+import { skuOf, type StockItem } from "./stockCount";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchMargemProduto, fetchPainelVendas, fetchSazonalidade } from "@/lib/faturamentoApi";
 import { fetchAll } from "@/pages/intelligence/shared";
@@ -17,6 +18,17 @@ const HOUR = 60 * 60_000;
 export const lotSalesQuery = { queryKey: ["lot-sales"], staleTime: 30 * 60_000, retry: false, queryFn: async () => {
   const rows = await fetchAll<any>((a, b) => db.from("sales_orders").select("id,sku,quantidade,data_pedido,status_class,categoria,valor_sem_frete").in("status_class", ["faturada", "devolvida"]).neq("sku", "").gte("data_pedido", dayAgo(730)).order("data_pedido", { ascending: false }).order("id").range(a, b), 40000);
   return rows.filter((r) => !/^interna$/i.test(String(r.categoria || "").trim())).map((r) => ({ sku: String(r.sku ?? "").trim().toUpperCase().replace(/\s+/g, ""), date: String(r.data_pedido).slice(0, 10), qty: Number(r.quantidade) || 1, value: Number(r.valor_sem_frete) || 0, back: r.status_class === "devolvida", good: r.status_class === "faturada" }));
+} };
+/** Estoque com nome, foto e valor da unidade, para a contagem. O custo é o último registrado em Compras; sem ele, vale o preço do site. */
+export const countStockQuery = { queryKey: ["count-stock"], staleTime: 5 * 60_000, retry: false, queryFn: async () => {
+  const [s, p, c] = await Promise.all([
+    fetchAll<any>((a, b) => db.from("magento_inventory").select("sku,qty,updated_at").order("sku").range(a, b)),
+    fetchAll<any>((a, b) => db.from("google_feed_products").select("product_id,title,image_link,price,sale_price").order("id").range(a, b)),
+    fetchAll<any>((a, b) => db.from("purchases").select("id,sku,unit_cost_total_brl").gt("unit_cost_total_brl", 0).order("purchase_date", { ascending: true }).order("id").range(a, b)).catch(() => []),
+  ]);
+  const info = new Map<string, any>(p.map((x) => [skuOf(x.product_id), x])), cost = new Map<string, number>(c.map((x) => [skuOf(x.sku), Number(x.unit_cost_total_brl)])), m = new Map<string, StockItem>();
+  for (const r of s) { const sku = skuOf(r.sku), i = info.get(sku), own = cost.get(sku); if (!sku || r.qty == null || !Number.isFinite(Number(r.qty))) continue; m.set(sku, { sku, name: i?.title || sku, image: i?.image_link || "", qty: Math.round(Number(r.qty)), unit: own || Number(i?.sale_price) || Number(i?.price) || 0, byCost: !!own }); }
+  return { items: [...m.values()], readAt: s.reduce((a, r) => (String(r.updated_at || "") > a ? String(r.updated_at) : a), "") };
 } };
 /** Vendas mês a mês por produto, com folga para comparar com o ano anterior. */
 export const seasonQuery = { queryKey: ["product-months"], staleTime: HOUR, retry: false, queryFn: () => { const n = new Date(); return fetchSazonalidade(new Date(Date.UTC(n.getFullYear() - 2, n.getMonth() - 6, 1)).toISOString().slice(0, 10)); } };

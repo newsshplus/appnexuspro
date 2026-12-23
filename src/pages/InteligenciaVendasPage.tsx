@@ -71,6 +71,7 @@ const BulkTab = lazy(() => import("@/pages/intelligence/BulkTab"));
 const ReplaceTab = lazy(() => import("@/pages/intelligence/ReplaceTab"));
 const NextWeeksTab = lazy(() => import("@/pages/intelligence/NextWeeksTab"));
 const CheckupTab = lazy(() => import("@/pages/intelligence/CheckupTab"));
+const StockCountTab = lazy(() => import("@/pages/intelligence/StockCountTab"));
 const FutureOrdersTab = lazy(() => import("@/pages/intelligence/FutureOrdersTab"));
 const PlanTab = lazy(() => import("@/pages/intelligence/PlanTab"));
 const UnifiedTab = lazy(() => import("@/pages/intelligence/UnifiedTab"));
@@ -104,6 +105,7 @@ const TABS: { value: string; group: string; label: string; admin?: boolean; rend
   { value: "teste-preco", group: "Gestão", label: "Teste de preço", admin: true, render: () => <PriceTestTab /> },
   { value: "diario", group: "Gestão", label: "Diário de decisões", admin: true, render: () => <DecisionLogTab /> },
   { value: "demanda", group: "Produtos e estoque", label: "Demanda × estoque", render: () => <DemandStockTab /> },
+  { value: "contagem", group: "Produtos e estoque", label: "Contagem de estoque", admin: true, render: () => <StockCountTab /> },
   { value: "rendimento", group: "Produtos e estoque", label: "Rendimento do estoque", admin: true, render: () => <StockYieldTab /> },
   { value: "parado", group: "Produtos e estoque", label: "Estoque parado", render: () => <IdleStockTab /> },
   { value: "lancamentos", group: "Produtos e estoque", label: "Lançamentos", render: () => <LaunchTab /> },

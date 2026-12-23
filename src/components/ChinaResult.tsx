@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { PackageCheck, Repeat2, Ship } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,6 +10,7 @@ import { sameOrder, type Shipment } from "@/lib/china-shipments";
 import { downloadCsv } from "@/lib/csv";
 import { advices, boxResults, costOf, flowsOf, iso, num, paceAt, payBack, proofOf, type BoxLine, type BoxResult, type Bought, type Lesson, type Verdict } from "@/lib/intelligence/containerResult";
 import { lotSalesQuery } from "@/lib/intelligence/queries";
+import { ask, COUNT_KEY, NO_COUNT } from "@/lib/intelligence/stockCount";
 import { NO_COSTS } from "@/lib/intelligence/realProfit";
 import { brl, brl2 } from "@/pages/intelligence/shared";
 
@@ -21,7 +23,7 @@ const when = (b: BoxResult) => b.verdict === "pago" ? `em ${plural(b.paidIn!, "d
 
 /** Quanto cada contêiner custou, quanto já devolveu e o que ele ensina para o próximo pedido. Só lê a planilha, as vendas e o estoque. */
 export default function ChinaResult({ lines, way, ships, stock, price, bought, fx, fetchedAt }: { lines: BoxLine[]; way: WayLine[]; ships: Shipment[]; stock: Map<string, number>; price: Map<string, number>; bought: Bought[]; fx: number | null; fetchedAt?: string }) {
-  const q = useQuery(lotSalesQuery), costs = useSavedConfig("lucro_custos", NO_COSTS), [open, setOpen] = useState(""), [find, setFind] = useState(""), [more, setMore] = useState(false), [tip, setTip] = useState<Lesson>("repetir"), [tips, setTips] = useState(false);
+  const q = useQuery(lotSalesQuery), costs = useSavedConfig("lucro_custos", NO_COSTS), count = useSavedConfig(COUNT_KEY, NO_COUNT), [open, setOpen] = useState(""), [find, setFind] = useState(""), [more, setMore] = useState(false), [tip, setTip] = useState<Lesson>("repetir"), [tips, setTips] = useState(false);
   const off = (costs.value.tax || 0) + (costs.value.commission || 0), today = iso(num(new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString()));
   const data = useMemo(() => {
     const good = (q.data || []).filter((r) => r.good); if (!good.length) return null; const since = good.reduce((a, r) => (r.date < a ? r.date : a), good[0].date);
@@ -43,6 +45,10 @@ export default function ChinaResult({ lines, way, ships, stock, price, bought, f
 
   const { boxes, proof, coming } = data, valued = boxes.filter((b) => b.cost > 0), spent = valued.reduce((a, b) => a + b.cost, 0), back = valued.reduce((a, b) => a + b.revenue, 0), paid = valued.filter((b) => b.paidIn !== null).sort((a, b) => a.paidIn! - b.paidIn!), usual = paid.length ? paid[Math.floor(paid.length / 2)].paidIn! : null, idle = valued.reduce((a, b) => a + b.lines.reduce((x, l) => x + l.left * (l.cost?.unit || 0), 0), 0), lost = valued.reduce((a, b) => a + b.missingValue, 0);
   const low = find.trim().toLowerCase(), list = boxes.filter((b) => !low || `${b.ref} ${b.supplier} ${b.lines.map((l) => `${l.sku} ${l.name}`).join(" ")}`.toLowerCase().includes(low)), shown = more || low ? list : list.slice(0, 8), chosen = data.tips.filter((t) => t.lesson === tip);
+  const toCount = async (b: BoxResult) => {
+    const l = b.lines.filter((x) => x.missing >= 1).map((x) => ({ s: x.sku, d: today, why: `${x.missing < 1.5 ? "Falta 1 unidade" : `Faltam ${n(x.missing)} unidades`} na conta do pedido ${b.ref}.` }));
+    try { await count.save((c) => ask(c, l)); toast.success(`${plural(l.length, "produto entrou", "produtos entraram")} na contagem. Veja em Vendas > Inteligência de Vendas > Contagem de estoque.`); } catch (e: any) { toast.error(`Não foi possível salvar: ${e?.message || "falha ao gravar"}`); }
+  };
   const csv = () => downloadCsv("resultado-conteineres.csv", ["Pedido", "Chegou", "Produto", "SKU", "Quantidade", "Vendido", "Sobra", "Sem venda nem estoque", "Custo unitário", "De onde veio o custo", "Vendido (R$)", "Conselho", "Motivo"], boxes.flatMap((b) => b.lines.map((l) => [b.ref, br(l.arrived), l.name, l.sku, l.qty, l.sold, Math.round(l.left), Math.round(l.missing), l.cost ? l.cost.unit.toFixed(2).replace(".", ",") : "", l.cost?.note || "sem custo", l.revenue.toFixed(2).replace(".", ","), LESSON.find((x) => x[0] === l.lesson)?.[1] || "", l.why])));
   return (
     <div className="space-y-4">
@@ -67,7 +73,7 @@ export default function ChinaResult({ lines, way, ships, stock, price, bought, f
               <p className="text-muted-foreground">Custou {brl(b.cost)}. Voltaram {brl(b.revenue)} ({pct(part)}), com {n(b.sold)} de {plural(b.units, "unidade vendida", "unidades vendidas")}. Lucro bruto do que vendeu: <b className={b.profit < 0 ? "text-rose-600" : "text-foreground"}>{brl(b.profit)}</b>.</p></>}
             {b.thin > 0.1 && <p className="text-amber-600">{pct(b.thin)} do custo só tem o preço da fábrica, sem imposto nem frete. O custo real é maior.</p>}
             {b.noCost > 0 && <p className="text-amber-600">{plural(b.noCost, "produto sem custo ficou", "produtos sem custo ficaram")} fora da conta, com as vendas dele{b.noCost > 1 && "s"}.</p>}
-            {b.missing >= Math.max(2, b.units * 0.02) && <p className="text-rose-600">{plural(Math.round(b.missing), "unidade não foi vendida nem está", "unidades não foram vendidas nem estão")} no estoque{b.missingValue > 0 && ` (${brl(b.missingValue)})`}. Pode ser quantidade diferente na chegada, avaria, SKU trocado ou venda sem lançar.</p>}
+            {b.missing >= Math.max(2, b.units * 0.02) && <p className="text-rose-600">{plural(Math.round(b.missing), "unidade não foi vendida nem está", "unidades não foram vendidas nem estão")} no estoque{b.missingValue > 0 && ` (${brl(b.missingValue)})`}. Pode ser quantidade diferente na chegada, avaria, SKU trocado ou venda sem lançar. <Button size="sm" variant="outline" className="mt-1 h-8 text-foreground" onClick={() => void toCount(b)}>Pôr na contagem</Button></p>}
             {on && <div className="divide-y border-t">{b.lines.map((l, k) => <div key={k} className="space-y-0.5 py-2"><p className="break-words font-semibold">{l.name.split("\n")[0].slice(0, 120)}</p><p className="text-muted-foreground">{l.sku} · vieram {n(l.qty)}, vendeu {n(l.sold)}, sobram {n(l.left)}{l.missing >= 1 && <span className="text-rose-600">, faltam {n(l.missing)}</span>}{l.ahead >= 1 && ` · havia ${n(l.ahead)} mais antigas na frente`}</p><p>{l.cost ? <>Custo: {l.cost.note}{l.sold > 0 && <> · vendeu em média a <b className={l.revenue / l.sold < l.cost.unit ? "text-rose-600" : ""}>{brl2(l.revenue / l.sold)}</b></>}</> : <span className="text-amber-600">Sem custo em dólar na planilha</span>}</p>{l.why && <p className="text-muted-foreground">{LESSON.find((x) => x[0] === l.lesson)?.[1] ?? (l.lesson === "cedo" ? "Cedo para dizer" : "Normal")}: {l.why}</p>}</div>)}</div>}
           </div>); })}
         {!low && list.length > 8 && <Button size="sm" variant="ghost" className="w-full" onClick={() => setMore(!more)}>{more ? "Ver só os últimos 8" : `Ver todos os ${list.length}`}</Button>}
