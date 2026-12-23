@@ -3,6 +3,7 @@ import { CONTACT_ACTION, buildRecovery, contactDetail, leadCode, outcomes, outlo
 import { loadDeals, loadLastProducts, loadSales, productOf } from "./recovery-data.ts";
 import { contactShare } from "./sales-contact.ts";
 import { sellerPool } from "./draw.ts";
+import { coveredBy, readRotation } from "./rotation.ts";
 import { ownerOf } from "./recovery-alert.ts";
 
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
@@ -20,9 +21,11 @@ export async function recoveryFor(sb: any, userId: string, now = new Date()) {
   for (const r of rows) { const p = productOf(products, r); r.product = p?.name || ""; r.sku = p?.sku || ""; }
   const contacts = log.map(readContact).filter(Boolean) as Contact[], rest = resting(contacts, now), own = contacts.filter((c) => c.userId === userId);
   const pool = await sellerPool(sb), mine = (seller: string) => names.has(norm(seller));
+  // Quem cobre um colega ausente vê também os clientes dele, marcados. Sem conseguir ler as ausências, só os próprios.
+  const covered = new Set(await readRotation(sb).then((r) => coveredBy(r, userId, now.getTime()), () => [] as string[])), nameOf = (id: string) => String((sellers || []).find((s: any) => s.user_id === id)?.seller_name || "").trim();
   const all = buildRecovery(rows, deals, now, { mine });
   return {
-    leads: all.leads.filter((l) => !rest.has(leadCode(l.key)) && ownerOf(l, sellers || [], pool) === userId),
+    leads: all.leads.flatMap((l) => { if (rest.has(leadCode(l.key))) return []; const o = ownerOf(l, sellers || [], pool); return o === userId ? [l] : covered.has(o) ? [{ ...l, cover: nameOf(o) }] : []; }),
     model: all.model, future: all.future, test: all.test, enough: all.enough, failed, share: contactShare(rows.filter((r: Purchase) => mine(r.seller || ""))),
     outlook: { terms: outlook(rows, now, mine).terms, sellers: [] }, result: outcomes(own, rows, now), detail: contactDetail(own, rows, now),
   };

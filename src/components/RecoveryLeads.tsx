@@ -59,7 +59,7 @@ export default function RecoveryLeads({ leads, register, showSeller, sellers = [
       {leads.map((l) => (
         <Card key={l.key} className="p-3 text-xs flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-1">
-            <div className="text-sm font-bold break-words">{l.name || "Cliente"} · {brl(l.value)} <Badge variant="secondary" className="text-[10px]">{SOURCE_LABEL[l.source]}</Badge>{l.vip && <Badge className="ml-1 text-[10px]" title="Está entre os clientes que, juntos, fazem metade das vendas dos últimos 12 meses">Compra muito</Badge>}</div>
+            <div className="text-sm font-bold break-words">{l.name || "Cliente"} · {brl(l.value)} <Badge variant="secondary" className="text-[10px]">{SOURCE_LABEL[l.source]}</Badge>{l.vip && <Badge className="ml-1 text-[10px]" title="Está entre os clientes que, juntos, fazem metade das vendas dos últimos 12 meses">Compra muito</Badge>}{l.cover && <Badge variant="outline" className="ml-1 whitespace-normal text-[10px]">Cobrindo {l.cover}</Badge>}</div>
             <p className="text-muted-foreground break-words">{reason(l)}{showSeller && ` Vendedor: ${l.seller || "sem vendedor"}.`}</p>
             {offers.get(l.key) && <p className="text-muted-foreground break-words">Ofereça também: <b className="text-foreground">{offers.get(l.key)!.name}</b>, que sai junto em {Math.round(offers.get(l.key)!.pct)}% dos pedidos desse produto.</p>}
             <p className="text-muted-foreground">{l.base > 0 ? <>Chance de comprar em 30 dias: <b className="text-foreground">{chance(l.p)}</b>, com base em {l.base.toLocaleString("pt-BR")} casos parecidos.</> : "Ainda sem histórico suficiente para calcular a chance."}</p>

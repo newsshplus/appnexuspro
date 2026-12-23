@@ -24,20 +24,24 @@ export default function SalesRotation({ team, onClose }: { team: [string, string
       const name = team.find(([t]) => t === id)?.[1]; if (!name) continue;
       if (!a.from || !a.to) return void toast.error(`Preencha as duas datas de ${name}.`);
       if (a.to < a.from) return void toast.error(`A volta de ${name} está antes da saída.`);
-      out.away[id] = { from: a.from, to: a.to };
+      const c = a.cover && team.some(([t]) => t === a.cover) ? a.cover : "", other = c ? away[c] : undefined;
+      if (c && other?.from && other.to && other.from <= a.to && a.from <= other.to) return void toast.error(`${team.find(([t]) => t === c)?.[1]} também estará ausente e não pode cobrir ${name}.`);
+      out.away[id] = { from: a.from, to: a.to, ...(c ? { cover: c } : {}) };
     }
     setBusy(true);
     try { await save(out); toast.success("Salvo. Já vale para o próximo sorteio."); onClose(); } catch (e: any) { toast.error(`Não foi possível salvar: ${e?.message || "sem conexão"}`); } finally { setBusy(false); }
   };
   return (
     <Card className="space-y-3 p-3 text-xs">
-      <div><h3 className="flex items-center gap-2 text-sm font-black"><CalendarOff className="h-4 w-4 text-primary" /> Férias e sorteio</h3><p className="text-muted-foreground">Quem está ausente não recebe cliente novo por sorteio. Os clientes que já são da pessoa continuam com ela, e você é avisado de quantos esperam contato.</p></div>
+      <div><h3 className="flex items-center gap-2 text-sm font-black"><CalendarOff className="h-4 w-4 text-primary" /> Férias e sorteio</h3><p className="text-muted-foreground">Quem está ausente não recebe cliente novo por sorteio. Os clientes que já são da pessoa continuam com ela. Quem cobre vê esses clientes em Meu dia durante a ausência, e a venda segue a regra de sempre.</p></div>
       {failed ? <p>Não foi possível ler o que está salvo. <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => void retry()}>Tentar de novo</Button></p> : !rotation ? <Loader2 className="h-4 w-4 animate-spin" /> : <>
         <div className="space-y-2">{team.map(([id, name]) => { const until = awayUntil(rotation, id); return (
           <div key={id} className="grid grid-cols-2 items-center gap-2 border-b pb-2 sm:grid-cols-[1fr_auto_auto]">
             <p className="col-span-2 min-w-0 break-words sm:col-span-1"><b>{name}</b>{until && <span className="text-amber-600"> · ausente até {brDate(until)}</span>}{(away[id]?.from || away[id]?.to) && <button type="button" className="ml-2 underline" onClick={() => setAway(({ [id]: _, ...rest }) => rest)}>Limpar</button>}{gets(id) && <span className={`block ${reach?.people[id]?.carts && (reach.people[id].inboxes.length || !reach.inboxes.length) ? "text-muted-foreground" : "text-amber-600"}`}>{gets(id)}</span>}</p>
             <label className="min-w-0">Primeiro dia<Input type="date" className="h-8 text-xs" value={away[id]?.from || ""} onChange={(e) => put(id, "from", e.target.value)} onBlur={(e) => { if (!e.target.value) put(id, "from", ""); }} /></label>
             <label className="min-w-0">Último dia<Input type="date" className="h-8 text-xs" min={away[id]?.from} value={away[id]?.to || ""} onChange={(e) => put(id, "to", e.target.value)} onBlur={(e) => { if (!e.target.value) put(id, "to", ""); }} /></label>
+            {(away[id]?.from || away[id]?.to) && <label className="col-span-2 sm:col-span-3">Quem cobre
+              <select className="ml-2 h-8 max-w-full rounded-md border bg-background px-2" value={away[id]?.cover || ""} onChange={(e) => put(id, "cover", e.target.value)}><option value="">Ninguém</option>{team.filter(([t]) => t !== id && reach?.people[t]?.carts !== false).map(([t, n]) => <option key={t} value={t}>{n}</option>)}</select></label>}
           </div>); })}</div>
         <label className="block">Carrinho sorteado e sem contato passa para outra pessoa depois de
           <select className="mt-1 block h-8 rounded-md border bg-background px-2" value={days} onChange={(e) => setDays(e.target.value)}>{["0", "1", "2", "3", "5"].map((d) => <option key={d} value={d}>{d === "0" ? "Não passar" : d === "1" ? "1 dia útil" : `${d} dias úteis`}</option>)}</select></label>

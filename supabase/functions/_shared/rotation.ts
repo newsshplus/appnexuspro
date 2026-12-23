@@ -1,13 +1,13 @@
 // Férias e folgas da equipe, e o prazo para um carrinho sorteado passar a outra pessoa. Guardado em system_settings, só o administrador altera.
 export const ROTATION_KEY = "sales_rotation";
 export const AUTO_KEY = "sales_auto_status";
-export interface Away { from: string; to: string }
+export interface Away { from: string; to: string; /** Quem atende os clientes da pessoa nesse período. */ cover?: string }
 export interface Rotation { away: Record<string, Away>; /** Dias úteis sem contato até passar adiante. 0 = não passa. */ days: number }
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export function parseRotation(value: unknown): Rotation {
   let d: any = {}; try { d = JSON.parse(String(value || "{}")) || {}; } catch { /* texto estragado: vale o padrão */ }
   const away: Record<string, Away> = {};
-  for (const [id, a] of Object.entries<any>(d.away || {})) if (DATE.test(a?.from) && DATE.test(a?.to) && a.from <= a.to) away[id] = { from: a.from, to: a.to };
+  for (const [id, a] of Object.entries<any>(d.away || {})) if (DATE.test(a?.from) && DATE.test(a?.to) && a.from <= a.to) away[id] = { from: a.from, to: a.to, ...(typeof a.cover === "string" && a.cover && a.cover !== id ? { cover: a.cover } : {}) };
   const days = d.days === undefined ? 1 : Number(d.days); return { away, days: Number.isFinite(days) ? Math.max(0, Math.min(10, Math.round(days))) : 1 };
 }
 export async function readRotation(sb: any): Promise<Rotation> {
@@ -17,6 +17,10 @@ export async function readRotation(sb: any): Promise<Rotation> {
 /** Dia do calendário em Brasília. */
 export const brDay = (now = Date.now()): string => new Date(now - 3 * 3600_000).toISOString().slice(0, 10);
 export const awayUntil = (r: Rotation, id: string, now = Date.now()): string | null => { const a = r.away[id], d = brDay(now); return a && a.from <= d && d <= a.to ? a.to : null; };
+/** Quem cobre a pessoa hoje. Se quem cobre também está ausente, ninguém. */
+export const coverOf = (r: Rotation, id: string, now = Date.now()): string => { const c = awayUntil(r, id, now) ? r.away[id].cover || "" : ""; return c && !awayUntil(r, c, now) ? c : ""; };
+/** Ausentes que esta pessoa cobre hoje. */
+export const coveredBy = (r: Rotation, user: string, now = Date.now()): string[] => Object.keys(r.away).filter((id) => coverOf(r, id, now) === user);
 export const brDate = (d: string): string => d.split("-").reverse().slice(0, 2).join("/");
 /** Ausentes hoje. Sem conseguir ler, ninguém é tratado como ausente. */
 export async function awayNow(sb: any, now = Date.now()): Promise<Map<string, string>> {

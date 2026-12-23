@@ -98,6 +98,8 @@ export interface Lead {
   value: number; p: number; expected: number; since: number; rhythm: number | null; orders: number; base: number;
   /** Está entre os clientes que, juntos, fazem metade das vendas dos últimos 12 meses. */
   vip?: boolean;
+  /** Vendedor ausente de quem este cliente é, quando a lista é de quem está cobrindo. */
+  cover?: string;
 }
 /** Cliente de marketplace não é nosso para abordar: o contato é da plataforma. */
 export const MARKETPLACE = /@[^@]*(mercadoli[bv]re|marketplace\.amazon|amazon\.com|shopee|magazineluiza|magalu|americanas|b2w|tiktok|casasbahia|viavarejo|madeiramadeira)/i;

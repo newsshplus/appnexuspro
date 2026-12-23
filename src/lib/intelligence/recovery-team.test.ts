@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { loadCartOwners, ownerForCart } from "../../../supabase/functions/_shared/cart-owner";
 import { contactDetails, splitLeads, type Lead } from "../../../supabase/functions/_shared/recovery";
-import { careOf, sendRecoveryAlerts, WEEK_TITLE } from "../../../supabase/functions/_shared/recovery-alert";
+import { awayAlerts, careOf, leavingAlert, sendRecoveryAlerts, WEEK_TITLE } from "../../../supabase/functions/_shared/recovery-alert";
+import { brDay, parseRotation } from "../../../supabase/functions/_shared/rotation";
 import { recoveryFor } from "../../../supabase/functions/_shared/recovery-mine";
 
 const now = new Date("2026-12-21T12:00:00Z"), DAY = 86_400_000; // segunda-feira
@@ -70,5 +71,19 @@ describe("vendedores e recuperação", () => {
     const week = sb.writes.filter(([t, v]: any) => t === "notifications" && v.title === WEEK_TITLE);
     expect(week).toHaveLength(1); expect(week[0][1].message).toMatch(/^1 contato feito nos últimos 7 dias\. Do único cliente contatado.*Sem nenhum contato na semana: BIA \(\d+ esperando\)/);
     const tue = bank(d); await sendRecoveryAlerts(tue, new Date(now.getTime() + DAY)); expect(tue.writes.some(([, v]: any) => v.title === WEEK_TITLE)).toBe(false);
+  });
+  it("quem cobre vê os clientes do ausente, marcados, só durante a ausência", async () => {
+    const d = brDay(now.getTime()), set = (away: any) => ({ ...db(), user_roles: [{ user_id: "ana", role: "user" }, { user_id: "bia", role: "user" }], system_settings: [{ key: "sales_rotation", value: JSON.stringify({ away }) }] });
+    const own = (await recoveryFor(bank(set({})), "ana", now))!, r = (await recoveryFor(bank(set({ bia: { from: d, to: d, cover: "ana" } })), "ana", now))!, extra = r.leads.filter((l: Lead) => l.cover);
+    expect(extra.length).toBeGreaterThan(0); expect(extra.every((l: Lead) => l.cover === "BIA" && l.seller === "Bia")).toBe(true); expect(r.leads.length - extra.length).toBe(own.leads.length); expect(r.outlook).toEqual(own.outlook);
+    for (const away of [{ bia: { from: "2020-01-01", to: "2020-01-02", cover: "ana" } }, { bia: { from: d, to: d, cover: "ana" }, ana: { from: d, to: d } }, { bia: { from: d, to: d } }]) expect((await recoveryFor(bank(set(away)), "ana", now))!.leads.some((l: Lead) => l.cover)).toBe(false);
+  });
+  it("avisos de ausência: quem cobre, gestor e véspera sem cobertura", () => {
+    const t = Date.parse("2026-12-23T12:00:00Z"), care = [{ user_id: "bia", name: "BIA", open: 3, expected: 1, week: 0, last: null }], rot = (away: any) => parseRotation(JSON.stringify({ away }));
+    const a = awayAlerts(care, S, rot({ bia: { from: "2026-12-20", to: "2026-12-30", cover: "ana" } }), new Map([["bia", 1]]), ["chefe"], t);
+    expect(a.map((x) => x.user_id)).toEqual(["ana", "chefe"]); expect(a[0].message).toContain("3 clientes esperando contato e 1 conversa do WhatsApp com mensagem não lida"); expect(a[1].message).toContain("Ana está cobrindo.");
+    expect(awayAlerts(care, S, rot({ bia: { from: "2026-12-20", to: "2026-12-30" } }), new Map(), ["chefe"], t).map((x) => x.message)[0]).toContain("Ninguém está cobrindo.");
+    const v = (from: string, at = t, cover?: string) => leavingAlert(care, S, rot({ bia: { from, to: "2027-01-05", cover } }), ["chefe"], at).length;
+    expect([v("2026-12-24"), v("2026-12-25"), v("2026-12-23"), v("2026-12-24", t, "ana"), v("2026-12-28", Date.parse("2026-12-26T12:00:00Z"))]).toEqual([1, 0, 0, 0, 1]);
   });
 });

@@ -12,7 +12,7 @@ export function useRotation() {
   const { isAdmin } = useAuth(), qc = useQueryClient(), q = useQuery({ queryKey: KEY, enabled: isAdmin, staleTime: 5 * 60_000, retry: 1, queryFn: () => readRotation(supabase) });
   const save = async (r: Rotation) => {
     const { error } = await (supabase as any).from("system_settings").upsert({ key: ROTATION_KEY, value: JSON.stringify(r) }, { onConflict: "key" }); if (error) throw error;
-    qc.setQueryData(KEY, r); await Promise.all([["seller-pool"], ["cart-deadlines"]].map((queryKey) => qc.invalidateQueries({ queryKey })));
+    qc.setQueryData(KEY, r); await Promise.all([["seller-pool"], ["cart-deadlines"], ["recovery-mine"]].map((queryKey) => qc.invalidateQueries({ queryKey })));
   };
   return { rotation: q.data, failed: q.isError, retry: q.refetch, save };
 }
