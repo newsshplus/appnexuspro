@@ -25,6 +25,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
     return new Response('ok', { headers: corsHeaders })
   }
 
+  const startedAt = Date.now()
   try {
     // Quem pode chamar já foi conferido por withAuth (usuário logado ou o próprio servidor).
     const supabase = createClient(
@@ -112,31 +113,12 @@ serve(withAuth("user", withSyncGuard(adminClient, {
       if (!email && !customerId) return false;
       const cacheKey = email || `id:${customerId}`;
       if (returningCache.has(cacheKey)) return returningCache.get(cacheKey)!;
-      const criteria = new URLSearchParams({ 'searchCriteria[pageSize]': '1' });
-      let groupIdx = 0;
-      if (email) {
-        criteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][field]`, 'customer_email');
-        criteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][value]`, email);
-        groupIdx++;
-      } else if (customerId) {
-        criteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][field]`, 'customer_id');
-        criteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][value]`, customerId);
-        groupIdx++;
-      }
-      criteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][field]`, 'status');
-      criteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][value]`, 'complete,processing');
-      criteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][condition_type]`, 'in');
-      
-      const response = await fetch(`${magentoUrl}/V1/orders?${criteria.toString()}`, {
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
-      });
-      if (response.ok) {
-        const data = await response.json();
-        const result = data.total_count > 0;
-        returningCache.set(cacheKey, result);
-        return result;
-      }
-      return false;
+      // Os pedidos já estão no banco: perguntar ao Magento por cliente era o que mais demorava.
+      if (!email) return false;
+      const { data } = await supabase.from('magento_orders').select('id').ilike('customer_email', email.replace(/[\\%_]/g, '\\$&')).in('status', ['complete', 'processing']).limit(1);
+      const result = !!data?.length;
+      returningCache.set(cacheKey, result);
+      return result;
     }
 
     // 1. Fetch Active Quotes (Carts) - Direct API V1/carts/search
@@ -184,45 +166,6 @@ serve(withAuth("user", withSyncGuard(adminClient, {
       }
     }
 
-    // 2. Fetch Orders - Period support
-    const { startDate, endDate, syncOrders } = await req.json().catch(() => ({}));
-    
-    let orders: any[] = [];
-    if (syncOrders !== false) {
-      const orderCriteria = new URLSearchParams({
-        'searchCriteria[sortOrders][0][field]': 'created_at',
-        'searchCriteria[sortOrders][0][direction]': 'DESC',
-        'searchCriteria[pageSize]': '200'
-      });
-
-      let groupIdx = 0;
-      if (startDate) {
-        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][field]`, 'created_at');
-        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][value]`, startDate);
-        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][condition_type]`, 'gteq');
-        groupIdx++;
-      }
-      if (endDate) {
-        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][field]`, 'created_at');
-        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][value]`, /^\d{4}-\d{2}-\d{2}$/.test(String(endDate)) ? `${endDate} 23:59:59` : endDate); // inclui o último dia inteiro
-        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][condition_type]`, 'lteq');
-        groupIdx++;
-      }
-      
-      console.log(`Fetching orders from: ${magentoUrl}/V1/orders?${orderCriteria.toString()}`);
-      const ordersResponse = await fetch(`${magentoUrl}/V1/orders?${orderCriteria.toString()}`, {
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
-      });
-
-      if (ordersResponse.ok) {
-        const ordersData = await ordersResponse.json();
-        orders = ordersData.items || [];
-      } else {
-        const err = await ordersResponse.text();
-        console.error("Magento Orders API error:", err);
-      }
-    }
-
     let quotesWarning: string | null = null;
     let quotesData: any = { items: [] };
     if (!quotesResponse.ok) {
@@ -236,13 +179,13 @@ serve(withAuth("user", withSyncGuard(adminClient, {
 
     const quotes = quotesData.items || [];
     
-    console.log(`Found ${quotes.length} quotes and ${orders.length} orders in Magento.`);
+    console.log(`Found ${quotes.length} quotes in Magento.`);
 
     
     // Orçamento de tempo: pedidos/carrinhos demais estouravam o limite do servidor (resposta 504/546 sem corpo,
     // que a tela mostrava como "non-2xx"). Ao esgotar, devolve o que já sincronizou e avisa.
-    const startedAt = Date.now()
-    const BUDGET_MS = 40000
+    // Conta desde a chegada do pedido: o servidor derruba a função perto de 60 s, sem gravar a situação.
+    const BUDGET_MS = 38000
     let partial = false
     const outOfTime = () => { if (Date.now() - startedAt > BUDGET_MS) { partial = true; return true } return false }
 
@@ -269,6 +212,9 @@ serve(withAuth("user", withSyncGuard(adminClient, {
       for (const x of rows || []) saved.set(String(x.magento_quote_id), x)
     }
 
+    // Consulta lenta ou recusada não derruba o carrinho: segue com o que já se sabe dele.
+    const ask = (url: string, ms = 8000): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(ms), headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } }).catch((e) => new Response(String(e?.message || e), { status: 504 }))
+
     // Process Quotes
     await runPool(quotes || [], 8, async (quote: any) => {
       if (outOfTime()) return
@@ -281,8 +227,10 @@ serve(withAuth("user", withSyncGuard(adminClient, {
         let total = cartValue(quote);
         if (total > 0 && existing?.customer_email && (existing.assigned_seller_id || !owners.sellers.length) && sameCart(existing, { total_value: total, items_count: quote.items_count, updated_at: quote.updated_at })) { quotesKept++; return }
 
-        if (customerId) {
-          const custRes = await fetch(`${magentoUrl}/V1/customers/${customerId}`, { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } })
+        // A lista já costuma trazer e-mail e telefone; só pergunta de novo o que faltar.
+        if (customerEmail && phone) { /* completo */ }
+        else if (customerId) {
+          const custRes = await ask(`${magentoUrl}/V1/customers/${customerId}`)
           if (custRes.ok) {
             const custData = await custRes.json()
             customerName = `${custData.firstname || ''} ${custData.lastname || ''}`.trim() || customerName
@@ -293,7 +241,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
             }
           }
         } else {
-          const addrRes = await fetch(`${magentoUrl}/V1/carts/${quote.id}/billing-address`, { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } })
+          const addrRes = await ask(`${magentoUrl}/V1/carts/${quote.id}/billing-address`)
           if (addrRes.ok) {
             const addrData = await addrRes.json()
             phone = addrData.telephone || phone
@@ -308,7 +256,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
         }
         // Itens sem preço na lista: pergunta o total do carrinho.
         if (!total) {
-          const sum = await fetch(`${magentoUrl}/V1/carts/${quote.id}/totals`, { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } })
+          const sum = await ask(`${magentoUrl}/V1/carts/${quote.id}/totals`)
           if (sum.ok) total = Number((await sum.json())?.grand_total) || 0
           else await sum.text()
         }
@@ -338,6 +286,48 @@ serve(withAuth("user", withSyncGuard(adminClient, {
         else { writeErrors++; writeError ||= error.message }
       }
     })
+
+    // Carrinho deixado de lado em silêncio parecia lista completa: a situação conta cada motivo.
+    if (!quotesWarning && quotes.length && noContact === quotes.length) quotesWarning = `O Magento devolveu ${quotes.length} carrinhos, mas nenhum com e-mail ou cadastro do cliente.`
+    // A tela de recuperação mostra quando os carrinhos entraram pela última vez e o motivo de uma falha.
+    await supabase.from('system_settings').upsert({ key: 'magento_carts_status', value: JSON.stringify({ at: new Date().toISOString(), ok: !quotesWarning, found: quotes.length, saved: quotesSaved, kept: quotesKept, no_contact: noContact, partial, write_errors: writeErrors, error: quotesWarning || writeError || '' }) }, { onConflict: 'key' })
+
+    // 2. Fetch Orders - Period support
+    const { startDate, endDate, syncOrders } = await req.json().catch(() => ({}));
+    
+    let orders: any[] = [];
+    if (syncOrders !== false && !outOfTime()) {
+      const orderCriteria = new URLSearchParams({
+        'searchCriteria[sortOrders][0][field]': 'created_at',
+        'searchCriteria[sortOrders][0][direction]': 'DESC',
+        'searchCriteria[pageSize]': '200'
+      });
+
+      let groupIdx = 0;
+      if (startDate) {
+        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][field]`, 'created_at');
+        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][value]`, startDate);
+        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][condition_type]`, 'gteq');
+        groupIdx++;
+      }
+      if (endDate) {
+        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][field]`, 'created_at');
+        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][value]`, /^\d{4}-\d{2}-\d{2}$/.test(String(endDate)) ? `${endDate} 23:59:59` : endDate); // inclui o último dia inteiro
+        orderCriteria.append(`searchCriteria[filter_groups][${groupIdx}][filters][0][condition_type]`, 'lteq');
+        groupIdx++;
+      }
+      
+      console.log(`Fetching orders from: ${magentoUrl}/V1/orders?${orderCriteria.toString()}`);
+      const ordersResponse = await ask(`${magentoUrl}/V1/orders?${orderCriteria.toString()}`, 15000);
+
+      if (ordersResponse.ok) {
+        const ordersData = await ordersResponse.json();
+        orders = ordersData.items || [];
+      } else {
+        const err = await ordersResponse.text();
+        console.error("Magento Orders API error:", err);
+      }
+    }
 
     // Process Orders
     await runPool(orders || [], 8, async (order: any) => {
@@ -386,10 +376,6 @@ serve(withAuth("user", withSyncGuard(adminClient, {
       }
     })
 
-    // Carrinho deixado de lado em silêncio parecia lista completa: a situação conta cada motivo.
-    if (!quotesWarning && quotes.length && noContact === quotes.length) quotesWarning = `O Magento devolveu ${quotes.length} carrinhos, mas nenhum com e-mail ou cadastro do cliente.`
-    // A tela de recuperação mostra quando os carrinhos entraram pela última vez e o motivo de uma falha.
-    await supabase.from('system_settings').upsert({ key: 'magento_carts_status', value: JSON.stringify({ at: new Date().toISOString(), ok: !quotesWarning, found: quotes.length, saved: quotesSaved, kept: quotesKept, no_contact: noContact, partial, write_errors: writeErrors, error: quotesWarning || writeError || '' }) }, { onConflict: 'key' })
     if (writeErrors) console.error(`Carrinhos/pedidos não gravados: ${writeErrors}. Primeiro erro: ${writeError}`)
     return new Response(JSON.stringify({ 
       message: 'Sincronização concluída.', 
