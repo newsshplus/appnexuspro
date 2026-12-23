@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { AnimatedPage } from "@/components/AnimatedComponents";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -12,7 +12,9 @@ import RepositorioFiscal from "@/components/RepositorioFiscal";
 import CompliancePage from "@/pages/CompliancePage";
 
 const FiscalPage = () => {
-  const [tab, setTab] = useState("simulador");
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("tab"), tab = asked && ["ncm", "comparador", "classificador", "repositorio", "compliance"].includes(asked) ? asked : "simulador";
+  const setTab = (v: string) => setParams({ tab: v }, { replace: true });
 
   return (
     <div className="p-3 sm:p-6 lg:p-8 overflow-auto">

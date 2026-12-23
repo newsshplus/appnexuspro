@@ -964,6 +964,7 @@ const TransportadorasModule = () => {
         {tabs.map(({ key, label, icon: Icon }) => (
           <button
             key={key}
+            aria-current={activeTab === key ? "page" : undefined}
             onClick={() => setActiveTab(key)}
             className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-mono transition-colors ${
               activeTab === key

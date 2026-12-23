@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { HelpCircle } from "lucide-react";
-import { HelpCenter } from "./HelpCenter";
 import { cn } from "@/lib/utils";
 
+// O manual só é baixado quando alguém pede ajuda.
+const HelpCenter = lazy(() => import("./HelpCenter"));
+
 export function HelpFab() {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false), [used, setUsed] = useState(false);
   const location = useLocation();
 
   // Hide on login
@@ -14,7 +16,7 @@ export function HelpFab() {
   return (
     <>
       <button
-        onClick={() => setOpen(true)}
+        onClick={() => { setUsed(true); setOpen(true); }}
         aria-label="Abrir central de ajuda"
         className={cn(
           "fixed bottom-6 right-6 z-40",
@@ -29,7 +31,7 @@ export function HelpFab() {
       >
         <HelpCircle className="w-5 h-5" />
       </button>
-      <HelpCenter open={open} onOpenChange={setOpen} />
+      {used && <Suspense fallback={null}><HelpCenter open={open} onOpenChange={setOpen} /></Suspense>}
     </>
   );
 }

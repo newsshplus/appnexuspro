@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { startLoading, useOnDataChanged } from "@/lib/data-refresh";
 import CnpjBatchDialog from "@/components/crm/CnpjBatchDialog";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -40,6 +41,7 @@ const money = (value: number | null, currency: string) => value == null ? "Valor
 
 export default function CrmPage() {
   const { user, isAdmin } = useAuth();
+  const [params, setParams] = useSearchParams(), asked = params.get("tab"), section = asked === "pipeline" || asked === "queue" ? asked : "contacts";
   const crmDb = supabase as any;
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
@@ -315,7 +317,7 @@ export default function CrmPage() {
         <Card><CardContent className="flex items-center gap-3 p-4"><ListTodo className="h-5 w-5 text-primary" /><div><p className="text-xs text-muted-foreground">Em negociação</p><p className="text-2xl font-semibold">{opportunities.filter(o => o.stage === "negotiation").length}</p></div></CardContent></Card>
       </div>
 
-      <Tabs defaultValue="contacts" className="space-y-4">
+      <Tabs value={section} onValueChange={(v) => setParams((p) => { p.set("tab", v); return p; }, { replace: true })} className="space-y-4">
         <TabsList><TabsTrigger value="contacts">Clientes</TabsTrigger><TabsTrigger value="pipeline">Funil comercial</TabsTrigger><TabsTrigger value="queue">Bolsão de atendimento</TabsTrigger></TabsList>
         <TabsContent value="contacts" className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.9fr)]">
           <Card className="min-w-0">

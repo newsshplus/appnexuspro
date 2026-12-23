@@ -155,7 +155,7 @@ function Guide({ open }: { open: (v: string) => void }) { const { isAdmin } = us
 
 /** Central de inteligência comercial: previsão, demanda × estoque, briefing, carrinhos, funil, descontos. */
 export default function InteligenciaVendasPage() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const { isAdmin } = useAuth();
   const tabs = TABS.filter((t) => isAdmin || !t.admin);
   const asked = params.get("painel");
@@ -166,7 +166,7 @@ export default function InteligenciaVendasPage() {
   const [stars, setStars] = useState(readStars), [fav, setFav] = useState(false), starred = tabs.filter((t) => stars.includes(t.value)), on = stars.includes(tab);
   const own = tabs.find((t) => t.value === tab)?.group ?? GROUPS[0], group = fav && on ? FAV : own, term = q.trim(), found = findTabs(tabs, term);
   const star = () => { const l = on ? stars.filter((v) => v !== tab) : [...stars, tab]; setStars(l); try { localStorage.setItem(STARS, JSON.stringify(l)); } catch { /* vale só nesta visita */ } };
-  const open = (v: string) => { setTab(v); setQ(""); };
+  const open = (v: string) => { setTab(v); setQ(""); setParams((p) => { p.set("painel", v); return p; }, { replace: true }); };
   return (
     <Tabs value={tab} onValueChange={open} className="w-full">
       <div className="space-y-2 px-3 pt-3 sm:px-6">

@@ -260,7 +260,7 @@ const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
             <AnimatedCard delay={0.05} hover={false} className="w-full flex-shrink-0 md:w-56 rounded-lg border border-border bg-card p-3">
               <div className="flex flex-wrap gap-1 md:block md:space-y-1">
                 {tabs.map(tab => (
-                  <button key={tab.key} onClick={() => setActiveTab(tab.key)}
+                  <button aria-current={activeTab === tab.key ? "page" : undefined} key={tab.key} onClick={() => setActiveTab(tab.key)}
                     className={`md:w-full flex items-center gap-2 px-3 py-2 md:py-2.5 rounded-md text-sm transition-colors ${
                       activeTab === tab.key ? "bg-primary/10 text-primary border border-primary/20" : "text-muted-foreground hover:text-foreground hover:bg-secondary"
                     }`}>
