@@ -96,7 +96,7 @@ const EcommerceDashboard = ({ initialTab = "health" }: { initialTab?: string }) 
         supabase.from("magento_product_reports").select("*").gte("report_date", startDateStr).lte("report_date", endDateStr),
         supabase.from("sales_orders").select("*").gte("data_pedido", startDateStr).lte("data_pedido", endDateStr),
         // Recovered carts
-        supabase.from("abandoned_carts").select("id, recovered_value, recovered_at").eq("recovery_status", "recovered").gte("recovered_at", `${startDateStr}T00:00:00`).lte("recovered_at", `${endDateStr}T23:59:59`),
+        supabase.from("abandoned_carts").select("id, recovered_value, recovered_at").gte("recovered_at", `${startDateStr}T00:00:00`).lte("recovered_at", `${endDateStr}T23:59:59`),
         // WhatsApp proposals sent
         supabase.from("whatsapp_messages").select("id").eq("direction", "outbound").eq("context_type", "abandoned_cart").gte("created_at", `${startDateStr}T00:00:00`).lte("created_at", `${endDateStr}T23:59:59`),
         // PDV orders total

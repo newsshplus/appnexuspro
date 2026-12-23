@@ -40,7 +40,7 @@ export function useCommercialKpis(from: string, to: string) {
         if (alive) setKpis({
           carts: {
             total: cs.length, open: open.length, openValue: open.reduce((a, c) => a + Number(c.total_value || 0), 0),
-            recovered: rec.length, recoveredValue: rec.reduce((a, c) => a + Number(c.recovered_value || c.total_value || 0), 0),
+            recovered: rec.length, recoveredValue: rec.reduce((a, c) => a + Number(c.recovered_value ?? c.total_value ?? 0), 0),
             conversionPct: cs.length ? (rec.length / cs.length) * 100 : null,
           },
           pdv: { proposals: ps.length, paid: ps.filter((p) => p.status === "paid").length, discountValue: ps.reduce((a, p) => a + Number(p.discount_value || 0), 0) },

@@ -20,7 +20,8 @@ function cartsNote(raw?: string): string {
   let s: any; try { s = JSON.parse(raw || ""); } catch { return "Os carrinhos ainda não foram conferidos. Toque em Atualizar Tudo para buscar do Magento."; }
   if (s.error) return s.error;
   if (Date.now() - Date.parse(s.at) > 2 * 86_400_000) return `Os carrinhos não são atualizados desde ${new Date(s.at).toLocaleDateString("pt-BR")}. Toque em Atualizar Tudo.`;
-  return s.found ? "" : "O Magento respondeu sem nenhum carrinho com e-mail.";
+  if (!s.found) return "O Magento respondeu sem nenhum carrinho com e-mail.";
+  return s.partial ? "Nem todos os carrinhos couberam na última atualização. O restante entra na próxima." : "";
 }
 
 /** Recuperação e vendas futuras: quem abordar, com a chance tirada do histórico da loja, e o que cada contato trouxe. */

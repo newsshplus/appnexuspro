@@ -117,7 +117,7 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
         }
       } catch { /* CRM indisponível: o resto da ficha continua */ }
       // 3) carrinhos abandonados
-      let aq = db.from("abandoned_carts").select("customer_name,customer_email,phone,total_value,recovery_status,cart_created_at,items_count").order("cart_created_at", { ascending: false }).limit(10);
+      let aq = db.from("abandoned_carts").select("customer_name,customer_email,phone,total_value,recovered_at,updated_at,items_count").eq("source_type", "quote").order("updated_at", { ascending: false }).limit(10);
       if (kind === "email") aq = aq.ilike("customer_email", term);
       else if (kind === "phone") aq = aq.ilike("phone", pat);
       else aq = aq.ilike("customer_name", `%${term.replace(/[%,()]/g, " ")}%`);
@@ -212,7 +212,7 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
           )}
           {(data.carts.length > 0 || data.waitlist.length > 0) && (
             <Card><CardHeader><CardTitle className="text-base">Oportunidades em aberto</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">
-              {data.carts.map((c, i) => <div key={i} className="flex justify-between rounded-md border p-2"><span>Carrinho abandonado · {day(c.cart_created_at)} · {c.items_count ?? "?"} itens</span><span><Badge variant="outline">{c.recovery_status || "aberto"}</Badge> <strong>{brl(Number(c.total_value) || 0)}</strong></span></div>)}
+              {data.carts.map((c, i) => <div key={i} className="flex justify-between rounded-md border p-2"><span>Carrinho abandonado · {day(c.updated_at)} · {c.items_count ?? "?"} itens</span><span><Badge variant="outline">{c.recovered_at ? "comprou" : "aberto"}</Badge> <strong>{brl(Number(c.total_value) || 0)}</strong></span></div>)}
               {data.waitlist.map((w, i) => <div key={i} className="flex justify-between rounded-md border p-2"><span>Esperando produto: {w.product_name || w.sku}</span><Badge variant={w.status === "waiting" ? "destructive" : "secondary"}>{w.status === "waiting" ? "aguardando" : w.status === "notified" ? "avisado" : "cancelado"}</Badge></div>)}
             </CardContent></Card>
           )}

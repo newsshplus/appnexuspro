@@ -1,7 +1,13 @@
 import { HORIZON, MARKETPLACE, buyersOf, dayOf, leadCode, momentOf, type Contact, type Purchase } from "../../../supabase/functions/_shared/recovery";
 
-export interface Proof { contacted: number; bought: number; revenue: number; expected: number; expectedRevenue: number; unmatched: number; peers: number; verdict: "cedo" | "funciona" | "sem_prova" | "atrapalha" }
-const MIN_PEERS = 10, MIN_CONTACTS = 30;
+export type Verdict = "cedo" | "funciona" | "sem_prova" | "atrapalha";
+export interface Proof { contacted: number; bought: number; revenue: number; expected: number; expectedRevenue: number; unmatched: number; peers: number; verdict: Verdict }
+export const MIN_PEERS = 10, MIN_CONTACTS = 30;
+/** Só afirma quando a diferença dificilmente é acaso (95%). */
+export function verdictOf(contacted: number, bought: number, expected: number, variance: number): Verdict {
+  if (contacted < MIN_CONTACTS) return "cedo";
+  const z = (bought - expected) / Math.sqrt(variance || 1); return z >= 1.96 ? "funciona" : z <= -1.96 ? "atrapalha" : "sem_prova";
+}
 
 /**
  * Compara quem recebeu contato com clientes na mesma situação de compra, no mesmo dia, que não receberam.
@@ -34,6 +40,6 @@ export function recoveryProof(contacts: Contact[], rows: Purchase[], now = new D
     const soft = (peer.hits + 1) / (peer.n + 2); variance += soft * (1 - soft) * (1 + 1 / peer.n);
   }
   p.peers = people.size;
-  if (p.contacted >= MIN_CONTACTS) { const z = (p.bought - p.expected) / Math.sqrt(variance || 1); p.verdict = z >= 1.96 ? "funciona" : z <= -1.96 ? "atrapalha" : "sem_prova"; }
+  p.verdict = verdictOf(p.contacted, p.bought, p.expected, variance);
   return p;
 }

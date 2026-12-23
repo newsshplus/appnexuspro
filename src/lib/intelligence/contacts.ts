@@ -16,7 +16,7 @@ export const ANALYSES: Record<string, { label: string; tab: string; ask: string 
   semdono: { label: "Carteira sem dono", tab: "sem-dono", ask: "Como foi a sua última compra? O que você mais usa no dia a dia?" },
   insistir: { label: "Quantas vezes insistir", tab: "insistir", ask: "O que falta para decidir: preço, prazo, frete ou aprovação de alguém?" },
   frete: { label: "Frete e fechamento", tab: "frete", ask: "O frete pesou na decisão? Posso cotar outra forma de envio?" },
-  carrinho: { label: "Carrinho parado", tab: "recuperacao", ask: "Teve alguma dúvida ou dificuldade para concluir a compra?" },
+  carrinho: { label: "Carrinho parado", tab: "carrinhos", ask: "Teve alguma dúvida ou dificuldade para concluir a compra?" },
   nao_pago: { label: "Pedido sem pagamento", tab: "recuperacao", ask: "Conseguiu pagar? Precisa de um novo Pix ou boleto?" },
   orcamento: { label: "Orçamento parado", tab: "recuperacao", ask: "O que falta para fechar o orçamento?" },
   ritmo: { label: "Hora de recomprar", tab: "recuperacao", ask: "Como está o seu estoque? Já é hora de repor?" },
@@ -27,7 +27,7 @@ export const analysisOf = (id: string): string => { const a = id.split("-")[0]; 
 
 /* ---------- Registro do contato, sem nome, e-mail nem telefone ---------- */
 export type Known = Person & { key?: string };
-export interface Touch extends Contact { codes: string[]; analysis: string }
+export interface Touch extends Contact { codes: string[]; analysis: string; /** Hora exata do contato. */ at?: number }
 export const codesOf = (p: Known): string[] => [...new Set([p.key, p.email?.trim().toLowerCase(), cleanPhone(p.phone)].filter((x): x is string => !!x).map(leadCode))];
 /** Mesmo registro da Recuperação: quem recebe contato aqui descansa lá também, inclusive no aviso diário. */
 export function touchDetails(p: Known, analysis: string, how: How, reason?: Reason, until?: string, lead?: Lead): string {
@@ -36,7 +36,7 @@ export function touchDetails(p: Known, analysis: string, how: How, reason?: Reas
 }
 export function readTouch(row: { details?: string | null; created_at: string; user_id?: string }): Touch | null {
   const c = readContact(row); if (!c) return null; const d = JSON.parse(row.details!);
-  return { ...c, codes: [...new Set([c.code, ...(Array.isArray(d.k) ? d.k.map(String) : [])])], analysis: String(d.a || d.s || "") };
+  return { ...c, codes: [...new Set([c.code, ...(Array.isArray(d.k) ? d.k.map(String) : [])])], analysis: String(d.a || d.s || ""), at: Date.parse(row.created_at) || undefined };
 }
 /** Códigos de quem ainda está no descanso, por qualquer análise. */
 export const restingCodes = (l: Touch[], now = new Date()): Set<string> => new Set(l.filter((t) => resting([t], now).size).flatMap((t) => t.codes));

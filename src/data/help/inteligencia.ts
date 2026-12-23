@@ -195,9 +195,9 @@ export const INTELIGENCIA: HelpTopic[] = [
   p("carrinhos", V, "Carrinhos prioritários", {
     what: "Dá uma nota de 0 a 100 a cada carrinho abandonado e põe os melhores em cima.",
     when: "Diariamente. A primeira janela, de 1 a 24 horas, é a que mais converte.",
-    steps: ["Comece pela maior nota.", "Leia na coluna Por quê o que pesou.", "Toque em Chamar, revise a mensagem e envie.", "O administrador pode alternar entre a equipe toda e só os dele."],
-    read: [["Carrinhos quentes", "nota 55 ou mais."], ["Parado há", "tempo desde a última mudança no carrinho."], ["Contatados", "carrinhos que já receberam mensagem pelo sistema."], ["Receita recuperada", "valor dos carrinhos que viraram pedido."]],
-    problems: [["Nenhum carrinho aberto", "Toque em Atualizar Tudo. Se continuar vazio, confira a integração do Magento no Diagnóstico."]],
+    steps: ["Comece pela maior nota. Leia no cartão o que pesou nela.", "Com telefone, ligue ou toque em Chamar no WhatsApp, revise a mensagem e envie. Sem telefone, use E-mail.", "Depois de falar, marque em Como foi? o que o cliente respondeu. Quem não vai comprar sai da lista.", "Toque em Ver resultado para saber o que o contato trouxe em vendas.", "O administrador pode alternar entre a equipe toda e só os dele, e passar um carrinho a um vendedor."],
+    read: [["Carrinhos quentes", "nota 55 ou mais."], ["Parado há", "tempo desde a última mudança no carrinho."], ["Ninguém falou ainda", "carrinhos abertos sem contato registrado, e quanto somam."], ["O contato está dando resultado?", "carrinhos com contato, quantos viraram compra e o valor, por pessoa e por forma de contato. Vale o pedido pago no site ou no PDV em até 30 dias, com o mesmo e-mail ou telefone. A venda fica com quem falou por último antes da compra."], ["Sem nenhum contato", "quantos carrinhos e quanto dinheiro cada vendedor ainda não procurou."], ["A compra viria mesmo sem o contato?", "compara com carrinhos que ficaram parados pelo mesmo tempo e ninguém procurou. Só conclui com 30 carrinhos contatados."]],
+    problems: [["Nenhum carrinho aberto", "Toque em Atualizar Tudo. Se continuar vazio, confira a integração do Magento no Diagnóstico."], ["O cliente comprou e o carrinho continua na lista", "A compra é conferida quando os carrinhos são atualizados. Toque em Atualizar Tudo. O pedido precisa estar pago e ter o mesmo e-mail ou telefone."]], cards: true,
   }),
   p("naopagos", V, "Pedidos sem pagamento", {
     what: "Quem fechou o pedido no site nos últimos 30 dias e não pagou.",

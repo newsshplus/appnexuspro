@@ -1,5 +1,6 @@
 import { loadCartOwners, ownerForCart } from "../_shared/cart-owner.ts";
-import { cartPerson, cartValue, sameCart } from "../_shared/cart-value.ts";
+import { markBought } from "../_shared/cart-bought.ts";
+import { cartPerson, magentoTime, cartValue, sameCart } from "../_shared/cart-value.ts";
 import { applyEnvSecrets } from "../_shared/secrets.ts";
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
@@ -208,7 +209,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
     // O que já está gravado, de uma vez: carrinho igual não gasta consulta no Magento e sobra tempo para os novos.
     const saved = new Map<string, any>()
     if (quotes.length) {
-      const { data: rows } = await supabase.from('abandoned_carts').select('magento_quote_id,customer_email,assigned_seller_id,total_value,items_count,updated_at').in('magento_quote_id', quotes.map((q: any) => String(q.id)))
+      const { data: rows } = await supabase.from('abandoned_carts').select('magento_quote_id,customer_email,assigned_seller_id,total_value,items_count,updated_at,recovered_at').in('magento_quote_id', quotes.map((q: any) => String(q.id)))
       for (const x of rows || []) saved.set(String(x.magento_quote_id), x)
     }
 
@@ -274,7 +275,9 @@ serve(withAuth("user", withSyncGuard(adminClient, {
           updated_at: quote.updated_at,
           synced_at: new Date().toISOString(),
           source_type: 'quote',
-          is_returning: isReturning
+          is_returning: isReturning,
+          // Mexeu no carrinho depois da compra: é uma nova intenção, volta para a lista.
+          ...(existing?.recovered_at && magentoTime(quote.updated_at) > magentoTime(existing.recovered_at) + 3600_000 ? { recovered_at: null, recovered_value: null } : {})
         }
         
         if (!existing?.assigned_seller_id) { const id = await ownerForCart(supabase, owners, customerEmail); if (id) (cartData as any).assigned_seller_id = id }
@@ -289,8 +292,11 @@ serve(withAuth("user", withSyncGuard(adminClient, {
 
     // Carrinho deixado de lado em silêncio parecia lista completa: a situação conta cada motivo.
     if (!quotesWarning && quotes.length && noContact === quotes.length) quotesWarning = `O Magento devolveu ${quotes.length} carrinhos, mas nenhum com e-mail ou cadastro do cliente.`
+    // Quem já comprou sai das listas, e a venda aparece no resultado.
+    let bought: number | null = null
+    try { bought = await markBought(supabase) } catch (e) { console.error('Compras não marcadas nos carrinhos:', (e as Error)?.message || e) }
     // A tela de recuperação mostra quando os carrinhos entraram pela última vez e o motivo de uma falha.
-    await supabase.from('system_settings').upsert({ key: 'magento_carts_status', value: JSON.stringify({ at: new Date().toISOString(), ok: !quotesWarning, found: quotes.length, saved: quotesSaved, kept: quotesKept, no_contact: noContact, partial, write_errors: writeErrors, error: quotesWarning || writeError || '' }) }, { onConflict: 'key' })
+    await supabase.from('system_settings').upsert({ key: 'magento_carts_status', value: JSON.stringify({ at: new Date().toISOString(), ok: !quotesWarning, found: quotes.length, saved: quotesSaved, kept: quotesKept, no_contact: noContact, bought, partial, write_errors: writeErrors, error: quotesWarning || writeError || '' }) }, { onConflict: 'key' })
 
     // 2. Fetch Orders - Period support
     const { startDate, endDate, syncOrders } = await req.json().catch(() => ({}));
