@@ -1,0 +1,28 @@
+import { describe, expect, it } from "vitest";
+import { stuckProducts, type CartLite, type SiteSale } from "./cartProducts";
+
+const now = Date.parse("2026-12-23T15:00:00Z"), ago = (d: number) => new Date(now - d * 86_400_000).toISOString();
+const cart = (id: string, sku: string, x: Partial<CartLite> = {}): CartLite => ({ id, customer_email: `${id}@x.com`, items: [{ sku, name: `Produto ${sku}`, price: 100, qty: 1 }], updated_at: ago(5), recovered_at: null, ...x });
+const sale = (n: number, sku: string, x: Partial<SiteSale> = {}): SiteSale => ({ customer_email: `v${n}@x.com`, order_date: ago(4), source_platform: null, magento_order_items: [{ sku }], ...x });
+const many = <T,>(n: number, f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i));
+const cat = (price: [string, number][], qty: [string, number][]) => ({ price: new Map(price), qty: new Map(qty) });
+
+describe("produtos parados no carrinho", () => {
+  it("separa o que para mais que o normal, com a média da própria loja", () => {
+    const carts = [...many(10, (i) => cart(`a${i}`, "ruim")), ...many(10, (i) => cart(`b${i}`, "bom"))], sales = [...many(1, (i) => sale(i, "RUIM")), ...many(30, (i) => sale(100 + i, "bom"))], r = stuckProducts(carts, sales, null, now);
+    expect(r.list.map((p) => [p.sku, p.carts, p.bought, p.why])).toEqual([["RUIM", 10, 1, ["acima"]], ["BOM", 10, 30, []]]); expect(r.value).toBe(2000);
+    expect(stuckProducts(carts, sales.slice(1), null, now).list[0].why).toEqual(["nao_vende"]);
+  });
+  it("não acusa ninguém com poucos casos, nem conta o mesmo cliente duas vezes", () => {
+    const r = stuckProducts(many(4, (i) => cart(`a${i}`, "x")), [], null, now); expect([r.usual, r.list[0].why]).toEqual([null, []]);
+    expect(stuckProducts(many(4, (i) => cart(`a${i}`, "x", { customer_email: "Um@x.com" })), [], null, now).list).toEqual([]);
+  });
+  it("ignora marketplace, carrinho comprado, do último dia e venda de antes do primeiro carrinho", () => {
+    const carts = [...many(3, (i) => cart(`a${i}`, "x")), cart("pago", "x", { recovered_at: ago(1) }), cart("hoje", "x", { updated_at: ago(0.2) })];
+    const r = stuckProducts(carts, [sale(1, "x"), sale(2, "x", { source_platform: "Mercado Livre" }), sale(3, "x", { order_date: ago(20) })], null, now); expect([r.list[0].carts, r.list[0].bought, r.carts]).toEqual([3, 1, 3]);
+  });
+  it("mostra falta de estoque e queda de preço mesmo em um carrinho só", () => {
+    const r = stuckProducts([cart("a", "falta"), cart("b", "caiu"), cart("c", "igual"), cart("d", "semdado")], [], cat([["CAIU", 80], ["IGUAL", 99], ["FALTA", 50]], [["FALTA", 0], ["CAIU", 4], ["IGUAL", 9]]), now);
+    expect(r.list.map((p) => [p.sku, p.why, p.price])).toEqual([["FALTA", ["sem_estoque"], [100, 50]], ["CAIU", ["preco_caiu"], [100, 80]]]);
+  });
+});

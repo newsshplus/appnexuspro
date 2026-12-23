@@ -13,6 +13,7 @@ import { cartRecoveryMessage } from "@/lib/intelligence/messages";
 import SalesRotation from "@/components/SalesRotation";
 import { useDeadlines } from "@/hooks/useRotation";
 import type { Deadline } from "../../../supabase/functions/_shared/cart-pass";
+import CartProducts from "@/components/CartProducts";
 import CartSplit from "@/components/CartSplit";
 import CartResults from "@/components/CartResults";
 import ReachOut from "@/components/ReachOut";
@@ -49,7 +50,7 @@ export default function CartsPriorityTab() {
   const [template, setTemplate] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [mine, setMine] = useState(!isAdmin);
-  const [rota, setRota] = useState(false);
+  const [rota, setRota] = useState(false), [byProduct, setByProduct] = useState(false), [only, setOnly] = useState<{ name: string; ids: string[] } | null>(null);
   const [target, setTarget] = useState<Ranked | null>(null);
 
   const load = useCallback(async () => {
@@ -88,6 +89,7 @@ export default function CartsPriorityTab() {
     const own = mine ? contacts.filter((x) => x.userId === user?.id) : contacts, touched = new Set(own.map((x) => x.cartId)), others = new Set(contacts.map((x) => x.cartId));
     return { rows: rows.filter((c) => !mine || touched.has(c.id) || (c.owner === user?.id && !others.has(c.id))), contacts: own };
   }, [rows, contacts, mine, user?.id]);
+  const shown = only ? open.filter((c) => only.ids.includes(c.id)) : open;
   const waiting = open.filter((c) => !c.contactedAt);
   // Sem dono, ou com alguém que não é mais vendedor.
   const people = team.data, loose = useMemo(() => (isAdmin && people?.length ? open.filter((c) => !c.contactedAt && (!c.assigned_seller_id || !people.some(([id]) => id === c.assigned_seller_id))).map((c) => ({ id: c.id, value: Number(c.total_value) || 0, email: c.customer_email || "", owner: c.assigned_seller_id })) : []), [isAdmin, people, open]);
@@ -104,6 +106,7 @@ export default function CartsPriorityTab() {
         </div>
         <div className="flex flex-wrap gap-2">
           {!loading && carts.length > 0 && <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => document.getElementById("resultado-carrinhos")?.scrollIntoView({ behavior: "smooth" })}>Ver resultado</Button>}
+          {isAdmin && !loading && carts.length > 0 && <Button size="sm" variant={byProduct ? "default" : "outline"} className="h-8 text-xs" onClick={() => setByProduct((v) => !v)}>Produtos parados</Button>}
           {isAdmin && <Button size="sm" variant={rota ? "default" : "outline"} className="h-8 text-xs" onClick={() => setRota((v) => !v)}>Férias e sorteio</Button>}
           {isAdmin && <Button size="sm" variant={mine ? "default" : "outline"} className="h-8 text-xs" onClick={() => setMine((v) => !v)}>{mine ? "Só os meus" : "Equipe toda"}</Button>}
           <Button size="sm" variant="outline" className="h-8" onClick={load} aria-label="Atualizar"><RefreshCw className="h-4 w-4" /></Button>
@@ -111,6 +114,7 @@ export default function CartsPriorityTab() {
       </div>
 
       {isAdmin && rota && <SalesRotation team={people || []} onClose={() => setRota(false)} />}
+      {isAdmin && byProduct && <CartProducts carts={carts} onPick={(p) => { setMine(false); setOnly(p); setTimeout(() => document.getElementById("lista-carrinhos")?.scrollIntoView({ behavior: "smooth" }), 50); }} />}
 
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
         <Kpi icon={Flame} label="Carrinhos quentes" value={quentes.length} sub={`${brl(quentes.reduce((a, c) => a + Number(c.total_value || 0), 0))} em jogo`} tone="text-rose-600" />
@@ -120,8 +124,10 @@ export default function CartsPriorityTab() {
 
       {!loading && !mine && loose.length > 0 && <CartSplit carts={loose} team={people || []} onDone={() => void load()} />}
       {loading ? <Loading /> : open.length === 0 ? <Empty>Nenhum carrinho aberto{mine ? " atribuído a você" : ""}.</Empty> : (
-        <div className="space-y-2">
-          {open.slice(0, SHOW).map((c) => {
+        <div id="lista-carrinhos" className="scroll-mt-20 space-y-2">
+          {only && <p className="text-xs">Só os carrinhos com <b>{only.name}</b>. <button type="button" className="font-semibold underline" onClick={() => setOnly(null)}>Ver todos</button></p>}
+          {only && !shown.length && <Empty>Nenhum carrinho aberto com este produto. Quem não quis comprar já saiu da lista.</Empty>}
+          {shown.slice(0, SHOW).map((c) => {
             const hrs = c.updated_at ? (Date.now() - new Date(c.updated_at).getTime()) / 3600000 : null, what = itemsOf(c), phone = cleanPhone(c.phone);
             return (
               <Card key={c.id} className="space-y-2 p-3 text-xs">
@@ -136,7 +142,7 @@ export default function CartsPriorityTab() {
               </Card>
             );
           })}
-          {open.length > SHOW && <p className="text-[11px] text-muted-foreground">Mostrando os {SHOW} de maior nota, de {open.length}.</p>}
+          {shown.length > SHOW && <p className="text-[11px] text-muted-foreground">Mostrando os {SHOW} de maior nota, de {shown.length}.</p>}
         </div>
       )}
 

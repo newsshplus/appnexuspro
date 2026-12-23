@@ -1,0 +1,39 @@
+import { magentoPlatformOf } from "../../../supabase/functions/_shared/magento-platform";
+import { skuKey } from "./lot8";
+
+/** O que fica parado nos carrinhos, comparado com o que se vende no site no mesmo período. */
+export interface CartLite { id: string; customer_email: string | null; items: { sku?: string; name?: string; price?: number | string; qty?: number | string }[] | null; updated_at: string | null; recovered_at: string | null }
+export interface SiteSale { customer_email?: string | null; order_date: string; source_platform?: string | null; payment_method?: string | null; shipping_method?: string | null; magento_order_items?: { sku: string | null }[] | null }
+export type Why = "sem_estoque" | "preco_caiu" | "nao_vende" | "acima";
+export interface StuckProduct { sku: string; name: string; carts: number; value: number; bought: number; stock: number | null; /** Preço do carrinho e o de hoje, quando o de hoje é menor. */ price: [number, number] | null; why: Why[]; ids: string[] }
+export const MIN_CARTS = 3;
+const DAY = 86_400_000, num = (v: unknown) => Number(v) || 0;
+
+export function stuckProducts(carts: CartLite[], sales: SiteSale[], cat: { price: Map<string, number>; qty: Map<string, number> } | null, now = Date.now()): { list: StuckProduct[]; since: number; usual: number | null; carts: number; value: number } {
+  // O carrinho do último dia ainda pode virar compra sozinho.
+  const at = (c: CartLite) => Date.parse(c.updated_at || ""), old = carts.filter((c) => at(c) <= now - DAY), since = old.reduce((a, c) => Math.min(a, at(c)), now);
+  const open = old.filter((c) => !c.recovered_at && at(c) >= now - 30 * DAY), start = Math.max(since, now - 30 * DAY);
+  const by = new Map<string, StuckProduct & { who: Set<string>; prices: number[] }>();
+  for (const c of open) {
+    const seen = new Set<string>();
+    for (const i of c.items || []) {
+      const k = skuKey(i.sku), price = num(i.price); if (!k) continue;
+      const p = by.get(k) ?? { sku: k, name: i.name || k, carts: 0, value: 0, bought: 0, stock: null, price: null, why: [], ids: [], who: new Set<string>(), prices: [] }; by.set(k, p);
+      p.value += price * (num(i.qty) || 1); if (price > 0) p.prices.push(price); if (!seen.has(k)) { seen.add(k); p.ids.push(c.id); p.who.add((c.customer_email || c.id).trim().toLowerCase()); }
+    }
+  }
+  // Só o site: quem compra no marketplace não passa por este carrinho.
+  const buyers = new Map<string, Set<string>>();
+  sales.forEach((o, n) => { if (Date.parse(o.order_date) < start || magentoPlatformOf(o) !== "Site") return; for (const i of o.magento_order_items || []) { const k = skuKey(i.sku); if (k) (buyers.get(k) ?? buyers.set(k, new Set()).get(k)!).add((o.customer_email || `#${n}`).trim().toLowerCase()); } });
+  const stopped = [...by.values()].reduce((a, p) => a + p.who.size, 0), bought = [...buyers.values()].reduce((a, s) => a + s.size, 0), usual = bought && stopped + bought >= 30 ? stopped / (stopped + bought) : null;
+  const list = [...by.values()].map(({ who, prices, ...p }): StuckProduct => {
+    const b = buyers.get(p.sku)?.size || 0, n = who.size + b, stock = cat?.qty.has(p.sku) ? cat.qty.get(p.sku)! : null, today = cat?.price.get(p.sku) || 0, was = [...prices].sort((x, y) => x - y)[Math.floor((prices.length - 1) / 2)] || 0, why: Why[] = [];
+    if (stock !== null && stock <= 0) why.push("sem_estoque");
+    const drop = today > 0 && was > 0 && today <= was * 0.97; if (drop && !why.length) why.push("preco_caiu");
+    // Com poucos casos qualquer produto parece ruim: exige diferença que dificilmente é acaso.
+    if (usual !== null && who.size >= MIN_CARTS) { if (n >= 5 && (who.size - n * usual) / Math.sqrt(n * usual * (1 - usual)) >= 2) why.push(b ? "acima" : "nao_vende"); }
+    return { ...p, carts: who.size, bought: b, stock, price: drop ? [was, today] : null, why };
+  }).filter((p) => p.carts >= MIN_CARTS || p.why.length);
+  const rank = (p: StuckProduct) => (p.why.length ? 1 : 0);
+  return { list: list.sort((a, b) => rank(b) - rank(a) || b.value - a.value || b.carts - a.carts), since: start, usual, carts: open.length, value: [...by.values()].reduce((a, p) => a + p.value, 0) };
+}
