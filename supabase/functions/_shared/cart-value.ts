@@ -18,3 +18,12 @@ export function sameCart(old: any, fresh: any): boolean {
   const a = magentoTime(old.updated_at), b = magentoTime(fresh.updated_at);
   return Math.abs(Number(old.total_value) - Number(fresh.total_value)) < 0.01 && Number(old.items_count) === Number(fresh.items_count) && (!Number.isFinite(b) || Math.abs(a - b) < 1000);
 }
+
+/** Quem é o dono do carrinho. A lista do Magento traz o cliente em `customer` e o visitante em `billing_address`. */
+export function cartPerson(q: any): { id: string | null; email: string; name: string; phone: string } {
+  const c = q?.customer || {}, b = q?.billing_address || {}, t = (v: unknown) => String(v ?? "").trim();
+  const id = Number(c.id ?? q?.customer_id) || 0, list = Array.isArray(c.addresses) ? c.addresses : [];
+  const home = list.find((a: any) => a?.default_billing || a?.default_shipping) || list[0] || {};
+  const full = (x: any, p = "") => `${t(x?.[`${p}firstname`])} ${t(x?.[`${p}lastname`])}`.trim();
+  return { id: id ? String(id) : null, email: t(c.email) || t(q?.customer_email) || t(b.email), name: full(c) || full(q, "customer_") || full(b), phone: t(home.telephone) || t(b.telephone) };
+}

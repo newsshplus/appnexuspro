@@ -1,5 +1,5 @@
 import { loadCartOwners, ownerForCart } from "../_shared/cart-owner.ts";
-import { cartValue, sameCart } from "../_shared/cart-value.ts";
+import { cartPerson, cartValue, sameCart } from "../_shared/cart-value.ts";
 import { applyEnvSecrets } from "../_shared/secrets.ts";
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
@@ -248,7 +248,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
 
     const owners = await loadCartOwners(supabase)
     const syncedResults: any[] = []
-    let quotesKept = 0, writeErrors = 0, writeError = ''; // gravação recusada não pode passar por sincronização concluída
+    let quotesKept = 0, quotesSaved = 0, noContact = 0, writeErrors = 0, writeError = ''; // gravação recusada não pode passar por sincronização concluída
 
     // Run tasks with limited concurrency to stay inside the worker resource budget
     async function runPool<T>(items: T[], limit: number, worker: (item: T) => Promise<void>) {
@@ -262,55 +262,65 @@ serve(withAuth("user", withSyncGuard(adminClient, {
       await Promise.all(runners);
     }
 
+    // O que já está gravado, de uma vez: carrinho igual não gasta consulta no Magento e sobra tempo para os novos.
+    const saved = new Map<string, any>()
+    if (quotes.length) {
+      const { data: rows } = await supabase.from('abandoned_carts').select('magento_quote_id,customer_email,assigned_seller_id,total_value,items_count,updated_at').in('magento_quote_id', quotes.map((q: any) => String(q.id)))
+      for (const x of rows || []) saved.set(String(x.magento_quote_id), x)
+    }
+
     // Process Quotes
     await runPool(quotes || [], 8, async (quote: any) => {
       if (outOfTime()) return
       {
-        const customerId = quote.customer_id || null;
-        let customerEmail = quote.customer_email;
-        let customerName = `${quote.customer_firstname || ''} ${quote.customer_lastname || ''}`.trim();
-        let phone = '';
+        const person = cartPerson(quote), customerId = person.id, existing = saved.get(String(quote.id));
+        let customerEmail = person.email, customerName = person.name, phone = person.phone;
         
-        // Skip quotes with no customer email as per user request
-        if (!customerEmail && !customerId) {
-          console.log(`Skipping quote ${quote.id}: No customer email or ID.`);
-          return;
-        }
+        // Sem e-mail e sem cadastro não há com quem falar.
+        if (!customerEmail && !customerId) { noContact++; return; }
+        let total = cartValue(quote);
+        if (total > 0 && existing?.customer_email && (existing.assigned_seller_id || !owners.sellers.length) && sameCart(existing, { total_value: total, items_count: quote.items_count, updated_at: quote.updated_at })) { quotesKept++; return }
 
-        if (customerId && customerId !== 0) {
+        if (customerId) {
           const custRes = await fetch(`${magentoUrl}/V1/customers/${customerId}`, { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } })
           if (custRes.ok) {
             const custData = await custRes.json()
-            customerName = `${custData.firstname || ''} ${custData.lastname || ''}`.trim()
-            customerEmail = custData.email
+            customerName = `${custData.firstname || ''} ${custData.lastname || ''}`.trim() || customerName
+            customerEmail = custData.email || customerEmail
             if (custData.addresses?.length > 0) {
               const mainAddr = custData.addresses.find((a: any) => a.default_billing || a.default_shipping) || custData.addresses[0]
-              phone = mainAddr.telephone || ''
+              phone = mainAddr.telephone || phone
             }
           }
         } else {
           const addrRes = await fetch(`${magentoUrl}/V1/carts/${quote.id}/billing-address`, { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } })
           if (addrRes.ok) {
             const addrData = await addrRes.json()
-            phone = addrData.telephone || ''
+            phone = addrData.telephone || phone
             customerEmail = addrData.email || customerEmail
             if (!customerName) customerName = `${addrData.firstname || ''} ${addrData.lastname || ''}`.trim()
           }
         }
 
         if (!customerEmail) {
-          console.log(`Skipping quote ${quote.id}: customer_email still null after lookup.`);
+          noContact++;
           return;
         }
-        const isReturning = await checkIsReturning(customerEmail, customerId?.toString())
+        // Itens sem preço na lista: pergunta o total do carrinho.
+        if (!total) {
+          const sum = await fetch(`${magentoUrl}/V1/carts/${quote.id}/totals`, { headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } })
+          if (sum.ok) total = Number((await sum.json())?.grand_total) || 0
+          else await sum.text()
+        }
+        const isReturning = await checkIsReturning(customerEmail, customerId || undefined)
 
         const cartData = {
           magento_quote_id: quote.id.toString(),
-          magento_customer_id: customerId?.toString() || null,
+          magento_customer_id: customerId,
           customer_email: customerEmail,
           customer_name: customerName || (customerId ? 'Cliente Registrado' : 'Visitante'),
           phone: phone,
-          total_value: cartValue(quote),
+          total_value: total,
           items_count: quote.items_count,
           items: quote.items?.map((item: any) => ({ sku: item.sku, name: item.name, price: item.price, qty: item.qty || 0 })),
           updated_at: quote.updated_at,
@@ -319,13 +329,12 @@ serve(withAuth("user", withSyncGuard(adminClient, {
           is_returning: isReturning
         }
         
-        const { data: existing } = await supabase.from('abandoned_carts').select('assigned_seller_id,total_value,items_count,updated_at').eq('magento_quote_id', quote.id.toString()).maybeSingle()
         if (!existing?.assigned_seller_id) { const id = await ownerForCart(supabase, owners, customerEmail); if (id) (cartData as any).assigned_seller_id = id }
         
         // Regravar carrinho igual é trabalho à toa, e onde o banco ainda carimba a hora da gravação apagaria há quanto tempo ele está parado.
         if (!(cartData as any).assigned_seller_id && sameCart(existing, cartData)) { quotesKept++; return }
         const { data, error } = await supabase.from('abandoned_carts').upsert(cartData, { onConflict: 'magento_quote_id' }).select().single()
-        if (!error) syncedResults.push(data)
+        if (!error) { quotesSaved++; syncedResults.push(data) }
         else { writeErrors++; writeError ||= error.message }
       }
     })
@@ -377,8 +386,10 @@ serve(withAuth("user", withSyncGuard(adminClient, {
       }
     })
 
+    // Carrinho deixado de lado em silêncio parecia lista completa: a situação conta cada motivo.
+    if (!quotesWarning && quotes.length && noContact === quotes.length) quotesWarning = `O Magento devolveu ${quotes.length} carrinhos, mas nenhum com e-mail ou cadastro do cliente.`
     // A tela de recuperação mostra quando os carrinhos entraram pela última vez e o motivo de uma falha.
-    await supabase.from('system_settings').upsert({ key: 'magento_carts_status', value: JSON.stringify({ at: new Date().toISOString(), ok: !quotesWarning, found: quotes.length, kept: quotesKept, write_errors: writeErrors, error: quotesWarning || writeError || '' }) }, { onConflict: 'key' })
+    await supabase.from('system_settings').upsert({ key: 'magento_carts_status', value: JSON.stringify({ at: new Date().toISOString(), ok: !quotesWarning, found: quotes.length, saved: quotesSaved, kept: quotesKept, no_contact: noContact, partial, write_errors: writeErrors, error: quotesWarning || writeError || '' }) }, { onConflict: 'key' })
     if (writeErrors) console.error(`Carrinhos/pedidos não gravados: ${writeErrors}. Primeiro erro: ${writeError}`)
     return new Response(JSON.stringify({ 
       message: 'Sincronização concluída.', 
