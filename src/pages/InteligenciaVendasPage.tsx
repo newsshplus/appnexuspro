@@ -71,6 +71,7 @@ const BulkTab = lazy(() => import("@/pages/intelligence/BulkTab"));
 const ReplaceTab = lazy(() => import("@/pages/intelligence/ReplaceTab"));
 const NextWeeksTab = lazy(() => import("@/pages/intelligence/NextWeeksTab"));
 const CheckupTab = lazy(() => import("@/pages/intelligence/CheckupTab"));
+const WarrantyTab = lazy(() => import("@/pages/intelligence/WarrantyTab"));
 const StockCountTab = lazy(() => import("@/pages/intelligence/StockCountTab"));
 const FutureOrdersTab = lazy(() => import("@/pages/intelligence/FutureOrdersTab"));
 const PlanTab = lazy(() => import("@/pages/intelligence/PlanTab"));
@@ -133,6 +134,7 @@ const TABS: { value: string; group: string; label: string; admin?: boolean; rend
   { value: "empresas-novas", group: "Vender mais", label: "Empresas recém-abertas", render: () => <NewCompaniesTab /> },
   { value: "licitacoes", group: "Vender mais", label: "Licitações", render: () => <TendersTab /> },
   { value: "conta", group: "Atendimento", label: "Quantos orçamentos fazer", render: () => <QuotePlanTab /> },
+  { value: "garantias", group: "Atendimento", label: "Garantias e defeitos", render: () => <WarrantyTab /> },
   { value: "despacho", group: "Atendimento", label: "Despacho parado", admin: true, render: () => <DispatchTab /> },
   { value: "demora", group: "Atendimento", label: "Demora e venda", admin: true, render: () => <SpeedTab /> },
   { value: "insistir", group: "Atendimento", label: "Quantas vezes insistir", render: () => <PersistenceTab /> },

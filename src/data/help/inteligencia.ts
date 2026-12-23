@@ -330,6 +330,14 @@ export const INTELIGENCIA: HelpTopic[] = [
     problems: [["Sobra o mesmo tanto que vendeu há pouco", "Podem ser pedidos que ainda não saíram. O cartão avisa. Separe esses pedidos antes de contar."], ["O produto não volta para a lista", "Quem bateu descansa 120 dias, e quem deu diferença descansa 30. Para contar antes, use a busca."]],
     tips: ["O número do sistema só aparece depois de digitar, para a contagem não ser influenciada.", "Em Compras China > Resultado, o botão Pôr na contagem manda para cá os produtos que faltam em um contêiner."],
   }),
+  p("garantias", A, "Garantias e defeitos", {
+    what: "Guarda cada reclamação de cliente do começo ao fim: prazo, fotos, solução, custo e quem causou. Cada vendedor vê os casos que abriu ou recebeu, e o administrador vê todos.",
+    when: "Assim que o cliente reclamar. O administrador olha Custos e cobrança uma vez por semana.",
+    steps: ["Toque em Abrir caso e busque pelo número do pedido ou da nota.", "Toque no produto com problema. O cliente e a data da compra vêm preenchidos.", "Informe quando o cliente recebeu, o que aconteceu e escolha as fotos.", "Toque em Salvar caso. O prazo começa em 30 dias.", "Para atualizar, toque no caso, mude a situação, escreva uma anotação e toque em Salvar.", "Ao resolver, escolha a solução e digite quanto custou.", "Em Custos e cobrança, toque em Copiar cobrança, envie à fábrica ou transportadora com as fotos e toque em Já cobrei."],
+    read: [["Borda vermelha", "passou do prazo."], ["Borda amarela", "faltam 5 dias ou menos."], ["Para cobrar", "casos causados pela fábrica ou transportadora que ainda não foram cobrados. O texto para a fábrica sai em inglês."], ["Taxa do produto", "unidades com problema sobre as vendidas em 12 meses. Só aparece com 20 vendas ou mais."]],
+    problems: [["O pedido não aparece na busca", "O vendedor só acha os próprios pedidos. Preencha à mão ou peça ao administrador."], ["A foto não abre", "Use JPG ou PNG. Fotos HEIC do iPhone podem falhar em alguns navegadores."]],
+    tips: ["O aviso da manhã, no sino, lembra dos casos perto do prazo ou vencidos.", "As fotos ficam em pasta privada e perdem a localização gravada pelo celular."],
+  }),
   p("demanda", E, "Demanda × estoque", {
     what: "Produtos que os clientes querem comprar e que estão sem estoque ou vão acabar.",
     when: "Duas vezes por semana e antes de campanhas.",

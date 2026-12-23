@@ -7,6 +7,7 @@ import { drawFor, sellerPool } from "./draw.ts";
 import { weekMoney } from "./recovery-week.ts";
 import { PLAN_KEY, parsePlan, planAlerts } from "./sales-plan.ts";
 import { BACKUP_KEY, backupAlerts } from "./backup-watch.ts";
+import { loadOpenCases, warrantyAlerts } from "./warranty-watch.ts";
 import { readTouch, type Touch } from "./touches.ts";
 import { CONTACT_ACTION, buildRecovery, dayOf, leadCode, outcomes, reached, readContact, resting, type Contact, type Lead, type Purchase } from "./recovery.ts";
 import { loadDeals, loadSales } from "./recovery-data.ts";
@@ -122,8 +123,10 @@ export async function sendRecoveryAlerts(sb: any, now = new Date()): Promise<{ s
   catch (e) { console.error("Plano de venda:", (e as any)?.message || e); }
   let copy: Alert[] = [];
   try { const { data, error } = await sb.from("system_settings").select("value").eq("key", BACKUP_KEY).limit(1); if (error) throw error; copy = backupAlerts(data?.[0]?.value, managers, now.getTime()); } catch (e) { console.error("Cópia de segurança:", (e as any)?.message || e); }
+  let cases: Alert[] = [];
+  try { cases = warrantyAlerts(await loadOpenCases(sb), managers, now.getTime()); } catch (e) { console.error("Garantias:", (e as any)?.message || e); }
   let sent = 0;
-  for (const a of [...copy, ...plan, ...back, ...alertsFor(leads, contacts, sellers || [], now, managers, pool).filter((a) => !away.has(a.user_id) || managers.includes(a.user_id)), ...absent, ...(rot ? leavingAlert(careOf(leads, contacts, sellers || [], now, pool), sellers || [], rot, managers, now.getTime()) : []), ...week]) {
+  for (const a of [...copy, ...cases, ...plan, ...back, ...alertsFor(leads, contacts, sellers || [], now, managers, pool).filter((a) => !away.has(a.user_id) || managers.includes(a.user_id)), ...absent, ...(rot ? leavingAlert(careOf(leads, contacts, sellers || [], now, pool), sellers || [], rot, managers, now.getTime()) : []), ...week]) {
     await bell(sb, managers[0], a.user_id, a.title, a.message);
     sent++;
   }
