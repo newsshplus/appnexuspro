@@ -1,5 +1,5 @@
 // O dia de quem está ausente, para quem cobre: retornos marcados, chamadas perdidas e orçamentos. Só durante a ausência.
-import { awayUntil, brDay, coveredBy, readRotation } from "./rotation.ts";
+import { awayUntil, brDay, coveredBy, readRotation, type Rotation } from "./rotation.ts";
 
 const DAY = 86_400_000, tail = (p: unknown) => String(p ?? "").replace(/\D/g, "").slice(-8);
 export interface CoverTask { id: string; title: string; description: string | null; due_at: string; name: string; phone: string; email: string }
@@ -15,6 +15,12 @@ export async function dueTasks(sb: any, ids: string[], now = Date.now(), late = 
   const m = new Map<string, number>(); if (!ids.length) return m;
   try { for (const t of must(await sb.from("crm_tasks").select("id,owner_user_id").in("owner_user_id", ids).in("status", ["pending", "in_progress"]).lt("due_at", late ? `${brDay(now)}T03:00:00Z` : endOfDay(now)).limit(1000))) m.set(t.owner_user_id, (m.get(t.owner_user_id) || 0) + 1); }
   catch (e) { console.error("Retornos marcados:", (e as any)?.message || e); }
+  return m;
+}
+/** Retornos concluídos por colegas durante a ausência que acabou. */
+export async function doneTasks(sb: any, rot: Rotation, ids: string[]): Promise<Map<string, number>> {
+  const m = new Map<string, number>();
+  for (const id of ids) try { const a = rot.away[id], l = must(await sb.from("crm_tasks").select("id").eq("owner_user_id", id).eq("status", "done").gte("completed_at", `${a.from}T03:00:00Z`).lt("completed_at", endOfDay(Date.parse(`${a.to}T12:00:00Z`))).limit(500)); if (l.length) m.set(id, l.length); } catch (e) { console.error("Retornos concluídos:", (e as any)?.message || e); }
   return m;
 }
 export async function coverDay(sb: any, user: string, now = Date.now()): Promise<CoverDay[]> {

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { loadCartOwners, ownerForCart } from "../../../supabase/functions/_shared/cart-owner";
-import { contactDetails, splitLeads, type Lead } from "../../../supabase/functions/_shared/recovery";
-import { awayAlerts, careOf, leavingAlert, sendRecoveryAlerts, WEEK_TITLE } from "../../../supabase/functions/_shared/recovery-alert";
+import { contactDetails, readContact, splitLeads, type Lead } from "../../../supabase/functions/_shared/recovery";
+import { awayAlerts, backAlerts, careOf, leavingAlert, sendRecoveryAlerts, WEEK_TITLE } from "../../../supabase/functions/_shared/recovery-alert";
 import { coverDay, coverDone } from "../../../supabase/functions/_shared/cover-day";
-import { brDay, parseRotation } from "../../../supabase/functions/_shared/rotation";
+import { backToday, brDay, parseRotation } from "../../../supabase/functions/_shared/rotation";
 import { recoveryFor } from "../../../supabase/functions/_shared/recovery-mine";
 
 const now = new Date("2026-12-21T12:00:00Z"), DAY = 86_400_000; // segunda-feira
@@ -98,5 +98,14 @@ describe("vendedores e recuperação", () => {
     expect([c.name, c.tasks.map((t) => t.id), c.calls.map((x) => x.phone), c.quotes.map((x) => x.id)]).toEqual(["BIA", ["1"], ["11999990001"], ["9"]]);
     expect(await coverDay(wrap(base({})), "ana", now.getTime())).toEqual([]); expect(await coverDay(wrap(base(on)), "outro", now.getTime())).toEqual([]);
     expect(await coverDone(wrap(base(on)), "ana", "1", now.getTime())).toBe(true); expect(await coverDone(wrap(base(on)), "ana", "3", now.getTime())).toBe(false); expect(await coverDone(wrap(base({})), "ana", "1", now.getTime())).toBe(false);
+  });
+  it("resumo da volta: só na primeira manhã, com o que a cobertura fez", () => {
+    const rot = parseRotation(JSON.stringify({ away: { bia: { from: "2026-12-10", to: "2026-12-18" } } })), at = (d: string) => Date.parse(`${d}T12:00:00Z`);
+    expect(["2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21"].map((d) => backToday(rot, at(d)).length)).toEqual([0, 1, 0, 0]);
+    const wk = parseRotation(JSON.stringify({ away: { bia: { from: "2026-12-10", to: "2026-12-19" } } })); expect(backToday(wk, at("2026-12-21"))).toEqual(["bia"]);
+    const c = (key: string, day: string, cover?: string) => readContact({ user_id: "ana", created_at: `${day}T12:00:00Z`, details: contactDetails({ ...lead(key, "Bia", 10), cover }, "email") })!;
+    const go = (l: any[], due = 0, done = 0) => backAlerts([], l, S, rot, new Map(), new Map([["bia", due]]), new Map([["bia", done]]), at("2026-12-19"));
+    const [a] = go([c("x", "2026-12-12", "BIA"), c("x", "2026-12-13", "BIA"), c("y", "2026-12-12"), c("z", "2026-12-01", "BIA")], 2, 1);
+    expect([a.user_id, a.message]).toEqual(["bia", "De 10/12 a 18/12: 1 cliente seu recebeu contato e 1 retorno foi concluído. Esperando você agora: 2 retornos marcados até hoje. Comece por Vendas > Meu dia."]); expect(go([])).toEqual([]);
   });
 });

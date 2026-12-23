@@ -21,6 +21,8 @@ export const awayUntil = (r: Rotation, id: string, now = Date.now()): string | n
 export const coverOf = (r: Rotation, id: string, now = Date.now()): string => { const c = awayUntil(r, id, now) ? r.away[id].cover || "" : ""; return c && !awayUntil(r, c, now) ? c : ""; };
 /** Ausentes que esta pessoa cobre hoje. */
 export const coveredBy = (r: Rotation, user: string, now = Date.now()): string[] => Object.keys(r.away).filter((id) => coverOf(r, id, now) === user);
+/** Quem voltou hoje: a ausência terminou ontem ou, na segunda, desde sábado. */
+export const backToday = (r: Rotation, now = Date.now()): string[] => { const d = brDay(now), first = brDay(now - (new Date(`${d}T12:00:00Z`).getUTCDay() === 1 ? 2 : 1) * 86_400_000); return Object.entries(r.away).filter(([, a]) => a.to < d && a.to >= first).map(([id]) => id); };
 export const brDate = (d: string): string => d.split("-").reverse().slice(0, 2).join("/");
 /** Ausentes hoje. Sem conseguir ler, ninguém é tratado como ausente. */
 export async function awayNow(sb: any, now = Date.now()): Promise<Map<string, string>> {

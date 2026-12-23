@@ -1,0 +1,21 @@
+name: Repete o deploy que falhou
+
+# A VPS às vezes não responde à conexão de uma máquina do GitHub, e a mesma tarefa funciona a partir de outra.
+# Repete uma única vez, em outra máquina. Se falhar de novo, fica vermelho para alguém olhar.
+on:
+  workflow_run:
+    workflows: ["Deploy Edge Functions (VPS Supabase)"]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  repetir:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1 && github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pede nova tentativa
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}/rerun-failed-jobs"
