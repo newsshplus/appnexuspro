@@ -165,3 +165,9 @@ verify_jwt = false
 
 [functions.china-sheet-fix]
 verify_jwt = false
+
+[functions.tender-radar]
+verify_jwt = false
+
+[functions.sales-training]
+verify_jwt = false

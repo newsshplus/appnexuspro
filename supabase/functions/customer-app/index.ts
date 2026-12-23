@@ -4,6 +4,7 @@ import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { card, flatCategories, orderPage, orderSummary, productPage, PRODUCT_FIELDS } from "../_shared/app-catalog.ts";
+import { groupPrice, parseList, usualItems, type Tier } from "../_shared/app-quick.ts";
 import { productsBySku, stockOf } from "../_shared/app-round.ts";
 import { readSession, signSession } from "../_shared/app-session.ts";
 import { appConfig, customerFile, saveCustomer, vapid } from "../_shared/app-store.ts";
@@ -59,6 +60,20 @@ async function search(api: MagentoApi, q: string, category: number, page: number
   const plans: Filter[][][] = [[...words.map((w): Filter[] => [["name", `%${w}%`, "like"], ["sku", `%${w}%`, "like"]])], [...new Set(words.map(stemWord))].map((w): Filter[] => [["name", `%${w}%`, "like"]])];
   for (const plan of plans) { const r = await products(api, [...base, ...plan], page, order); if (r.total) return r; }
   return { items: [], total: 0 };
+}
+
+/** Cartões com o preço do grupo da conta. Se o site não liberar essa consulta, mostra o preço normal e avisa que o carrinho confirma. */
+async function accountCards(api: MagentoApi, customer: number, skus: string[]) {
+  const list = [...new Set(skus)].slice(0, 40); if (!list.length) return { cards: new Map<string, any>(), exact: true };
+  const raw = await productsBySku(api, list); let group = "", tiers: Tier[] = [], exact = true;
+  try {
+    group = await cached(`g:${customer}`, 10 * 60_000, async () => { const c = await api.call(`/V1/customers/${customer}`), id = c.ok ? Number((await c.json()).group_id) : NaN, g = Number.isFinite(id) ? await api.call(`/V1/customerGroups/${id}`) : null; if (!g?.ok) throw new Error("grupo"); return String((await g.json()).code || ""); });
+    const r = await api.call("/V1/products/tier-prices-information", { method: "POST", body: { skus: raw.map((p) => String(p.sku)) }, timeoutMs: 10_000 }); if (!r.ok) throw new Error("preços"); tiers = await r.json();
+  } catch { exact = false; }
+  return { exact, cards: new Map(raw.map((p): [string, any] => {
+    const c = card(p, api.site), g = groupPrice(c.sku, Number(p.price) || null, c.price, tiers, group), mine = !!g.price && !!c.price && g.price < c.price;
+    return [c.sku.toLowerCase(), { ...c, ...(mine ? { price: g.price, was: c.price, cash: Math.round(g.price! * 90) / 100, installment: Math.round(g.price! * 10) / 100 } : {}), mine, steps: g.steps }];
+  })) };
 }
 
 async function cartOf(api: MagentoApi, customer: number): Promise<number> {
@@ -237,6 +252,23 @@ serve(withAuth("public", async (req) => {
       return json(orderPage(o, track, w));
     }
 
+    if (action === "quick") {
+      const usual = usualItems((await api.orders([["customer_id", String(id), "eq"]], { size: 60 })).filter((o) => Number(o.customer_id) === id)), { cards, exact } = await accountCards(api, id, usual.map((u) => u.sku));
+      return json({ exact, items: usual.map((u) => ({ ...u, card: cards.get(u.sku.toLowerCase()) || null })) });
+    }
+    if (action === "quick_list") {
+      const l = parseList(String(body.text || "").slice(0, 8000)), { cards, exact } = await accountCards(api, id, l.items.slice(0, 40).map((i) => i.sku));
+      return json({ exact, bad: [...l.bad, ...l.items.slice(40).map((i) => i.sku)], items: l.items.slice(0, 40).map((i) => ({ sku: i.sku, name: cards.get(i.sku.toLowerCase())?.name || i.sku, times: 0, last: "", qty: i.qty, card: cards.get(i.sku.toLowerCase()) || null })) });
+    }
+    if (action === "cart_many") {
+      limit(`many:${id}`, 10, 10 * 60_000);
+      const cart = await cartOf(api, id), failed: string[] = [];
+      for (const i of (Array.isArray(body.items) ? body.items : []).slice(0, 40)) {
+        const sku = String(i?.sku || "").slice(0, 80), qty = Math.max(1, Math.min(999, Math.floor(Number(i?.qty) || 1))); if (!sku) continue;
+        const r = await api.call(`/V1/carts/${cart}/items`, { method: "POST", body: { cartItem: { quote_id: String(cart), sku, qty } } }); if (!r.ok) failed.push(`${sku}: ${await magentoReason(r, "não foi possível adicionar")}`);
+      }
+      return json({ ...(await cartView(api, cart)), failed });
+    }
     if (action.startsWith("cart")) {
       const cart = await cartOf(api, id);
       const qty = Math.max(1, Math.min(999, Math.floor(Number(body.qty) || 1))), item = Math.floor(Number(body.item) || 0);

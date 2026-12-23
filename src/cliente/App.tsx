@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Bell, ExternalLink, Heart, Home, MessageCircle, Minus, Package, Plus, Search, Share, ShoppingCart, Trash2, User } from "lucide-react";
-import { account, api, brl, day, setAccount, type Account, type Card, type Cart, type Category, type Config, type Order, type OrderCard, type Product } from "./api";
+import { account, api, brl, day, setAccount, type Account, type Card, type Cart, type Category, type Config, type Order, type OrderCard, type Product, type QuickItem } from "./api";
 import { currentPush, installed, isIos, pushSupport, turnOffPush, turnOnPush } from "./push";
 
 type InstallEvent = Event & { prompt: () => Promise<void> };
@@ -99,6 +99,7 @@ function Orders() {
   };
   return <><header className="top"><h1>Meus pedidos</h1></header><main>
     <NotifyCard />
+    <Link className="btn ghost wide" to="/rapida">Compra rápida: repetir ou colar uma lista</Link>
     {error ? <Fail text={error} retry={retry} /> : !data ? <Loading /> : !data.orders.length ? <div className="blank"><p>Você ainda não tem pedidos nesta conta.</p><Link className="btn" to="/buscar">Ver produtos</Link></div>
       : <div className="stack">{list.map((o) => <Ticket key={o.number} o={o} />)}{more && <button className="btn ghost" disabled={busy} onClick={() => void next()}>{busy ? "Carregando…" : "Ver pedidos anteriores"}</button>}</div>}
   </main></>;
@@ -222,6 +223,29 @@ function CartPage() {
   </main></>;
 }
 
+/* ---------- Compra rápida ---------- */
+function QuickPage() {
+  const { setCart, say, cfg } = useShop(), nav = useNavigate(), first = useLoad("quick", () => api<{ items: QuickItem[]; exact: boolean }>("quick"));
+  const [text, setText] = useState(""), [typed, setTyped] = useState<{ items: QuickItem[]; bad: string[]; exact: boolean } | null>(null), [qty, setQty] = useState<Record<string, number>>({}), [busy, setBusy] = useState("");
+  const data = typed || first.data, ready = (data?.items || []).filter((i) => i.card?.price && i.card.simple), chosen = ready.filter((i) => qty[i.sku] > 0);
+  const price = (i: QuickItem, n: number) => i.card!.steps.filter((s) => n >= s.qty).at(-1)?.price ?? i.card!.price!, sum = chosen.reduce((a, i) => a + price(i, qty[i.sku]) * qty[i.sku], 0);
+  const read = async (e: FormEvent) => { e.preventDefault(); setBusy("l"); try { const d = await api<{ items: QuickItem[]; bad: string[]; exact: boolean }>("quick_list", { text }); setTyped(d); setQty(Object.fromEntries(d.items.map((i) => [i.sku, i.qty]))); } catch (x) { say(message(x)); } finally { setBusy(""); } };
+  const add = async () => { setBusy("a"); try { const c = await api<Cart>("cart_many", { items: chosen.map((i) => ({ sku: i.card!.sku, qty: qty[i.sku] })) }); setCart(c); say(c.failed?.length ? `Ficou de fora: ${c.failed.join("; ")}` : "Produtos no carrinho."); nav("/carrinho"); } catch (x) { say(message(x)); } finally { setBusy(""); } };
+  return <><Top title="Compra rápida" /><main className={chosen.length ? "withbar" : ""}><div className="stack">
+    <form className="panel quick" onSubmit={(e) => void read(e)}><h2>Lista de códigos</h2><p className="soft">Um produto por linha: código e quantidade. Pode colar de uma planilha.</p><textarea aria-label="Lista de códigos e quantidades" rows={3} placeholder={"010053 2\n010101 10"} value={text} onChange={(e) => setText(e.target.value)} />
+      <div className="pair"><button className="btn" disabled={!!busy || !text.trim()}>{busy === "l" ? "Lendo…" : "Ler a lista"}</button>{typed && <button type="button" className="btn ghost" onClick={() => { setTyped(null); setQty({}); }}>Voltar aos de sempre</button>}</div>
+      {!!typed?.bad.length && <p className="warn">Não entendi: {typed.bad.join(" · ")}</p>}</form>
+    <h2>{typed ? "Sua lista" : "O que você costuma comprar"}</h2>
+    {!typed && first.error ? <Fail text={first.error} retry={first.retry} /> : !data ? <Loading /> : !data.items.length ? <div className="blank"><p>Depois do primeiro pedido, seus produtos ficam aqui para comprar de novo.</p><Link className="btn" to="/buscar">Ver produtos</Link></div> : <ul className="cart">{data.items.map((i) => <li key={i.sku}><Photo src={i.card?.image || ""} /><div>
+      {i.card ? <Link to={`/produto/${encodeURIComponent(i.card.sku)}`}>{i.name}</Link> : <span>{i.name}</span>}<small className="soft">Código {i.sku}{i.times > 0 && ` · ${i.times} ${i.times === 1 ? "pedido" : "pedidos"}, último em ${day(`${i.last}T12:00:00`)}`}</small>
+      {!i.card?.price || !i.card.simple ? <p className="soft">{i.card ? "Escolha as opções na página do produto." : "Não está à venda no momento."}</p> : <><b>{brl(price(i, qty[i.sku] || 1))}</b>{i.card.mine && <small className="soft">Preço da sua conta. Normal: {brl(i.card.was!)}</small>}{i.card.steps.length > 0 && <small className="soft">{i.card.steps.map((s) => `${s.qty} ou mais: ${brl(s.price)}`).join(" · ")}</small>}
+        {qty[i.sku] > 0 ? <div className="row"><Qty value={qty[i.sku]} disabled={!!busy} onChange={(n) => setQty({ ...qty, [i.sku]: n })} /><button className="icon" aria-label="Retirar" onClick={() => setQty({ ...qty, [i.sku]: 0 })}><Trash2 /></button></div> : <button className="btn ghost small" onClick={() => setQty({ ...qty, [i.sku]: i.qty })}>Incluir {i.qty}</button>}</>}</div></li>)}</ul>}
+    {data && data.items.length > 0 && <p className="soft">{data.exact ? "" : "O preço da sua conta aparece no carrinho. "}No Pix ou boleto, 10% a menos. O frete é calculado no carrinho.</p>}
+    {cfg.whatsapp && <a className="btn ghost" href={`https://wa.me/${cfg.whatsapp}?text=${encodeURIComponent("Olá! Quero condições para comprar pela minha empresa.")}`} target="_blank" rel="noreferrer"><MessageCircle aria-hidden /> Falar sobre compra para empresa</a>}
+    {chosen.length > 0 && <div className="buybar"><b>{chosen.length} {chosen.length === 1 ? "produto" : "produtos"}, {brl(sum)}</b><button className="btn" disabled={!!busy} onClick={() => void add()}>{busy === "a" ? "Adicionando…" : "Pôr no carrinho"}</button></div>}
+  </div></main></>;
+}
+
 /* ---------- Conta ---------- */
 function Login() {
   const { cfg, me } = useShop(), nav = useNavigate(), back = (useLocation().state as { back?: string } | null)?.back || "/pedidos";
@@ -247,6 +271,7 @@ function AccountPage() {
     <section className="panel"><b>{me!.name}</b><p className="soft">{me!.email}</p><a href={`${cfg.site}/customer/account/`} target="_blank" rel="noreferrer">Alterar dados e endereços no site</a></section>
     <NotifyCard key={String(push)} />
     {push && <section className="panel"><p>As notificações dos seus pedidos estão ativas neste aparelho.</p><label className="check"><input type="checkbox" checked={promo} disabled={busy} onChange={(e) => { const on = e.target.checked; void run(() => setPromo(on)); }} /> Receber também ofertas e lembrete do carrinho</label><button className="btn ghost" disabled={busy} onClick={() => void run(async () => { await turnOffPush(); setPush(false); })}>Desativar notificações</button></section>}
+    <Link className="btn ghost" to="/rapida"><Package aria-hidden /> Compra rápida</Link>
     <Link className="btn ghost" to="/favoritos"><Heart aria-hidden /> Meus favoritos</Link>
     {install && !installed() && <button className="btn" onClick={() => void install.prompt()}>Instalar aplicativo</button>}
     {cfg.whatsapp && <a className="btn ghost" href={`https://wa.me/${cfg.whatsapp}`} target="_blank" rel="noreferrer"><MessageCircle aria-hidden /> Falar com a loja</a>}
@@ -291,7 +316,7 @@ export default function App() {
   return <Ctx.Provider value={{ cfg, me, count, favs, promo, setPromo, toggleFav, setCart, say, install }}>
     <Routes>
       <Route path="/" element={<HomePage />} /><Route path="/buscar" element={<SearchPage />} /><Route path="/produto/:sku" element={<ProductPage />} /><Route path="/entrar" element={<Login />} />
-      <Route path="/pedidos" element={<Private><Orders /></Private>} /><Route path="/pedido/:number" element={<Private><OrderPage /></Private>} /><Route path="/carrinho" element={<Private><CartPage /></Private>} /><Route path="/favoritos" element={<Private><Favorites /></Private>} /><Route path="/conta" element={<Private><AccountPage /></Private>} />
+      <Route path="/pedidos" element={<Private><Orders /></Private>} /><Route path="/pedido/:number" element={<Private><OrderPage /></Private>} /><Route path="/rapida" element={<Private><QuickPage /></Private>} /><Route path="/carrinho" element={<Private><CartPage /></Private>} /><Route path="/favoritos" element={<Private><Favorites /></Private>} /><Route path="/conta" element={<Private><AccountPage /></Private>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
     <div className="toast" role="status">{toast && <p>{toast}</p>}</div>

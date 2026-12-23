@@ -47,6 +47,8 @@ const LaunchTab = lazy(() => import("@/pages/intelligence/LaunchTab"));
 
 const RefillTab = lazy(() => import("@/pages/intelligence/RefillTab"));
 const NewRegionTab = lazy(() => import("@/pages/intelligence/NewRegionTab"));
+const TendersTab = lazy(() => import("@/pages/intelligence/TendersTab"));
+const TrainingTab = lazy(() => import("@/pages/intelligence/TrainingTab"));
 const VisitsTab = lazy(() => import("@/pages/intelligence/VisitsTab"));
 
 const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.Element }[] = [
@@ -78,7 +80,9 @@ const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.E
   { value: "reposicao", label: "Reposição", render: () => <RefillTab /> },
   { value: "visitas", label: "Visitas", render: () => <VisitsTab /> },
   { value: "regiao", label: "Nova região", admin: true, render: () => <NewRegionTab /> },
-  { value: "indicacao", label: "Indicação", render: () => <ReferralTab /> },
+  { value: "indicacao", label: "Indicação e parceiros", render: () => <ReferralTab /> },
+  { value: "licitacoes", label: "Licitações", render: () => <TendersTab /> },
+  { value: "treino", label: "Treino de vendas", render: () => <TrainingTab /> },
   { value: "carrinhos", label: "Carrinhos prioritários", render: () => <CartsPriorityTab /> },
   { value: "naopagos", label: "Pedidos sem pagamento", render: () => <UnpaidOrdersTab /> },
   { value: "conferir", label: "Conferir pedidos", admin: true, render: () => <SuspiciousTab /> },
@@ -102,7 +106,10 @@ export default function InteligenciaVendasPage() {
   return (
     <Tabs value={tab} onValueChange={setTab} className="w-full">
       <div className="px-3 sm:px-6 pt-3">
-        <TabsList className="flex flex-wrap h-auto">
+        <select aria-label="Escolher análise" className="h-10 w-full rounded-md border bg-background px-2 text-sm font-semibold sm:hidden" value={tab} onChange={(e) => setTab(e.target.value)}>
+          {tabs.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+        </select>
+        <TabsList className="hidden h-auto flex-wrap sm:flex">
           {tabs.map((t) => <TabsTrigger key={t.value} value={t.value} className="text-xs">{t.label}</TabsTrigger>)}
         </TabsList>
       </div>

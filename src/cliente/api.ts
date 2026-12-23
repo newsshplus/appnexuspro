@@ -5,6 +5,7 @@ export type Product = Card & { images: string[]; description: string; in_stock: 
 export type Category = { id: number; name: string; children: { id: number; name: string }[] };
 export type Config = { enabled: boolean; name: string; color: string; whatsapp: string; highlight: string; site: string; push_key: string };
 export type Cart = { items: { id: number; sku: string; name: string; qty: number; price: number; image: string }[]; subtotal: number; discount: number; checkout: string; failed?: string[] };
+export type QuickItem = { sku: string; name: string; times: number; qty: number; last: string; card: (Card & { mine: boolean; steps: { qty: number; price: number }[] }) | null };
 export type OrderCard = { number: string; date: string; total: number; label: string; step: number; closed: boolean; count: number; first: string };
 export type Order = OrderCard & {
   items: { sku: string; name: string; qty: number; price: number }[]; subtotal: number; shipping: number; discount: number; address: string;

@@ -7,7 +7,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
 import { phoneKey } from "@/lib/intelligence/messages";
-import { buildReferrals, codeRange, inviteMessage, parseReferral, referralLink, type RefConv, type RefMsg, type RefOrder, type Referral } from "@/lib/intelligence/referral";
+import Partners from "@/components/Partners";
+import { buildReferrals, codeRange, inviteMessage, parsePartner, parseReferral, referralLink, type RefConv, type RefMsg, type RefOrder, type Referral } from "@/lib/intelligence/referral";
 import { Empty, Kpi, Loading, brl, fetchAll } from "./shared";
 
 const db = supabase as any;
@@ -31,7 +32,7 @@ export default function ReferralTab() {
           db.from("whatsapp_inboxes").select("provider, phone_number"),
           fetchAll<RefOrder>((a, b) => db.from("pdv_orders").select("whatsapp_conversation_id, customer_phone, status, total_value, created_at").gte("created_at", ago(365)).order("created_at", { ascending: false }).order("id").range(a, b)),
           db.from("whatsapp_postsale_surveys").select("conversation_id, rating").not("rating", "is", null).gte("sent_at", ago(180)).order("sent_at", { ascending: false }).limit(1000), // vendedor não lê as notas: vem vazio
-          fetchAll<RefMsg>((a, b) => db.from("whatsapp_messages").select("conversation_id, content, created_at").eq("direction", "in").gte("created_at", ago(365)).ilike("content", "%indicação (IND-%").order("created_at").order("id").range(a, b), 5000),
+          fetchAll<RefMsg>((a, b) => db.from("whatsapp_messages").select("conversation_id, content, created_at").eq("direction", "in").gte("created_at", ago(365)).ilike("content", "%indicação (___-%").order("created_at").order("id").range(a, b), 5000),
         ]);
         const withPhone = (inb.data || []).filter((i: any) => i.phone_number);
         const official = withPhone.find((i: any) => i.provider === "meta_cloud_api") || withPhone[0];
@@ -48,11 +49,13 @@ export default function ReferralTab() {
           ...chunk([...new Set([...ids, ...msgs.map((m) => m.conversation_id)])], 100).map((c) => sel().in("id", c)),
           ...chunk(codes, 20).map((c) => sel().or(c.map((x) => { const [lo, hi] = codeRange(x); return `and(id.gte.${lo},id.lte.${hi})`; }).join(","))),
         ])).flatMap((r: any) => { if (r.error) throw r.error; return r.data || []; });
+        const parCodes = [...new Set(msgs.map((m) => parsePartner(m.content)).filter(Boolean) as string[])];
+        const partners = (await Promise.all(chunk(parCodes, 20).map((c) => db.from("crm_contacts").select("id, contact_name:full_name, contact_phone:phone").or(c.map((x) => { const [lo, hi] = codeRange(x); return `and(id.gte.${lo},id.lte.${hi})`; }).join(","))))).flatMap((r: any) => { if (r.error) throw r.error; return r.data || []; }) as RefConv[];
         const convs = [...new Map<string, RefConv>(found.map((c: RefConv) => [c.id, c])).values()];
         const byId = new Map(convs.map((c) => [c.id, c])), seen = new Set<string>();
         if (!alive) return;
         setNumber(official?.phone_number || "");
-        setRefs(buildReferrals(msgs, convs, orders));
+        setRefs(buildReferrals(msgs, convs, orders, partners));
         setPeople(ids.map((id) => ({ ...byId.get(id)!, why: why.get(id)! })).filter((p) => { const k = phoneKey(p.contact_phone); if (!p.id || !k || seen.has(k)) return false; seen.add(k); return true; }));
       } catch (e: any) { toast.error("Erro ao carregar as indicações: " + (e?.message || e)); }
       finally { if (alive) setLoading(false); }
@@ -83,6 +86,7 @@ export default function ReferralTab() {
           </div>
           {rank.length > 0 && <Card className="divide-y text-xs"><h3 className="p-3 text-sm font-black">Quem mais indicou</h3>{rank.map((r, i) => <div key={i} className="flex justify-between gap-2 p-3"><span>{r.name} · {r.n} indicado(s)</span><b>{brl(r.paid)}</b></div>)}</Card>}
           {refs.length > 0 && <Card className="divide-y text-xs"><h3 className="p-3 text-sm font-black">Últimos indicados</h3>{refs.slice(0, 20).map((r) => <div key={r.to.id} className="flex justify-between gap-2 p-3"><span><b>{r.to.contact_name || r.to.contact_phone}</b><span className="block text-muted-foreground">por {r.from.contact_name || r.from.contact_phone} em {new Date(r.at).toLocaleDateString("pt-BR")}</span></span><span className="shrink-0">{r.paid ? <b>{brl(r.paid)}</b> : r.proposals ? "com proposta" : "em conversa"}</span></div>)}</Card>}
+          <Partners number={number} refs={refs} />
           <h3 className="text-sm font-black">Quem convidar agora</h3>
           <label className="block text-xs space-y-1"><span>Número que recebe os indicados (use o da API oficial)</span><Input value={number} onChange={(e) => setNumber(e.target.value)} placeholder="55 + DDD + número" inputMode="tel" className="max-w-xs" /></label>
           {people.length === 0 ? <Empty>Ninguém para convidar ainda. Aparecem aqui quem deu nota 4 ou 5 no pós-venda e quem pagou uma proposta entre 7 e 90 dias atrás.</Empty> : people.slice(0, 60).map((p) => (
