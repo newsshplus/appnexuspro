@@ -35,13 +35,13 @@ const localParts = (d: Date) => { const l = new Date(d.getTime() + BR_OFFSET_MS)
 export const inBusinessHours = (d: Date, h: Hours) => { const p = localParts(d); const w = h[p.wd]; return !!w?.open && p.min >= w.opens && p.min < w.closes; };
 
 /** Minutos de horário comercial entre a e b (ignora noites, fins de semana e folgas). */
-export function businessMinutes(a: Date, b: Date, h: Hours): number {
+export function businessMinutes(a: Date, b: Date, h: Hours, off?: (day: string) => boolean): number {
   if (b <= a) return 0;
   let total = 0;
   const startDay = localParts(a).day, endDay = localParts(b).day;
   for (let day = startDay; day <= endDay && total < 100000; day += 86400_000) {
     const wd = ((new Date(day).getUTCDay() + 6) % 7) + 1;
-    const w = h[wd]; if (!w?.open) continue;
+    const w = h[wd]; if (!w?.open || off?.(new Date(day).toISOString().slice(0, 10))) continue;
     const dayOpen = day - BR_OFFSET_MS + w.opens * 60_000, dayClose = day - BR_OFFSET_MS + w.closes * 60_000;
     const s = Math.max(a.getTime(), dayOpen), e = Math.min(b.getTime(), dayClose);
     if (e > s) total += (e - s) / 60_000;

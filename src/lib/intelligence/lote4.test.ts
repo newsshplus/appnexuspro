@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { dueOn, newContacts, saveAutoContacts } from "../../../supabase/functions/_shared/auto-contacts";
 import { loadCartOwners } from "../../../supabase/functions/_shared/cart-owner";
+import { isHoliday } from "../../../supabase/functions/_shared/holidays";
 import { cartDeadlines, dueAt, enrollOldCarts, passCarts, runAuto } from "../../../supabase/functions/_shared/cart-pass";
 import { drawReach, sellerPool } from "../../../supabase/functions/_shared/draw";
-import { autoNote, parseRotation } from "../../../supabase/functions/_shared/rotation";
+import { autoNote, parseRotation, markSeen } from "../../../supabase/functions/_shared/rotation";
 import { ownerOf } from "../../../supabase/functions/_shared/recovery-alert";
 import { weekMoney } from "../../../supabase/functions/_shared/recovery-week";
 import { buyersOf } from "../../../supabase/functions/_shared/recovery";
@@ -90,7 +91,7 @@ describe("orçamento e recompra registrados sozinhos", () => {
 describe("férias e repasse de carrinho", () => {
   const cart = (id: string, x: any = {}) => ({ id, customer_email: `${id}@x.com`, phone: null, total_value: 100, updated_at: iso(6), recovered_at: null, assigned_seller_id: "a", ...x }), drawn = (k: string, u: string, d: number, x: any = {}) => ({ action: "carrinho_sorteado", created_at: iso(d), details: JSON.stringify({ k, u, ...x }) });
   const db = (settings: any, carts: any[], logs: any[], extra: any = {}) => {
-    const data: Record<string, any[]> = { system_settings: [{ key: "sales_rotation", value: JSON.stringify(settings) }], user_roles: ["a", "b"].map((user_id) => ({ user_id, role: "user" })).concat({ user_id: "chefe", role: "admin" }), seller_assignments: [{ user_id: "a", seller_name: "Ana" }, { user_id: "b", seller_name: "Bia" }], abandoned_carts: carts, activity_logs: logs, ...extra }, bells: string[] = [];
+    const data: Record<string, any[]> = { system_settings: [{ key: "sales_rotation", value: JSON.stringify(settings) }, { key: "sales_seen", value: JSON.stringify(settings.seen ?? { a: "2026-12-23", b: "2026-12-23" }) }], user_roles: ["a", "b"].map((user_id) => ({ user_id, role: "user" })).concat({ user_id: "chefe", role: "admin" }), seller_assignments: [{ user_id: "a", seller_name: "Ana" }, { user_id: "b", seller_name: "Bia" }], abandoned_carts: carts, activity_logs: logs, ...extra }, bells: string[] = [];
     const from = (tb: string) => {
       let rows = data[tb] || [], patch: any = null, made: any[] | null = null; const f = (fn: (r: any) => boolean) => { rows = rows.filter(fn); return q; };
       const q: any = { select: () => q, order: () => q, not: () => q, gte: () => q, single: () => q, limit: () => q, range: (a: number) => (a ? f(() => false) : q), eq: (k: string, v: any) => f((r) => r[k] === v), is: (k: string) => f((r) => r[k] == null), in: (k: string, v: any[]) => f((r) => v.includes(r[k])), ilike: (k: string, v: string) => f((r) => r[k] === v), update: (p: any) => { patch = p; return q; },
@@ -110,9 +111,9 @@ describe("férias e repasse de carrinho", () => {
     const carts = [cart("velho"), cart("novo"), cart("falou"), cart("pago", { recovered_at: iso(1) }), cart("gestor", { assigned_seller_id: "b" }), cart("manual"), cart("cliente")];
     const logs: any[] = [...["velho", "falou", "pago", "gestor", "cliente"].map((k) => drawn(k, "a", 5)), drawn("novo", "a", 0.05), { action: "recuperacao_venda", user_id: "a", created_at: iso(2), details: touchDetails({ name: "", phone: "", email: "falou@x.com" }, "ritmo", "ligacao") }];
     const sb = db({}, carts, logs, { magento_orders: [{ customer_email: "cliente@x.com", increment_id: "77" }], sales_orders: [{ requisicao_parceiro: "77", vendedora: "Ana" }] });
-    expect(await pass(sb)).toEqual({ moved: 1, stuck: 0 }); expect(carts.map((c) => c.assigned_seller_id)).toEqual(["b", "a", "a", "a", "b", "a", "a"]);
-    expect(sb.bells).toEqual(["Novos carrinhos para você", "Carrinhos passados adiante", "Carrinhos sorteados sem contato"]); expect(await pass(sb)).toEqual({ moved: 0, stuck: 0 });
-    expect(await pass(db({ days: 0 }, [cart("k")], [drawn("k", "a", 5)]))).toEqual({ moved: 0, stuck: 0 });
+    expect(await pass(sb)).toEqual({ moved: 1, stuck: 0, waiting: 0 }); expect(carts.map((c) => c.assigned_seller_id)).toEqual(["b", "a", "a", "a", "b", "a", "a"]);
+    expect(sb.bells).toEqual(["Novos carrinhos para você", "Carrinhos passados adiante", "Carrinhos sorteados sem contato"]); expect(await pass(sb)).toEqual({ moved: 0, stuck: 0, waiting: 0 });
+    expect(await pass(db({ days: 0 }, [cart("k")], [drawn("k", "a", 5)]))).toEqual({ moved: 0, stuck: 0, waiting: 0 });
   });
   it("carrinhos antigos entram no prazo uma única vez, sem trocar de mãos na hora", async () => {
     const carts = [cart("velho"), cart("outro", { assigned_seller_id: "b" }), cart("sorteado"), cart("cliente"), cart("pago", { recovered_at: iso(1) }), cart("chefia", { assigned_seller_id: "chefe" })].map((c) => ({ ...c, source_type: "quote" })), logs = [drawn("sorteado", "a", 0.05)];
@@ -120,16 +121,31 @@ describe("férias e repasse de carrinho", () => {
     const go = async (sb: any) => enrollOldCarts(sb, await loadCartOwners(sb, now), now);
     expect(await go(old(0))).toBe(0); expect(saved).toEqual([]);
     const sb = old(); expect(await go(sb)).toBe(2); expect(logs.slice(1).map((l) => JSON.parse(l.details))).toEqual([{ k: "velho", u: "a" }, { k: "outro", u: "b" }]);
-    expect(sb.bells).toEqual(["Seus carrinhos agora têm prazo", "Seus carrinhos agora têm prazo", "Carrinhos antigos entraram no prazo"]); expect(await pass(sb)).toEqual({ moved: 0, stuck: 0 });
+    expect(sb.bells).toEqual(["Seus carrinhos agora têm prazo", "Seus carrinhos agora têm prazo", "Carrinhos antigos entraram no prazo"]); expect(await pass(sb)).toEqual({ moved: 0, stuck: 0, waiting: 0 });
     logs.length = 0; expect(await go(sb)).toBe(0); expect(logs).toEqual([]);
+  });
+  it("só passa para quem usa o sistema, com limite por rodada", async () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => cart(`c${i}`)), logs = (n: number) => many(n).map((c) => drawn(c.id, "a", 5));
+    for (const seen of [{}, { a: "2026-12-23" }, { b: "2026-12-10" }]) { const c = many(3), sb = db({ seen }, c, logs(3)); expect(await pass(sb)).toEqual({ moved: 0, stuck: 0, waiting: 3 }); expect(c.every((x) => x.assigned_seller_id === "a")).toBe(true); expect(sb.bells).toEqual([]); }
+    expect(await pass(db({ seen: { b: "2026-12-20" } }, many(14), logs(14)))).toEqual({ moved: 10, stuck: 0, waiting: 4 });
+  });
+  it("anota o acesso uma vez por dia, sem impedir a lista se falhar", async () => {
+    const saved: any[] = [], sb = db({ seen: { a: "2026-12-01", b: "2026-12-23" } }, [], []), from = sb.from; sb.from = (t: string) => { const q = from(t); q.upsert = (v: any) => { saved.push(JSON.parse(v.value)); return q; }; return q; };
+    await markSeen(sb, "b", now); expect(saved).toEqual([]); await markSeen(sb, "a", now); expect(saved).toEqual([{ a: "2026-12-23", b: "2026-12-23" }]);
+    await expect(markSeen({ from: () => { throw new Error("x"); } }, "a", now)).resolves.toBeUndefined();
+  });
+  it("feriado nacional não conta no prazo", () => {
+    expect(["2026-12-25", "2026-04-03", "2027-03-26", "2025-04-18", "2026-11-20"].every(isHoliday)).toBe(true); expect(["2026-12-24", "2026-04-05", "2026-02-17"].some(isHoliday)).toBe(false);
+    const hours = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((d) => [d, { open: d <= 5, opens: 540, closes: 1080 }])) as any; // quinta 24/12, 15h40 -> segunda 28/12
+    expect(Math.abs(dueAt(Date.parse("2026-12-24T18:40:00Z"), 540, hours) - Date.parse("2026-12-28T18:40:00Z"))).toBeLessThan(60_000);
   });
   it("para depois que todos tentaram e avisa o gestor uma vez", async () => {
     const c = cart("k", { assigned_seller_id: "b" }), sb = db({}, [c], [drawn("k", "a", 9), drawn("k", "b", 5)]);
-    expect(await pass(sb)).toEqual({ moved: 0, stuck: 1 }); expect(c.assigned_seller_id).toBe("b"); expect(await pass(sb)).toEqual({ moved: 0, stuck: 0 }); expect(sb.bells).toHaveLength(1);
+    expect(await pass(sb)).toEqual({ moved: 0, stuck: 1, waiting: 0 }); expect(c.assigned_seller_id).toBe("b"); expect(await pass(sb)).toEqual({ moved: 0, stuck: 0, waiting: 0 }); expect(sb.bells).toHaveLength(1);
   });
   it("quem saiu de férias passa o carrinho sorteado na hora, e ninguém livre não gera repasse", async () => {
-    const c = cart("k"), away = { a: { from: "2026-12-20", to: "2026-12-30" } }; expect(await pass(db({ away }, [c], [drawn("k", "a", 0.05)]))).toEqual({ moved: 1, stuck: 0 }); expect(c.assigned_seller_id).toBe("b");
-    expect(await pass(db({ away: { ...away, b: away.a } }, [cart("k")], [drawn("k", "a", 5)]))).toEqual({ moved: 0, stuck: 0 });
+    const c = cart("k"), away = { a: { from: "2026-12-20", to: "2026-12-30" } }; expect(await pass(db({ away }, [c], [drawn("k", "a", 0.05)]))).toEqual({ moved: 1, stuck: 0, waiting: 0 }); expect(c.assigned_seller_id).toBe("b");
+    expect(await pass(db({ away: { ...away, b: away.a } }, [cart("k")], [drawn("k", "a", 5)]))).toEqual({ moved: 0, stuck: 0, waiting: 0 });
   });
   it("prazo em horário comercial, só do que é da pessoa e está sem contato", async () => {
     const hours = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((d) => [d, { open: d <= 5, opens: 540, closes: 1080 }])) as any, due = dueAt(Date.parse("2026-12-18T19:00:00Z"), 540, hours); // sexta, 16h

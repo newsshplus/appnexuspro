@@ -36,13 +36,27 @@ export async function bell(sb: any, sender: string, to: string, title: string, m
   if (e2) { await sb.from("notifications").delete().eq("id", n.id); throw e2; }
 }
 
+/** Último dia em que cada vendedor abriu a lista de clientes: só código da pessoa e data. */
+export const SEEN_KEY = "sales_seen", SEEN_DAYS = 7;
+export type Seen = Record<string, string>;
+export async function readSeen(sb: any): Promise<Seen> {
+  const { data, error } = await sb.from("system_settings").select("value").eq("key", SEEN_KEY).limit(1); if (error) throw error;
+  try { const d = JSON.parse(data?.[0]?.value || "{}"); return d && typeof d === "object" ? d : {}; } catch { return {}; }
+}
+/** Grava uma vez por dia. Falhar aqui não pode impedir a pessoa de ver a lista. */
+export async function markSeen(sb: any, user: string, now = Date.now()): Promise<void> {
+  try { const s = await readSeen(sb), d = brDay(now); if (s[user] === d) return; const { error } = await sb.from("system_settings").upsert({ key: SEEN_KEY, value: JSON.stringify({ ...s, [user]: d }) }, { onConflict: "key" }); if (error) throw error; }
+  catch (e) { console.error("Último acesso não gravado:", (e as any)?.message || e); }
+}
+export const seenLately = (s: Seen, id: string, now = Date.now()): boolean => !!s[id] && s[id] >= brDay(now - SEEN_DAYS * 86_400_000);
+
 /** Situação da última rodada do registro automático e do repasse, para o administrador. */
 export function autoNote(raw: string | null | undefined, now = Date.now()): { status: "ok" | "warning" | "error"; text: string } {
   let s: any; try { s = JSON.parse(raw || ""); } catch { s = null; }
   if (!s?.at) return { status: "warning", text: "Ainda não rodou. Toque em Atualizar Tudo." };
   const when = new Date(Date.parse(s.at) - 3 * 3600_000).toISOString(), at = `${brDate(when.slice(0, 10))} às ${when.slice(11, 16)}`;
   if (s.error) return { status: "error", text: `Falhou em ${at}: ${s.error}` };
-  const text = `Última rodada em ${at}: ${s.contacts} ${s.contacts === 1 ? "contato registrado" : "contatos registrados"}, ${s.moved} ${s.moved === 1 ? "carrinho passado" : "carrinhos passados"} adiante${s.stuck ? `, ${s.stuck} à espera do gestor` : ""}.`;
+  const text = `Última rodada em ${at}: ${s.contacts} ${s.contacts === 1 ? "contato registrado" : "contatos registrados"}, ${s.moved} ${s.moved === 1 ? "carrinho passado" : "carrinhos passados"} adiante${s.stuck ? `, ${s.stuck} à espera do gestor` : ""}${s.waiting ? `, ${s.waiting} com prazo vencido à espera de alguém da equipe para receber` : ""}.`;
   // Domingo não há rodada da manhã.
   return now - Date.parse(s.at) > 2.5 * 86_400_000 ? { status: "warning", text: `${text} Está parado desde então: toque em Atualizar Tudo.` } : { status: "ok", text };
 }

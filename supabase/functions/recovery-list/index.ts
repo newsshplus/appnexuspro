@@ -5,6 +5,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { cartDeadlines } from "../_shared/cart-pass.ts";
 import { coverDay, coverDone } from "../_shared/cover-day.ts";
 import { recoveryFor } from "../_shared/recovery-mine.ts";
+import { markSeen } from "../_shared/rotation.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -14,6 +15,7 @@ serve(withAuth("user", async (req) => {
   const { data } = await sb.auth.getUser((req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim());
   if (!data?.user) return json({ error: "Entre com o seu usuário para ver a lista." }, 401);
   const body = await req.json().catch(() => ({}));
+  await markSeen(sb, data.user.id);
   if (body?.action === "deadlines") {
     try { const { data: boss } = await sb.from("user_roles").select("user_id").eq("user_id", data.user.id).eq("role", "admin").limit(1); return json({ deadlines: await cartDeadlines(sb, boss?.length ? null : data.user.id) }); }
     catch (e) { console.error("recovery-list prazos", (e as any)?.message || e); return json({ error: "Não foi possível ler os prazos agora." }, 500); }
