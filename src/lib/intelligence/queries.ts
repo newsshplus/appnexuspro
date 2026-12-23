@@ -13,6 +13,11 @@ const db = supabase as any;
 export const dayAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 const HOUR = 60 * 60_000;
 
+/** Vendas de 2 anos por produto e dia, para ligar cada uma ao lote importado. `good` = faturada de cliente. */
+export const lotSalesQuery = { queryKey: ["lot-sales"], staleTime: 30 * 60_000, retry: false, queryFn: async () => {
+  const rows = await fetchAll<any>((a, b) => db.from("sales_orders").select("id,sku,quantidade,data_pedido,status_class,categoria,valor_sem_frete").in("status_class", ["faturada", "devolvida"]).neq("sku", "").gte("data_pedido", dayAgo(730)).order("data_pedido", { ascending: false }).order("id").range(a, b), 40000);
+  return rows.filter((r) => !/^interna$/i.test(String(r.categoria || "").trim())).map((r) => ({ sku: String(r.sku ?? "").trim().toUpperCase().replace(/\s+/g, ""), date: String(r.data_pedido).slice(0, 10), qty: Number(r.quantidade) || 1, value: Number(r.valor_sem_frete) || 0, back: r.status_class === "devolvida", good: r.status_class === "faturada" }));
+} };
 /** Vendas mês a mês por produto, com folga para comparar com o ano anterior. */
 export const seasonQuery = { queryKey: ["product-months"], staleTime: HOUR, retry: false, queryFn: () => { const n = new Date(); return fetchSazonalidade(new Date(Date.UTC(n.getFullYear() - 2, n.getMonth() - 6, 1)).toISOString().slice(0, 10)); } };
 export const stockQuery = { queryKey: ["product-stock"], staleTime: 10 * 60_000, retry: false, queryFn: async () => { const l = await fetchAll<{ sku: string; qty: number | null; updated_at: string | null }>((a, b) => db.from("magento_inventory").select("sku,qty,updated_at").order("sku").range(a, b)); return { bySku: new Map(l.map((r) => [String(r.sku).trim(), r.qty == null ? null : Number(r.qty)])), readAt: l.reduce((a, r) => (String(r.updated_at || "") > a ? String(r.updated_at) : a), "") }; } };

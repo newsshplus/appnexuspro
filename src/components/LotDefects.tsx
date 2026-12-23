@@ -3,17 +3,15 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { supabase } from "@/integrations/supabase/client";
 import { claimText, lotDefects, type Lot, type LotRow } from "@/lib/intelligence/lot5";
-import { dayAgo } from "@/lib/intelligence/queries";
-import { fetchAll } from "@/pages/intelligence/shared";
+import { lotSalesQuery } from "@/lib/intelligence/queries";
 
 const br = (d: string) => d.split("-").reverse().join("/"), n = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }), usd = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "USD" });
 /** Devoluções por lote importado, com o texto em inglês para cobrar o fornecedor. */
-export default function LotDefects({ lots, units, normalize }: { lots: Lot[]; units: Map<string, number>; normalize: (s: string) => string }) {
+export default function LotDefects({ lots, units }: { lots: Lot[]; units: Map<string, number> }) {
   const [all, setAll] = useState(false);
-  const q = useQuery({ queryKey: ["lot-sales"], staleTime: 30 * 60_000, retry: false, queryFn: () => fetchAll<any>((a, b) => (supabase as any).from("sales_orders").select("id,sku,quantidade,data_pedido,status_class,categoria").in("status_class", ["faturada", "devolvida"]).neq("sku", "").gte("data_pedido", dayAgo(730)).order("data_pedido", { ascending: false }).order("id").range(a, b), 40000) });
-  const rows = useMemo(() => lotDefects(lots, (q.data || []).filter((r) => !/^interna$/i.test(String(r.categoria || "").trim())).map((r) => ({ sku: normalize(r.sku), date: String(r.data_pedido).slice(0, 10), qty: Number(r.quantidade) || 1, back: r.status_class === "devolvida" })), units), [lots, q.data, units, normalize]);
+  const q = useQuery(lotSalesQuery);
+  const rows = useMemo(() => lotDefects(lots, q.data || [], units), [lots, q.data, units]);
   const bad = rows.filter((r) => r.flag), list = all ? rows.filter((r) => r.returned > 0) : bad;
   const copy = async (r: LotRow) => { try { await navigator.clipboard.writeText(claimText(r)); toast.success("Texto em inglês copiado."); } catch { toast.error("O navegador não deixou copiar."); } };
   return (

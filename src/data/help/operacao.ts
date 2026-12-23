@@ -112,6 +112,15 @@ export const OPERACAO: HelpTopic[] = [
     steps: ["Busque por pedido, invoice, SKU ou produto.", "Veja há quantos dias embarcou e a previsão.", "Toque em Produtos para ver o que vem dentro.", "Se está sem previsão, peça a data ao agente de carga e preencha a planilha."],
     read: [["Chegada estimada", "quando a planilha não tem data, usa o tempo dos pedidos anteriores, se houver histórico suficiente."]],
   }),
+  c("ch-resultado", "Resultado de cada contêiner", "Resultado", "", {
+    tab: "Resultado", ask: "Cada contêiner se pagou? O que devo repetir?",
+    what: "Junta o custo de cada pedido que chegou com o que ele vendeu desde então. Mostra quanto do dinheiro voltou, em quantos dias, o que sobrou, o que falta e quando os próximos contêineres devem se pagar.",
+    when: "Antes de fechar um novo pedido e uma vez por mês.",
+    steps: ["Veja no alto quanto do investido já voltou e quanto está parado em estoque.", "Em Quando os próximos devem se pagar, confira a data prevista de cada contêiner a caminho.", "Leia o erro típico: ele vem de um teste com os contêineres que já se pagaram.", "Em Cada contêiner se pagou?, toque em Produtos para ver item por item e de onde veio o custo.", "Se aparecer unidade que não foi vendida nem está no estoque, confira a contagem daquele pedido.", "Em O que levar para o próximo pedido, use Repetir, Comprar menos e Não repetir assim na negociação.", "Baixe o CSV se quiser levar a lista ao fornecedor."],
+    read: [["Custo", "usa o custo registrado em Compras perto da chegada. Sem ele, o valor com imposto da planilha. Sem os dois, só o preço da fábrica, e a tela avisa."], ["Dólar", "a cotação paga no pedido, quando está na planilha. Se não estiver, a de hoje."], ["Mais antigas na frente", "unidades que já estavam no estoque. Elas saem antes das do lote novo."], ["Lucro bruto", "venda sem frete menos o custo do que vendeu. Imposto e comissão saem quando informados em Lucro real. Taxas de cartão e marketplace não entram."]],
+    problems: [["Um contêiner não aparece", "Falta a data de chegada no galpão, o SKU ou a quantidade na planilha, ou ele chegou antes das vendas carregadas (2 anos)."], ["O custo parece errado", "Toque em Produtos e veja a origem do número. Corrija na planilha ou em Compras e toque em Atualizar."]],
+    tips: ["Esta aba só lê. Nada é gravado na planilha."],
+  }),
   c("ch-ean", "EAN e NCM", "EAN e NCM", "", {
     tab: "EAN e NCM", ask: "Os códigos de barras e NCM estão certos?",
     what: "Confere os códigos da planilha e aponta os inválidos, repetidos ou diferentes do cadastro.",

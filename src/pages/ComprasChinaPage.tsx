@@ -27,7 +27,9 @@ import SupplierScore from "@/components/SupplierScore";
 import LotDefects from "@/components/LotDefects";
 import ChinaCodes from "@/components/ChinaCodes";
 import ChinaShipments from "@/components/ChinaShipments";
-import { isOrderRow, sameOrder } from "@/lib/china-shipments";
+import ChinaResult from "@/components/ChinaResult";
+import { okRate } from "@/lib/intelligence/containerResult";
+import { isOrderRow, readShipments, sameOrder } from "@/lib/china-shipments";
 import { useSearchParams } from "react-router-dom";
 import { arrivedOn, blockInfo, brDate, eansIn, fixHeader, ncmsIn, NOT_SUPPLIER, readAll, volumeIn, type CodeRow } from "../../supabase/functions/_shared/china-codes";
 import { decimal, type Lot } from "@/lib/intelligence/lot5";
@@ -1815,6 +1817,23 @@ export default function ComprasChinaPage() {
     const d = parseBrDate(arrived(i)); if (!i.skuNorm || !d) return [];
     return [{ sku: i.skuNorm, name: i.catalog?.title || i.nome || i.skuNorm, supplier: i.fornecedor, order: i.invoice || i.quote, arrived: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, qty: i.qty || 0 }];
   }), [allItems, arrived]);
+  // Tudo o que o resultado por contêiner precisa, tirado do que já foi lido. Nada é gravado na planilha.
+  const boxData = useMemo(() => {
+    const all = allItems.flatMap((i) => {
+      if (!i.skuNorm || !i.qty) return [];
+      const r = cronograma.find((x) => sameOrder(x.fornecedor, i.fornecedor, i.quote)), a = okRate(r?.pag30Dolar), b = okRate(r?.pag70Dolar), d = parseBrDate(arrived(i)), unitUsd = i.currency === "USD" && !i.currencyConflict && i.unit ? i.unit : null;
+      // "Com imposto" menor que a fábrica ou mais de 5 vezes maior é outra conta na mesma coluna: não usa.
+      const taxedUsd = i.costTaxUsd && (!unitUsd || (i.costTaxUsd >= unitUsd && i.costTaxUsd <= unitUsd * 5)) ? i.costTaxUsd : null;
+      return [{ order: `${i.fornecedor}|${i.quote}`, quote: i.quote, ref: r?.fornecedor || `${i.fornecedor} ${i.quote}`, supplier: i.fornecedor, sku: i.skuNorm, name: i.catalog?.title || i.nome || i.skuNorm, qty: i.qty, unitUsd, taxedUsd, rate: a && b ? a * 0.3 + b * 0.7 : b || a,
+        arrived: d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : "" }];
+    });
+    return {
+      lines: all.filter((l) => l.arrived), way: all.filter((l) => !l.arrived), ships: readShipments(shipmentRows).list,
+      stock: new Map(Object.entries(data?.inventoryBySku || {}).flatMap(([k, v]): [string, number][] => (v.qty === null ? [] : [[k, Math.max(0, v.qty)]]))),
+      price: new Map(allItems.flatMap((i): [string, number][] => { const p = i.catalog?.priceVista ?? i.catalog?.price; return i.skuNorm && p ? [[i.skuNorm, p]] : []; })),
+      bought: (data?.purchases || []).flatMap((p) => (p.unitBrl && p.purchaseDate ? [{ sku: normalizeInventorySku(p.sku), date: p.purchaseDate.slice(0, 10), unit: p.unitBrl }] : [])),
+    };
+  }, [allItems, arrived, cronograma, shipmentRows, data?.inventoryBySku, data?.purchases]);
   const lotUnits = useMemo(() => new Map(chinaProducts.flatMap((p): [string, number][] => (p.unitUsd ? [[p.sku, p.unitUsd]] : []))), [chinaProducts]);
   const stockoutRisks = useMemo(() => {
     return computeStockoutRisks(allItems.filter(i => i.skuNorm).map(i => ({
@@ -2319,6 +2338,7 @@ export default function ComprasChinaPage() {
             <TabsTrigger value="ceo" className="gap-2"><BarChart3 className="w-4 h-4" />Visão CEO</TabsTrigger>
             <TabsTrigger value="produtos" className="gap-2"><Boxes className="w-4 h-4" />Produtos & cruzamento</TabsTrigger>
             <TabsTrigger value="embarques" className="gap-2"><Ship className="w-4 h-4" />Embarques</TabsTrigger>
+            <TabsTrigger value="resultado" className="gap-2"><BadgeDollarSign className="w-4 h-4" />Resultado</TabsTrigger>
             <TabsTrigger value="codigos" className="gap-2"><FileText className="w-4 h-4" />EAN e NCM</TabsTrigger>
             <TabsTrigger value="cronograma" className="gap-2"><Ship className="w-4 h-4" />Cronograma</TabsTrigger>
             <TabsTrigger value="erros" className="gap-2"><AlertTriangle className="w-4 h-4" />Alertas & erros ({issues.length})</TabsTrigger>
@@ -2329,6 +2349,7 @@ export default function ComprasChinaPage() {
 
 
           <TabsContent value="embarques" className="space-y-4"><ChinaShipments rows={shipmentRows} items={shipmentItems} /></TabsContent>
+          <TabsContent value="resultado" className="space-y-4"><ChinaResult {...boxData} fx={usdBrl} fetchedAt={data?.fetchedAt} /></TabsContent>
           <TabsContent value="codigos" className="space-y-4"><ChinaCodes rows={data?.codes || []} onSaved={refresh} /></TabsContent>
 
           <TabsContent value="painel" className="space-y-4">
@@ -3039,7 +3060,7 @@ export default function ComprasChinaPage() {
 
           <TabsContent value="fornecedores" className="space-y-4">
             <SupplierScore shipments={scoreShipments} prices={scorePrices} products={scoreProducts} />
-            <LotDefects lots={arrivedLots} units={lotUnits} normalize={normalizeInventorySku} />
+            <LotDefects lots={arrivedLots} units={lotUnits} />
             <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
               <Card className="lg:col-span-1">
                 <CardHeader className="pb-2"><CardTitle className="text-base">Fornecedores / abas</CardTitle></CardHeader>
