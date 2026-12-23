@@ -21,7 +21,7 @@ DECLARE
   v_away UUID[] := '{}'; v_json JSONB; v_local TIMESTAMP := NOW() AT TIME ZONE 'America/Sao_Paulo';
   v_open BOOLEAN; v_row_open BOOLEAN;
   v_hol BOOLEAN := FALSE; v_after BOOLEAN := FALSE; v_floor TIMESTAMPTZ := '-infinity'; v_opens TIME := '09:00';
-  y INT := EXTRACT(YEAR FROM v_local)::int; a INT; b INT; c0 INT; h0 INT; l0 INT; m0 INT; v_good_friday DATE;
+  y INT := EXTRACT(YEAR FROM v_local)::int; a0 INT; b0 INT; c0 INT; h0 INT; l0 INT; m0 INT; v_good_friday DATE;
 BEGIN
   -- Ausentes hoje, marcados em Férias e sorteio. Se não der para ler, ninguém é tratado como ausente.
   BEGIN
@@ -44,10 +44,10 @@ BEGIN
   END;
 
   -- Feriados nacionais: datas fixas e Sexta-feira Santa (dois dias antes da Páscoa).
-  a := y % 19; b := y / 100; c0 := y % 100;
-  h0 := (19 * a + b - b / 4 - (b - (b + 8) / 25 + 1) / 3 + 15) % 30;
-  l0 := (32 + 2 * (b % 4) + 2 * (c0 / 4) - h0 - (c0 % 4)) % 7;
-  m0 := (a + 11 * h0 + 22 * l0) / 451;
+  a0 := y % 19; b0 := y / 100; c0 := y % 100;
+  h0 := (19 * a0 + b0 - b0 / 4 - (b0 - (b0 + 8) / 25 + 1) / 3 + 15) % 30;
+  l0 := (32 + 2 * (b0 % 4) + 2 * (c0 / 4) - h0 - (c0 % 4)) % 7;
+  m0 := (a0 + 11 * h0 + 22 * l0) / 451;
   v_good_friday := make_date(y, (h0 + l0 - 7 * m0 + 114) / 31, (h0 + l0 - 7 * m0 + 114) % 31 + 1) - 2;
   v_hol := to_char(v_local, 'MM-DD') IN ('01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25') OR v_local::date = v_good_friday;
   v_after := to_char(v_local - INTERVAL '1 day', 'MM-DD') IN ('01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25') OR v_local::date - 1 = v_good_friday;
