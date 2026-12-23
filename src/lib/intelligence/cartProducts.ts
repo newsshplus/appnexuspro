@@ -6,10 +6,28 @@ export interface CartLite { id: string; customer_email: string | null; items: { 
 export interface SiteSale { customer_email?: string | null; order_date: string; source_platform?: string | null; payment_method?: string | null; shipping_method?: string | null; magento_order_items?: { sku: string | null }[] | null }
 export type Why = "sem_estoque" | "preco_caiu" | "nao_vende" | "acima";
 export interface StuckProduct { sku: string; name: string; carts: number; value: number; bought: number; stock: number | null; /** Preço do carrinho e o de hoje, quando o de hoje é menor. */ price: [number, number] | null; why: Why[]; ids: string[] }
+/** Preço e saldo de hoje no site. `sells`: o que o site aceita vender mesmo com saldo zero. */
+export interface SiteNow { price: Map<string, number>; qty: Map<string, number>; sells?: Set<string> }
+export const isOut = (sku: string, cat: SiteNow): boolean => cat.qty.has(sku) && cat.qty.get(sku)! <= 0 && !cat.sells?.has(sku);
+/** Só vale como motivo uma queda de 3% ou mais: menos que isso é arredondamento. */
+const fell = (was: number, today: number) => today > 0 && was > 0 && today <= was * 0.97;
+export interface CartNews { /** Produtos que faltam no site. */ out: string[]; drops: { name: string; was: number; now: number }[] }
+/** O que mudou no site desde que o cliente montou o carrinho. */
+export function cartNews(items: CartLite["items"], cat: SiteNow | null | undefined): CartNews {
+  const r: CartNews = { out: [], drops: [] }; if (!cat) return r;
+  for (const i of items || []) { const k = skuKey(i.sku), name = i.name || k, was = num(i.price), now = cat.price.get(k) || 0; if (!k) continue; if (isOut(k, cat)) { if (!r.out.includes(name)) r.out.push(name); } else if (fell(was, now) && !r.drops.some((d) => d.name === name)) r.drops.push({ name, was, now }); }
+  return r;
+}
+const money = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+/** Frase verdadeira para a mensagem ao cliente. Vazia quando nada mudou. */
+export function newsText(n: CartNews): string {
+  const list = (l: string[]) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} e ${l[l.length - 1]}` : l[0]);
+  return [n.drops.length ? `Boa notícia: desde que você montou o carrinho, o preço baixou. ${n.drops.map((d) => `${d.name}: de ${money(d.was)} por ${money(d.now)}`).join("; ")}.` : "", n.out.length ? `No momento, ${list(n.out)} ${n.out.length > 1 ? "estão" : "está"} sem estoque. Posso avisar quando voltar ou indicar um parecido.` : ""].filter(Boolean).join(" ");
+}
 export const MIN_CARTS = 3;
 const DAY = 86_400_000, num = (v: unknown) => Number(v) || 0;
 
-export function stuckProducts(carts: CartLite[], sales: SiteSale[], cat: { price: Map<string, number>; qty: Map<string, number> } | null, now = Date.now()): { list: StuckProduct[]; since: number; usual: number | null; carts: number; value: number } {
+export function stuckProducts(carts: CartLite[], sales: SiteSale[], cat: SiteNow | null, now = Date.now()): { list: StuckProduct[]; since: number; usual: number | null; carts: number; value: number } {
   // O carrinho do último dia ainda pode virar compra sozinho.
   const at = (c: CartLite) => Date.parse(c.updated_at || ""), old = carts.filter((c) => at(c) <= now - DAY), since = old.reduce((a, c) => Math.min(a, at(c)), now);
   const open = old.filter((c) => !c.recovered_at && at(c) >= now - 30 * DAY), start = Math.max(since, now - 30 * DAY);
@@ -28,8 +46,8 @@ export function stuckProducts(carts: CartLite[], sales: SiteSale[], cat: { price
   const stopped = [...by.values()].reduce((a, p) => a + p.who.size, 0), bought = [...buyers.values()].reduce((a, s) => a + s.size, 0), usual = bought && stopped + bought >= 30 ? stopped / (stopped + bought) : null;
   const list = [...by.values()].map(({ who, prices, ...p }): StuckProduct => {
     const b = buyers.get(p.sku)?.size || 0, n = who.size + b, stock = cat?.qty.has(p.sku) ? cat.qty.get(p.sku)! : null, today = cat?.price.get(p.sku) || 0, was = [...prices].sort((x, y) => x - y)[Math.floor((prices.length - 1) / 2)] || 0, why: Why[] = [];
-    if (stock !== null && stock <= 0) why.push("sem_estoque");
-    const drop = today > 0 && was > 0 && today <= was * 0.97; if (drop && !why.length) why.push("preco_caiu");
+    if (cat && isOut(p.sku, cat)) why.push("sem_estoque");
+    const drop = fell(was, today); if (drop && !why.length) why.push("preco_caiu");
     // Com poucos casos qualquer produto parece ruim: exige diferença que dificilmente é acaso.
     if (usual !== null && who.size >= MIN_CARTS) { if (n >= 5 && (who.size - n * usual) / Math.sqrt(n * usual * (1 - usual)) >= 2) why.push(b ? "acima" : "nao_vende"); }
     return { ...p, carts: who.size, bought: b, stock, price: drop ? [was, today] : null, why };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { stuckProducts, type CartLite, type SiteSale } from "./cartProducts";
+import { cartRecoveryMessage } from "./messages";
+import { cartNews, newsText, stuckProducts, type CartLite, type SiteSale } from "./cartProducts";
 
 const now = Date.parse("2026-12-23T15:00:00Z"), ago = (d: number) => new Date(now - d * 86_400_000).toISOString();
 const cart = (id: string, sku: string, x: Partial<CartLite> = {}): CartLite => ({ id, customer_email: `${id}@x.com`, items: [{ sku, name: `Produto ${sku}`, price: 100, qty: 1 }], updated_at: ago(5), recovered_at: null, ...x });
@@ -24,5 +25,11 @@ describe("produtos parados no carrinho", () => {
   it("mostra falta de estoque e queda de preço mesmo em um carrinho só", () => {
     const r = stuckProducts([cart("a", "falta"), cart("b", "caiu"), cart("c", "igual"), cart("d", "semdado")], [], cat([["CAIU", 80], ["IGUAL", 99], ["FALTA", 50]], [["FALTA", 0], ["CAIU", 4], ["IGUAL", 9]]), now);
     expect(r.list.map((p) => [p.sku, p.why, p.price])).toEqual([["FALTA", ["sem_estoque"], [100, 50]], ["CAIU", ["preco_caiu"], [100, 80]]]);
+  });
+  it("diz ao cliente só o que mudou de verdade", () => {
+    const site = { ...cat([["CAIU", 80], ["IGUAL", 99], ["ENCOMENDA", 100]], [["FALTA", 0], ["CAIU", 4], ["ENCOMENDA", 0]]), sells: new Set(["ENCOMENDA"]) }, it = (sku: string) => ({ sku, name: sku, price: 100, qty: 1 });
+    const n = cartNews([it("caiu"), it("caiu"), it("falta"), it("igual"), it("encomenda"), it("semdado")], site); expect(n).toEqual({ out: ["falta"], drops: [{ name: "caiu", was: 100, now: 80 }] });
+    expect(newsText(n).replace(/\s/g, " ")).toBe("Boa notícia: desde que você montou o carrinho, o preço baixou. caiu: de R$ 100,00 por R$ 80,00. No momento, falta está sem estoque. Posso avisar quando voltar ou indicar um parecido.");
+    expect(newsText(cartNews([it("caiu")], null))).toBe(""); expect(cartRecoveryMessage({ name: "Ana", items: [{ name: "X" }] })).not.toMatch(/condição especial/); expect(cartRecoveryMessage({ template: "Oi {{name}}", name: "Ana", news: "Baixou." })).toBe("Oi Ana Baixou.");
   });
 });

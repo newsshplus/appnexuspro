@@ -13,10 +13,13 @@ import { scoreCart } from "@/lib/intelligence/cartScore";
 import { cartRecoveryMessage } from "@/lib/intelligence/messages";
 import { normalizeName } from "@/lib/intelligence/forecast";
 import { useSellerScope } from "@/lib/intelligence/useSellerScope";
+import { useQuery } from "@tanstack/react-query";
+import { cartNews, newsText } from "@/lib/intelligence/cartProducts";
+import { catalogQuery } from "@/lib/intelligence/queries";
 import { doneUntil, loadDone, saveDone, type DoneMap } from "@/lib/intelligence/briefingDone";
 import { Empty, Kpi, Loading, brl, fetchAll } from "./shared";
 
-interface Action { key: string; icon: any; tone: string; title: string; detail: string; phone?: string | null; name?: string | null; message?: string; value?: number; email?: string | null }
+interface Action { key: string; icon: any; tone: string; title: string; detail: string; phone?: string | null; name?: string | null; message?: string; value?: number; email?: string | null; items?: any[] }
 /** Responder quem está esperando não é contato de venda: fica fora do registro. */
 const FROM: Record<string, string> = { cart: "carrinho", prop: "orcamento", re: "ritmo" };
 interface Section { id: string; label: string; icon: any; hint: string; items: Action[] }
@@ -29,6 +32,8 @@ export default function BriefingTab() {
   const scope = useSellerScope();
   const [sections, setSections] = useState<Section[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState<string[]>([]);
+  const site = useQuery(catalogQuery).data;
   const [done, setDone] = useState<DoneMap>({});
   const [target, setTarget] = useState<Action | null>(null);
 
@@ -41,18 +46,21 @@ export default function BriefingTab() {
       const since7d = new Date(now - 7 * 86400000).toISOString();
       const since365 = new Date(now - 365 * 86400000).toISOString().slice(0, 10);
 
+      const bad: string[] = [];
+      // Falha de leitura não pode parecer lista em dia: o nome do que faltou aparece na tela.
+      const safe = async (label: string, q: PromiseLike<any>): Promise<any[]> => { try { const r = await q; if (r.error) throw r.error; return r.data || []; } catch (e: any) { console.error("Briefing:", label, e?.message || e); bad.push(label); return []; } };
       const mineFilter = (q: any, col: string) => (scope.isAdmin ? q : q.eq(col, user.id));
 
       const [carts, proposals, convs, sales] = await Promise.all([
-        mineFilter((supabase as any).from("abandoned_carts")
+        safe("carrinhos", mineFilter((supabase as any).from("abandoned_carts")
           .select("id, customer_name, customer_email, phone, total_value, items, updated_at, is_returning, checkout_step, coupon_code, recovered_at, assigned_seller_id")
-          .gte("updated_at", since72).is("recovered_at", null).eq("source_type", "quote").limit(500), "assigned_seller_id").then((r: any) => r.data || []),
-        mineFilter((supabase as any).from("pdv_orders")
+          .gte("updated_at", since72).is("recovered_at", null).eq("source_type", "quote").limit(500), "assigned_seller_id")),
+        safe("propostas", mineFilter((supabase as any).from("pdv_orders")
           .select("id, customer_name, customer_phone, total_value, status, created_at, seller_id, sent_via_whatsapp_at")
-          .in("status", ["awaiting_payment", "sent"]).gte("created_at", since7d).limit(500), "seller_id").then((r: any) => r.data || []),
-        (supabase as any).from("whatsapp_conversations").select("id, contact_name, contact_phone, unread_count, last_message_at, last_message_preview, status")
-          .gt("unread_count", 0).eq("status", "open").order("last_message_at", { ascending: true }).limit(200).then((r: any) => r.data || []),
-        fetchClientesRecompra(since365).catch(() => []),
+          .in("status", ["awaiting_payment", "sent"]).gte("created_at", since7d).limit(500), "seller_id")),
+        safe("conversas", (supabase as any).from("whatsapp_conversations").select("id, contact_name, contact_phone, unread_count, last_message_at, last_message_preview, status")
+          .gt("unread_count", 0).eq("status", "open").order("last_message_at", { ascending: true }).limit(200)),
+        fetchClientesRecompra(since365).catch((e) => { console.error("Briefing: recompra", e?.message || e); bad.push("recompra"); return []; }),
       ]);
 
       // 1) Carrinhos quentes
@@ -63,7 +71,7 @@ export default function BriefingTab() {
         .map(({ c, s }: any) => ({
           key: `cart-${c.id}`, icon: Flame, tone: "text-rose-600", title: `${c.customer_name || "Visitante"} — ${brl(c.total_value)}`,
           detail: `Nota ${s.score}: ${s.reasons.join(", ")}`, phone: c.phone, email: c.customer_email, name: c.customer_name, value: Number(c.total_value || 0),
-          message: cartRecoveryMessage({ name: c.customer_name, items: c.items || [] }),
+          items: c.items || [],
         }));
 
       // 2) Propostas sem retorno há mais de 24h
@@ -107,9 +115,10 @@ export default function BriefingTab() {
           key: `re-${c.name}`, icon: Repeat, tone: "text-emerald-600", title: `${c.name}`,
           detail: `Compra a cada ~${Math.round(avg)} dias; última há ${since} dias · já comprou ${brl(c.total)} no ano`,
           phone: c.phone, name: c.name, value: c.total,
-          message: `Olá ${String(c.name).split(" ")[0]}, tudo bem? Faz um tempinho desde o seu último pedido. Está precisando repor algo? Tenho condições especiais para você.`,
+          message: `Olá ${String(c.name).split(" ")[0]}, tudo bem? Faz um tempinho desde o seu último pedido. Está precisando repor algo? Posso preparar um orçamento para você.`,
         }));
 
+      setFailed(bad);
       setSections([
         { id: "hot", label: "Carrinhos quentes", icon: Flame, hint: "nota ≥ 55 e com WhatsApp", items: hot },
         { id: "stale", label: "Propostas sem retorno", icon: FileClock, hint: "mais de 24h sem pagamento", items: stale },
@@ -135,6 +144,7 @@ export default function BriefingTab() {
   const total = visible.reduce((a, s) => a + s.items.length, 0);
   const money = visible.reduce((a, s) => a + s.items.reduce((x, i) => x + (i.value || 0), 0), 0);
 
+  const note = (items: any[]) => { const n = cartNews(items, site); return <>{n.drops.length > 0 && <p className="text-emerald-600">Ficou mais barato: {n.drops.map((d) => `${d.name}, de ${brl(d.was)} por ${brl(d.now)}`).join("; ")}</p>}{n.out.length > 0 && <p className="text-amber-600">Sem estoque no site: {n.out.join(", ")}</p>}</>; };
   return (
     <div className="p-3 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -153,14 +163,15 @@ export default function BriefingTab() {
             {visible.slice(0, 2).map((s) => <Kpi key={s.id} icon={s.icon} label={s.label} value={s.items.length} />)}
           </div>
           {hidden.length > 0 && <p className="text-xs"><b>{hidden.length}</b> já feita(s) e fora da lista. <button type="button" className="font-semibold text-primary" onClick={() => mark(hidden, false)}>Mostrar de novo</button></p>}
-          {total === 0 && <Empty>Nada urgente por enquanto. 🎉</Empty>}
+          {failed.length > 0 && <p className="text-xs text-amber-600">Não foi possível ler agora: {failed.join(", ")}. A lista abaixo está incompleta. <button type="button" className="font-semibold underline" onClick={() => void load()}>Tentar de novo</button></p>}
+          {total === 0 && !failed.length && <Empty>Nada urgente por enquanto. 🎉</Empty>}
           {visible.filter((s) => s.items.length > 0).map((s) => (
             <div key={s.id} className="space-y-2">
               <h3 className="text-sm font-black flex items-center gap-2"><s.icon className="h-4 w-4" /> {s.label} <Badge variant="secondary">{s.items.length}</Badge> <span className="text-[11px] font-normal text-muted-foreground">{s.hint}</span></h3>
               <Card className="divide-y">
                 {s.items.map((a) => (
                   <div key={a.key} className="p-2.5 flex items-center justify-between gap-3 text-xs">
-                    <div className="min-w-0"><p className={`font-bold truncate ${a.tone}`}>{a.title}</p><p className="text-muted-foreground truncate">{a.detail}</p></div>
+                    <div className="min-w-0"><p className={`font-bold truncate ${a.tone}`}>{a.title}</p><p className="text-muted-foreground truncate">{a.detail}</p>{a.items && note(a.items)}</div>
                     <div className="flex shrink-0 gap-1"><Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => mark([a.key], true)}>Feito</Button>
                     <Button size="sm" className="h-7 text-[11px] gap-1 shrink-0" disabled={!a.phone} onClick={() => setTarget(a)}><MessageCircle className="h-3 w-3" /> WhatsApp</Button></div>
                   </div>
@@ -171,7 +182,7 @@ export default function BriefingTab() {
         </>
       )}
 
-      <WhatsAppSendModal analysis={target ? FROM[target.key.split("-")[0]] : undefined} contactEmail={target?.email} open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} defaultMessage={target?.message || ""} onSuccess={() => { if (target) mark([target.key], true); setTarget(null); }} />
+      <WhatsAppSendModal analysis={target ? FROM[target.key.split("-")[0]] : undefined} contactEmail={target?.email} open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} defaultMessage={target?.items ? cartRecoveryMessage({ name: target.name, items: target.items, news: newsText(cartNews(target.items, site)) }) : target?.message || ""} onSuccess={() => { if (target) mark([target.key], true); setTarget(null); }} />
     </div>
   );
 }
