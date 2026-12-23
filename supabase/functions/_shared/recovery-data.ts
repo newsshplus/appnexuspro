@@ -21,6 +21,8 @@ const itemsText = (items: unknown) => (Array.isArray(items) ? items : []).slice(
 
 const skusOf = (items: unknown) => (Array.isArray(items) ? items : []).map((i: any) => t(i?.sku)).filter(Boolean);
 
+const priced = (items: unknown) => (Array.isArray(items) ? items : []).map((i: any) => ({ sku: t(i?.sku), name: t(i?.name), price: Number(i?.price) || 0 })).filter((i) => i.sku);
+
 /** Carrinhos, pedidos do site sem pagamento e orçamentos dos últimos 180 dias: os recentes viram contato, os antigos ensinam a chance. */
 export async function loadDeals(sb: any, now = Date.now()): Promise<{ deals: OpenDeal[]; failed: string[] }> {
   const since = new Date(now - DEAL_DAYS * 86_400_000).toISOString();
@@ -32,7 +34,7 @@ export async function loadDeals(sb: any, now = Date.now()): Promise<{ deals: Ope
   ]);
   const got = (i: number): any[] => { const p = parts[i]; return p.status === "fulfilled" ? p.value : []; };
   const deals: OpenDeal[] = [
-    ...got(0).map((c): OpenDeal => ({ source: "carrinho", name: t(c.customer_name), email: t(c.customer_email), phone: t(c.phone), date: c.updated_at, value: Number(c.total_value) || 0, sellerId: c.assigned_seller_id, what: itemsText(c.items), skus: skusOf(c.items), state: c.recovered_at ? "paid" : undefined })),
+    ...got(0).map((c): OpenDeal => ({ source: "carrinho", name: t(c.customer_name), email: t(c.customer_email), phone: t(c.phone), date: c.updated_at, value: Number(c.total_value) || 0, sellerId: c.assigned_seller_id, what: itemsText(c.items), skus: skusOf(c.items), items: priced(c.items), state: c.recovered_at ? "paid" : undefined })),
     ...got(1).filter((o) => magentoPlatformOf(o) === "Site").map((o): OpenDeal => ({ source: "nao_pago", name: t(o.customer_name), email: t(o.customer_email), phone: t(o.customer_phone) || t(o.ship_phone), date: o.order_date, value: Number(o.total_amount) || 0, what: t(o.increment_id) })),
     // Pedido já pago no site e ainda não faturado na planilha: valor zero, só tira o cliente da lista.
     ...got(2).map((o): OpenDeal => ({ source: "nao_pago", name: "", email: t(o.customer_email), phone: t(o.customer_phone) || t(o.ship_phone), date: o.order_date, value: 0, state: "paid" })),

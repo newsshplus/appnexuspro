@@ -9,7 +9,7 @@ import { conversationResponses, fmtMinutes, median, type Msg } from "@/lib/intel
 import { buildJourneys, stageFunnel, type FunnelConv, type FunnelOrder, type Journey } from "@/lib/intelligence/stageFunnel";
 import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
 import { Button } from "@/components/ui/button";
-import { Empty, Kpi, Loading, brl, fetchAll, pct } from "./shared";
+import { Empty, Kpi, Loading, READ_OK, ReadFailed, ReadPartial, brl, fetchAll, must, pct, soft, type ReadState } from "./shared";
 
 const MAX_MSGS = 30000;
 interface Order extends FunnelOrder { customer_name: string | null; seller_name: string | null; sent_via_whatsapp_at: string | null; source: string }
@@ -25,33 +25,35 @@ export default function FunnelTab() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
+  const [read, setRead] = useState<ReadState>(READ_OK);
+  const [again, setAgain] = useState(0), retry = () => setAgain((n) => n + 1);
   const live = useDataVersion();
   const [reasons, setReasons] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      setLoading(live.start());
+      setLoading(live.start()); const parts: string[] = [];
       try {
         const since = new Date(Date.now() - days * 86400000).toISOString();
         const [m, o, p, c] = await Promise.all([
           fetchAll<Msg>((a, b) => (supabase as any).from("whatsapp_messages").select("conversation_id, direction, created_at, sent_by").gte("created_at", since).order("created_at", { ascending: false }).order("id").range(a, b), MAX_MSGS),
-          (supabase as any).from("pdv_orders").select("id, whatsapp_conversation_id, customer_phone, customer_name, created_at, seller_id, seller_name, total_value, status, sent_via_whatsapp_at, source").gte("created_at", since).limit(5000).then((r: any) => r.data || []),
-          (supabase as any).from("profiles").select("id, full_name, display_name, email").limit(500).then((r: any) => r.data || []),
+          must<Order>((supabase as any).from("pdv_orders").select("id, whatsapp_conversation_id, customer_phone, customer_name, created_at, seller_id, seller_name, total_value, status, sent_via_whatsapp_at, source").gte("created_at", since).limit(5000)),
+          soft<any>(parts, "nomes dos vendedores", must<any>((supabase as any).from("profiles").select("id, full_name, display_name, email").limit(500))),
           fetchAll<FunnelConv>((a, b) => (supabase as any).from("whatsapp_conversations").select("id, contact_phone, contact_name").gte("last_message_at", since).order("id").range(a, b)),
         ]);
         if (!alive) return;
-        setMsgs(m); setOrders(o); setConvs(c); setOpenStage(null);
+        setRead({ failed: false, parts }); setMsgs(m); setOrders(o); setConvs(c); setOpenStage(null);
         try { // motivo de perda é opcional (coluna criada por docs/ESCADA_E_PERDAS.sql)
           const { data: lr } = await (supabase as any).from("pdv_orders").select("id, lost_reason").not("lost_reason", "is", null).gte("created_at", since).limit(5000);
           setReasons(Object.fromEntries((lr || []).map((x: any) => [x.id, x.lost_reason])));
         } catch { setReasons({}); }
         setNames(Object.fromEntries(p.map((x: any) => [x.id, x.full_name || x.display_name || x.email || "Vendedor"])));
-      } catch (e: any) { toast.error("Erro ao montar o funil: " + (e?.message || e)); }
+      } catch (e: any) { if (!alive) return; setRead({ failed: true, parts: [] }); toast.error("Erro ao montar o funil: " + (e?.message || e)); }
       finally { if (alive) setLoading(false); }
     })();
     return () => { alive = false; };
-  }, [days, live.version]);
+  }, [days, live.version, again]);
 
   const resp = useMemo(() => conversationResponses(msgs), [msgs]);
   const scoped = useMemo(() => (isAdmin ? resp : resp.filter((r) => r.repliedBy === user?.id || r.repliedBy == null)), [resp, isAdmin, user?.id]);
@@ -101,7 +103,8 @@ export default function FunnelTab() {
         <div className="flex gap-2">{[7, 30, 90].map((d) => <button key={d} onClick={() => setDays(d)} className={`h-8 px-3 text-xs rounded border ${days === d ? "bg-primary text-primary-foreground" : "bg-background"}`}>{d} dias</button>)}</div>
       </div>
 
-      {loading ? <Loading /> : scoped.length === 0 && scopedOrders.length === 0 ? <Empty>Sem conversas ou propostas no período.</Empty> : (
+      {!loading && !read.failed && <ReadPartial parts={read.parts} onRetry={retry} />}
+      {loading ? <Loading /> : read.failed ? <ReadFailed onRetry={retry} /> : scoped.length === 0 && scopedOrders.length === 0 ? <Empty>Sem conversas ou propostas no período.</Empty> : (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Kpi icon={Timer} label="Tempo mediano de resposta" value={fmtMinutes(medianResp)} sub={`${answered.length} conversas respondidas`} />

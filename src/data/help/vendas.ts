@@ -20,7 +20,7 @@ export const VENDAS: HelpTopic[] = [
     what: "Lista de trabalho de cada vendedor: clientes esperando resposta, tarefas com data marcada, orçamentos e clientes na hora de recomprar, em ordem.",
     when: "Deixe aberta durante o dia. É a primeira tela do módulo Vendas.",
     steps: ["Comece por quem espera resposta. Eles vêm primeiro.", "Siga para as tarefas com data de hoje.", "Depois trabalhe os clientes que mais devem render. O cartão diz o motivo e o que oferecer junto.", "Fale com o cliente por E-mail ou Ligar.", "Use Anotar ou agendar para deixar um lembrete com data.", "Se não houver interesse, escolha o motivo em Não vai comprar...", "Toque em Ver por assunto se preferir separar conversas, tarefas, orçamentos e recompras."],
-    read: [["Hora de recomprar", "o cliente passou do intervalo normal entre as compras dele."], ["Chance de comprar em 30 dias", "calculada com casos parecidos do histórico da loja."], ["Ofereça também", "produto que costuma sair no mesmo pedido."]],
+    read: [["Hora de recomprar", "o cliente passou do intervalo normal entre as compras dele."], ["Chance de comprar em 30 dias", "calculada com casos parecidos do histórico da loja."], ["Ofereça também", "produto que costuma sair no mesmo pedido."], ["Ficou mais barato, Voltou ao estoque, Sem estoque no site", "o que mudou no site desde que o cliente montou o carrinho. O preço que caiu e o produto que voltou já entram no e-mail."]],
     problems: [["Aparece vazio para uma pessoa", "O usuário dela precisa estar ligado ao nome que está na planilha. Veja Painel Admin > Usuários."]],
     tips: ["As tarefas passadas pelo administrador aparecem aqui e no sino."],
     gif: [["meu-dia", "Abrir um cliente do dia e agendar o próximo contato"]],

@@ -25,6 +25,8 @@ export function newsText(n: CartNews): string {
   const list = (l: string[]) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} e ${l[l.length - 1]}` : l[0]);
   return [n.back.length ? `${list(n.back)} ${n.back.length > 1 ? "voltaram" : "voltou"} ao estoque.` : "", n.drops.length ? `Boa notícia: desde que você montou o carrinho, o preço baixou. ${n.drops.map((d) => `${d.name}: de ${money(d.was)} por ${money(d.now)}`).join("; ")}.` : "", n.out.length ? `No momento, ${list(n.out)} ${n.out.length > 1 ? "estão" : "está"} sem estoque. Posso avisar quando voltar ou indicar um parecido.` : ""].filter(Boolean).join(" ");
 }
+/** Novidade do carrinho na lista de recuperação. Nas outras origens não há preço do dia para comparar. */
+export const leadNews = (l: { source: string; items?: CartLite["items"]; at?: string }, cat: SiteNow | null | undefined, back?: Record<string, string>): CartNews => cartNews(l.source === "carrinho" ? l.items ?? null : null, cat, back, l.at);
 export const MIN_CARTS = 3;
 const DAY = 86_400_000, num = (v: unknown) => Number(v) || 0;
 

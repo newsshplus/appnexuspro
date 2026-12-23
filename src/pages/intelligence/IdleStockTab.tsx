@@ -12,7 +12,7 @@ import { useCrossSell } from "@/hooks/useCrossSell";
 import { buyersFor } from "@/lib/intelligence/productMoves";
 import { idleStock, type IdleRow, type Interested } from "@/lib/intelligence/idleStock";
 import { mailto } from "../../../supabase/functions/_shared/recovery";
-import { Empty, Kpi, Loading, brl, fetchAll } from "./shared";
+import { Empty, Kpi, Loading, READ_OK, ReadFailed, ReadPartial, brl, fetchAll, soft, type ReadState } from "./shared";
 
 const db = supabase as any;
 const br = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
@@ -22,6 +22,8 @@ export default function IdleStockTab() {
   const [days, setDays] = useState(90);
   const [rows, setRows] = useState<IdleRow[]>([]);
   const [warn, setWarn] = useState("");
+  const [read, setRead] = useState<ReadState>(READ_OK);
+  const [again, setAgain] = useState(0), retry = () => setAgain((n) => n + 1);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -32,30 +34,30 @@ export default function IdleStockTab() {
   useEffect(() => {
     let alive = true;
     (async () => {
-      setLoading(true); setWarn("");
+      setLoading(true); setWarn(""); setRead(READ_OK); const parts: string[] = [];
       try {
         const day = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10), from = day(days);
         const [stock, sold, prices, bought, carts, first] = await Promise.all([
           fetchAll<any>((a, b) => db.from("magento_inventory").select("sku, qty, product_name, updated_at").gt("qty", 0).order("sku").range(a, b)),
           fetchDemandaSku(from),
-          fetchAll<any>((a, b) => db.from("google_feed_products").select("product_id, price, sale_price, title").order("id").range(a, b)).catch(() => []),
-          fetchAll<any>((a, b) => db.from("purchases").select("sku").gte("purchase_date", day(60)).order("id").range(a, b)).catch(() => []), // chegou agora: ainda não teve tempo de vender
-          fetchAll<any>((a, b) => db.from("abandoned_carts").select("customer_name, phone, items, updated_at").is("recovered_at", null).not("phone", "is", null).gte("updated_at", `${day(180)}T00:00:00Z`).order("id").range(a, b), 10000).catch(() => []),
+          soft<any>(parts, "preços", fetchAll<any>((a, b) => db.from("google_feed_products").select("product_id, price, sale_price, title").order("id").range(a, b))),
+          soft<any>(parts, "compras recentes (produto que acabou de chegar pode aparecer como parado)", fetchAll<any>((a, b) => db.from("purchases").select("sku").gte("purchase_date", day(60)).order("id").range(a, b))), // chegou agora: ainda não teve tempo de vender
+          soft<any>(parts, "clientes interessados", fetchAll<any>((a, b) => db.from("abandoned_carts").select("customer_name, phone, items, updated_at").is("recovered_at", null).not("phone", "is", null).gte("updated_at", `${day(180)}T00:00:00Z`).order("id").range(a, b), 10000)),
           db.from("magento_orders").select("order_date").order("order_date", { ascending: true }).limit(1).then((r: any) => r.data?.[0]?.order_date as string | undefined),
         ]);
-        if (!alive) return;
-        const read = stock.map((s) => s.updated_at || "").sort().pop();
+        if (!alive) return; setRead({ failed: false, parts });
+        const readAt = stock.map((s) => s.updated_at || "").sort().pop();
         if (!sold.length) { setRows([]); setWarn("Não há vendas por produto neste período. Sem elas, tudo pareceria parado."); return; }
         setWarn([
           first && first.slice(0, 10) > from && `Os pedidos do Magento só começam em ${br(first)}: o que vendeu antes disso aparece aqui como parado. Importe o histórico na aba Curva ABC.`,
-          read && Date.now() - Date.parse(read) > 7 * 86400000 && `O estoque foi lido pela última vez em ${br(read)}. Atualize o sistema antes de decidir.`,
+          readAt && Date.now() - Date.parse(readAt) > 7 * 86400000 && `O estoque foi lido pela última vez em ${br(readAt)}. Atualize o sistema antes de decidir.`,
         ].filter(Boolean).join(" "));
         setRows(idleStock({ stock, sold, prices, carts, recent: new Set(bought.map((b) => String(b.sku || "").trim())) }));
-      } catch (e: any) { if (alive) { setRows([]); setWarn(`Não foi possível procurar agora: ${e?.message || e}`); } }
+      } catch (e: any) { if (alive) { console.error("Estoque parado:", e?.message || e); setRows([]); setRead({ failed: true, parts: [] }); } }
       finally { if (alive) setLoading(false); }
     })();
     return () => { alive = false; };
-  }, [days]);
+  }, [days, again]);
 
   const shown = useMemo(() => { const t = q.trim().toLowerCase(); return t ? rows.filter((r) => `${r.sku} ${r.name}`.toLowerCase().includes(t)) : rows; }, [rows, q]);
   const first = target?.p.name.trim().split(/\s+/)[0] || "";
@@ -70,7 +72,8 @@ export default function IdleStockTab() {
           <Button size="sm" variant="outline" disabled={!rows.length} onClick={() => downloadCsv("estoque-parado.csv", ["SKU", "Produto", "Estoque", "Preço", "Valor parado", "Interessados"], rows.map((r) => [r.sku, r.name, r.qty, r.price ?? "", r.value, r.interested.length]))}>CSV</Button></div>
       </div>
       {!loading && warn && <Card className="p-3 border-amber-500/50 bg-amber-500/5 text-xs">{warn}</Card>}
-      {loading ? <Loading /> : rows.length === 0 ? (warn ? null : <Empty>Nenhum produto parado neste período.</Empty>) : (
+      {!loading && !read.failed && <ReadPartial parts={read.parts} onRetry={retry} />}
+      {loading ? <Loading /> : read.failed ? <ReadFailed onRetry={retry} /> : rows.length === 0 ? (warn ? null : <Empty>Nenhum produto parado neste período.</Empty>) : (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
             <Kpi icon={Archive} label="Produtos parados" value={rows.length} />

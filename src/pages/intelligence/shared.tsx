@@ -1,4 +1,5 @@
 import { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Loader2 } from "lucide-react";
 
@@ -40,4 +41,17 @@ export async function fetchAll<T = any>(build: (from: number, to: number) => Pro
 
 export function NeedsSql({ file = "docs/ANALISES_PRODUTO_HORARIO.sql" }: { file?: string }) {
   return <Empty>Esta análise precisa do SQL <b>{file}</b> no Supabase. Depois de rodar, atualize a página.</Empty>;
+}
+
+/** Leitura que não pode falhar calada: sem isto, um erro do banco vira lista vazia na tela. */
+export async function must<T = any>(q: PromiseLike<{ data: T[] | null; error: any }>): Promise<T[]> { const { data, error } = await q; if (error) throw error; return data || []; }
+/** Leitura de apoio: se falhar, a análise segue sem ela e `parts` guarda o que faltou, para a tela avisar. */
+export async function soft<T = any>(parts: string[], label: string, q: Promise<T[]>): Promise<T[]> { try { return await q; } catch (e: any) { console.error(`Leitura de ${label}:`, e?.message || e); parts.push(label); return []; } }
+export interface ReadState { failed: boolean; parts: string[] }
+export const READ_OK: ReadState = { failed: false, parts: [] };
+export function ReadFailed({ onRetry }: { onRetry: () => void }) {
+  return <Card role="alert" className="space-y-3 border-amber-500/50 p-6 text-center text-sm"><p><b>Não foi possível ler os dados agora.</b> Isto não quer dizer que não há nada aqui.</p><Button size="sm" variant="outline" onClick={onRetry}>Tentar de novo</Button></Card>;
+}
+export function ReadPartial({ parts, onRetry }: { parts: string[]; onRetry: () => void }) {
+  return parts.length ? <Card role="alert" className="border-amber-500/50 bg-amber-500/5 p-3 text-xs">Faltou ler: <b>{parts.join(", ")}</b>. A análise abaixo está sem essa parte: tente de novo antes de decidir. <button type="button" className="font-semibold underline" onClick={onRetry}>Tentar de novo</button></Card> : null;
 }

@@ -8,7 +8,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { INTENT_RE, scoreLead, type LeadScore } from "@/lib/intelligence/leadScore";
 import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
-import { Empty, Kpi, Loading, brl, fetchAll } from "./shared";
+import { Empty, Kpi, Loading, READ_OK, ReadFailed, ReadPartial, brl, fetchAll, must, soft, type ReadState } from "./shared";
 
 interface Row { id: string; name: string; phone: string; preview: string; value: number; s: LeadScore }
 const TONE = { quente: "bg-rose-500/15 text-rose-600", morno: "bg-amber-500/15 text-amber-600", frio: "bg-muted text-muted-foreground" } as const;
@@ -20,28 +20,28 @@ export default function HotLeadsTab() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [mine, setMine] = useState(!isAdmin);
-  const [tick, setTick] = useState(0);
+  const [tick, setTick] = useState(0), retry = () => setTick((n) => n + 1);
+  const [read, setRead] = useState<ReadState>(READ_OK);
   const [target, setTarget] = useState<Row | null>(null);
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      setLoading(true);
+      setLoading(true); const parts: string[] = [];
       try {
         const since = new Date(Date.now() - 7 * 86400000).toISOString();
         let q = (supabase as any).from("whatsapp_conversations").select("id, contact_name, contact_phone, last_message_preview, assigned_to")
           .eq("status", "open").gte("last_message_at", since).order("last_message_at", { ascending: false }).limit(300);
         if (mine && user?.id) q = q.eq("assigned_to", user.id);
-        const { data: convs } = await q;
-        const list = convs || [];
+        const list = await must<any>(q);
         const msgs: any[] = [];
         for (let i = 0; i < list.length; i += 100) {
           const ids = list.slice(i, i + 100).map((c: any) => c.id);
           msgs.push(...await fetchAll((a, b) => (supabase as any).from("whatsapp_messages").select("conversation_id, direction, content, created_at, sent_by").in("conversation_id", ids).gte("created_at", since).range(a, b), 6000));
         }
-        const { data: quotes } = await (supabase as any).from("pdv_orders").select("customer_phone, total_value").in("status", ["awaiting_payment", "sent"]).gte("created_at", new Date(Date.now() - 14 * 86400000).toISOString()).limit(1000);
+        const quotes = await soft<any>(parts, "orçamentos em aberto", must<any>((supabase as any).from("pdv_orders").select("customer_phone, total_value").in("status", ["awaiting_payment", "sent"]).gte("created_at", new Date(Date.now() - 14 * 86400000).toISOString()).limit(1000)));
         const quoteBy = new Map<string, number>();
-        (quotes || []).forEach((o: any) => { const t = tail(o.customer_phone); if (t.length === 8) quoteBy.set(t, (quoteBy.get(t) || 0) + Number(o.total_value || 0)); });
+        quotes.forEach((o: any) => { const t = tail(o.customer_phone); if (t.length === 8) quoteBy.set(t, (quoteBy.get(t) || 0) + Number(o.total_value || 0)); });
         const byConv = new Map<string, any[]>();
         msgs.forEach((m) => { if (!byConv.has(m.conversation_id)) byConv.set(m.conversation_id, []); byConv.get(m.conversation_id)!.push(m); });
         const out: Row[] = list.map((c: any) => {
@@ -54,8 +54,8 @@ export default function HotLeadsTab() {
           });
           return { id: c.id, name: c.contact_name || c.contact_phone, phone: c.contact_phone, preview: c.last_message_preview || "", value, s };
         }).filter((r: Row) => r.s.score > 0).sort((a: Row, b: Row) => b.s.score - a.s.score);
-        if (alive) setRows(out);
-      } catch (e: any) { toast.error("Erro ao calcular leads quentes: " + (e?.message || e)); }
+        if (alive) { setRows(out); setRead({ failed: false, parts }); }
+      } catch (e: any) { if (!alive) return; setRead({ failed: true, parts: [] }); toast.error("Erro ao calcular leads quentes: " + (e?.message || e)); }
       finally { if (alive) setLoading(false); }
     })();
     return () => { alive = false; };
@@ -74,7 +74,8 @@ export default function HotLeadsTab() {
           <Button size="sm" variant="outline" onClick={() => setTick(tick + 1)}><RefreshCw className="h-3.5 w-3.5" /></Button>
         </div>
       </div>
-      {loading ? <Loading /> : rows.length === 0 ? <Empty>Sem conversas abertas recentes.</Empty> : (
+      {!loading && !read.failed && <ReadPartial parts={read.parts} onRetry={retry} />}
+      {loading ? <Loading /> : read.failed ? <ReadFailed onRetry={retry} /> : rows.length === 0 ? <Empty>Sem conversas abertas recentes.</Empty> : (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
             <Kpi icon={Flame} label="Quentes" value={hot.length} tone="text-rose-600" />

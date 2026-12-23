@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { nextStock, returnedBy, trackStock } from "../../../supabase/functions/_shared/back-stock";
+import { buildRecovery, emailFor } from "../../../supabase/functions/_shared/recovery";
+import { must, soft } from "@/pages/intelligence/shared";
 import { cartRecoveryMessage } from "./messages";
-import { cartNews, newsText, stuckProducts, type CartLite, type SiteSale } from "./cartProducts";
+import { cartNews, leadNews, newsText, stuckProducts, type CartLite, type SiteSale } from "./cartProducts";
 
 const now = Date.parse("2026-12-23T15:00:00Z"), ago = (d: number) => new Date(now - d * 86_400_000).toISOString();
 const cart = (id: string, sku: string, x: Partial<CartLite> = {}): CartLite => ({ id, customer_email: `${id}@x.com`, items: [{ sku, name: `Produto ${sku}`, price: 100, qty: 1 }], updated_at: ago(5), recovered_at: null, ...x });
@@ -48,5 +50,15 @@ describe("produtos parados no carrinho", () => {
     expect(await trackStock(sb, now)).toBe(0); expect(JSON.parse(t.system_settings[0].value).out).toEqual({ A: "2026-12-23" });
     t.magento_inventory[0] = { sku: "a", qty: 6, is_in_stock: true }; expect(await trackStock(sb, now)).toBe(1); expect(sent.filter((x) => x.user_id).map((x) => x.user_id)).toEqual(["ana", "chefe"]); expect(sent[0].message).toBe("1 carrinho aberto tem produto que voltou ao estoque: Mesa. Avise os clientes em Vendas > Inteligência > Carrinhos prioritários.");
     expect(await trackStock(sb, now)).toBe(0); expect(sent).toHaveLength(4); expect(JSON.stringify(t.system_settings)).not.toMatch(/ana|@/);
+  });
+  it("leva a novidade do carrinho para a lista de recuperação e o e-mail", async () => {
+    const day = (n: number) => new Date(now - n * 86_400_000).toISOString(), site = cat([["A", 80]], [["A", 5], ["B", 0]]);
+    const l = buildRecovery([], [{ source: "carrinho", name: "Ana Lima", email: "a@x.com", phone: "", date: day(2), value: 300, items: [{ sku: "a", name: "Mesa", price: 100 }, { sku: "b", name: "Broca", price: 9 }] }, { source: "orcamento", name: "Rui", email: "r@x.com", phone: "", date: day(2), value: 300, items: [{ sku: "a", name: "Mesa", price: 100 }] }], new Date(now)).leads, cart = l.find((x) => x.source === "carrinho")!, quote = l.find((x) => x.source === "orcamento")!;
+    expect(leadNews(cart, site)).toEqual({ out: ["Broca"], drops: [{ name: "Mesa", was: 100, now: 80 }], back: [] }); expect(newsText(leadNews(quote, site))).toBe(""); expect(quote.items).toBeUndefined();
+    expect(emailFor(cart, "Bia", "", newsText(leadNews(cart, site))).body).toContain("o preço baixou"); expect(emailFor(cart, "Bia").body).not.toContain("preço baixou");
+  });
+  it("leitura que falha não vira lista vazia calada", async () => {
+    await expect(must(Promise.resolve({ data: null, error: new Error("x") }))).rejects.toThrow("x"); expect(await must(Promise.resolve({ data: [1], error: null }))).toEqual([1]);
+    const parts: string[] = [], log = vi.spyOn(console, "error").mockImplementation(() => {}); expect(await soft(parts, "estoque", Promise.reject(new Error("x")))).toEqual([]); expect(await soft(parts, "preços", Promise.resolve([2]))).toEqual([2]); expect(parts).toEqual(["estoque"]); log.mockRestore();
   });
 });

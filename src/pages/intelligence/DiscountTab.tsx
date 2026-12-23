@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { conversionByBucket, discountPct, type DiscOrder } from "@/lib/intelligence/discounts";
 import DiscountEffectCard from "@/components/DiscountEffectCard";
-import { Empty, Kpi, Loading, brl, pct } from "./shared";
+import { Empty, Kpi, Loading, READ_OK, ReadFailed, ReadPartial, brl, must, pct, soft, type ReadState } from "./shared";
 
 interface Req { status: string; requested_pct: number; requested_by: string }
 
@@ -17,23 +17,25 @@ export default function DiscountTab() {
   const [orders, setOrders] = useState<DiscOrder[]>([]);
   const [reqs, setReqs] = useState<Req[]>([]);
   const [loading, setLoading] = useState(true);
+  const [read, setRead] = useState<ReadState>(READ_OK);
+  const [again, setAgain] = useState(0), retry = () => setAgain((n) => n + 1);
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      setLoading(true);
+      setLoading(true); const parts: string[] = [];
       try {
         const since = new Date(Date.now() - days * 86400000).toISOString();
         const [o, r] = await Promise.all([
-          (supabase as any).from("pdv_orders").select("seller_id, seller_name, subtotal, discount_value, total_value, status, items").gte("created_at", since).limit(5000).then((x: any) => x.data || []),
-          (supabase as any).from("pdv_discount_requests").select("status, requested_pct, requested_by").gte("created_at", since).limit(2000).then((x: any) => x.data || []),
+          must<DiscOrder>((supabase as any).from("pdv_orders").select("seller_id, seller_name, subtotal, discount_value, total_value, status, items").gte("created_at", since).limit(5000)),
+          soft<Req>(parts, "pedidos de desconto", must<Req>((supabase as any).from("pdv_discount_requests").select("status, requested_pct, requested_by").gte("created_at", since).limit(2000))),
         ]);
-        if (alive) { setOrders(o); setReqs(r); }
-      } catch (e: any) { toast.error("Erro ao carregar descontos: " + (e?.message || e)); }
+        if (alive) { setOrders(o); setReqs(r); setRead({ failed: false, parts }); }
+      } catch (e: any) { if (!alive) return; setRead({ failed: true, parts: [] }); toast.error("Erro ao carregar descontos: " + (e?.message || e)); }
       finally { if (alive) setLoading(false); }
     })();
     return () => { alive = false; };
-  }, [days]);
+  }, [days, again]);
 
   const mine = useMemo(() => (isAdmin ? orders : orders.filter((o) => o.seller_id === user?.id)), [orders, isAdmin, user?.id]);
   const buckets = useMemo(() => conversionByBucket(mine), [mine]);
@@ -96,7 +98,8 @@ export default function DiscountTab() {
 
       {isAdmin && <DiscountEffectCard days={days} />}
       {isAdmin && <h3 className="text-sm font-black">Propostas do PDV</h3>}
-      {loading ? <Loading /> : mine.length === 0 ? <Empty>Sem propostas do PDV no período.</Empty> : (
+      {!loading && !read.failed && <ReadPartial parts={read.parts} onRetry={retry} />}
+      {loading ? <Loading /> : read.failed ? <ReadFailed onRetry={retry} /> : mine.length === 0 ? <Empty>Sem propostas do PDV no período.</Empty> : (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Kpi icon={TrendingDown} label="Desconto concedido (pagas)" value={brl(kpi.cost)} sub={`${pct(kpi.costPct, 1)} do valor de tabela`} tone="text-amber-600" />

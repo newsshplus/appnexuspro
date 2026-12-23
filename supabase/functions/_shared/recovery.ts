@@ -92,9 +92,11 @@ export function backtest(buyers: Buyer[], today: number, first: number, h = HORI
 }
 
 export type Source = "carrinho" | "nao_pago" | "orcamento" | "ritmo" | "segunda";
-export interface OpenDeal { source: "carrinho" | "nao_pago" | "orcamento"; email: string; phone: string; name: string; date: string; value: number; seller?: string; sellerId?: string | null; what?: string; skus?: string[]; state?: "paid" | "closed" }
+/** Produto do carrinho com o preço daquele dia, para comparar com o de hoje. */
+export interface CartItem { sku: string; name: string; price: number }
+export interface OpenDeal { source: "carrinho" | "nao_pago" | "orcamento"; email: string; phone: string; name: string; date: string; value: number; seller?: string; sellerId?: string | null; what?: string; skus?: string[]; items?: CartItem[]; state?: "paid" | "closed" }
 export interface Lead {
-  key: string; source: Source; name: string; phone: string; email: string; seller: string; sellerId?: string | null; product: string; what: string; skus: string[];
+  key: string; source: Source; name: string; phone: string; email: string; seller: string; sellerId?: string | null; product: string; what: string; skus: string[]; /** Só em carrinho. */ items?: CartItem[]; at?: string;
   value: number; p: number; expected: number; since: number; rhythm: number | null; orders: number; base: number;
   /** Está entre os clientes que, juntos, fazem metade das vendas dos últimos 12 meses. */
   vip?: boolean;
@@ -166,7 +168,7 @@ export function buildRecovery(rows: Purchase[], deals: OpenDeal[], now = new Dat
       if (had && had.source !== "ritmo" && had.source !== "segunda" && had.expected >= expected) continue;
       leads.set(key, {
         key, source, name: d.name || b?.name || "Cliente", phone: cleanPhone(d.phone) || b?.phone || "", email: d.email.trim().toLowerCase() || b?.email || "", seller: d.seller || b?.seller || "", sellerId: d.sellerId,
-        product: b?.product || "", what: d.what || "", skus: d.skus || [], value: d.value, p, expected, since: age, rhythm: null, orders: b?.days.length || 0, base: ready ? r.n : 0,
+        product: b?.product || "", what: d.what || "", skus: d.skus || [], ...(source === "carrinho" && d.items ? { items: d.items, at: d.date } : {}), value: d.value, p, expected, since: age, rhythm: null, orders: b?.days.length || 0, base: ready ? r.n : 0,
       });
     }
   }
@@ -274,11 +276,11 @@ export function splitLeads<T extends { user_id: string }>(leads: Lead[], sellers
 }
 
 /* ---------- E-mail que o vendedor revisa e envia do e-mail dele ---------- */
-export function emailFor(l: Lead, sellerName: string, offer = ""): { subject: string; body: string } {
+export function emailFor(l: Lead, sellerName: string, offer = "", news = ""): { subject: string; body: string } {
   const first = /^(?:cliente|visitante)?$/i.test(l.name.trim()) ? "" : l.name.trim().split(/\s+/)[0], hi = `Olá${first ? `, ${first.charAt(0).toUpperCase()}${first.slice(1).toLowerCase()}` : ""}!`, bye = `\n\nQualquer dúvida, é só responder este e-mail.\n\n${sellerName || "Equipe de vendas"}`;
   const brl = l.value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const t: Record<Source, [string, string]> = {
-    carrinho: ["Seus produtos ficaram no carrinho", `Vi que você separou${l.what ? `: ${l.what}` : " alguns produtos"} no nosso site e não concluiu a compra.\n\nFicou alguma dúvida sobre o produto, o frete ou o pagamento? Posso ajudar a finalizar. No Pix ou boleto há 10% de desconto, e no cartão dá para dividir em até 10x.`],
+    carrinho: ["Seus produtos ficaram no carrinho", `Vi que você separou${l.what ? `: ${l.what}` : " alguns produtos"} no nosso site e não concluiu a compra.${news ? `\n\n${news}` : ""}\n\nFicou alguma dúvida sobre o produto, o frete ou o pagamento? Posso ajudar a finalizar. No Pix ou boleto há 10% de desconto, e no cartão dá para dividir em até 10x.`],
     nao_pago: ["Sobre o seu pedido no site", `Seu pedido ${l.what} ainda aparece sem pagamento confirmado.\n\nTeve alguma dificuldade para pagar? Se já pagou, desconsidere esta mensagem ou me avise para eu conferir.`],
     orcamento: ["Sobre o orçamento que enviamos", `Conseguiu avaliar o orçamento de ${brl} que enviamos?\n\nSe algum item, prazo ou condição não atendeu, me diga o que precisa mudar que eu verifico para você.`],
     ritmo: ["Está precisando repor alguma coisa?", `Faz um tempo desde a sua última compra com a gente${l.product ? ` (${l.product})` : ""}.\n\nEstá precisando repor ou procurando outro produto? Me diga o que precisa que eu preparo um orçamento.`],

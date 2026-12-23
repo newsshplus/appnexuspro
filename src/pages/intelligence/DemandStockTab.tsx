@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { demandForecast, runsOut, type SkuForecast } from "@/lib/intelligence/demand";
-import { Empty, Kpi, Loading, brl, fetchAll } from "./shared";
+import { Empty, Kpi, Loading, READ_OK, ReadFailed, ReadPartial, brl, fetchAll, must, soft, type ReadState } from "./shared";
 
 interface Sku {
   sku: string; name: string;
@@ -29,20 +29,22 @@ export default function DemandStockTab() {
   const [zeroInv, setZeroInv] = useState(0);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
+  const [read, setRead] = useState<ReadState>(READ_OK);
+  const [again, setAgain] = useState(0), retry = () => setAgain((n) => n + 1);
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      setLoading(true);
+      setLoading(true); const parts: string[] = [];
       try {
         const since = new Date(Date.now() - days * 86400000).toISOString();
         const sinceDay = since.slice(0, 10);
         const now = new Date();
         const [carts, proposals, sales, inv, prods, season] = await Promise.all([
           fetchAll((a, b) => (supabase as any).from("abandoned_carts").select("items, recovered_at").gte("updated_at", since).is("recovered_at", null).range(a, b), 5000),
-          (supabase as any).from("pdv_orders").select("items, status").gte("created_at", since).neq("status", "paid").neq("status", "canceled").limit(2000).then((r: any) => r.data || []),
+          soft<any>(parts, "propostas", must<any>((supabase as any).from("pdv_orders").select("items, status").gte("created_at", since).neq("status", "paid").neq("status", "canceled").limit(2000))),
           fetchDemandaSku(sinceDay),
-          fetchAll((a, b) => (supabase as any).from("magento_inventory").select("sku, qty, product_name, is_in_stock").range(a, b), 20000).catch(() => []),
+          soft(parts, "estoque", fetchAll((a, b) => (supabase as any).from("magento_inventory").select("sku, qty, product_name, is_in_stock").order("sku").range(a, b), 20000)),
           fetchAll((a, b) => (supabase as any).from("products").select("sku, name, stock_qty, stock_available").range(a, b), 20000).catch(() => []),
           fetchSazonalidade(new Date(Date.UTC(now.getFullYear() - 2, now.getMonth() - 6, 1)).toISOString().slice(0, 10)).catch(() => null),
         ]);
@@ -76,16 +78,16 @@ export default function DemandStockTab() {
         map.forEach((r) => { r.stock = stockBySku.has(r.sku) ? stockBySku.get(r.sku)! : null; if (!r.name) r.name = nameBySku.get(r.sku) || ""; });
 
         if (alive) {
-          setAhead(forecast);
+          setRead({ failed: false, parts }); setAhead(forecast);
           setRows([...map.values()].filter((r) => r.cartQty + r.proposalQty + r.sold30 > 0 || forecast.has(r.sku)));
           setTotalInv(stockBySku.size);
           setZeroInv([...stockBySku.values()].filter((v) => v <= 0.001).length);
         }
-      } catch (e: any) { toast.error("Erro ao cruzar demanda e estoque: " + (e?.message || e)); }
+      } catch (e: any) { if (!alive) return; setRead({ failed: true, parts: [] }); toast.error("Erro ao cruzar demanda e estoque: " + (e?.message || e)); }
       finally { if (alive) setLoading(false); }
     })();
     return () => { alive = false; };
-  }, [days]);
+  }, [days, again]);
 
   // Se quase tudo aparece com estoque zero, o dado de estoque não está sincronizado: não gera alarme falso.
   const unreliable = totalInv > 20 && zeroInv / totalInv > 0.9;
@@ -129,7 +131,8 @@ export default function DemandStockTab() {
         </Card>
       )}
 
-      {loading ? <Loading /> : (
+      {!loading && !read.failed && <ReadPartial parts={read.parts} onRetry={retry} />}
+      {loading ? <Loading /> : read.failed ? <ReadFailed onRetry={retry} /> : (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Kpi icon={PackageX} label="Em ruptura com demanda" value={unreliable ? "—" : ruptura.length} sub={unreliable ? "estoque não confiável" : `${brl(ruptura.reduce((a, r) => a + r.cartValue, 0))} em risco`} tone="text-rose-600" />

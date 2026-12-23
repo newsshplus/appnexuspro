@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { fetchSazonalidade, isMissingSql } from "@/lib/faturamentoApi";
 import { seasonalFor, seasonIndex, type SeasonData, type SeasonRow } from "@/lib/intelligence/seasonality";
-import { Empty, Loading, NeedsSql, fetchAll } from "./shared";
+import { Empty, Loading, NeedsSql, ReadFailed, ReadPartial, fetchAll, soft } from "./shared";
 
 const M = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 const delta = (i: number) => `${i >= 1 ? "+" : "−"}${Math.abs(Math.round((i - 1) * 100))}%`;
@@ -29,26 +29,29 @@ export default function SeasonTab() {
   const [month, setMonth] = useState(((new Date().getMonth() + 1) % 12) + 1); // mês que vem
   const [data, setData] = useState<SeasonData | null>(null);
   const [stock, setStock] = useState<Map<string, number>>(new Map());
-  const [state, setState] = useState<"loading" | "ok" | "sql">("loading");
+  const [state, setState] = useState<"loading" | "ok" | "sql" | "failed">("loading");
+  const [parts, setParts] = useState<string[]>([]);
+  const [again, setAgain] = useState(0), retry = () => setAgain((n) => n + 1);
 
   useEffect(() => {
     let alive = true;
     (async () => {
+      setState("loading"); const missed: string[] = [];
       const now = new Date();
       const from = new Date(Date.UTC(now.getFullYear() - 3, now.getMonth(), 1)).toISOString().slice(0, 10);
       try {
         const [d, inv] = await Promise.all([fetchSazonalidade(from),
-          fetchAll<any>((a, b) => (supabase as any).from("magento_inventory").select("sku, qty").order("sku").range(a, b), 20000).catch(() => [])]);
+          soft<any>(missed, "estoque", fetchAll<any>((a, b) => (supabase as any).from("magento_inventory").select("sku, qty").order("sku").range(a, b), 20000))]);
         if (!alive) return;
-        setData(d); setStock(new Map(inv.filter((i) => i.qty != null).map((i) => [String(i.sku).trim(), Number(i.qty)]))); setState("ok");
+        setParts(missed); setData(d); setStock(new Map(inv.filter((i) => i.qty != null).map((i) => [String(i.sku).trim(), Number(i.qty)]))); setState("ok");
       } catch (e: any) {
         if (!alive) return;
-        setState(isMissingSql(e) ? "sql" : "ok");
+        setState(isMissingSql(e) ? "sql" : "failed");
         if (!isMissingSql(e)) toast.error("Erro ao calcular a sazonalidade: " + (e?.message || e));
       }
     })();
     return () => { alive = false; };
-  }, []);
+  }, [again]);
 
   const { up, down } = useMemo(() => (data ? seasonalFor(data, month) : { up: [], down: [] }), [data, month]);
   const general = useMemo(() => (data ? seasonIndex(data.geral) : null), [data]);
@@ -81,7 +84,8 @@ export default function SeasonTab() {
         <p className="text-xs text-muted-foreground">Compara cada mês com a média do próprio ano do produto, em unidades. "Esperado" é uma estimativa pelo histórico, não uma meta.</p>
       </div>
       <div className="flex flex-wrap gap-1">{M.map((l, i) => <button key={l} aria-pressed={month === i + 1} onClick={() => setMonth(i + 1)} className={`h-8 px-3 text-xs rounded border ${month === i + 1 ? "bg-primary text-primary-foreground" : ""}`}>{l}</button>)}</div>
-      {state === "loading" ? <Loading /> : state === "sql" ? <NeedsSql /> : !general?.years ? <Empty>É preciso pelo menos 12 meses completos de vendas com SKU para enxergar sazonalidade.</Empty> : (
+      {state === "ok" && <ReadPartial parts={parts} onRetry={retry} />}
+      {state === "loading" ? <Loading /> : state === "failed" ? <ReadFailed onRetry={retry} /> : state === "sql" ? <NeedsSql /> : !general?.years ? <Empty>É preciso pelo menos 12 meses completos de vendas com SKU para enxergar sazonalidade.</Empty> : (
         <>
           <Card className="p-3"><p className="mb-2 text-xs font-bold">Movimento geral por mês ({general.years} {general.years === 1 ? "ano" : "anos"} de histórico)</p><Curve values={general.index} month={month} tall /></Card>
           {table(`Sobem em ${M[month - 1]}`, "Compre e anuncie antes. Estoque em vermelho não cobre o esperado.", up, true)}

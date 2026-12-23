@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { fetchDemandaSku } from "@/lib/faturamentoApi";
 import { buildAbc, dropReason, type AbcRow, type PriceView } from "@/lib/intelligence/abc";
-import { Empty, Kpi, Loading, pct } from "./shared";
+import { Empty, Kpi, Loading, READ_OK, ReadFailed, ReadPartial, pct, soft, type ReadState } from "./shared";
 import { fetchAll } from "./shared";
 import ProductSource from "./ProductSource";
 
@@ -18,20 +18,21 @@ export default function AbcTab() {
   const [loading, setLoading] = useState(true);
   const [prices, setPrices] = useState<Map<string, PriceView>>(new Map());
   const [market, setMarket] = useState<number | null>(null);
-  const [reload, setReload] = useState(0);
+  const [reload, setReload] = useState(0), retry = () => setReload((n) => n + 1);
+  const [read, setRead] = useState<ReadState>(READ_OK);
   const [only, setOnly] = useState<"todos" | "alertas">("todos");
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      setLoading(true);
+      setLoading(true); const parts: string[] = [];
       try {
         const d = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
         const [now, both, inv, prods, comp] = await Promise.all([
           fetchDemandaSku(d(days)), fetchDemandaSku(d(days * 2)),
-          fetchAll((a, b) => (supabase as any).from("magento_inventory").select("sku, qty, product_name").range(a, b), 20000).catch(() => []),
+          soft(parts, "estoque", fetchAll((a, b) => (supabase as any).from("magento_inventory").select("sku, qty, product_name").order("sku").range(a, b), 20000)),
           fetchAll((a, b) => (supabase as any).from("products").select("sku, name, stock_qty, stock_available").range(a, b), 20000).catch(() => []),
-          fetchAll<any>((a, b) => (supabase as any).from("magento_competitor_prices").select("sku, our_price, competitor_price, competitor_name").gte("last_check_at", d(30)).order("id").range(a, b)).catch(() => []),
+          soft<any>(parts, "preços dos concorrentes", fetchAll<any>((a, b) => (supabase as any).from("magento_competitor_prices").select("sku, our_price, competitor_price, competitor_name").gte("last_check_at", d(30)).order("id").range(a, b))),
         ]);
         const nowMap = new Map(now.map((r) => [String(r.sku).trim(), r.quantidade]));
         const prev = both.map((r) => ({ sku: r.sku, quantidade: Math.max(0, r.quantidade - (nowMap.get(String(r.sku).trim()) ?? 0)) }));
@@ -42,8 +43,8 @@ export default function AbcTab() {
         for (const c of comp) { const k = String(c.sku).trim().toUpperCase(), best = Number(c.competitor_price), ours = Number(c.our_price) || 0; if (best >= ours / 2 && best > 0 && !((pm.get(k)?.best ?? Infinity) <= best)) pm.set(k, { ours, best, store: String(c.competitor_name || "Concorrente").split(" — ")[0] }); }
         const sum = (xs: { quantidade: number }[]) => xs.reduce((a, r) => a + r.quantidade, 0), before = sum(prev);
         if (alive) { setPrices(pm); setMarket(before > 0 ? (sum(now) / before - 1) * 100 : null); }
-        if (alive) setRows(buildAbc(now, prev, stock, names, days));
-      } catch (e: any) { toast.error("Erro ao montar a curva ABC: " + (e?.message || e)); }
+        if (alive) { setRows(buildAbc(now, prev, stock, names, days)); setRead({ failed: false, parts }); }
+      } catch (e: any) { if (!alive) return; setRead({ failed: true, parts: [] }); toast.error("Erro ao montar a curva ABC: " + (e?.message || e)); }
       finally { if (alive) setLoading(false); }
     })();
     return () => { alive = false; };
@@ -64,7 +65,8 @@ export default function AbcTab() {
         </div>
         <div className="flex gap-2">{[30, 60, 90].map((d) => <button key={d} onClick={() => setDays(d)} className={`h-8 px-3 text-xs rounded border ${days === d ? "bg-primary text-primary-foreground" : "bg-card"}`}>{d} dias</button>)}</div>
       </div>
-      {loading ? <Loading /> : rows.length === 0 ? <Empty>Sem vendas por produto no período.</Empty> : (
+      {!loading && !read.failed && <ReadPartial parts={read.parts} onRetry={retry} />}
+      {loading ? <Loading /> : read.failed ? <ReadFailed onRetry={retry} /> : rows.length === 0 ? <Empty>Sem vendas por produto no período.</Empty> : (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Kpi icon={PackageSearch} label="Itens A" value={count("A")} sub={`${count("B")} B · ${count("C")} C`} />

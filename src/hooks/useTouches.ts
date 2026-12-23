@@ -12,6 +12,8 @@ import { reopen, seasonal } from "@/lib/intelligence/lot8";
 import { dropped, splitOrders } from "@/lib/intelligence/lot9";
 import { pitch, type Pitch } from "@/lib/intelligence/pitches";
 import { learnQuotes, portfolio, quoteChance } from "@/lib/intelligence/portfolio";
+import { useDeadlines } from "@/hooks/useRotation";
+import { leadNews, newsText } from "@/lib/intelligence/cartProducts";
 import { cancelQuery, catalogQuery } from "@/lib/intelligence/queries";
 import { fetchAll } from "@/pages/intelligence/shared";
 import { SOURCE_LABEL, reason as leadReason } from "@/components/RecoveryLeads";
@@ -27,7 +29,7 @@ export function useTouches() {
 
 /** Todos os motivos de contato de todas as análises, um cartão por cliente. */
 export function useUnified() {
-  const { isAdmin, sellerAssignment } = useAuth(), p = usePortfolio(), items = useCrossSell(true), quotes = useQuotes(), cat = useQuery(catalogQuery), cancels = useQuery(cancelQuery), t = useTouches(), me = sellerAssignment?.seller_name || "";
+  const { isAdmin, sellerAssignment } = useAuth(), p = usePortfolio(), items = useCrossSell(true), quotes = useQuotes(), cat = useQuery(catalogQuery), cancels = useQuery(cancelQuery), t = useTouches(), back = useDeadlines().data?.back, me = sellerAssignment?.seller_name || "";
   // Cada leitura que falha tira só a sua parte, e a tela diz qual.
   const missing = [!p.rows && "vendas", !items.data && "vendas por produto", !quotes.deals && "orçamentos", !cat.data && "preço e estoque", !cancels.data && "cancelamentos", p.recovery.error && "recuperação", !t.touches && "contatos já feitos"].filter(Boolean) as string[];
   const loading = p.loading || p.recovery.loading || items.isLoading || quotes.loading || cat.isLoading || cancels.isLoading || t.loading;
@@ -44,9 +46,9 @@ export function useUnified() {
     }
     if (cancels.data) for (const x of troubled(cancels.data, rows).list) add("problema", pitch.problema(x), x.before, x.person.seller);
     if (quotes.deals && cat.data) { const learned = learnQuotes(quotes.quotes || []); for (const r of reopen(quotes.deals, cat.data, rows)) { const o = r.deal.quote, total = Number(o.total_value) || 0, chance = quoteChance(learned, o); add("reabrir", pitch.reabrir(r), total, o.seller_name || "", undefined, chance === null ? undefined : chance * total); } }
-    for (const l of p.recovery.leads) { const m = emailFor(l, me); add(l.source, { id: `${l.source}-${l.key}`, person: l, title: `${SOURCE_LABEL[l.source]}: ${l.value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`, why: leadReason(l), subject: m.subject, body: m.body }, l.value, l.seller, l, l.expected || undefined); }
+    for (const l of p.recovery.leads) { const m = emailFor(l, me, "", newsText(leadNews(l, cat.data, back))); add(l.source, { id: `${l.source}-${l.key}`, person: l, title: `${SOURCE_LABEL[l.source]}: ${l.value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`, why: leadReason(l), subject: m.subject, body: m.body }, l.value, l.seller, l, l.expected || undefined); }
     const worth = new Map([...portfolio(rows, p.model).clients.values()].filter((c) => c.expected).map((c) => [c.key, c.expected!]));
     return unify(out, t.touches, worth);
-  }, [loading, p.rows, p.model, p.recovery.leads, items.data, cancels.data, quotes.deals, quotes.quotes, cat.data, t.touches, isAdmin, me]);
+  }, [loading, p.rows, p.model, p.recovery.leads, items.data, cancels.data, quotes.deals, quotes.quotes, cat.data, back, t.touches, isAdmin, me]);
   return { list, loading, missing, touches: t.touches, record: t.record, rows: p.rows, isAdmin, refresh: () => { void p.refresh(); void items.refetch(); void quotes.refetch(); void cat.refetch(); void cancels.refetch(); void t.refetch(); } };
 }
