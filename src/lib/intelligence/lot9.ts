@@ -15,11 +15,11 @@ export const showDay = (d: number) => new Date(d * DAY).toLocaleDateString("pt-B
 /* ---------- Deixou de levar ---------- */
 export interface Contact { key: string; name: string; phone: string; email: string; seller: string }
 export interface Dropped { person: Contact; family: string; product: string; times: number; last: number; since: number; usual: number; yearly: number; lastBuy: number; still: string[] }
+/** O pedido do Magento não traz o vendedor: ele vem da carteira, pelo mesmo contato. */
+export function knownBy(rows: Purchase[]): Map<string, Contact> { const m = new Map<string, Contact>(); for (const b of buyersOf(rows).values()) for (const k of [b.email, cleanPhone(b.phone)]) if (k && !m.has(k)) m.set(k, b); return m; }
 /** Continua comprando, mas parou com um tipo de produto que levava com frequência. É provável que esteja comprando de outro. */
 export function dropped(rows: (ItemRow & { data_pedido: string })[], contacts: Purchase[], own: boolean, now = new Date()): Dropped[] {
-  const today = dayOf(now.toISOString()), known = new Map<string, Contact>();
-  // O pedido do Magento não traz o vendedor: ele vem da carteira, pelo mesmo contato.
-  for (const b of buyersOf(contacts).values()) for (const k of [b.email, cleanPhone(b.phone)]) if (k && !known.has(k)) known.set(k, b);
+  const today = dayOf(now.toISOString()), known = knownBy(contacts);
   const list = withCustomerKeys(rows.map((r) => ({ key: "", name: String(r.cliente || "").trim(), phone: String(r.customer_phone || ""), email: String(r.customer_email || "").trim().toLowerCase(), product: String(r.descricao || "").trim(), value: Number(r.valor_faturavel) || 0, day: dayOf(r.data_pedido) })));
   const by = new Map<string, typeof list>(); for (const r of list) if (r.key && r.value > 0 && Number.isFinite(r.day) && !MARKETPLACE.test(r.email)) (by.get(r.key) ?? by.set(r.key, []).get(r.key)!).push(r);
   const out: Dropped[] = [];

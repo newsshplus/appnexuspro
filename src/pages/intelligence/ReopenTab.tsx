@@ -6,16 +6,15 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { usePortfolio } from "@/hooks/useRecovery";
 import { useQuotes } from "@/hooks/useQuotes";
-import { supabase } from "@/integrations/supabase/client";
 import { cleanPhone } from "@/lib/customer-segments";
-import { reopen, skuKey } from "@/lib/intelligence/lot8";
-import { Empty, Loading, brl2, fetchAll } from "./shared";
+import { reopen } from "@/lib/intelligence/lot8";
+import { catalogQuery } from "@/lib/intelligence/queries";
+import { Empty, Loading, brl2 } from "./shared";
 
-const db = supabase as any;
 /** Orçamento perdido com um motivo novo para ligar: o preço caiu ou o produto voltou. */
 export default function ReopenTab() {
   const q = useQuotes(), sales = usePortfolio(), [show, setShow] = useState(20);
-  const cat = useQuery({ queryKey: ["reopen-catalog"], staleTime: 10 * 60_000, retry: false, queryFn: async () => { const [p, s] = await Promise.all([fetchAll<any>((a, b) => db.from("google_feed_products").select("product_id,price,sale_price").order("id").range(a, b)), fetchAll<any>((a, b) => db.from("magento_inventory").select("sku,qty,updated_at").order("sku").range(a, b))]); return { price: new Map<string, number>(p.map((x) => [skuKey(x.product_id), Number(x.sale_price) || Number(x.price) || 0])), qty: new Map<string, number>(s.map((x) => [skuKey(x.sku), Number(x.qty) || 0])), read: s.map((x) => x.updated_at || "").sort().pop() as string | undefined }; } });
+  const cat = useQuery(catalogQuery);
   const list = useMemo(() => (q.deals && cat.data && sales.rows ? reopen(q.deals, cat.data, sales.rows) : null), [q.deals, cat.data, sales.rows]);
   if (q.loading || cat.isLoading || sales.loading) return <Loading />;
   if (!list) return <div className="p-3 sm:p-6"><Empty>Não foi possível cruzar os orçamentos agora. <button type="button" className="font-semibold underline" onClick={() => { void q.refetch(); void cat.refetch(); void sales.refresh(); }}>Tentar de novo</button></Empty></div>;

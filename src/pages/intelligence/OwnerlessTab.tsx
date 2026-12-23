@@ -6,15 +6,15 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { usePurchaseRows } from "@/hooks/usePurchaseRows";
 import { useTeam } from "@/hooks/useQuotes";
-import { supabase } from "@/integrations/supabase/client";
-import { ownerless, showDay, type CrmOwner, type LooseGroup } from "@/lib/intelligence/lot9";
-import { Empty, Loading, brl, fetchAll } from "./shared";
+import { ownerless, showDay, type LooseGroup } from "@/lib/intelligence/lot9";
+import { ownersQuery } from "@/lib/intelligence/queries";
+import { Empty, Loading, brl } from "./shared";
 
 const label = (g: LooseGroup) => (g.why === "sem" ? "A venda não traz vendedor" : g.why === "parou" ? `Última venda em ${showDay(g.lastSale!)}` : "Vende, mas sem usuário ligado a este nome");
 /** Clientes que ninguém ativo está cuidando, para o gestor entregar um a um. */
 export default function OwnerlessTab() {
   const rows = usePurchaseRows(), team = useTeam(), [pick, setPick] = useState(""), [show, setShow] = useState(20);
-  const crm = useQuery({ queryKey: ["crm-owners"], staleTime: 2 * 60_000, retry: false, queryFn: () => fetchAll<CrmOwner>((a, b) => (supabase as any).from("crm_contacts").select("phone_normalized,email_normalized,assigned_to").not("assigned_to", "is", null).order("id").range(a, b), 50000) });
+  const crm = useQuery(ownersQuery);
   const groups = useMemo(() => (rows.data && team.data && crm.data ? ownerless(rows.data.rows, team.data, crm.data) : null), [rows.data, team.data, crm.data]);
   if (rows.isLoading || team.isLoading || crm.isLoading) return <Loading />;
   if (!groups) return <div className="p-3 sm:p-6"><Empty>Não foi possível ler as vendas e o CRM agora. <button type="button" className="font-semibold underline" onClick={() => { void rows.refetch(); void team.refetch(); void crm.refetch(); }}>Tentar de novo</button></Empty></div>;

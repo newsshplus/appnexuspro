@@ -4,19 +4,16 @@ import { Truck } from "lucide-react";
 import ReachOut from "@/components/ReachOut";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { supabase } from "@/integrations/supabase/client";
 import { cleanPhone } from "@/lib/customer-segments";
-import { dispatch, type FreightRow, type SentOrder } from "@/lib/intelligence/lot9";
-import { dayAgo } from "@/lib/intelligence/queries";
+import { dispatch } from "@/lib/intelligence/lot9";
+import { dispatchQuery } from "@/lib/intelligence/queries";
 import { MARKETPLACE } from "../../../supabase/functions/_shared/recovery";
-import { Empty, Loading, brl, brl2, fetchAll, pct } from "./shared";
+import { Empty, Loading, brl, brl2, pct } from "./shared";
 
-const db = supabase as any, DAYS = 180, n1 = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }), days = (n: number) => `${n1(n)} ${n === 1 ? "dia útil" : "dias úteis"}`, monthName = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("pt-BR", { month: "short", year: "2-digit" });
+const n1 = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }), days = (n: number) => `${n1(n)} ${n === 1 ? "dia útil" : "dias úteis"}`, monthName = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("pt-BR", { month: "short", year: "2-digit" });
 /** Pedido pago que passou do prazo de costume sem frete emitido: avisar antes que o cliente reclame ou cancele. */
 export default function DispatchTab() {
-  const [show, setShow] = useState(20), q = useQuery({ queryKey: ["dispatch", DAYS], staleTime: 5 * 60_000, retry: false, queryFn: async () => { const from = dayAgo(DAYS); const [orders, freight] = await Promise.all([
-    fetchAll<SentOrder>((a, b) => db.from("magento_orders").select("increment_id,customer_name,customer_email,customer_phone,ship_phone,order_date,status,total_amount,shipping_method,payment_method,source_platform").gte("order_date", from).order("order_date", { ascending: false }).order("id").range(a, b)),
-    fetchAll<FreightRow>((a, b) => db.from("freight_records").select("numero_pedido_magento,data_emissao,transportadora").not("numero_pedido_magento", "is", null).gte("data_emissao", from).order("data_emissao", { ascending: false }).order("id").range(a, b)) ]); return { orders, freight, newest: freight[0]?.data_emissao?.slice(0, 10) || "" }; } });
+  const [show, setShow] = useState(20), q = useQuery(dispatchQuery);
   const r = useMemo(() => (q.data ? dispatch(q.data.orders, q.data.freight) : null), [q.data]), top = r ? Math.max(1, ...r.months.map((m) => m.days)) : 1;
   if (q.isLoading) return <Loading />;
   if (!r) return <div className="p-3 sm:p-6"><Empty>Não foi possível ler os pedidos e os fretes agora. <button type="button" className="font-semibold underline" onClick={() => void q.refetch()}>Tentar de novo</button></Empty></div>;

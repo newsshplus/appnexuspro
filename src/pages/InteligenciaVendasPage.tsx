@@ -63,6 +63,12 @@ const OwnerlessTab = lazy(() => import("@/pages/intelligence/OwnerlessTab"));
 const SplitOrdersTab = lazy(() => import("@/pages/intelligence/SplitOrdersTab"));
 const DispatchTab = lazy(() => import("@/pages/intelligence/DispatchTab"));
 const QuotePlanTab = lazy(() => import("@/pages/intelligence/QuotePlanTab"));
+const SpeedTab = lazy(() => import("@/pages/intelligence/SpeedTab"));
+const TroubleTab = lazy(() => import("@/pages/intelligence/TroubleTab"));
+const BulkTab = lazy(() => import("@/pages/intelligence/BulkTab"));
+const ReplaceTab = lazy(() => import("@/pages/intelligence/ReplaceTab"));
+const NextWeeksTab = lazy(() => import("@/pages/intelligence/NextWeeksTab"));
+const CheckupTab = lazy(() => import("@/pages/intelligence/CheckupTab"));
 const TendersTab = lazy(() => import("@/pages/intelligence/TendersTab"));
 const TrainingTab = lazy(() => import("@/pages/intelligence/TrainingTab"));
 const VisitsTab = lazy(() => import("@/pages/intelligence/VisitsTab"));
@@ -73,6 +79,7 @@ const TABS: { value: string; group: string; label: string; admin?: boolean; rend
   { value: "pauta", group: "Hoje", label: "Pauta da semana", admin: true, render: () => <AgendaTab /> },
   { value: "recuperacao", group: "Hoje", label: "Recuperação e vendas futuras", render: () => <RecoveryTab /> },
   { value: "previsao", group: "Hoje", label: "Previsão da meta", render: () => <ForecastTab /> },
+  { value: "semanas", group: "Hoje", label: "Próximas 4 semanas", render: () => <NextWeeksTab /> },
   { value: "crescimento", group: "Gestão", label: "Crescimento", admin: true, render: () => <GrowthTab /> },
   { value: "dependencia", group: "Gestão", label: "Dependência", admin: true, render: () => <DependenceTab /> },
   { value: "previsao-produtos", group: "Produtos e estoque", label: "Previsão por produto", render: () => <ProductForecastTab /> },
@@ -105,10 +112,14 @@ const TABS: { value: string; group: string; label: string; admin?: boolean; rend
   { value: "deixou", group: "Vender mais", label: "Deixou de levar", render: () => <DroppedTab /> },
   { value: "picadas", group: "Vender mais", label: "Compras picadas", render: () => <SplitOrdersTab /> },
   { value: "sem-dono", group: "Vender mais", label: "Carteira sem dono", admin: true, render: () => <OwnerlessTab /> },
+  { value: "trocar", group: "Vender mais", label: "Hora de trocar", render: () => <ReplaceTab /> },
+  { value: "quantidade", group: "Vender mais", label: "Compra em quantidade", render: () => <BulkTab /> },
+  { value: "problema", group: "Vender mais", label: "Cliente que teve problema", render: () => <TroubleTab /> },
   { value: "empresas-novas", group: "Vender mais", label: "Empresas recém-abertas", render: () => <NewCompaniesTab /> },
   { value: "licitacoes", group: "Vender mais", label: "Licitações", render: () => <TendersTab /> },
   { value: "conta", group: "Atendimento", label: "Quantos orçamentos fazer", render: () => <QuotePlanTab /> },
   { value: "despacho", group: "Atendimento", label: "Despacho parado", admin: true, render: () => <DispatchTab /> },
+  { value: "demora", group: "Atendimento", label: "Demora e venda", admin: true, render: () => <SpeedTab /> },
   { value: "insistir", group: "Atendimento", label: "Quantas vezes insistir", render: () => <PersistenceTab /> },
   { value: "especialistas", group: "Atendimento", label: "Quem vende melhor o quê", admin: true, render: () => <SpecialtyTab /> },
   { value: "frete", group: "Atendimento", label: "Frete e fechamento", render: () => <FreightEffectTab /> },
@@ -123,6 +134,7 @@ const TABS: { value: string; group: string; label: string; admin?: boolean; rend
   { value: "cancelamentos", group: "Gestão", label: "Cancelamentos", admin: true, render: () => <CancellationsTab /> },
   { value: "margem", group: "Gestão", label: "Margem", admin: true, render: () => <MarginTab /> },
   { value: "descontos", group: "Atendimento", label: "Descontos", render: () => <DiscountTab /> },
+  { value: "conferencia", group: "Gestão", label: "Conferir as análises", admin: true, render: () => <CheckupTab /> },
   { value: "qualidade", group: "Gestão", label: "Qualidade dos dados", admin: true, render: () => <DataQualityTab /> },
 ];
 

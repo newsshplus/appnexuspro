@@ -5,6 +5,8 @@ import type { CancelSale } from "./cancellations";
 import type { SiteOrder } from "./discountEffect";
 import type { ProfitOrder } from "./realProfit";
 import { refOf } from "../../../supabase/functions/_shared/sales-contact";
+import { skuKey } from "./lot8";
+import type { CrmOwner, FreightRow, SentOrder } from "./lot9";
 
 /** Leituras usadas por mais de uma tela: a mesma chave evita baixar os mesmos dados duas vezes. */
 const db = supabase as any;
@@ -29,3 +31,11 @@ export const profitQuery = (days: number) => ({ queryKey: ["real-profit", days],
   const paid = new Map<string, number>(); for (const f of freight.rows) { const k = refOf(f.numero_pedido_magento); if (k) paid.set(k, (paid.get(k) || 0) + Number(f.valor_pago_transportadora)); }
   return { orders, paid, freightOk: freight.ok, cost: new Map<string, number>(bought.map((b) => [String(b.sku || "").trim(), Number(b.unit_cost_total_brl)])) };
 } });
+/** Preço do site e estoque por SKU, para comparar com orçamentos antigos. */
+export const catalogQuery = { queryKey: ["reopen-catalog"], staleTime: 10 * 60_000, retry: false, queryFn: async () => { const [p, s] = await Promise.all([fetchAll<any>((a, b) => db.from("google_feed_products").select("product_id,price,sale_price").order("id").range(a, b)), fetchAll<any>((a, b) => db.from("magento_inventory").select("sku,qty,updated_at").order("sku").range(a, b))]); return { price: new Map<string, number>(p.map((x) => [skuKey(x.product_id), Number(x.sale_price) || Number(x.price) || 0])), qty: new Map<string, number>(s.map((x) => [skuKey(x.sku), Number(x.qty) || 0])), read: s.map((x) => x.updated_at || "").sort().pop() as string | undefined }; } };
+/** Pedidos e fretes emitidos dos últimos 180 dias. */
+export const dispatchQuery = { queryKey: ["dispatch", 180], staleTime: 5 * 60_000, retry: false, queryFn: async () => { const from = dayAgo(180); const [orders, freight] = await Promise.all([
+    fetchAll<SentOrder>((a, b) => db.from("magento_orders").select("increment_id,customer_name,customer_email,customer_phone,ship_phone,order_date,status,total_amount,shipping_method,payment_method,source_platform").gte("order_date", from).order("order_date", { ascending: false }).order("id").range(a, b)),
+    fetchAll<FreightRow>((a, b) => db.from("freight_records").select("numero_pedido_magento,data_emissao,transportadora").not("numero_pedido_magento", "is", null).gte("data_emissao", from).order("data_emissao", { ascending: false }).order("id").range(a, b)) ]); return { orders, freight, newest: freight[0]?.data_emissao?.slice(0, 10) || "" }; } };
+/** Quem é o responsável por cada contato do CRM. */
+export const ownersQuery = { queryKey: ["crm-owners"], staleTime: 2 * 60_000, retry: false, queryFn: () => fetchAll<CrmOwner>((a, b) => db.from("crm_contacts").select("phone_normalized,email_normalized,assigned_to").not("assigned_to", "is", null).order("id").range(a, b), 50000) };
