@@ -71,6 +71,7 @@ const BulkTab = lazy(() => import("@/pages/intelligence/BulkTab"));
 const ReplaceTab = lazy(() => import("@/pages/intelligence/ReplaceTab"));
 const NextWeeksTab = lazy(() => import("@/pages/intelligence/NextWeeksTab"));
 const CheckupTab = lazy(() => import("@/pages/intelligence/CheckupTab"));
+const PlanTab = lazy(() => import("@/pages/intelligence/PlanTab"));
 const UnifiedTab = lazy(() => import("@/pages/intelligence/UnifiedTab"));
 const ContactResultsTab = lazy(() => import("@/pages/intelligence/ContactResultsTab"));
 const GuideTab = lazy(() => import("@/pages/intelligence/GuideTab"));
@@ -82,6 +83,7 @@ const VisitsTab = lazy(() => import("@/pages/intelligence/VisitsTab"));
 const TABS: { value: string; group: string; label: string; admin?: boolean; render: (open: (v: string) => void) => JSX.Element }[] = [
   { value: "briefing", group: "Hoje", label: "Briefing de hoje", render: () => <BriefingTab /> },
   { value: "lista", group: "Hoje", label: "Lista única", render: () => <UnifiedTab /> },
+  { value: "plano", group: "Hoje", label: "Plano de venda", admin: true, render: () => <PlanTab /> },
   { value: "resultados", group: "Hoje", label: "Qual análise vende", render: () => <ContactResultsTab /> },
   { value: "guia", group: "Hoje", label: "O que você quer saber?", render: (open) => <Guide open={open} /> },
   { value: "anormal", group: "Hoje", label: "Fora do normal", admin: true, render: () => <AnomalyTab /> },

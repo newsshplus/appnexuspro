@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { fetchMargemProduto, fetchSazonalidade } from "@/lib/faturamentoApi";
+import { fetchMargemProduto, fetchPainelVendas, fetchSazonalidade } from "@/lib/faturamentoApi";
 import { fetchAll } from "@/pages/intelligence/shared";
 import type { CancelSale } from "./cancellations";
 import type { SiteOrder } from "./discountEffect";
@@ -39,3 +39,5 @@ export const dispatchQuery = { queryKey: ["dispatch", 180], staleTime: 5 * 60_00
     fetchAll<FreightRow>((a, b) => db.from("freight_records").select("numero_pedido_magento,data_emissao,transportadora").not("numero_pedido_magento", "is", null).gte("data_emissao", from).order("data_emissao", { ascending: false }).order("id").range(a, b)) ]); return { orders, freight, newest: freight[0]?.data_emissao?.slice(0, 10) || "" }; } };
 /** Quem é o responsável por cada contato do CRM. */
 export const ownersQuery = { queryKey: ["crm-owners"], staleTime: 2 * 60_000, retry: false, queryFn: () => fetchAll<CrmOwner>((a, b) => db.from("crm_contacts").select("phone_normalized,email_normalized,assigned_to").not("assigned_to", "is", null).order("id").range(a, b), 50000) };
+/** Faturado por dia da loja toda, pela regra oficial. */
+export const dailySalesQuery = { queryKey: ["daily-sales"], staleTime: 30 * 60_000, retry: false, queryFn: async () => { const n = new Date(), r = (await fetchPainelVendas(`${n.getFullYear() - 2}-01-01`, new Date(n.getTime() - n.getTimezoneOffset() * 60_000).toISOString().slice(0, 10))) as any; return (r?.por_dia || []).map((d: any) => ({ date: String(d.dia).slice(0, 10), value: Number(d.faturado) || 0 })) as { date: string; value: number }[]; } };

@@ -8,9 +8,8 @@ import { Input } from "@/components/ui/input";
 import { useCachedData } from "@/hooks/useCachedData";
 import { useSavedConfig } from "@/hooks/useSavedConfig";
 import { downloadCsv } from "@/lib/csv";
-import { fetchPainelVendas } from "@/lib/faturamentoApi";
 import { NO_CASH, cashFlow, chinaDue, delayOf, payMix, type CashConfig } from "@/lib/intelligence/cashFlow";
-import { cancelQuery, dayAgo } from "@/lib/intelligence/queries";
+import { cancelQuery, dailySalesQuery, dayAgo } from "@/lib/intelligence/queries";
 import { NO_COSTS } from "@/lib/intelligence/realProfit";
 import { loadComprasChina, type ComprasChinaData } from "@/pages/ComprasChinaPage";
 import { Empty, Kpi, Loading, brl, pct } from "./shared";
@@ -20,7 +19,7 @@ const br = (s: string) => s.split("-").reverse().join("/"), local = () => new Da
 /** Caixa dos próximos 90 dias: o que deve entrar das vendas, o que sai e a semana mais apertada. */
 export default function CashFlowTab() {
   const cfg = useSavedConfig<CashConfig>("caixa_config", NO_CASH), costs = useSavedConfig("lucro_custos", NO_COSTS), sales = useQuery(cancelQuery);
-  const daily = useQuery({ queryKey: ["daily-sales"], staleTime: 30 * 60_000, retry: false, queryFn: async () => { const n = new Date(), r = (await fetchPainelVendas(`${n.getFullYear() - 2}-01-01`, local())) as any; return (r?.por_dia || []).map((d: any) => ({ date: String(d.dia).slice(0, 10), value: Number(d.faturado) || 0 })) as { date: string; value: number }[]; } });
+  const daily = useQuery(dailySalesQuery);
   const china = useCachedData<ComprasChinaData>("compras_china_v6", loadComprasChina, { maxAgeMs: 10 * 60_000 });
   const c = cfg.value, today = local();
   const mix = useMemo(() => payMix((sales.data || []) as any, dayAgo(90)), [sales.data]), due = useMemo(() => (china.data ? chinaDue(china.data.cronograma, today) : []), [china.data, today]);
