@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Loader2, Search } from "lucide-react";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
 import CustomerCatalog from "@/components/CustomerCatalog";
+import ReasonsToTalk from "@/components/ReasonsToTalk";
 import CustomerNote from "@/components/CustomerNote";
 import { cleanPhone } from "@/lib/customer-segments";
 import { useCrossSell } from "@/hooks/useCrossSell";
@@ -173,6 +174,7 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
                     {a.message && data.phones[0] && <Button size="sm" variant="outline" className="shrink-0" onClick={() => setTarget(a)}>Chamar</Button>}</div>))}
               </CardContent></Card>);
           })()}
+          {data.phones.length <= 1 && (data.phones[0] || data.email) && <ReasonsToTalk key={data.phones[0] || data.email} person={{ phones: data.phones, email: data.email }} />}
           {data.tasks.length > 0 && <Card><CardHeader><CardTitle className="text-base">Retornos marcados</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">{data.tasks.map((t) => <div key={t.id} className="flex justify-between gap-2 rounded-md border p-2"><span className="min-w-0 break-words">{t.title}</span><span className="shrink-0 text-muted-foreground">{day(t.due_at)}</span></div>)}</CardContent></Card>}
           {offers.length > 0 && <Card><CardHeader><CardTitle className="text-base">O que oferecer</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">{offers.map((o) => <div key={o.family} className="rounded-md border p-2"><p className="font-semibold break-words">{o.product}</p><p className="text-xs text-muted-foreground">{Math.round(o.pct)}% dos clientes que compraram {o.from} também compraram {o.family}. Este ainda não comprou.</p></div>)}</CardContent></Card>}
           <Card><CardHeader><CardTitle className="text-base">Pedidos</CardTitle></CardHeader><CardContent className="space-y-2">

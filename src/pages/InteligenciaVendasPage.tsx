@@ -1,10 +1,12 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { Star } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
 import { useAuth } from "@/hooks/useAuth";
+import { GUIDE, findTabs } from "@/lib/intelligence/guide";
 import { Loading } from "@/pages/intelligence/shared";
 
 const BriefingTab = lazy(() => import("@/pages/intelligence/BriefingTab"));
@@ -69,12 +71,19 @@ const BulkTab = lazy(() => import("@/pages/intelligence/BulkTab"));
 const ReplaceTab = lazy(() => import("@/pages/intelligence/ReplaceTab"));
 const NextWeeksTab = lazy(() => import("@/pages/intelligence/NextWeeksTab"));
 const CheckupTab = lazy(() => import("@/pages/intelligence/CheckupTab"));
+const UnifiedTab = lazy(() => import("@/pages/intelligence/UnifiedTab"));
+const ContactResultsTab = lazy(() => import("@/pages/intelligence/ContactResultsTab"));
+const GuideTab = lazy(() => import("@/pages/intelligence/GuideTab"));
+const ChecklistTab = lazy(() => import("@/pages/intelligence/ChecklistTab"));
 const TendersTab = lazy(() => import("@/pages/intelligence/TendersTab"));
 const TrainingTab = lazy(() => import("@/pages/intelligence/TrainingTab"));
 const VisitsTab = lazy(() => import("@/pages/intelligence/VisitsTab"));
 
-const TABS: { value: string; group: string; label: string; admin?: boolean; render: () => JSX.Element }[] = [
+const TABS: { value: string; group: string; label: string; admin?: boolean; render: (open: (v: string) => void) => JSX.Element }[] = [
   { value: "briefing", group: "Hoje", label: "Briefing de hoje", render: () => <BriefingTab /> },
+  { value: "lista", group: "Hoje", label: "Lista única", render: () => <UnifiedTab /> },
+  { value: "resultados", group: "Hoje", label: "Qual análise vende", render: () => <ContactResultsTab /> },
+  { value: "guia", group: "Hoje", label: "O que você quer saber?", render: (open) => <Guide open={open} /> },
   { value: "anormal", group: "Hoje", label: "Fora do normal", admin: true, render: () => <AnomalyTab /> },
   { value: "pauta", group: "Hoje", label: "Pauta da semana", admin: true, render: () => <AgendaTab /> },
   { value: "recuperacao", group: "Hoje", label: "Recuperação e vendas futuras", render: () => <RecoveryTab /> },
@@ -134,12 +143,15 @@ const TABS: { value: string; group: string; label: string; admin?: boolean; rend
   { value: "cancelamentos", group: "Gestão", label: "Cancelamentos", admin: true, render: () => <CancellationsTab /> },
   { value: "margem", group: "Gestão", label: "Margem", admin: true, render: () => <MarginTab /> },
   { value: "descontos", group: "Atendimento", label: "Descontos", render: () => <DiscountTab /> },
+  { value: "testes", group: "Gestão", label: "Testes e pendências", admin: true, render: () => <ChecklistTab /> },
   { value: "conferencia", group: "Gestão", label: "Conferir as análises", admin: true, render: () => <CheckupTab /> },
   { value: "qualidade", group: "Gestão", label: "Qualidade dos dados", admin: true, render: () => <DataQualityTab /> },
 ];
 
 const GROUPS = ["Hoje", "Vender mais", "Atendimento", "Produtos e estoque", "Gestão"];
-const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const STARS = "nexus_analises_favoritas", FAV = "Favoritas";
+const readStars = (): string[] => { try { const l = JSON.parse(localStorage.getItem(STARS) || "[]"); return Array.isArray(l) ? l.filter((v) => TABS.some((t) => t.value === v)) : []; } catch { return []; } };
+function Guide({ open }: { open: (v: string) => void }) { const { isAdmin } = useAuth(); return <GuideTab tabs={TABS.filter((t) => isAdmin || !t.admin)} groups={GROUPS} open={open} />; }
 
 /** Central de inteligência comercial: previsão, demanda × estoque, briefing, carrinhos, funil, descontos. */
 export default function InteligenciaVendasPage() {
@@ -151,27 +163,30 @@ export default function InteligenciaVendasPage() {
   const [q, setQ] = useState("");
   // Um atalho pode trocar o painel com a página já aberta.
   useEffect(() => { if (asked && TABS.some((t) => t.value === asked && (isAdmin || !t.admin))) setTab(asked); }, [asked, isAdmin]);
-  const group = tabs.find((t) => t.value === tab)?.group ?? GROUPS[0], term = plain(q.trim());
-  const found = term ? tabs.filter((t) => plain(`${t.label} ${t.group}`).includes(term)) : [];
+  const [stars, setStars] = useState(readStars), [fav, setFav] = useState(false), starred = tabs.filter((t) => stars.includes(t.value)), on = stars.includes(tab);
+  const own = tabs.find((t) => t.value === tab)?.group ?? GROUPS[0], group = fav && on ? FAV : own, term = q.trim(), found = findTabs(tabs, term);
+  const star = () => { const l = on ? stars.filter((v) => v !== tab) : [...stars, tab]; setStars(l); try { localStorage.setItem(STARS, JSON.stringify(l)); } catch { /* vale só nesta visita */ } };
   const open = (v: string) => { setTab(v); setQ(""); };
   return (
     <Tabs value={tab} onValueChange={open} className="w-full">
       <div className="space-y-2 px-3 pt-3 sm:px-6">
         <div className="flex gap-2">
           <select aria-label="Escolher análise" className="h-10 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm font-semibold sm:hidden" value={tab} onChange={(e) => open(e.target.value)}>
-            {GROUPS.map((g) => <optgroup key={g} label={g}>{tabs.filter((t) => t.group === g).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</optgroup>)}
+            {starred.length > 0 && <optgroup label={FAV}>{starred.map((t) => <option key={`f-${t.value}`} value={t.value}>★ {t.label}</option>)}</optgroup>}
+            {GROUPS.map((g) => <optgroup key={g} label={g}>{tabs.filter((t) => t.group === g && !stars.includes(t.value)).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</optgroup>)}
           </select>
-          <Input aria-label="Procurar análise" type="search" className="h-10 w-32 shrink-0 sm:w-64" placeholder="Procurar..." value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && found[0]) open(found[0].value); }} />
-          <div className="hidden flex-wrap items-center gap-1.5 sm:flex">{GROUPS.filter((g) => tabs.some((t) => t.group === g)).map((g) => <Button key={g} size="sm" variant={g === group && !term ? "default" : "outline"} onClick={() => open(tabs.find((t) => t.group === g)!.value)}>{g}</Button>)}</div>
+          <Button size="icon" variant="outline" className="h-10 w-10 shrink-0" aria-pressed={on} aria-label={on ? "Tirar das favoritas" : "Guardar nas favoritas"} onClick={star}><Star className={`h-4 w-4 ${on ? "fill-primary text-primary" : ""}`} /></Button>
+          <Input aria-label="Procurar análise" type="search" className="h-10 w-28 shrink-0 sm:w-64" placeholder="Procurar..." value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && found[0]) open(found[0].value); }} />
+          <div className="hidden flex-wrap items-center gap-1.5 sm:flex">{starred.length > 0 && <Button size="sm" variant={group === FAV && !term ? "default" : "outline"} onClick={() => { open(starred[0].value); setFav(true); }}>{FAV}</Button>}{GROUPS.filter((g) => tabs.some((t) => t.group === g)).map((g) => <Button key={g} size="sm" variant={g === group && !term ? "default" : "outline"} onClick={() => { open(tabs.find((t) => t.group === g)!.value); setFav(false); }}>{g}</Button>)}</div>
         </div>
-        {term && (found.length ? <div className="flex flex-wrap gap-1.5">{found.map((t) => <Button key={t.value} size="sm" variant="outline" onClick={() => open(t.value)}>{t.label}</Button>)}</div> : <p className="text-xs text-muted-foreground">Nenhuma análise com esse nome.</p>)}
+        {term && (found.length ? <div className="flex flex-wrap gap-1.5">{found.map((t) => <Button key={t.value} size="sm" variant="outline" className="h-auto max-w-full flex-col items-start whitespace-normal py-1.5 text-left" onClick={() => open(t.value)}><span>{t.label}</span><span className="text-xs font-normal text-muted-foreground">{GUIDE[t.value]?.[0]}</span></Button>)}</div> : <p className="text-xs text-muted-foreground">Nada encontrado. Tente outra palavra ou <button type="button" className="underline" onClick={() => open("guia")}>veja todas as perguntas</button>.</p>)}
         {!term && <TabsList className="hidden h-auto flex-wrap justify-start sm:flex">
-          {tabs.filter((t) => t.group === group).map((t) => <TabsTrigger key={t.value} value={t.value} className="text-xs">{t.label}</TabsTrigger>)}
+          {(group === FAV ? starred : tabs.filter((t) => t.group === group)).map((t) => <TabsTrigger key={t.value} value={t.value} className="text-xs">{t.label}</TabsTrigger>)}
         </TabsList>}
       </div>
       {tabs.map((t) => (
         <TabsContent key={t.value} value={t.value} className="mt-0">
-          {tab === t.value && <Suspense fallback={<Loading />}>{t.render()}</Suspense>}
+          {tab === t.value && <Suspense fallback={<Loading />}>{t.render(open)}</Suspense>}
         </TabsContent>
       ))}
     </Tabs>

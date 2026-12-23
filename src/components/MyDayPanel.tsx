@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
+import ReasonsToTalk from "@/components/ReasonsToTalk";
 import RecoveryLeads from "@/components/RecoveryLeads";
 import { usePortfolio } from "@/hooks/useRecovery";
 import { pendingMissed } from "@/lib/my-day";
@@ -118,6 +119,7 @@ export default function MyDayPanel() {
         <RecoveryLeads leads={recovery.leads.slice(0, 5)} register={recovery.register} showSeller={recovery.isAdmin} />
         {recovery.leads.length > 5 && <Button size="sm" variant="outline" onClick={() => navigate("/vendas?tab=inteligencia&painel=recuperacao")}>Ver todos e o resultado</Button>}
       </Block>
+      <ReasonsToTalk />
       <WhatsAppSendModal open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} defaultMessage={target?.message || ""} onSuccess={() => { if (target?.kind === "quote") setQuotes((x) => x.filter((q) => q.id !== target.id)); setTarget(null); }} />
     </div>
   );
