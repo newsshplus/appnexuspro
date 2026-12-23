@@ -53,6 +53,11 @@ const NewCompaniesTab = lazy(() => import("@/pages/intelligence/NewCompaniesTab"
 const StockYieldTab = lazy(() => import("@/pages/intelligence/StockYieldTab"));
 const DependenceTab = lazy(() => import("@/pages/intelligence/DependenceTab"));
 const LeadSourceTab = lazy(() => import("@/pages/intelligence/LeadSourceTab"));
+const SeasonClientsTab = lazy(() => import("@/pages/intelligence/SeasonClientsTab"));
+const ReopenTab = lazy(() => import("@/pages/intelligence/ReopenTab"));
+const FreightEffectTab = lazy(() => import("@/pages/intelligence/FreightEffectTab"));
+const SpecialtyTab = lazy(() => import("@/pages/intelligence/SpecialtyTab"));
+const PersistenceTab = lazy(() => import("@/pages/intelligence/PersistenceTab"));
 const TendersTab = lazy(() => import("@/pages/intelligence/TendersTab"));
 const TrainingTab = lazy(() => import("@/pages/intelligence/TrainingTab"));
 const VisitsTab = lazy(() => import("@/pages/intelligence/VisitsTab"));
@@ -90,8 +95,13 @@ const TABS: { value: string; group: string; label: string; admin?: boolean; rend
   { value: "visitas", group: "Vender mais", label: "Visitas", render: () => <VisitsTab /> },
   { value: "regiao", group: "Gestão", label: "Nova região", admin: true, render: () => <NewRegionTab /> },
   { value: "indicacao", group: "Vender mais", label: "Indicação e parceiros", render: () => <ReferralTab /> },
+  { value: "epoca", group: "Vender mais", label: "Clientes da época", render: () => <SeasonClientsTab /> },
+  { value: "reabrir", group: "Vender mais", label: "Orçamentos para reabrir", render: () => <ReopenTab /> },
   { value: "empresas-novas", group: "Vender mais", label: "Empresas recém-abertas", render: () => <NewCompaniesTab /> },
   { value: "licitacoes", group: "Vender mais", label: "Licitações", render: () => <TendersTab /> },
+  { value: "insistir", group: "Atendimento", label: "Quantas vezes insistir", render: () => <PersistenceTab /> },
+  { value: "especialistas", group: "Atendimento", label: "Quem vende melhor o quê", admin: true, render: () => <SpecialtyTab /> },
+  { value: "frete", group: "Atendimento", label: "Frete e fechamento", render: () => <FreightEffectTab /> },
   { value: "treino", group: "Atendimento", label: "Treino de vendas", render: () => <TrainingTab /> },
   { value: "carrinhos", group: "Vender mais", label: "Carrinhos prioritários", render: () => <CartsPriorityTab /> },
   { value: "naopagos", group: "Vender mais", label: "Pedidos sem pagamento", render: () => <UnpaidOrdersTab /> },
