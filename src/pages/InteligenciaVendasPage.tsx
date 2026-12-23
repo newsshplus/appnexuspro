@@ -1,5 +1,7 @@
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { lazyWithRetry as lazy } from "@/lib/lazy-with-retry";
 import { useAuth } from "@/hooks/useAuth";
@@ -48,55 +50,64 @@ const LaunchTab = lazy(() => import("@/pages/intelligence/LaunchTab"));
 const RefillTab = lazy(() => import("@/pages/intelligence/RefillTab"));
 const NewRegionTab = lazy(() => import("@/pages/intelligence/NewRegionTab"));
 const NewCompaniesTab = lazy(() => import("@/pages/intelligence/NewCompaniesTab"));
+const StockYieldTab = lazy(() => import("@/pages/intelligence/StockYieldTab"));
+const DependenceTab = lazy(() => import("@/pages/intelligence/DependenceTab"));
+const LeadSourceTab = lazy(() => import("@/pages/intelligence/LeadSourceTab"));
 const TendersTab = lazy(() => import("@/pages/intelligence/TendersTab"));
 const TrainingTab = lazy(() => import("@/pages/intelligence/TrainingTab"));
 const VisitsTab = lazy(() => import("@/pages/intelligence/VisitsTab"));
 
-const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.Element }[] = [
-  { value: "briefing", label: "Briefing de hoje", render: () => <BriefingTab /> },
-  { value: "anormal", label: "Fora do normal", admin: true, render: () => <AnomalyTab /> },
-  { value: "pauta", label: "Pauta da semana", admin: true, render: () => <AgendaTab /> },
-  { value: "recuperacao", label: "Recuperação e vendas futuras", render: () => <RecoveryTab /> },
-  { value: "previsao", label: "Previsão da meta", render: () => <ForecastTab /> },
-  { value: "crescimento", label: "Crescimento", admin: true, render: () => <GrowthTab /> },
-  { value: "previsao-produtos", label: "Previsão por produto", render: () => <ProductForecastTab /> },
-  { value: "lucro", label: "Lucro real", admin: true, render: () => <RealProfitTab /> },
-  { value: "canais", label: "Produto por canal", admin: true, render: () => <ChannelTab /> },
-  { value: "caixa", label: "Caixa 90 dias", admin: true, render: () => <CashFlowTab /> },
-  { value: "dolar", label: "Dólar", admin: true, render: () => <DollarTab /> },
-  { value: "simulador", label: "Simulador", admin: true, render: () => <SimulatorTab /> },
-  { value: "teste-preco", label: "Teste de preço", admin: true, render: () => <PriceTestTab /> },
-  { value: "diario", label: "Diário de decisões", admin: true, render: () => <DecisionLogTab /> },
-  { value: "demanda", label: "Demanda × estoque", render: () => <DemandStockTab /> },
-  { value: "parado", label: "Estoque parado", render: () => <IdleStockTab /> },
-  { value: "lancamentos", label: "Lançamentos", render: () => <LaunchTab /> },
-  { value: "queda", label: "Produtos em queda", render: () => <LosingProductsTab /> },
-  { value: "abc", label: "Curva ABC", render: () => <AbcTab /> },
-  { value: "juntos", label: "Vendem juntos", render: () => <PairsTab /> },
-  { value: "sazonais", label: "Sazonais", render: () => <SeasonTab /> },
-  { value: "buscas", label: "Buscas", render: () => <SearchMissesTab /> },
-  { value: "horario", label: "Melhor horário", render: () => <ContactTimeTab /> },
-  { value: "leads", label: "Leads quentes", render: () => <HotLeadsTab /> },
-  { value: "parecidos", label: "Clientes parecidos", render: () => <LookalikeTab /> },
-  { value: "reposicao", label: "Reposição", render: () => <RefillTab /> },
-  { value: "visitas", label: "Visitas", render: () => <VisitsTab /> },
-  { value: "regiao", label: "Nova região", admin: true, render: () => <NewRegionTab /> },
-  { value: "indicacao", label: "Indicação e parceiros", render: () => <ReferralTab /> },
-  { value: "empresas-novas", label: "Empresas recém-abertas", render: () => <NewCompaniesTab /> },
-  { value: "licitacoes", label: "Licitações", render: () => <TendersTab /> },
-  { value: "treino", label: "Treino de vendas", render: () => <TrainingTab /> },
-  { value: "carrinhos", label: "Carrinhos prioritários", render: () => <CartsPriorityTab /> },
-  { value: "naopagos", label: "Pedidos sem pagamento", render: () => <UnpaidOrdersTab /> },
-  { value: "conferir", label: "Conferir pedidos", admin: true, render: () => <SuspiciousTab /> },
-  { value: "retencao", label: "Clientes que voltam", render: () => <RetentionTab /> },
-  { value: "funil", label: "Funil e respostas", render: () => <FunnelTab /> },
-  { value: "respostas", label: "Respostas que vendem", render: () => <WinningRepliesTab /> },
-  { value: "objecoes", label: "Perguntas e objeções", render: () => <ObjectionsTab /> },
-  { value: "cancelamentos", label: "Cancelamentos", admin: true, render: () => <CancellationsTab /> },
-  { value: "margem", label: "Margem", admin: true, render: () => <MarginTab /> },
-  { value: "descontos", label: "Descontos", render: () => <DiscountTab /> },
-  { value: "qualidade", label: "Qualidade dos dados", admin: true, render: () => <DataQualityTab /> },
+const TABS: { value: string; group: string; label: string; admin?: boolean; render: () => JSX.Element }[] = [
+  { value: "briefing", group: "Hoje", label: "Briefing de hoje", render: () => <BriefingTab /> },
+  { value: "anormal", group: "Hoje", label: "Fora do normal", admin: true, render: () => <AnomalyTab /> },
+  { value: "pauta", group: "Hoje", label: "Pauta da semana", admin: true, render: () => <AgendaTab /> },
+  { value: "recuperacao", group: "Hoje", label: "Recuperação e vendas futuras", render: () => <RecoveryTab /> },
+  { value: "previsao", group: "Hoje", label: "Previsão da meta", render: () => <ForecastTab /> },
+  { value: "crescimento", group: "Gestão", label: "Crescimento", admin: true, render: () => <GrowthTab /> },
+  { value: "dependencia", group: "Gestão", label: "Dependência", admin: true, render: () => <DependenceTab /> },
+  { value: "previsao-produtos", group: "Produtos e estoque", label: "Previsão por produto", render: () => <ProductForecastTab /> },
+  { value: "lucro", group: "Gestão", label: "Lucro real", admin: true, render: () => <RealProfitTab /> },
+  { value: "canais", group: "Gestão", label: "Produto por canal", admin: true, render: () => <ChannelTab /> },
+  { value: "caixa", group: "Gestão", label: "Caixa 90 dias", admin: true, render: () => <CashFlowTab /> },
+  { value: "dolar", group: "Gestão", label: "Dólar", admin: true, render: () => <DollarTab /> },
+  { value: "simulador", group: "Gestão", label: "Simulador", admin: true, render: () => <SimulatorTab /> },
+  { value: "teste-preco", group: "Gestão", label: "Teste de preço", admin: true, render: () => <PriceTestTab /> },
+  { value: "diario", group: "Gestão", label: "Diário de decisões", admin: true, render: () => <DecisionLogTab /> },
+  { value: "demanda", group: "Produtos e estoque", label: "Demanda × estoque", render: () => <DemandStockTab /> },
+  { value: "rendimento", group: "Produtos e estoque", label: "Rendimento do estoque", admin: true, render: () => <StockYieldTab /> },
+  { value: "parado", group: "Produtos e estoque", label: "Estoque parado", render: () => <IdleStockTab /> },
+  { value: "lancamentos", group: "Produtos e estoque", label: "Lançamentos", render: () => <LaunchTab /> },
+  { value: "queda", group: "Produtos e estoque", label: "Produtos em queda", render: () => <LosingProductsTab /> },
+  { value: "abc", group: "Produtos e estoque", label: "Curva ABC", render: () => <AbcTab /> },
+  { value: "juntos", group: "Vender mais", label: "Vendem juntos", render: () => <PairsTab /> },
+  { value: "sazonais", group: "Produtos e estoque", label: "Sazonais", render: () => <SeasonTab /> },
+  { value: "buscas", group: "Produtos e estoque", label: "Buscas", render: () => <SearchMissesTab /> },
+  { value: "horario", group: "Atendimento", label: "Melhor horário e escala", render: () => <ContactTimeTab /> },
+  { value: "leads", group: "Vender mais", label: "Leads quentes", render: () => <HotLeadsTab /> },
+  { value: "origem", group: "Atendimento", label: "Origem dos contatos", render: () => <LeadSourceTab /> },
+  { value: "parecidos", group: "Vender mais", label: "Clientes parecidos", render: () => <LookalikeTab /> },
+  { value: "reposicao", group: "Vender mais", label: "Reposição", render: () => <RefillTab /> },
+  { value: "visitas", group: "Vender mais", label: "Visitas", render: () => <VisitsTab /> },
+  { value: "regiao", group: "Gestão", label: "Nova região", admin: true, render: () => <NewRegionTab /> },
+  { value: "indicacao", group: "Vender mais", label: "Indicação e parceiros", render: () => <ReferralTab /> },
+  { value: "empresas-novas", group: "Vender mais", label: "Empresas recém-abertas", render: () => <NewCompaniesTab /> },
+  { value: "licitacoes", group: "Vender mais", label: "Licitações", render: () => <TendersTab /> },
+  { value: "treino", group: "Atendimento", label: "Treino de vendas", render: () => <TrainingTab /> },
+  { value: "carrinhos", group: "Vender mais", label: "Carrinhos prioritários", render: () => <CartsPriorityTab /> },
+  { value: "naopagos", group: "Vender mais", label: "Pedidos sem pagamento", render: () => <UnpaidOrdersTab /> },
+  { value: "conferir", group: "Gestão", label: "Conferir pedidos", admin: true, render: () => <SuspiciousTab /> },
+  { value: "retencao", group: "Vender mais", label: "Clientes que voltam", render: () => <RetentionTab /> },
+  { value: "funil", group: "Atendimento", label: "Funil e respostas", render: () => <FunnelTab /> },
+  { value: "respostas", group: "Atendimento", label: "Respostas que vendem", render: () => <WinningRepliesTab /> },
+  { value: "objecoes", group: "Atendimento", label: "Perguntas e objeções", render: () => <ObjectionsTab /> },
+  { value: "cancelamentos", group: "Gestão", label: "Cancelamentos", admin: true, render: () => <CancellationsTab /> },
+  { value: "margem", group: "Gestão", label: "Margem", admin: true, render: () => <MarginTab /> },
+  { value: "descontos", group: "Atendimento", label: "Descontos", render: () => <DiscountTab /> },
+  { value: "qualidade", group: "Gestão", label: "Qualidade dos dados", admin: true, render: () => <DataQualityTab /> },
 ];
+
+const GROUPS = ["Hoje", "Vender mais", "Atendimento", "Produtos e estoque", "Gestão"];
+const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /** Central de inteligência comercial: previsão, demanda × estoque, briefing, carrinhos, funil, descontos. */
 export default function InteligenciaVendasPage() {
@@ -105,15 +116,26 @@ export default function InteligenciaVendasPage() {
   const tabs = TABS.filter((t) => isAdmin || !t.admin);
   const asked = params.get("painel");
   const [tab, setTab] = useState(tabs.some((t) => t.value === asked) ? asked! : "briefing");
+  const [q, setQ] = useState("");
+  // Um atalho pode trocar o painel com a página já aberta.
+  useEffect(() => { if (asked && TABS.some((t) => t.value === asked && (isAdmin || !t.admin))) setTab(asked); }, [asked, isAdmin]);
+  const group = tabs.find((t) => t.value === tab)?.group ?? GROUPS[0], term = plain(q.trim());
+  const found = term ? tabs.filter((t) => plain(`${t.label} ${t.group}`).includes(term)) : [];
+  const open = (v: string) => { setTab(v); setQ(""); };
   return (
-    <Tabs value={tab} onValueChange={setTab} className="w-full">
-      <div className="px-3 sm:px-6 pt-3">
-        <select aria-label="Escolher análise" className="h-10 w-full rounded-md border bg-background px-2 text-sm font-semibold sm:hidden" value={tab} onChange={(e) => setTab(e.target.value)}>
-          {tabs.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-        </select>
-        <TabsList className="hidden h-auto flex-wrap sm:flex">
-          {tabs.map((t) => <TabsTrigger key={t.value} value={t.value} className="text-xs">{t.label}</TabsTrigger>)}
-        </TabsList>
+    <Tabs value={tab} onValueChange={open} className="w-full">
+      <div className="space-y-2 px-3 pt-3 sm:px-6">
+        <div className="flex gap-2">
+          <select aria-label="Escolher análise" className="h-10 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm font-semibold sm:hidden" value={tab} onChange={(e) => open(e.target.value)}>
+            {GROUPS.map((g) => <optgroup key={g} label={g}>{tabs.filter((t) => t.group === g).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</optgroup>)}
+          </select>
+          <Input aria-label="Procurar análise" type="search" className="h-10 w-32 shrink-0 sm:w-64" placeholder="Procurar..." value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && found[0]) open(found[0].value); }} />
+          <div className="hidden flex-wrap items-center gap-1.5 sm:flex">{GROUPS.filter((g) => tabs.some((t) => t.group === g)).map((g) => <Button key={g} size="sm" variant={g === group && !term ? "default" : "outline"} onClick={() => open(tabs.find((t) => t.group === g)!.value)}>{g}</Button>)}</div>
+        </div>
+        {term && (found.length ? <div className="flex flex-wrap gap-1.5">{found.map((t) => <Button key={t.value} size="sm" variant="outline" onClick={() => open(t.value)}>{t.label}</Button>)}</div> : <p className="text-xs text-muted-foreground">Nenhuma análise com esse nome.</p>)}
+        {!term && <TabsList className="hidden h-auto flex-wrap justify-start sm:flex">
+          {tabs.filter((t) => t.group === group).map((t) => <TabsTrigger key={t.value} value={t.value} className="text-xs">{t.label}</TabsTrigger>)}
+        </TabsList>}
       </div>
       {tabs.map((t) => (
         <TabsContent key={t.value} value={t.value} className="mt-0">

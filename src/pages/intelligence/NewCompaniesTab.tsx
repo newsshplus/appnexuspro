@@ -1,33 +1,24 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Building2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { supabase } from "@/integrations/supabase/client";
+import { CnpjaKeyForm as KeyForm, runEdge as run, useCnpjaStatus, type CnpjaStatus as Status } from "@/components/CnpjaKey";
 import { downloadCsv } from "@/lib/csv";
-import { edgeErrorMessage } from "@/lib/edgeError";
 import { PAGE, SEGMENTS, UFS, type Filters, type NewCompany } from "../../../supabase/functions/_shared/new-companies";
 import { Empty, Loading, brl } from "./shared";
 
 const KEY = "empresas-novas-filtros", START: Filters = { segments: [], codes: "", uf: "", ddd: "", days: 60, mei: false, phone: true };
 const saved = (): Filters => { try { return { ...START, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return START; } };
-interface Status { configured: boolean; admin: boolean; credits: number | null } interface Found { companies: NewCompany[]; next: string; count: number; cached: boolean; credits: number | null }
-const run = async <T,>(fn: string, body: object): Promise<T> => { const { data, error } = await supabase.functions.invoke(fn, { body }); if (error) throw new Error(await edgeErrorMessage(error)); if (data?.error) throw new Error(data.error); return data as T; };
+interface Found { companies: NewCompany[]; next: string; count: number; cached: boolean; credits: number | null }
 const mask = (c: string) => c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5"), tel = (p: string) => p.replace(/^(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3"), day = (d: string) => d.split("-").reverse().join("/");
-
-function KeyForm({ onSaved }: { onSaved: () => void }) {
-  const [key, setKey] = useState(""), [busy, setBusy] = useState(false);
-  const save = async () => { setBusy(true); try { const r = await run<{ credits: number | null }>("new-companies", { action: "save-key", key }); setKey(""); toast.success(`Chave aceita.${r.credits !== null ? ` Saldo: ${r.credits} créditos.` : ""}`); onSaved(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } };
-  return <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void save(); }}><p>Crie a conta em <a className="font-semibold text-primary underline" href="https://cnpja.com" target="_blank" rel="noreferrer">cnpja.com</a>, copie a chave de API e cole aqui. Ela é testada antes de salvar e não aparece mais na tela.</p>
-    <div className="flex gap-2"><Input type="password" autoComplete="off" aria-label="Chave da CNPJá" className="h-9" placeholder="Chave de API" value={key} onChange={(e) => setKey(e.target.value)} /><Button size="sm" className="h-9" disabled={busy || key.trim().length < 20}>{busy ? "Testando..." : "Testar e salvar"}</Button></div></form>;
-}
 
 /** Empresas abertas há pouco tempo, no ramo de quem compra da loja. A busca e o contato são sempre feitos por uma pessoa. */
 export default function NewCompaniesTab() {
   const client = useQueryClient(), [f, setF] = useState(saved), [found, setFound] = useState<Found | null>(null), [busy, setBusy] = useState(""), [change, setChange] = useState(false), [hide, setHide] = useState(true);
-  const status = useQuery({ queryKey: ["new-companies-status"], staleTime: 5 * 60_000, retry: false, queryFn: () => run<Status>("new-companies", { action: "status" }) });
+  const status = useCnpjaStatus();
   const set = (x: Partial<Filters>) => { const v = { ...f, ...x }; setF(v); try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* só nesta visita */ } };
   const search = async (next = "") => {
     setBusy("search");

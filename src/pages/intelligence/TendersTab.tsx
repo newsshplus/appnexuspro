@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { downloadCsv } from "@/lib/csv";
 import { edgeErrorMessage } from "@/lib/edgeError";
 import { hasTerm, plainText, type Tender, type TenderItem } from "../../../supabase/functions/_shared/tenders";
+import TenderFollow, { FollowButton } from "@/components/TenderFollow";
 import { Empty, Loading, brl2, fetchAll } from "./shared";
 
 const KEY = "licitacoes-termos", UFS = "AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO".split(" ");
@@ -43,13 +44,14 @@ export default function TendersTab() {
         <div className="flex flex-wrap items-center gap-2"><select aria-label="Estado" className="h-9 rounded-md border bg-background px-2" value={uf} onChange={(e) => setUf(e.target.value)}><option value="">Todo o Brasil</option>{UFS.map((u) => <option key={u}>{u}</option>)}</select>
           <select aria-label="Prazo mínimo" className="h-9 rounded-md border bg-background px-2" value={min} onChange={(e) => setMin(Number(e.target.value))}><option value={0}>Qualquer prazo</option><option value={3}>3 dias ou mais</option><option value={7}>7 dias ou mais</option></select>
           <label className="flex items-center gap-1.5"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />Só com o produto no objeto</label></div></Card>
+      <TenderFollow />
       {!terms.length ? <Empty>Escolha até 8 produtos para procurar.</Empty> : q.isLoading ? <Loading /> : q.error ? <Empty>{(q.error as Error).message} <button type="button" className="font-semibold underline" onClick={() => void q.refetch()}>Tentar de novo</button></Empty> : <>
         {q.data!.failed.length > 0 && <p className="text-amber-600">O portal não respondeu para: {q.data!.failed.join(", ")}.</p>}
         <div className="flex items-center justify-between gap-2"><p>{list.length} {list.length === 1 ? "edital" : "editais"}{q.data!.total > all.length && `. O portal tem ${q.data!.total.toLocaleString("pt-BR")} resultados ao todo, e aqui estão os mais recentes de cada produto`}.</p>{list.length > 0 && <Button size="sm" variant="outline" onClick={() => downloadCsv("licitacoes.csv", ["Órgão", "Cidade", "UF", "Objeto", "Modalidade", "Proposta até", "Link"], list.map((t) => [t.org, t.place, t.uf, t.text, t.kind, t.until ? new Date(t.until).toLocaleString("pt-BR") : "", t.link]))}>CSV</Button>}</div>
         {!list.length && <Empty>Nada aberto com esses filtros. {only && "Desmarque \"Só com o produto no objeto\": muitos editais só citam o produto nos itens."}</Empty>}
         {list.slice(0, show).map((t) => <Card key={t.id} className="space-y-1.5 p-3"><div className="flex items-start justify-between gap-2"><b className="min-w-0 break-words text-sm">{t.org || t.title}</b><span className={`shrink-0 font-semibold ${t.days !== null && t.days < 5 ? "text-rose-600" : "text-primary"}`}>{t.days === null ? "sem prazo informado" : t.days === 0 ? "vence hoje ou amanhã" : `${t.days} ${t.days === 1 ? "dia" : "dias"}`}</span></div>
           <p className="text-muted-foreground">{[t.place && `${t.place}${t.uf && `/${t.uf}`}`, t.kind, t.until && `proposta até ${new Date(t.until).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" })}`].filter(Boolean).join(" · ")}</p><p className="break-words">{t.text}</p><p className="text-muted-foreground">Achado por: {t.terms.join(", ")}</p>
-          {open === t.id && <Items t={t} terms={terms} />}<div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" aria-expanded={open === t.id} onClick={() => setOpen(open === t.id ? "" : t.id)}>{open === t.id ? "Fechar itens" : "Ver itens e valores"}</Button><Button asChild size="sm" variant="ghost"><a href={t.link} target="_blank" rel="noreferrer">Abrir edital</a></Button></div></Card>)}
+          {open === t.id && <Items t={t} terms={terms} />}<div className="flex flex-wrap gap-2"><FollowButton t={t} /><Button size="sm" variant="outline" aria-expanded={open === t.id} onClick={() => setOpen(open === t.id ? "" : t.id)}>{open === t.id ? "Fechar itens" : "Ver itens e valores"}</Button><Button asChild size="sm" variant="ghost"><a href={t.link} target="_blank" rel="noreferrer">Abrir edital</a></Button></div></Card>)}
         {list.length > show && <Button variant="outline" size="sm" className="w-full" onClick={() => setShow(show + 20)}>Mostrar mais ({list.length - show})</Button>}
         <p className="text-muted-foreground">Vale o que está no edital: confira prazo, documentos e exigências antes de enviar proposta. A proposta é feita no portal indicado pelo órgão, não aqui.</p></>}
     </div>);

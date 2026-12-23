@@ -5,10 +5,13 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { fetchMelhorHorario, isMissingSql } from "@/lib/faturamentoApi";
 import { DAYS, slotLabel, summarizeSlots, type SlotRow } from "@/lib/intelligence/contactTime";
+import StaffingCard from "@/components/StaffingCard";
+import { useAuth } from "@/hooks/useAuth";
 import { Empty, Kpi, Loading, NeedsSql, pct } from "./shared";
 
 /** Quando os clientes escrevem e em que hora respondem mais a quem os chama no WhatsApp. */
 export default function ContactTimeTab() {
+  const { isAdmin } = useAuth();
   const [days, setDays] = useState(90);
   const [rows, setRows] = useState<SlotRow[]>([]);
   const [state, setState] = useState<"loading" | "ok" | "sql">("loading");
@@ -63,6 +66,7 @@ export default function ContactTimeTab() {
           <p className="text-[11px] text-muted-foreground">Contato iniciado = mensagem escrita por uma pessoa da equipe depois de 6 horas sem conversa. Mensagens do robô não entram.</p>
         </>
       )}
+      {isAdmin && <StaffingCard />}
     </div>
   );
 }

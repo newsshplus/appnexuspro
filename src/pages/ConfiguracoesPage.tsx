@@ -26,6 +26,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { edgeErrorMessage } from "@/lib/edgeError";
 import { useAuth } from "@/hooks/useAuth";
 import Ga4Setup from "@/components/Ga4Setup";
+import CnpjaSetup from "@/components/CnpjaKey";
 import CreditPolicyEditor from "@/components/score/CreditPolicyEditor";
 import { Input } from "@/components/ui/input";
 import AiProvidersManager from "@/components/AiProvidersManager";
@@ -234,6 +235,7 @@ const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
     { key: "integracoes", label: "Integrações", icon: <Database className="w-4 h-4" /> },
     { key: "magento", label: "Magento 2", icon: <ShoppingCart className="w-4 h-4" /> },
     { key: "ga4", label: "Google Analytics 4", icon: <Globe className="w-4 h-4" /> },
+    { key: "cnpja", label: "CNPJá (empresas novas)", icon: <Database className="w-4 h-4" /> },
     { key: "feature-flags", label: "Feature Flags", icon: <BrainCircuit className="w-4 h-4" /> },
     { key: "notificacoes", label: "Notificações", icon: <Bell className="w-4 h-4" /> },
     { key: "fiscal", label: "Fiscal", icon: <Shield className="w-4 h-4" /> },
@@ -312,6 +314,8 @@ const ConfiguracoesPage = ({ embedded = false }: { embedded?: boolean }) => {
                   </div>
                 </AnimatedCard>
               )}
+
+              {activeTab === "cnpja" && <CnpjaSetup />}
 
               {activeTab === "ga4" && <Ga4Setup onSaved={() => undefined} />}
 
