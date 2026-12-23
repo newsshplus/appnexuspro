@@ -1,4 +1,5 @@
 import { loadCartOwners, ownerForCart } from "../_shared/cart-owner.ts";
+import { cartValue, sameCart } from "../_shared/cart-value.ts";
 import { applyEnvSecrets } from "../_shared/secrets.ts";
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
@@ -309,7 +310,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
           customer_email: customerEmail,
           customer_name: customerName || (customerId ? 'Cliente Registrado' : 'Visitante'),
           phone: phone,
-          total_value: quote.grand_total,
+          total_value: cartValue(quote),
           items_count: quote.items_count,
           items: quote.items?.map((item: any) => ({ sku: item.sku, name: item.name, price: item.price, qty: item.qty || 0 })),
           updated_at: quote.updated_at,
@@ -318,11 +319,11 @@ serve(withAuth("user", withSyncGuard(adminClient, {
           is_returning: isReturning
         }
         
-        const { data: existing } = await supabase.from('abandoned_carts').select('assigned_seller_id,total_value,items_count').eq('magento_quote_id', quote.id.toString()).maybeSingle()
+        const { data: existing } = await supabase.from('abandoned_carts').select('assigned_seller_id,total_value,items_count,updated_at').eq('magento_quote_id', quote.id.toString()).maybeSingle()
         if (!existing?.assigned_seller_id) { const id = await ownerForCart(supabase, owners, customerEmail); if (id) (cartData as any).assigned_seller_id = id }
         
-        // O banco troca updated_at pela hora da gravação. Regravar carrinho igual apagaria há quanto tempo ele está parado.
-        if (existing && Number(existing.total_value) === Number(cartData.total_value) && Number(existing.items_count) === Number(cartData.items_count)) { quotesKept++; return }
+        // Regravar carrinho igual é trabalho à toa, e onde o banco ainda carimba a hora da gravação apagaria há quanto tempo ele está parado.
+        if (!(cartData as any).assigned_seller_id && sameCart(existing, cartData)) { quotesKept++; return }
         const { data, error } = await supabase.from('abandoned_carts').upsert(cartData, { onConflict: 'magento_quote_id' }).select().single()
         if (!error) syncedResults.push(data)
         else { writeErrors++; writeError ||= error.message }

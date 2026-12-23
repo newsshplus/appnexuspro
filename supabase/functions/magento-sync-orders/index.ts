@@ -4,6 +4,7 @@ import { withAuth } from "../_shared/guard.ts";
 import { withSyncGuard } from "../_shared/sync-guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { cartValue } from "../_shared/cart-value.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
@@ -142,7 +143,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
             return {
               quote_id: String(cart.id),
               customer_name: cart.customer_firstname ? `${cart.customer_firstname} ${cart.customer_lastname}` : "Visitante",
-              customer_email: cart.customer_email || null, items: cart.items, total_value: cart.grand_total || 0,
+              customer_email: cart.customer_email || null, items: cart.items, total_value: cartValue(cart),
               checkout_step: step, updated_at: cart.updated_at,
             };
           });
