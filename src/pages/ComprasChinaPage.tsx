@@ -24,6 +24,8 @@ import ChinaBuyPlan, { type ChinaProduct } from "@/components/ChinaBuyPlan";
 import PreSale from "@/components/PreSale";
 import StackedTables, { MobileSort } from "@/components/StackedTables";
 import SupplierScore from "@/components/SupplierScore";
+import LotDefects from "@/components/LotDefects";
+import { decimal, type Lot } from "@/lib/intelligence/lot5";
 import { computeStockoutRisks, parseBrDate } from "@/lib/compras-china-stockout";
 
 // Cache em memória (30 min) dos lotes de imagens do Magento: evita repetir chamadas ao trocar de tela.
@@ -290,6 +292,12 @@ export interface ComprasChinaData {
 export const toText = (v: unknown) => String(v ?? "").trim();
 export const norm = (v: unknown) => toText(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 export const normSku = (v: unknown) => toText(v).toUpperCase().replace(/\s+/g, "").replace(/^0+/, "") || toText(v).toUpperCase();
+
+/** Medida unitária do item (CBM ou peso), só da coluna "unitário" da aba do fornecedor: a de total encheria o contêiner errado. */
+export function getItemMeasure(item: Record<string, unknown>, column: RegExp, max: number): number | null {
+  const keys = Object.keys(item).filter((k) => column.test(norm(k)) && !/total/.test(norm(k))), pick = keys.find((k) => /unit|\bun\b/.test(norm(k))), v = pick ? decimal(item[pick]) : null;
+  return v !== null && v <= max ? v : null;
+}
 
 export function parseNumber(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null;
@@ -1695,7 +1703,7 @@ export default function ComprasChinaPage() {
   const allItems = useMemo(() => {
     const out: Array<{
       fornecedor: string; quote: string; invoice: string; trade: string; embarque: string; previsao: string;
-      sku: string; skuNorm: string; codigoFabricante: string; ean: string; nome: string; qty: number | null; unit: number | null; costTaxUsd: number | null; currency: "USD" | "BRL" | "EUR" | "CNY"; total: number | null; currencyConflict: boolean;
+      sku: string; skuNorm: string; codigoFabricante: string; ean: string; nome: string; qty: number | null; unit: number | null; costTaxUsd: number | null; currency: "USD" | "BRL" | "EUR" | "CNY"; total: number | null; currencyConflict: boolean; cbm: number | null; kg: number | null;
       photo: string; catalog?: CatalogProduct; sales?: SalesAgg; inventory?: InventoryInfo;
     }> = [];
     for (const s of data?.suppliers || []) {
@@ -1711,7 +1719,7 @@ export default function ComprasChinaPage() {
           out.push({
             fornecedor: s.name, quote: q.quote, invoice: q.invoice, trade: q.trade,
             embarque: q.embarqueChina, previsao: q.previsaoNavio,
-            sku, skuNorm, codigoFabricante, ean, nome, qty: getItemQty(it), unit: getItemUnit(it), costTaxUsd: getItemCostWithTaxUsd(it), currency: getItemCurrency(it), total: getItemTotal(it), currencyConflict: hasItemCurrencyConflict(it),
+            sku, skuNorm, codigoFabricante, ean, nome, qty: getItemQty(it), unit: getItemUnit(it), costTaxUsd: getItemCostWithTaxUsd(it), currency: getItemCurrency(it), total: getItemTotal(it), currencyConflict: hasItemCurrencyConflict(it), cbm: getItemMeasure(it, /cbm|m3|cubagem/, 20), kg: getItemMeasure(it, /peso|weight|\bkg\b/, 20000),
             photo: getItemPhoto(it) || cat?.image || "",
             catalog: cat, sales, inventory: sku ? data?.inventoryBySku?.[normalizeInventorySku(sku)] : undefined,
           });
@@ -1750,13 +1758,20 @@ export default function ComprasChinaPage() {
     const m = new Map<string, ChinaProduct>();
     for (const i of allItems) {
       if (!i.skuNorm) continue;
-      const p = m.get(i.skuNorm) ?? { sku: i.skuNorm, name: i.catalog?.title || i.nome || i.skuNorm, supplier: i.fornecedor, stock: i.inventory?.qty ?? null, unitUsd: null, price: i.catalog?.priceCheio ?? null, priceVista: i.catalog?.priceCheio ? i.catalog.priceVista ?? null : null, coming: [] };
+      const p = m.get(i.skuNorm) ?? { sku: i.skuNorm, name: i.catalog?.title || i.nome || i.skuNorm, supplier: i.fornecedor, stock: i.inventory?.qty ?? null, unitUsd: null, price: i.catalog?.priceCheio ?? null, priceVista: i.catalog?.priceCheio ? i.catalog.priceVista ?? null : null, coming: [], cbm: null, kg: null };
+      if (i.cbm) p.cbm = i.cbm; if (i.kg) p.kg = i.kg;
       if (i.unit && i.currency === "USD" && !i.currencyConflict) p.unitUsd = i.unit;
       if (i.qty && !(arrived.get(norm(i.invoice)) || arrived.get(norm(i.quote)))) p.coming.push({ eta: parseBrDate(i.previsao), qty: i.qty });
       m.set(i.skuNorm, p);
     }
     return [...m.values()];
   }, [allItems, arrived]);
+  // Lotes que já chegaram, para ligar as devoluções à compra de origem.
+  const arrivedLots = useMemo((): Lot[] => allItems.flatMap((i) => {
+    const d = parseBrDate(arrived.get(norm(i.invoice)) || arrived.get(norm(i.quote)) || ""); if (!i.skuNorm || !d) return [];
+    return [{ sku: i.skuNorm, name: i.catalog?.title || i.nome || i.skuNorm, supplier: i.fornecedor, order: i.invoice || i.quote, arrived: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, qty: i.qty || 0 }];
+  }), [allItems, arrived]);
+  const lotUnits = useMemo(() => new Map(chinaProducts.flatMap((p): [string, number][] => (p.unitUsd ? [[p.sku, p.unitUsd]] : []))), [chinaProducts]);
   const stockoutRisks = useMemo(() => {
     return computeStockoutRisks(allItems.filter(i => i.skuNorm).map(i => ({
       sku: i.skuNorm, nome: i.catalog?.title || i.nome, fornecedor: i.fornecedor, quote: i.quote, previsao: i.previsao,
@@ -2975,6 +2990,7 @@ export default function ComprasChinaPage() {
 
           <TabsContent value="fornecedores" className="space-y-4">
             <SupplierScore shipments={scoreShipments} prices={scorePrices} products={scoreProducts} />
+            <LotDefects lots={arrivedLots} units={lotUnits} normalize={normalizeInventorySku} />
             <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
               <Card className="lg:col-span-1">
                 <CardHeader className="pb-2"><CardTitle className="text-base">Fornecedores / abas</CardTitle></CardHeader>

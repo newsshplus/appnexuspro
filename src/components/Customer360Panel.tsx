@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Loader2, Search } from "lucide-react";
 import { isCountableSale, saleValue } from "@/lib/salesRules";
+import CustomerCatalog from "@/components/CustomerCatalog";
 import CustomerNote from "@/components/CustomerNote";
 import { cleanPhone } from "@/lib/customer-segments";
 import { useCrossSell } from "@/hooks/useCrossSell";
@@ -37,6 +38,9 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
   const [notFound, setNotFound] = useState(false);
   const cross = useCrossSell(!!data);
   const offers = data && cross.data ? suggestFor(cross.data, new Set([data.email, ...data.phones.map(cleanPhone)].flatMap((k) => [...(cross.data!.byKey.get(k)?.families || [])]))) : [];
+
+  // Produtos já comprados por este contato, para montar o catálogo dele.
+  const bought = data && cross.data ? cross.data.rows.filter((r) => (data.email && (r.customer_email || "").trim().toLowerCase() === data.email.toLowerCase()) || (data.phones.length && data.phones.map(cleanPhone).filter(Boolean).includes(cleanPhone(r.customer_phone)))).map((r) => ({ sku: r.sku || "", name: r.descricao || "" })) : [];
 
   const search = async (override?: string) => {
     const term = (override ?? q).trim();
@@ -151,7 +155,7 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
             <h2 className="text-xl font-semibold">{data.title}</h2>
             <p className="text-sm text-muted-foreground">{data.phones.length ? data.phones.join(" · ") : "sem telefone conhecido"}</p>
             <ContactTimeHint conversationIds={data.convs.map((c) => c.id)} className="mt-1 text-sm" />
-            {data.phones.length <= 1 && (data.phones[0] || data.email) && <div className="mt-2"><CustomerNote person={{ name: data.title, phone: data.phones[0] || "", email: data.email }} onSaved={() => search(data.phones[0] || data.email)} /></div>}
+            {data.phones.length <= 1 && (data.phones[0] || data.email) && <div className="mt-2 flex flex-wrap gap-2"><CustomerCatalog name={data.title} bought={bought} offers={offers} /><CustomerNote person={{ name: data.title, phone: data.phones[0] || "", email: data.email }} onSaved={() => search(data.phones[0] || data.email)} /></div>}
           </div>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
             {kpi("Pedidos", String(data.orders.length))}

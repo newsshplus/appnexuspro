@@ -45,6 +45,8 @@ const AgendaTab = lazy(() => import("@/pages/intelligence/AgendaTab"));
 const DollarTab = lazy(() => import("@/pages/intelligence/DollarTab"));
 const LaunchTab = lazy(() => import("@/pages/intelligence/LaunchTab"));
 
+const RefillTab = lazy(() => import("@/pages/intelligence/RefillTab"));
+const NewRegionTab = lazy(() => import("@/pages/intelligence/NewRegionTab"));
 const VisitsTab = lazy(() => import("@/pages/intelligence/VisitsTab"));
 
 const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.Element }[] = [
@@ -73,7 +75,9 @@ const TABS: { value: string; label: string; admin?: boolean; render: () => JSX.E
   { value: "horario", label: "Melhor horário", render: () => <ContactTimeTab /> },
   { value: "leads", label: "Leads quentes", render: () => <HotLeadsTab /> },
   { value: "parecidos", label: "Clientes parecidos", render: () => <LookalikeTab /> },
+  { value: "reposicao", label: "Reposição", render: () => <RefillTab /> },
   { value: "visitas", label: "Visitas", render: () => <VisitsTab /> },
+  { value: "regiao", label: "Nova região", admin: true, render: () => <NewRegionTab /> },
   { value: "indicacao", label: "Indicação", render: () => <ReferralTab /> },
   { value: "carrinhos", label: "Carrinhos prioritários", render: () => <CartsPriorityTab /> },
   { value: "naopagos", label: "Pedidos sem pagamento", render: () => <UnpaidOrdersTab /> },
