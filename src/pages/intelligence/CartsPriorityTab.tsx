@@ -10,6 +10,8 @@ import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
 import { toast } from "sonner";
 import { scoreCart, type CartScore } from "@/lib/intelligence/cartScore";
 import { cartRecoveryMessage } from "@/lib/intelligence/messages";
+import { reached } from "../../../supabase/functions/_shared/recovery";
+import CartSplit from "@/components/CartSplit";
 import CartResults from "@/components/CartResults";
 import ReachOut from "@/components/ReachOut";
 import { useTeam } from "@/hooks/useQuotes";
@@ -70,7 +72,7 @@ export default function CartsPriorityTab() {
     for (const c of carts) for (const t of new Set(codesOf({ name: "", phone: c.phone || "", email: c.customer_email || "" }).flatMap((k) => byCode.get(k) || []))) {
       if (!t.at || t.at < Date.parse(c.updated_at || "")) continue;
       if (t.how === "sem_interesse") no.add(c.id);
-      else if ((t.how === "email" || t.how === "ligacao") && t.analysis === "carrinho") list.push({ cartId: c.id, at: t.at, userId: t.userId || "", how: t.how });
+      else if (reached(t.how) && t.analysis === "carrinho") list.push({ cartId: c.id, at: t.at, userId: t.userId || "", how: t.how });
     }
     return { contacts: list, refused: no };
   }, [log, touches, carts]);
@@ -91,6 +93,9 @@ export default function CartsPriorityTab() {
     return { rows, contacts: own };
   }, [carts, contacts, mine, user?.id]);
   const waiting = open.filter((c) => !c.contactedAt);
+  // Sem dono, ou com alguém que não é mais vendedor.
+  const people = team.data, loose = useMemo(() => (isAdmin && people?.length ? open.filter((c) => !c.contactedAt && (!c.assigned_seller_id || !people.some(([id]) => id === c.assigned_seller_id))).map((c) => ({ id: c.id, value: Number(c.total_value) || 0, email: c.customer_email || "", owner: c.assigned_seller_id })) : []), [isAdmin, people, open]);
+  const holding = useMemo(() => { const m = new Map<string, number>(); open.forEach((c) => { if (c.assigned_seller_id) m.set(c.assigned_seller_id, (m.get(c.assigned_seller_id) || 0) + (Number(c.total_value) || 0)); }); return m; }, [open]);
 
   const quentes = open.filter((c) => c.s.label === "quente");
   const message = target ? cartRecoveryMessage({ name: target.customer_name, items: target.items || [], template }) : "";
@@ -115,6 +120,7 @@ export default function CartsPriorityTab() {
         <Kpi icon={Send} label="Ninguém falou ainda" value={waiting.length} sub={brl(waiting.reduce((a, c) => a + Number(c.total_value || 0), 0))} />
       </div>
 
+      {!loading && !mine && loose.length > 0 && <CartSplit carts={loose} team={people || []} holding={holding} onDone={() => void load()} />}
       {loading ? <Loading /> : open.length === 0 ? <Empty>Nenhum carrinho aberto{mine ? " atribuído a você" : ""}.</Empty> : (
         <div className="space-y-2">
           {open.slice(0, SHOW).map((c) => {
@@ -138,6 +144,7 @@ export default function CartsPriorityTab() {
       {!loading && carts.length > 0 && <div id="resultado-carrinhos" className="scroll-mt-20"><CartResults rows={result.rows} contacts={result.contacts} names={names} team={isAdmin && !mine} /></div>}
 
       <WhatsAppSendModal
+        analysis="carrinho" contactEmail={target?.customer_email}
         open={!!target}
         onOpenChange={(o) => !o && setTarget(null)}
         contactName={target?.customer_name || ""}

@@ -96,7 +96,7 @@ export default function IdleStockTab() {
           {shown.length > 80 && <p className="text-[11px] text-muted-foreground">Mostrando 80 de {shown.length}. O CSV traz todos.</p>}
         </>
       )}
-      <WhatsAppSendModal open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.p.name || ""} contactPhone={target?.p.phone || ""} onSuccess={() => setTarget(null)}
+      <WhatsAppSendModal analysis="encalhado" open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.p.name || ""} contactPhone={target?.p.phone || ""} onSuccess={() => setTarget(null)}
         defaultMessage={target ? `Olá${first ? `, ${first}` : ""}! ${target.bought ? `Você comprou ${target.bought} com a gente. Temos ${target.row.name} em estoque agora.` : `Você tinha se interessado por ${target.row.name}. Temos em estoque agora.`} Quer que eu prepare uma proposta para você?` : ""} />
     </div>
   );

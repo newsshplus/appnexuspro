@@ -94,7 +94,7 @@ export default function HotLeadsTab() {
           </div>
         </>
       )}
-      <WhatsAppSendModal open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} defaultMessage="" onSuccess={() => setTarget(null)} />
+      <WhatsAppSendModal analysis="quente" open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} defaultMessage="" onSuccess={() => setTarget(null)} />
     </div>
   );
 }

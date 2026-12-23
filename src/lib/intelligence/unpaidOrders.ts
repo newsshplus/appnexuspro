@@ -1,12 +1,15 @@
 import { magentoPlatformOf } from "@/lib/auditApi";
 import { cleanPhone } from "@/lib/customer-segments";
+import { reached } from "../../../supabase/functions/_shared/recovery";
+import type { CartContact, CartRow } from "./cartResults";
+import { codesOf, type Touch } from "./contacts";
 import { phoneKey } from "./messages";
 
 export interface SiteOrder {
   increment_id: string; customer_name: string | null; customer_email: string | null; customer_phone?: string | null; ship_phone?: string | null;
   total_amount: number | null; status: string | null; order_date: string; payment_method: string | null; shipping_method?: string | null; source_platform?: string | null;
 }
-export interface Bought { email: string | null; phone: string | null; day: string }
+export interface Bought { email: string | null; phone: string | null; day: string; value?: number }
 export interface UnpaidRow { order: string; name: string; phone: string; email: string; value: number; date: string; canceled: boolean; method: string; tries: number }
 export interface MethodRow { method: string; orders: number; unpaid: number; rate: number; value: number }
 
@@ -58,4 +61,31 @@ export function unpaidOrders(orders: SiteOrder[], bought: Bought[], now = new Da
 export function unpaidMessage(r: UnpaidRow): string {
   const f = r.name === "Cliente" ? "" : r.name.split(/\s+/)[0];
   return `Olá${f ? `, ${f}` : ""}! Vi que o seu pedido ${r.order} no nosso site ${r.canceled ? "acabou cancelado" : "ainda está sem pagamento"}. Teve alguma dificuldade para pagar? Se quiser, eu ajudo a concluir por aqui.`;
+}
+
+const orderPhone = (o: SiteOrder) => cleanPhone(o.customer_phone) || cleanPhone(o.ship_phone), codes = (email: unknown, phone: unknown) => codesOf({ name: "", email: mail(email), phone: String(phone || "") });
+/** Quem disse que não vai comprar, depois do pedido, sai da lista. */
+export const refusedOrder = (r: UnpaidRow, touches: Touch[]) => { const k = new Set(codes(r.email, r.phone)); return touches.some((t) => t.how === "sem_interesse" && (t.at || 0) >= Date.parse(r.date) && t.codes.some((c) => k.has(c))); };
+/** O contato fica ligado ao pedido que estava aberto. Virou venda se este pedido foi pago ou se o cliente comprou de novo em até 30 dias. */
+export function unpaidContacts(orders: SiteOrder[], bought: Bought[], touches: Touch[], open: UnpaidRow[], now = Date.now(), days = 60): { rows: CartRow[]; contacts: CartContact[] } {
+  const site = orders.filter((o) => magentoPlatformOf(o) === "Site" && !IGNORE.test(o.status || "")), isOpen = (o: SiteOrder) => PENDING.test(o.status || "") || LOST.test(o.status || "");
+  const index = new Map<string, SiteOrder[]>(), sales = new Map<string, Bought[]>(), push = <T,>(m: Map<string, T[]>, ks: string[], v: T) => ks.forEach((k) => (m.get(k) ?? m.set(k, []).get(k)!).push(v));
+  for (const o of site) push(index, codes(o.customer_email, orderPhone(o)), o);
+  for (const b of bought) push(sales, codes(b.email, b.phone), b);
+  const rows = new Map<string, CartRow>(open.map((r) => [r.order, { id: r.order, at: Date.parse(r.date), value: r.value, boughtAt: null, boughtValue: 0, owner: null }])), contacts: CartContact[] = [], used = new Set<unknown>();
+  for (const t of [...touches].sort((a, b) => (a.at || 0) - (b.at || 0))) {
+    if (t.analysis !== "nao_pago" || !reached(t.how) || !t.at || now - t.at > days * DAY) continue;
+    const at = t.at, mine = [...new Set(t.codes.flatMap((c) => index.get(c) || []))].sort((a, b) => Date.parse(b.order_date) - Date.parse(a.order_date)), o = mine.find((x) => Date.parse(x.order_date) <= at && at - Date.parse(x.order_date) <= 30 * DAY);
+    if (!o) continue;
+    contacts.push({ cartId: o.increment_id, at, userId: t.userId || "", how: t.how });
+    const had = rows.get(o.increment_id); if (had && had.boughtAt !== null) continue;
+    const row: CartRow = { id: o.increment_id, at: Date.parse(o.order_date), value: Number(o.total_amount) || 0, boughtAt: null, boughtValue: 0, owner: null };
+    const sell = (key: unknown, when: number, value: number) => { row.boughtAt = when; row.boughtValue = used.has(key) ? 0 : value; used.add(key); };
+    const next = mine.filter((x) => !isOpen(x) && Date.parse(x.order_date) > at && Date.parse(x.order_date) <= at + 30 * DAY).pop();
+    const day = new Date(at - 3 * 3600_000).toISOString().slice(0, 10), limit = new Date(at + 30 * DAY).toISOString().slice(0, 10), sale = [...new Set(t.codes.flatMap((c) => sales.get(c) || []))].filter((b) => b.day >= day && b.day <= limit).sort((a, b) => a.day.localeCompare(b.day))[0];
+    // O Magento não informa a hora do pagamento: pedido que estava aberto no contato e hoje está pago foi pago depois dele.
+    if (!isOpen(o)) sell(o, now + 1, row.value); else if (next) sell(next, Date.parse(next.order_date), Number(next.total_amount) || 0); else if (sale) sell(sale, Math.max(at + 1, Date.parse(sale.day)), sale.value || 0);
+    rows.set(row.id, row);
+  }
+  return { rows: [...rows.values()], contacts };
 }

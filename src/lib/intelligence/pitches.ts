@@ -4,6 +4,7 @@ import type { Bulk, Coming, Swap, SwapRule, Trouble } from "./lot10";
 import type { Reopen, Seasonal } from "./lot8";
 import { showDay, type Dropped, type Split } from "./lot9";
 import type { Person } from "./passLead";
+import type { UnpaidRow } from "./unpaidOrders";
 
 /** O que dizer em cada análise. A tela da análise e a lista única usam o mesmo texto. */
 export interface Pitch { id: string; person: Person; title: string; why: string; subject: string; body: string }
@@ -12,6 +13,7 @@ export function reopenFacts(r: Reopen) {
   return { date, what, fact, vista };
 }
 export const pitch = {
+  naoPago: (r: UnpaidRow): Pitch => ({ id: `nao_pago-${r.order}`, person: { name: r.name, phone: r.phone, email: r.email }, title: `Pedido ${r.order} sem pagamento: ${brl(r.value)}`, why: `Fez o pedido ${r.order} no site (${r.method}) e ${r.canceled ? "ele foi cancelado sem pagamento" : "ainda não pagou"}.`, subject: `Sobre o seu pedido ${r.order}`, body: `Seu pedido ${r.order} no nosso site ${r.canceled ? "foi cancelado sem o pagamento" : "ainda aparece sem pagamento confirmado"}.\n\nTeve alguma dificuldade para pagar? Posso ajudar com outra forma: no Pix ou boleto há 10% de desconto, e no cartão dá para dividir em até 10x. Se já pagou, me avise para eu conferir.` }),
   carrinho: (c: Person & { id: string; value: number; what: string }): Pitch => ({ id: `carrinho-${c.id}`, person: { name: c.name, phone: c.phone, email: c.email }, title: `Carrinho parado: ${brl(c.value)}`, why: `Deixou no carrinho do site${c.what ? `: ${c.what}` : " alguns produtos"} e não concluiu a compra.`, subject: "Seus produtos ficaram no carrinho", body: `Vi que você separou${c.what ? `: ${c.what}` : " alguns produtos"} no nosso site e não concluiu a compra.\n\nFicou alguma dúvida sobre o produto, o frete ou o pagamento? Posso ajudar a finalizar. No Pix ou boleto há 10% de desconto, e no cartão dá para dividir em até 10x.` }),
   epoca: (c: Seasonal): Pitch => ({ id: `epoca-${c.key}`, person: c, title: `Compra todo ano nesta época: ${brl(c.value)}`, why: `${c.years === 2 ? "Comprou nesta época nos dois últimos anos" : "Comprou nesta época no ano passado"} e ainda não voltou.${c.product ? ` Último produto: ${c.product}.` : ""}`, subject: "Vai precisar de alguma coisa este mês?", body: `No ano passado, nesta mesma época, você comprou com a gente${c.product ? ` (sua última compra foi ${c.product})` : ""}. Vai precisar de novo?\n\nMe diga o que precisa e a quantidade que eu preparo o orçamento.` }),
   deixou: (d: Dropped): Pitch => ({ id: `deixou-${d.person.key}-${d.family}`, person: d.person, title: `Parou de levar ${d.family}: ${brl(d.yearly)} por ano`, why: `Comprava a cada ${d.usual} dias e não leva há ${d.since}, mas continua comprando outros produtos. Último: ${d.product}.`, subject: `Ainda precisa de ${d.family}?`, body: `Notei que faz um tempo que você não pede este produto com a gente: ${d.product}.\n\nMudou a necessidade, ou houve algo no preço, no prazo ou no produto que eu possa resolver? Se ainda usa, me diga a quantidade que eu preparo um orçamento.` }),

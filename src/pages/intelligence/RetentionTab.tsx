@@ -67,7 +67,7 @@ export default function RetentionTab() {
           {rows.length >= MAX && <p className="text-[11px] text-muted-foreground">Histórico muito grande: as notas mais antigas não entraram.</p>}
         </>
       )}
-      <WhatsAppSendModal open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} onSuccess={() => setTarget(null)}
+      <WhatsAppSendModal analysis="voltam" open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} onSuccess={() => setTarget(null)}
         defaultMessage={`Olá${first ? `, ${first}` : ""}! Deu tudo certo com a sua compra? Se precisar repor ou completar com mais alguma coisa, posso montar uma proposta para você.`} />
     </div>
   );

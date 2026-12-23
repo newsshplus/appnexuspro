@@ -1,5 +1,5 @@
 // Aviso diário no sino do sistema: quantos clientes de cada vendedor valem contato hoje. Não envia nada a cliente.
-import { CONTACT_ACTION, buildRecovery, dayOf, leadCode, outcomes, readContact, resting, type Contact, type Lead, type Purchase } from "./recovery.ts";
+import { CONTACT_ACTION, buildRecovery, dayOf, leadCode, outcomes, reached, readContact, resting, type Contact, type Lead, type Purchase } from "./recovery.ts";
 import { loadDeals, loadSales } from "./recovery-data.ts";
 
 export const DAILY = 5;
@@ -29,7 +29,7 @@ export function careOf(leads: Lead[], contacts: Contact[], sellers: Seller[], no
   const rest = resting(contacts, now), today = dayOf(now.toISOString()), out = new Map<string, Care>();
   for (const s of sellers) if (!out.has(s.user_id)) out.set(s.user_id, { user_id: s.user_id, name: s.seller_name, open: 0, expected: 0, week: 0, last: null });
   for (const l of leads) { const c = rest.has(leadCode(l.key)) ? undefined : out.get(ownerOf(l, sellers)); if (c) { c.open++; c.expected += l.expected; } }
-  for (const x of contacts) { const c = out.get(x.userId || ""); if (!c || (x.how !== "email" && x.how !== "ligacao")) continue; if (today - x.day < 7) c.week++; c.last = c.last === null ? today - x.day : Math.min(c.last, today - x.day); }
+  for (const x of contacts) { const c = out.get(x.userId || ""); if (!c || !reached(x.how)) continue; if (today - x.day < 7) c.week++; c.last = c.last === null ? today - x.day : Math.min(c.last, today - x.day); }
   return [...out.values()].filter((c) => c.open || c.last !== null).sort((a, b) => b.expected - a.expected);
 }
 export const WEEK_TITLE = "Recuperação de vendas: balanço da semana";

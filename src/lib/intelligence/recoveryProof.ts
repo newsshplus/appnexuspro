@@ -1,4 +1,4 @@
-import { HORIZON, MARKETPLACE, buyersOf, dayOf, leadCode, momentOf, type Contact, type Purchase } from "../../../supabase/functions/_shared/recovery";
+import { HORIZON, MARKETPLACE, buyersOf, dayOf, leadCode, momentOf, reached, type Contact, type Purchase } from "../../../supabase/functions/_shared/recovery";
 
 export type Verdict = "cedo" | "funciona" | "sem_prova" | "atrapalha";
 export interface Proof { contacted: number; bought: number; revenue: number; expected: number; expectedRevenue: number; unmatched: number; peers: number; verdict: Verdict }
@@ -30,7 +30,7 @@ export function recoveryProof(contacts: Contact[], rows: Purchase[], now = new D
   };
   const p: Proof = { contacted: 0, bought: 0, revenue: 0, expected: 0, expectedRevenue: 0, unmatched: 0, peers: 0, verdict: "cedo" }, last = new Map<string, number>(); let variance = 0;
   for (const c of [...contacts].sort((a, b) => a.day - b.day)) {
-    if ((c.how !== "email" && c.how !== "ligacao") || (c.source !== "ritmo" && c.source !== "segunda")) continue;
+    if (!reached(c.how) || (c.source !== "ritmo" && c.source !== "segunda")) continue;
     const prev = last.get(c.code); if (prev !== undefined && c.day - prev <= HORIZON) continue;
     last.set(c.code, c.day); if (today - c.day <= HORIZON) continue;
     const b = byCode.get(c.code), x = b && momentOf(b, c.day - 1), peer = x && peersAt(c.day).get(x.cell);

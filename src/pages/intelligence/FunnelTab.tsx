@@ -163,7 +163,7 @@ export default function FunnelTab() {
           )}
         </>
       )}
-      <WhatsAppSendModal open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} defaultMessage="" onSuccess={() => setTarget(null)} />
+      <WhatsAppSendModal analysis="funil" open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} defaultMessage="" onSuccess={() => setTarget(null)} />
     </div>
   );
 }

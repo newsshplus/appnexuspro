@@ -1,10 +1,11 @@
+import type { Reached } from "../../../supabase/functions/_shared/recovery";
 import { MIN_PEERS, verdictOf, type Verdict } from "./recoveryProof";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 /** Prazo da comparação com quem não recebeu contato. */
 export const COMPARE_DAYS = 15;
 export interface CartRow { id: string; at: number; value: number; boughtAt: number | null; boughtValue: number; owner: string | null }
-export interface CartContact { cartId: string; at: number; userId: string; how: "whatsapp" | "email" | "ligacao" }
+export interface CartContact { cartId: string; at: number; userId: string; how: Reached }
 export interface CartTally { id: string; contacted: number; bought: number; revenue: number }
 export interface CartResults extends CartTally {
   /** Metade dos primeiros contatos saiu em até tantas horas. */

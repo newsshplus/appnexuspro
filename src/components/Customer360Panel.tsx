@@ -218,7 +218,7 @@ export default function Customer360Panel({ initialQuery = "" }: { initialQuery?:
           )}
         </>
       )}
-      <WhatsAppSendModal open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={data?.title || ""} contactPhone={data?.phones[0] || ""} defaultMessage={target?.message || ""} onSuccess={() => setTarget(null)} />
+      <WhatsAppSendModal analysis="outro" contactEmail={data?.email} open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={data?.title || ""} contactPhone={data?.phones[0] || ""} defaultMessage={target?.message || ""} onSuccess={() => setTarget(null)} />
     </div>
   );
 }

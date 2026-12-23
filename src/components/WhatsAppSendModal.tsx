@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
+import { useRecordTouch } from "@/hooks/useRecordTouch";
 import { loadSendableInboxes } from "@/lib/whatsappInboxes";
 import { MessageSquare, Send, RefreshCw } from "lucide-react";
 
@@ -17,11 +18,14 @@ interface WhatsAppSendModalProps {
   contactPhone: string;
   defaultMessage: string;
   /** Recebe o retorno da edge (conversation_id, message_id) para vincular ao pedido/carrinho. */
+  /** De qual análise veio: o contato passa a contar em Recuperação, Lista única e no aviso do sino. */
+  analysis?: string;
+  contactEmail?: string | null;
   onSuccess?: (result?: { conversation_id?: string; message_id?: string; inbox_id?: string }) => void;
 }
 
-export function WhatsAppSendModal({ open, onOpenChange, contactName, contactPhone, defaultMessage, onSuccess }: WhatsAppSendModalProps) {
-  const { user, isAdmin } = useAuth();
+export function WhatsAppSendModal({ open, onOpenChange, contactName, contactPhone, defaultMessage, analysis, contactEmail, onSuccess }: WhatsAppSendModalProps) {
+  const { user, isAdmin } = useAuth(), record = useRecordTouch();
   const [inboxes, setInboxes] = useState<any[]>([]);
   const [selectedInboxId, setSelectedInboxId] = useState<string>("");
   const [message, setMessage] = useState("");
@@ -74,6 +78,7 @@ export function WhatsAppSendModal({ open, onOpenChange, contactName, contactPhon
       }
       try { localStorage.setItem("wa_last_inbox", selectedInboxId); } catch { /* ignore */ }
       toast.success("Mensagem enviada com sucesso!");
+      if (analysis) void record({ name: contactName, phone: contactPhone, email: contactEmail || "" }, analysis, "whatsapp").catch(() => toast.warning("Mensagem enviada, mas o contato não entrou no registro das análises."));
       onSuccess?.({ conversation_id: data?.conversation_id, message_id: data?.message_id, inbox_id: selectedInboxId });
       onOpenChange(false);
     } catch(e: any) {

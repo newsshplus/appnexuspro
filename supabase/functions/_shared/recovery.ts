@@ -210,7 +210,10 @@ export function offerFor(pairs: PairLike[], skus: string[]): { name: string; ord
 
 /* ---------- Registro do contato e resultado ---------- */
 export const CONTACT_ACTION = "recuperacao_venda";
-export type How = "email" | "ligacao" | "sem_interesse" | "repassado" | "agendado";
+export type Reached = "email" | "ligacao" | "whatsapp";
+/** Falou de fato com o cliente (ou mandou mensagem). Lembrete e repasse não contam. */
+export const reached = (h: string): h is Reached => h === "email" || h === "ligacao" || h === "whatsapp";
+export type How = Reached | "sem_interesse" | "repassado" | "agendado";
 /** Motivo de não comprar e por quantos dias o cliente fica fora da lista. */
 export const REASONS = { depois: ["Vai comprar depois", 30], preco: ["Achou caro", 90], concorrente: ["Comprou em outro lugar", 90], sem_necessidade: ["Não precisa mais", 90], contato_errado: ["Contato errado", 365] } as const;
 export type Reason = keyof typeof REASONS;
@@ -237,7 +240,7 @@ export function outcomes(contacts: Contact[], rows: Purchase[], now = new Date()
   const today = dayOf(now.toISOString()), byCode = new Map([...buyersOf(rows).values()].map((b) => [leadCode(b.key), b])), last = new Map<string, number>();
   const o: Outcome = { contacted: 0, bought: 0, revenue: 0, closed: 0, closedBought: 0, closedExpected: 0 };
   for (const c of [...contacts].sort((a, b) => a.day - b.day)) {
-    if (c.how !== "email" && c.how !== "ligacao") continue;
+    if (!reached(c.how)) continue;
     const prev = last.get(c.code);
     if (prev !== undefined && c.day - prev <= HORIZON) continue; // insistência no mesmo cliente conta como um contato só
     last.set(c.code, c.day);
@@ -249,10 +252,10 @@ export function outcomes(contacts: Contact[], rows: Purchase[], now = new Date()
   return o;
 }
 
-export interface ContactDetail { how: ({ how: "email" | "ligacao" } & Outcome)[]; reasons: { label: string; n: number; value: number }[] }
+export interface ContactDetail { how: ({ how: Reached } & Outcome)[]; reasons: { label: string; n: number; value: number }[] }
 /** Resultado por canal e motivos de quem não vai comprar. */
 export function contactDetail(contacts: Contact[], rows: Purchase[], now = new Date()): ContactDetail {
-  const how = (["email", "ligacao"] as const).map((h) => ({ how: h, ...outcomes(contacts.filter((c) => c.how === h), rows, now) })).filter((x) => x.contacted);
+  const how = (["email", "ligacao", "whatsapp"] as const).map((h) => ({ how: h, ...outcomes(contacts.filter((c) => c.how === h), rows, now) })).filter((x) => x.contacted);
   const n = new Map<Reason, { n: number; value: number }>();
   for (const c of contacts) if (c.how === "sem_interesse" && c.reason) { const x = n.get(c.reason) ?? { n: 0, value: 0 }; x.n++; x.value += c.value; n.set(c.reason, x); }
   return { how, reasons: [...n].map(([r, x]) => ({ label: REASONS[r][0] as string, ...x })).sort((a, b) => b.n - a.n) };

@@ -1,11 +1,12 @@
-import { useCallback, useMemo } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { useCrossSell } from "@/hooks/useCrossSell";
+import { useRecordTouch } from "@/hooks/useRecordTouch";
 import { useQuotes } from "@/hooks/useQuotes";
 import { usePortfolio } from "@/hooks/useRecovery";
 import { supabase } from "@/integrations/supabase/client";
-import { readTouch, touchDetails, unify, type Known, type Motive, type Touch } from "@/lib/intelligence/contacts";
+import { readTouch, unify, type Motive, type Touch } from "@/lib/intelligence/contacts";
 import { bulkBuyers, nextWeeks, replaceTime, troubled } from "@/lib/intelligence/lot10";
 import { reopen, seasonal } from "@/lib/intelligence/lot8";
 import { dropped, splitOrders } from "@/lib/intelligence/lot9";
@@ -14,21 +15,13 @@ import { learnQuotes, portfolio, quoteChance } from "@/lib/intelligence/portfoli
 import { cancelQuery, catalogQuery } from "@/lib/intelligence/queries";
 import { fetchAll } from "@/pages/intelligence/shared";
 import { SOURCE_LABEL, reason as leadReason } from "@/components/RecoveryLeads";
-import { CONTACT_ACTION, emailFor, type How, type Lead, type Reason } from "../../supabase/functions/_shared/recovery";
+import { CONTACT_ACTION, emailFor, type Lead } from "../../supabase/functions/_shared/recovery";
 
 const db = supabase as any;
 /** Contatos de todas as análises nos últimos 12 meses. Vendedor vê os próprios; administrador, os de todos. */
 export function useTouches() {
-  const { user } = useAuth(), client = useQueryClient();
+  const { user } = useAuth(), record = useRecordTouch();
   const q = useQuery({ queryKey: ["touches", user?.id], enabled: !!user, staleTime: 60_000, retry: 1, queryFn: async () => (await fetchAll<any>((a, b) => db.from("activity_logs").select("id,user_id,details,created_at").eq("action", CONTACT_ACTION).gte("created_at", new Date(Date.now() - 365 * 86400_000).toISOString()).order("created_at", { ascending: false }).order("id").range(a, b))).map(readTouch).filter((t): t is Touch => !!t) });
-  /** Guarda só códigos do cliente, nunca nome, e-mail ou telefone. */
-  const record = useCallback(async (p: Known, analysis: string, how: How, reason?: Reason, until?: string, lead?: Lead) => {
-    const row = { user_id: user!.id, action: CONTACT_ACTION, details: touchDetails(p, analysis, how, reason, until, lead), page: "/vendas" }, { error } = await db.from("activity_logs").insert(row); if (error) throw error;
-    const t = readTouch({ ...row, created_at: new Date().toISOString() }); if (t) client.setQueryData<Touch[]>(["touches", user!.id], (l) => [t, ...(l || [])]);
-    void client.invalidateQueries({ queryKey: ["recovery-contacts"] });
-    // A lista do vendedor é calculada no servidor: só marca como antiga, sem recalcular a cada contato.
-    void client.invalidateQueries({ queryKey: ["recovery-mine"], refetchType: "none" });
-  }, [user, client]);
   return { touches: q.data, loading: q.isLoading, error: q.error as Error | null, refetch: q.refetch, record };
 }
 

@@ -57,7 +57,7 @@ export default function LookalikeTab() {
           {r.candidates.length > reach.length && <p className="text-[11px] text-muted-foreground">Outros {r.candidates.length - reach.length} têm o perfil, mas estão sem telefone na planilha.</p>}
         </>
       )}
-      <WhatsAppSendModal open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} onSuccess={() => setTarget(null)}
+      <WhatsAppSendModal analysis="parecido" open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} onSuccess={() => setTarget(null)}
         defaultMessage={`Olá${first ? `, ${first}` : ""}! Tudo certo com a sua última compra? Se estiver precisando de mais alguma coisa, posso separar as opções para você.`} />
     </div>
   );

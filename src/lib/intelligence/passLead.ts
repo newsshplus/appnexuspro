@@ -38,8 +38,8 @@ export async function passLead(l: Lead, to: { user_id: string }, me: string, tit
 }
 
 /** A tarefa já está criada: falha no sino não desfaz o repasse, só é informada. */
-export async function notifySeller(userId: string, me: string, count: number): Promise<boolean> {
-  const n = await db.from("notifications").insert({ sender_id: me, title: count === 1 ? "Novo cliente para recuperar" : "Novos clientes para recuperar", message: `O gestor passou ${count === 1 ? "um cliente" : `${count} clientes`} para você. Veja em Vendas > Meu dia, nas tarefas de hoje.`, target_type: "specific" }).select("id").single();
+export async function notifySeller(userId: string, me: string, count: number, text = ""): Promise<boolean> {
+  const n = await db.from("notifications").insert({ sender_id: me, title: count === 1 ? "Novo cliente para recuperar" : "Novos clientes para recuperar", message: text || `O gestor passou ${count === 1 ? "um cliente" : `${count} clientes`} para você. Veja em Vendas > Meu dia, nas tarefas de hoje.`, target_type: "specific" }).select("id").single();
   if (n.error || !n.data) return false;
   const t = await db.from("notification_targets").insert({ notification_id: n.data.id, user_id: userId });
   return !t.error;

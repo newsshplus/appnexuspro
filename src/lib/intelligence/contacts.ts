@@ -17,10 +17,15 @@ export const ANALYSES: Record<string, { label: string; tab: string; ask: string 
   insistir: { label: "Quantas vezes insistir", tab: "insistir", ask: "O que falta para decidir: preço, prazo, frete ou aprovação de alguém?" },
   frete: { label: "Frete e fechamento", tab: "frete", ask: "O frete pesou na decisão? Posso cotar outra forma de envio?" },
   carrinho: { label: "Carrinho parado", tab: "carrinhos", ask: "Teve alguma dúvida ou dificuldade para concluir a compra?" },
-  nao_pago: { label: "Pedido sem pagamento", tab: "recuperacao", ask: "Conseguiu pagar? Precisa de um novo Pix ou boleto?" },
+  nao_pago: { label: "Pedido sem pagamento", tab: "naopagos", ask: "Conseguiu pagar? Precisa de um novo Pix ou boleto?" },
   orcamento: { label: "Orçamento parado", tab: "recuperacao", ask: "O que falta para fechar o orçamento?" },
   ritmo: { label: "Hora de recomprar", tab: "recuperacao", ask: "Como está o seu estoque? Já é hora de repor?" },
   segunda: { label: "Segunda compra", tab: "recuperacao", ask: "O produto atendeu? Tem mais alguma coisa que você usa?" },
+  quente: { label: "Lead quente", tab: "leads", ask: "O que falta para fechar?" },
+  voltam: { label: "Clientes que voltam", tab: "retencao", ask: "O produto atendeu? Precisa repor?" },
+  parecido: { label: "Clientes parecidos", tab: "parecidos", ask: "O que mais você costuma comprar?" },
+  funil: { label: "Parou no funil", tab: "funil", ask: "O que ficou faltando na nossa conversa?" },
+  encalhado: { label: "Produto parado", tab: "parado", ask: "Ainda procura este produto?" },
 };
 /** Despacho é aviso sobre pedido já feito: não conta como contato de venda. */
 export const analysisOf = (id: string): string => { const a = id.split("-")[0]; return a in ANALYSES ? a : ""; };
@@ -41,7 +46,7 @@ export function readTouch(row: { details?: string | null; created_at: string; us
 /** Códigos de quem ainda está no descanso, por qualquer análise. */
 export const restingCodes = (l: Touch[], now = new Date()): Set<string> => new Set(l.filter((t) => resting([t], now).size).flatMap((t) => t.codes));
 export function lastTouch(l: Touch[], p: Known): Touch | null { const k = new Set(codesOf(p)); let best: Touch | null = null; for (const t of l) if (t.codes.some((c) => k.has(c)) && (!best || t.day > best.day)) best = t; return best; }
-export const HOW: Record<How, string> = { email: "e-mail aberto", ligacao: "ligação feita", sem_interesse: "não vai comprar", repassado: "passado a outra pessoa", agendado: "retorno marcado" };
+export const HOW: Record<How, string> = { email: "e-mail aberto", ligacao: "ligação feita", whatsapp: "mensagem no WhatsApp", sem_interesse: "não vai comprar", repassado: "passado a outra pessoa", agendado: "retorno marcado" };
 
 /* ---------- Lista única: todos os motivos de cada cliente juntos ---------- */
 export interface Motive extends Pitch { analysis: string; value: number; seller: string; /** Quanto deve render em 30 dias, quando há histórico que sustente. */ expected?: number; key?: string; lead?: Lead }

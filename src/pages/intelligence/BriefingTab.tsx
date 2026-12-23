@@ -16,7 +16,9 @@ import { useSellerScope } from "@/lib/intelligence/useSellerScope";
 import { doneUntil, loadDone, saveDone, type DoneMap } from "@/lib/intelligence/briefingDone";
 import { Empty, Kpi, Loading, brl, fetchAll } from "./shared";
 
-interface Action { key: string; icon: any; tone: string; title: string; detail: string; phone?: string | null; name?: string | null; message?: string; value?: number }
+interface Action { key: string; icon: any; tone: string; title: string; detail: string; phone?: string | null; name?: string | null; message?: string; value?: number; email?: string | null }
+/** Responder quem está esperando não é contato de venda: fica fora do registro. */
+const FROM: Record<string, string> = { cart: "carrinho", prop: "orcamento", re: "ritmo" };
 interface Section { id: string; label: string; icon: any; hint: string; items: Action[] }
 
 const daysSince = (iso: string) => Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
@@ -60,7 +62,7 @@ export default function BriefingTab() {
         .sort((a: any, b: any) => b.s.score - a.s.score).slice(0, 40)
         .map(({ c, s }: any) => ({
           key: `cart-${c.id}`, icon: Flame, tone: "text-rose-600", title: `${c.customer_name || "Visitante"} — ${brl(c.total_value)}`,
-          detail: `Nota ${s.score}: ${s.reasons.join(", ")}`, phone: c.phone, name: c.customer_name, value: Number(c.total_value || 0),
+          detail: `Nota ${s.score}: ${s.reasons.join(", ")}`, phone: c.phone, email: c.customer_email, name: c.customer_name, value: Number(c.total_value || 0),
           message: cartRecoveryMessage({ name: c.customer_name, items: c.items || [] }),
         }));
 
@@ -169,7 +171,7 @@ export default function BriefingTab() {
         </>
       )}
 
-      <WhatsAppSendModal open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} defaultMessage={target?.message || ""} onSuccess={() => { if (target) mark([target.key], true); setTarget(null); }} />
+      <WhatsAppSendModal analysis={target ? FROM[target.key.split("-")[0]] : undefined} contactEmail={target?.email} open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} defaultMessage={target?.message || ""} onSuccess={() => { if (target) mark([target.key], true); setTarget(null); }} />
     </div>
   );
 }

@@ -41,7 +41,7 @@ export const INTELIGENCIA: HelpTopic[] = [
     when: "Uma vez por mês, para decidir em que lista a equipe deve gastar tempo.",
     steps: ["Peça para a equipe registrar todo contato em Como foi?, por algumas semanas.", "Abra Por análise e veja quais listas viraram venda.", "Abra Por pessoa para ver quem está convertendo.", "Dê mais tempo às listas com melhor resultado e pare de usar as que não rendem."],
     read: [["0 de 2 compraram", "de 2 clientes contatados por aquela análise, nenhum comprou ainda."], ["R$", "soma do que esses clientes compraram até 30 dias depois."], ["Porcentagem", "só aparece com 20 contatos ou mais, para não enganar com amostra pequena."]],
-    problems: [["Está tudo zerado", "Só conta contato feito pelos botões E-mail, Ligar e Como foi?. Contato feito fora do sistema não entra."]],
+    problems: [["Está tudo zerado", "Só conta contato feito pelos botões E-mail, Ligar e Como foi? ou pelo WhatsApp aberto dentro das análises. Contato feito fora do sistema não entra."]],
     tips: ["Parte dessas vendas aconteceria sem contato. A comparação com clientes parecidos está em Recuperação e vendas futuras."],
   }),
   p("guia", H, "O que você quer saber?", {
@@ -195,15 +195,15 @@ export const INTELIGENCIA: HelpTopic[] = [
   p("carrinhos", V, "Carrinhos prioritários", {
     what: "Dá uma nota de 0 a 100 a cada carrinho abandonado e põe os melhores em cima.",
     when: "Diariamente. A primeira janela, de 1 a 24 horas, é a que mais converte.",
-    steps: ["Comece pela maior nota. Leia no cartão o que pesou nela.", "Com telefone, ligue ou toque em Chamar no WhatsApp, revise a mensagem e envie. Sem telefone, use E-mail.", "Depois de falar, marque em Como foi? o que o cliente respondeu. Quem não vai comprar sai da lista.", "Toque em Ver resultado para saber o que o contato trouxe em vendas.", "O administrador pode alternar entre a equipe toda e só os dele, e passar um carrinho a um vendedor."],
+    steps: ["Comece pela maior nota. Leia no cartão o que pesou nela.", "Com telefone, ligue ou toque em Chamar no WhatsApp, revise a mensagem e envie. Sem telefone, use E-mail.", "Depois de falar, marque em Como foi? o que o cliente respondeu. Quem não vai comprar sai da lista.", "Toque em Ver resultado para saber o que o contato trouxe em vendas.", "O administrador pode alternar entre a equipe toda e só os dele, e passar um carrinho a um vendedor.", "Quando houver carrinhos sem vendedor, o administrador toca em Sugerir divisão, confere quem recebe o quê e confirma em Dividir. Cada pessoa é avisada no sino."],
     read: [["Carrinhos quentes", "nota 55 ou mais."], ["Parado há", "tempo desde a última mudança no carrinho."], ["Ninguém falou ainda", "carrinhos abertos sem contato registrado, e quanto somam."], ["O contato está dando resultado?", "carrinhos com contato, quantos viraram compra e o valor, por pessoa e por forma de contato. Vale o pedido pago no site ou no PDV em até 30 dias, com o mesmo e-mail ou telefone. A venda fica com quem falou por último antes da compra."], ["Sem nenhum contato", "quantos carrinhos e quanto dinheiro cada vendedor ainda não procurou."], ["A compra viria mesmo sem o contato?", "compara com carrinhos que ficaram parados pelo mesmo tempo e ninguém procurou. Só conclui com 30 carrinhos contatados."]],
     problems: [["Nenhum carrinho aberto", "Toque em Atualizar Tudo. Se continuar vazio, confira a integração do Magento no Diagnóstico."], ["O cliente comprou e o carrinho continua na lista", "A compra é conferida quando os carrinhos são atualizados. Toque em Atualizar Tudo. O pedido precisa estar pago e ter o mesmo e-mail ou telefone."]], cards: true,
   }),
   p("naopagos", V, "Pedidos sem pagamento", {
     what: "Quem fechou o pedido no site nos últimos 30 dias e não pagou.",
     when: "Todo dia, pela manhã.",
-    steps: ["Veja em Onde o pagamento mais falha qual forma dá problema.", "Chame os clientes da lista e pergunte o que aconteceu.", "Ofereça outra forma: até 10x no cartão, ou Pix e boleto com 10% de desconto.", "Se um meio de pagamento falha muito, avise quem cuida do site."], cards: true,
-    read: [["Não pagos", "porcentagem dos pedidos de 90 dias que não foram pagos. Pedido cancelado também conta."]],
+    steps: ["Veja em Onde o pagamento mais falha qual forma dá problema.", "Fale com os clientes da lista por WhatsApp, ligação ou e-mail e pergunte o que aconteceu.", "Ofereça outra forma: até 10x no cartão, ou Pix e boleto com 10% de desconto.", "Marque em Como foi? o que o cliente respondeu. Quem não vai comprar sai da lista.", "Toque em Ver resultado para saber quantos pagaram depois do contato.", "Se um meio de pagamento falha muito, avise quem cuida do site."], cards: true,
+    read: [["Não pagos", "porcentagem dos pedidos de 90 dias que não foram pagos. Pedido cancelado também conta."], ["O contato está dando resultado?", "pedidos com contato, quantos foram pagos e o valor, por pessoa e por forma de contato. Vale também outra compra do mesmo cliente em até 30 dias."]],
     tips: ["Marketplace não entra, e quem comprou depois já saiu da lista."],
   }),
   p("retencao", V, "Clientes que voltam", {

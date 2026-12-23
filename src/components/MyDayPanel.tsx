@@ -120,7 +120,7 @@ export default function MyDayPanel() {
         {recovery.leads.length > 5 && <Button size="sm" variant="outline" onClick={() => navigate("/vendas?tab=inteligencia&painel=recuperacao")}>Ver todos e o resultado</Button>}
       </Block>
       <ReasonsToTalk />
-      <WhatsAppSendModal open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} defaultMessage={target?.message || ""} onSuccess={() => { if (target?.kind === "quote") setQuotes((x) => x.filter((q) => q.id !== target.id)); setTarget(null); }} />
+      <WhatsAppSendModal analysis={target?.kind === "quote" ? "orcamento" : "outro"} open={!!target} onOpenChange={(o) => !o && setTarget(null)} contactName={target?.name || ""} contactPhone={target?.phone || ""} defaultMessage={target?.message || ""} onSuccess={() => { if (target?.kind === "quote") setQuotes((x) => x.filter((q) => q.id !== target.id)); setTarget(null); }} />
     </div>
   );
 }

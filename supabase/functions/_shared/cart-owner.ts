@@ -17,8 +17,7 @@ export async function loadCartOwners(sb: any, now = Date.now()): Promise<CartOwn
 }
 
 /** A venda da planilha não tem e-mail: o caminho é e-mail → pedido do Magento → venda → vendedor. */
-export async function ownerForCart(sb: any, o: CartOwners, email: string): Promise<string | null> {
-  if (!o.sellers.length) return null;
+export async function knownOwner(sb: any, o: CartOwners, email: string): Promise<string | undefined> {
   let found: string | undefined;
   const e = String(email || "").trim().toLowerCase();
   if (e && o.sellers.some((s) => s.name)) {
@@ -29,7 +28,11 @@ export async function ownerForCart(sb: any, o: CartOwners, email: string): Promi
       for (const s of sales || []) if ((found = o.sellers.find((x) => x.name && x.name === norm(s.vendedora))?.user_id)) break;
     }
   }
-  const id = found || [...o.load].sort((a, b) => a[1] - b[1])[0][0];
+  return found;
+}
+export async function ownerForCart(sb: any, o: CartOwners, email: string): Promise<string | null> {
+  if (!o.sellers.length) return null;
+  const id = await knownOwner(sb, o, email) || [...o.load].sort((a, b) => a[1] - b[1])[0][0];
   o.load.set(id, (o.load.get(id) || 0) + 1);
   return id;
 }

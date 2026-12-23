@@ -98,7 +98,7 @@ export default function RecoveryTab() {
         {!result?.contacted ? <p>Nenhum contato registrado ainda. Use E-mail ou Ligar na lista abaixo e as compras feitas até 30 dias depois aparecem aqui.</p>
           : !result.closed ? <p>{result.contacted} cliente(s) contatado(s). A comparação aparece quando os primeiros completarem 30 dias.</p>
           : <p>De {result.closed} contatos com 30 dias completos, {result.closedBought} compraram. Pelo histórico, sem contato especial, seriam cerca de {one(result.closedExpected)}.{result.closed < 30 && " Com menos de 30 contatos, a diferença ainda pode ser acaso."}</p>}
-        {detail.how.map((h) => <div key={h.how} className="flex justify-between gap-3"><span>{h.how === "email" ? "Por e-mail" : "Por ligação"}</span><span className="shrink-0 text-muted-foreground">{h.bought} de {h.contacted} compraram · {brl(h.revenue)}</span></div>)}
+        {detail.how.map((h) => <div key={h.how} className="flex justify-between gap-3"><span>{{ email: "Por e-mail", ligacao: "Por ligação", whatsapp: "Por WhatsApp" }[h.how]}</span><span className="shrink-0 text-muted-foreground">{h.bought} de {h.contacted} compraram · {brl(h.revenue)}</span></div>)}
         {detail.reasons.length > 0 && <p className="pt-1 font-bold">Por que não compram</p>}
         {detail.reasons.map((r) => <div key={r.label} className="flex justify-between gap-3"><span>{r.label}</span><span className="shrink-0 text-muted-foreground">{r.n} cliente{r.n === 1 ? "" : "s"} · {brl(r.value)}</span></div>)}
         {team.length > 0 && <p className="pt-1 font-bold">Por vendedor</p>}
