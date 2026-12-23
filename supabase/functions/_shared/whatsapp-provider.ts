@@ -6,12 +6,15 @@ export interface WhatsAppInteractiveListRow { id:string; title:string; descripti
 export interface WhatsAppCarouselCard { imageUrl:string; title:string; body?:string; buttons:WhatsAppInteractiveButton[] }
 export interface WhatsAppInteractive { kind:"buttons"|"list"|"carousel"|"interactive"|"product"; imageUrl?:string; url?:string; title?:string; body:string; footer?:string; buttonText?:string; buttons?:WhatsAppInteractiveButton[]; rows?:WhatsAppInteractiveListRow[]; cards?:WhatsAppCarouselCard[] }
 export interface WhatsAppSendInput { provider:string; inbox:{id?:string;evolution_api_url?:string|null;instance_name?:string|null}; secrets:WhatsAppProviderSecrets; phone:string; content:string; mediaUrl?:string|null; mediaType?:string|null; mediaName?:string|null; interactive?:WhatsAppInteractive|null }
+import { isMystery } from "./mystery.ts";
 const timeout=()=>typeof AbortSignal.timeout==="function"?AbortSignal.timeout(25000):undefined;
 const error=(message:string,status:number)=>new Response(JSON.stringify({error:message}),{status,headers:{"Content-Type":"application/json"}});
 const mediaValue=(url:string)=>url.startsWith("data:")?url.split(",")[1]:url;
 const post=(url:string,headers:Record<string,string>,payload:unknown)=>fetch(url,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(payload),signal:timeout()});
 export async function sendWhatsAppMessage(input:WhatsAppSendInput):Promise<Response>{
  const {provider,inbox,secrets,phone,content,mediaUrl,mediaType,mediaName,interactive}=input;
+ // Cliente oculto: confirma o envio sem falar com nenhum provedor.
+ if(isMystery(phone))return new Response(JSON.stringify({key:{id:crypto.randomUUID().replace(/-/g,"").toUpperCase()}}),{status:200,headers:{"Content-Type":"application/json"}});
  const supportedProviders=["meta_cloud_api","astracall_api","chcall_api","go_evolution_api","evolution_api"];
  if(!supportedProviders.includes(provider))return error("Fornecedor WhatsApp não suportado.",422);
  if(interactive?.kind==="product"&&provider!=="meta_cloud_api"){

@@ -8,6 +8,9 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { normalizeBrPhone, digitsOnly } from "../_shared/phone.ts";
 import { getInboxSecrets } from "../_shared/inbox-secrets.ts";
 import { sendWhatsAppMessage, type WhatsAppInteractive } from "../_shared/whatsapp-provider.ts";
+import { isMystery } from "../_shared/mystery.ts";
+import { mysteryReply } from "../_shared/mystery-run.ts";
+import { runBackground } from "../_shared/conversation-summary.ts";
 import { recordWhatsAppMetric } from "../_shared/whatsapp-telemetry.ts";
 
 const corsHeaders = {
@@ -126,6 +129,7 @@ serve(withAuth("user", async (req) => {
       .select()
       .single();
     if (msgError) console.error("Erro ao salvar mensagem:", msgError);
+    else if (message?.id && isMystery(number)) await runBackground(mysteryReply(supabase, conversation, message.id));
     else if (message?.id && sendResponse.ok) {
       await recordWhatsAppMetric(supabase, {
         organizationId: inbox.organization_id, inboxId: inbox.id, conversationId: conversation.id,

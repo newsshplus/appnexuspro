@@ -7,4 +7,7 @@ export const SCENES = [
   { id: "empresa", label: "Comprador de empresa", hint: "Quer quantidade, prazo e desconto.", role: "Você compra para uma empresa, quer várias unidades e pede desconto e boleto a prazo. É direto e tem pouco tempo." },
   { id: "bravo", label: "Cliente irritado", hint: "Teve um problema e quer solução antes de comprar de novo.", role: "Você teve um atraso em uma compra anterior e está irritado. Só volta a falar de compra se for ouvido e tiver um próximo passo claro." },
 ] as const;
+/** As outras duas citam orçamento ou compra anterior, que o vendedor não acharia no sistema. */
+export const MYSTERY_SCENES: string[] = ["caro", "frete", "indeciso", "empresa"];
+export const productFacts = (product: string, price: number) => `Produto: ${product || "um produto da loja"}.${price ? ` Preço no site: R$ ${price.toFixed(2)}, em até 10x. No Pix ou boleto, 10% a menos.` : ""} O frete é calculado no site pelo CEP e a loja não tem frete grátis.`;
 export const scene = (id: unknown) => SCENES.find((s) => s.id === id);

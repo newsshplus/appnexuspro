@@ -1,3 +1,4 @@
+import { isMystery } from "../../../supabase/functions/_shared/mystery";
 import type { MarginRow } from "./margin";
 import { companyKey } from "./creditLimit";
 import { phoneKey } from "./messages";
@@ -65,6 +66,7 @@ export function leadSources(leads: CrmLead[], sales: { name: string; phone: stri
   for (const s of sales) { const p = phoneKey(s.phone), n = companyKey(s.name), x = { date: s.date.slice(0, 10), value: s.value }; if (p.length === 8) put(`p${p}`, x); if (s.email) put(`e${s.email.trim().toLowerCase()}`, x); if (n) put(`n${n}`, x); }
   const out = new Map<string, SourceRow & { gaps: number[] }>(), ready = new Date(now.getTime() - wait * DAY).toISOString();
   for (const c of leads) {
+    if (isMystery(c.phone)) continue;
     const k = sourceOf(c), r = out.get(k) ?? { source: k, contacts: 0, ready: 0, bought: 0, pct: null, value: 0, days: null, client: 0, blind: 0, gaps: [] }; out.set(k, r); r.contacts++;
     const p = phoneKey(c.phone), keys = [p.length === 8 && `p${p}`, c.email && `e${c.email.trim().toLowerCase()}`, c.cnpj && companyKey(c.company || c.full_name) && `n${companyKey(c.company || c.full_name)}`].filter(Boolean) as string[];
     if (!keys.length) { r.blind++; continue; }

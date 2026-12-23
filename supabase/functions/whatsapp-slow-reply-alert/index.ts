@@ -5,6 +5,7 @@ import { withAuth } from "../_shared/guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendToManagers } from "../_shared/channel-bridge.ts";
+import { mysterySweep } from "../_shared/mystery-run.ts";
 import { businessMinutes, inBusinessHours, loadHours } from "../_shared/seller-metrics.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -12,6 +13,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 serve(withAuth("admin", async (req) => {
   if (req.method === "OPTIONS") return new Response("ok");
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  await mysterySweep(sb).catch((e) => console.error("[mystery]", e instanceof Error ? e.message : e));
   const { data: cfgRow } = await sb.from("system_settings").select("value").eq("key", "daily_digest_config").maybeSingle();
   let cfg: any = {}; try { cfg = JSON.parse(cfgRow?.value || "{}"); } catch (_) { /* vazio */ }
   const limit = Number(cfg.slow_reply_minutes) || 0;
