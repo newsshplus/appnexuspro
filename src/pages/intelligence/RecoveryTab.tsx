@@ -5,6 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import RecoveryLeads, { SOURCE_LABEL, reason } from "@/components/RecoveryLeads";
 import RecoveryProof from "@/components/RecoveryProof";
+import { useQuery } from "@tanstack/react-query";
+import { sellerPool } from "../../../supabase/functions/_shared/draw";
+import { ownerOf } from "../../../supabase/functions/_shared/recovery-alert";
 import RecoveryTeam from "@/components/RecoveryTeam";
 import { useOutlook, useRecovery } from "@/hooks/useRecovery";
 import { supabase } from "@/integrations/supabase/client";
@@ -15,6 +18,7 @@ import { Empty, Kpi, Loading, brl } from "./shared";
 
 const one = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
+const NONE: string[] = [];
 /** Aviso só quando há problema: carrinho que não chega faria a lista parecer completa sem estar. */
 function cartsNote(raw?: string): string {
   let s: any; try { s = JSON.parse(raw || ""); } catch { return "Os carrinhos ainda não foram conferidos. Toque em Atualizar Tudo para buscar do Magento."; }
@@ -40,6 +44,7 @@ export default function RecoveryTab() {
     void (supabase as any).from("system_settings").select("value").eq("key", "magento_carts_status").maybeSingle().then(({ data, error: e }: any) => { if (!e) setCarts(cartsNote(data?.value)); });
     void (supabase as any).from("seller_assignments").select("user_id,seller_name").then(({ data }: any) => setSellers(data || []));
   }, [isAdmin]);
+  const { data: pool = NONE } = useQuery({ queryKey: ["seller-pool"], enabled: isAdmin, staleTime: 10 * 60_000, retry: false, queryFn: () => sellerPool(supabase) });
   const counts = useMemo(() => { const m: Partial<Record<Source, number>> = {}; leads.forEach((l) => { m[l.source] = (m[l.source] || 0) + 1; }); return m; }, [leads]);
   const sellerNames = useMemo(() => [...new Set(leads.map((l) => l.seller))].sort(), [leads]);
   const list = leads.filter((l) => (!source || l.source === source) && (!seller || (l.seller || "-") === seller));
@@ -107,7 +112,7 @@ export default function RecoveryTab() {
 
       {isAdmin && contacts && rows && <RecoveryProof contacts={contacts} rows={rows} />}
 
-      {isAdmin && sellers.length > 0 && contacts && <RecoveryTeam leads={leads} contacts={contacts} sellers={sellers} rows={rows || []} register={register} />}
+      {isAdmin && sellers.length > 0 && contacts && <RecoveryTeam pool={pool} leads={leads} contacts={contacts} sellers={sellers} rows={rows || []} register={register} />}
 
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant={source ? "outline" : "default"} className="h-8 text-xs" onClick={() => { setSource(""); setShow(30); }}>Todos ({leads.length})</Button>
@@ -118,7 +123,7 @@ export default function RecoveryTab() {
         </select>}
         {isAdmin && list.length > 0 && <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" onClick={() => downloadCsv("recuperacao-de-vendas.csv", ["Cliente", "E-mail", "Telefone", "Vendedor", "Motivo", "Detalhe", "Valor", "Chance em 30 dias (%)", "Valor esperado"], list.map((l) => [l.name, l.email, l.phone, l.seller, SOURCE_LABEL[l.source], reason(l), Math.round(l.value), l.base > 0 ? Math.round(l.p * 100) : "", Math.round(l.expected)]))}><Download className="h-3.5 w-3.5" /> CSV</Button>}
       </div>
-      {list.length === 0 ? <Empty>Nenhum cliente para recuperar agora.</Empty> : <RecoveryLeads leads={list.slice(0, show)} register={register} showSeller={isAdmin} sellers={isAdmin ? sellers : []} />}
+      {list.length === 0 ? <Empty>Nenhum cliente para recuperar agora.</Empty> : <RecoveryLeads leads={list.slice(0, show).map((l) => { const id = !isAdmin || l.seller ? "" : ownerOf(l, sellers, pool), n = id && sellers.find((s) => s.user_id === id)?.seller_name; return n ? { ...l, seller: n } : l; })} register={register} showSeller={isAdmin} sellers={isAdmin ? sellers : []} />}
       {list.length > show && <Button variant="outline" size="sm" className="w-full" onClick={() => setShow((n) => n + 30)}>Mostrar mais ({list.length - show})</Button>}
       <p className="text-[11px] text-muted-foreground">Quem recebeu contato fica 15 dias fora da lista. O registro guarda só um código do cliente, sem nome, e-mail ou telefone.</p>
     </div>

@@ -1,4 +1,5 @@
-// Coloca a conversa na fila de uma pessoa: escolhe o setor, o atendente com menos conversas ou o bolsão.
+// Coloca a conversa na fila de uma pessoa: escolhe o setor, o atendente com menos conversas, um vendedor sorteado ou o bolsão.
+import { drawSeller, sellerPool } from "./draw.ts";
 import { loadSectors, matchSector } from "./whatsapp-handoff-routing.ts";
 
 export async function assignHandoff(sb: any, inboxId: string, conversationId: string, reason: string, context: string, sectorName = ""): Promise<void> {
@@ -10,12 +11,19 @@ export async function assignHandoff(sb: any, inboxId: string, conversationId: st
     if (routeError) throw new Error("Não foi possível determinar a fila de atendimento: " + routeError.message);
     teamId = routed || null;
   }
-  // Primeiro atendente do setor (menos conversas abertas); sem setor/atendente, vai direto ao bolsão.
+  // Primeiro atendente do setor (menos conversas abertas); sem ninguém no setor, sorteio.
   let autoAssignee: string | null = null;
   if (teamId) {
     try {
       const { data: picked } = await sb.rpc("pick_whatsapp_team_member", { _team_id: teamId });
       if (picked) autoAssignee = String(picked);
+    } catch (_) { /* cai no bolsão */ }
+  }
+  // A IA já não resolveu e o setor não tem quem atenda: sorteia entre os vendedores com acesso a esta caixa. Sem ninguém, bolsão.
+  if (!autoAssignee) {
+    try {
+      const { data: perms } = await sb.from("whatsapp_inbox_permissions").select("user_id,can_send").eq("inbox_id", inboxId), can = new Set((perms || []).filter((p: any) => p.can_send !== false).map((p: any) => String(p.user_id)));
+      autoAssignee = drawSeller((await sellerPool(sb)).filter((id) => can.has(id)));
     } catch (_) { /* cai no bolsão */ }
   }
   const base = {

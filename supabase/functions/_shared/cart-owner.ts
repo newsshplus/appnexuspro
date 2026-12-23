@@ -1,4 +1,5 @@
-// Dono do carrinho: quem já vende para o cliente. Cliente novo vai para quem recebeu menos nos últimos 30 dias, nunca por sorteio.
+// Dono do carrinho: quem já vende para o cliente. Sem vendedor conhecido, o carrinho é sorteado entre a equipe.
+import { drawSeller } from "./draw.ts";
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
 
 export interface CartOwners { sellers: { user_id: string; name: string }[]; load: Map<string, number> }
@@ -32,7 +33,17 @@ export async function knownOwner(sb: any, o: CartOwners, email: string): Promise
 }
 export async function ownerForCart(sb: any, o: CartOwners, email: string): Promise<string | null> {
   if (!o.sellers.length) return null;
-  const id = await knownOwner(sb, o, email) || [...o.load].sort((a, b) => a[1] - b[1])[0][0];
+  const id = await knownOwner(sb, o, email) || drawSeller(o.sellers.map((s) => s.user_id))!;
   o.load.set(id, (o.load.get(id) || 0) + 1);
   return id;
+}
+
+/** Carrinho aberto que ficou sem ninguém (gravado antes de haver vendedor cadastrado, por exemplo) recebe um dono. */
+export async function assignLoose(sb: any, o: CartOwners, now = Date.now()): Promise<number> {
+  if (!o.sellers.length) return 0;
+  const { data, error } = await sb.from("abandoned_carts").select("id,customer_email").eq("source_type", "quote").is("assigned_seller_id", null).is("recovered_at", null).gte("updated_at", new Date(now - 30 * 86_400_000).toISOString()).limit(40);
+  if (error) throw error;
+  let n = 0;
+  for (const c of data || []) { const id = await ownerForCart(sb, o, c.customer_email || ""); const r = await sb.from("abandoned_carts").update({ assigned_seller_id: id }).eq("id", c.id).is("assigned_seller_id", null); if (r.error) throw r.error; n++; }
+  return n;
 }

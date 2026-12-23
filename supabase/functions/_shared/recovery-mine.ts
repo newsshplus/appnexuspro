@@ -2,6 +2,7 @@
 import { CONTACT_ACTION, buildRecovery, contactDetail, leadCode, outcomes, outlook, readContact, resting, type Contact, type Purchase } from "./recovery.ts";
 import { loadDeals, loadLastProducts, loadSales, productOf } from "./recovery-data.ts";
 import { contactShare } from "./sales-contact.ts";
+import { sellerPool } from "./draw.ts";
 import { ownerOf } from "./recovery-alert.ts";
 
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
@@ -18,10 +19,10 @@ export async function recoveryFor(sb: any, userId: string, now = new Date()) {
   ]);
   for (const r of rows) { const p = productOf(products, r); r.product = p?.name || ""; r.sku = p?.sku || ""; }
   const contacts = log.map(readContact).filter(Boolean) as Contact[], rest = resting(contacts, now), own = contacts.filter((c) => c.userId === userId);
-  const mine = (seller: string) => names.has(norm(seller));
+  const pool = await sellerPool(sb), mine = (seller: string) => names.has(norm(seller));
   const all = buildRecovery(rows, deals, now, { mine });
   return {
-    leads: all.leads.filter((l) => !rest.has(leadCode(l.key)) && ownerOf(l, sellers || []) === userId),
+    leads: all.leads.filter((l) => !rest.has(leadCode(l.key)) && ownerOf(l, sellers || [], pool) === userId),
     model: all.model, future: all.future, test: all.test, enough: all.enough, failed, share: contactShare(rows.filter((r: Purchase) => mine(r.seller || ""))),
     outlook: { terms: outlook(rows, now, mine).terms, sellers: [] }, result: outcomes(own, rows, now), detail: contactDetail(own, rows, now),
   };

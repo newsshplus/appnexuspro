@@ -1,4 +1,5 @@
-import { loadCartOwners, ownerForCart } from "../_shared/cart-owner.ts";
+import { assignLoose, loadCartOwners, ownerForCart } from "../_shared/cart-owner.ts";
+import { saveAutoContacts } from "../_shared/auto-contacts.ts";
 import { markBought } from "../_shared/cart-bought.ts";
 import { cartPerson, magentoTime, cartValue, sameCart } from "../_shared/cart-value.ts";
 import { applyEnvSecrets } from "../_shared/secrets.ts";
@@ -295,6 +296,11 @@ serve(withAuth("user", withSyncGuard(adminClient, {
     // Quem já comprou sai das listas, e a venda aparece no resultado.
     let bought: number | null = null
     try { bought = await markBought(supabase) } catch (e) { console.error('Compras não marcadas nos carrinhos:', (e as Error)?.message || e) }
+    // Só com folga de tempo: o aviso da manhã repete estas duas etapas do registro.
+    if (Date.now() - startedAt < 30000) {
+      try { await assignLoose(supabase, owners) } catch (e) { console.error('Carrinhos sem vendedor:', (e as Error)?.message || e) }
+      try { await saveAutoContacts(supabase) } catch (e) { console.error('Contatos automáticos:', (e as Error)?.message || e) }
+    }
     // A tela de recuperação mostra quando os carrinhos entraram pela última vez e o motivo de uma falha.
     await supabase.from('system_settings').upsert({ key: 'magento_carts_status', value: JSON.stringify({ at: new Date().toISOString(), ok: !quotesWarning, found: quotes.length, saved: quotesSaved, kept: quotesKept, no_contact: noContact, bought, partial, write_errors: writeErrors, error: quotesWarning || writeError || '' }) }, { onConflict: 'key' })
 

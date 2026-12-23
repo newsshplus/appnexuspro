@@ -10,15 +10,13 @@ import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
 import { toast } from "sonner";
 import { scoreCart, type CartScore } from "@/lib/intelligence/cartScore";
 import { cartRecoveryMessage } from "@/lib/intelligence/messages";
-import { reached } from "../../../supabase/functions/_shared/recovery";
 import CartSplit from "@/components/CartSplit";
 import CartResults from "@/components/CartResults";
 import ReachOut from "@/components/ReachOut";
 import { useTeam } from "@/hooks/useQuotes";
 import { useTouches } from "@/hooks/useTouches";
 import { cleanPhone } from "@/lib/customer-segments";
-import { codesOf } from "@/lib/intelligence/contacts";
-import type { CartContact, CartRow } from "@/lib/intelligence/cartResults";
+import { cartContacts } from "@/lib/intelligence/cartResults";
 import { pitch } from "@/lib/intelligence/pitches";
 import { Empty, Kpi, Loading, brl, fetchAll } from "./shared";
 
@@ -28,7 +26,7 @@ interface Cart {
   checkout_step: string | null; coupon_code: string | null; recovered_at: string | null; recovered_value: number | null;
   assigned_seller_id: string | null; source_type: string | null;
 }
-const DAY = 86400000, SHOW = 60, KNOWN = ["whatsapp", "email", "ligacao"];
+const DAY = 86400000, SHOW = 60;
 const itemsOf = (c: Cart) => (c.items || []).map((i: any) => `${i.qty || 1}x ${i.name}`).join(", ");
 interface Ranked extends Cart { s: CartScore; contactedAt: number | null }
 
@@ -64,18 +62,7 @@ export default function CartsPriorityTab() {
   useOnDataChanged(load);
 
   const names = useMemo(() => new Map(team.data || []), [team.data]);
-  // Contato pelo WhatsApp do sistema fica ligado ao carrinho; e-mail e ligação, ao código do cliente.
-  const { contacts, refused } = useMemo(() => {
-    const list: CartContact[] = log.map((l) => ({ cartId: l.cart_id, at: Date.parse(l.sent_at), userId: l.user_id, how: (KNOWN.includes(l.channel || "") ? l.channel : "whatsapp") as CartContact["how"] })), no = new Set<string>();
-    const byCode = new Map<string, NonNullable<typeof touches>>();
-    for (const t of touches || []) for (const k of t.codes) (byCode.get(k) ?? byCode.set(k, []).get(k)!).push(t);
-    for (const c of carts) for (const t of new Set(codesOf({ name: "", phone: c.phone || "", email: c.customer_email || "" }).flatMap((k) => byCode.get(k) || []))) {
-      if (!t.at || t.at < Date.parse(c.updated_at || "")) continue;
-      if (t.how === "sem_interesse") no.add(c.id);
-      else if (reached(t.how) && t.analysis === "carrinho") list.push({ cartId: c.id, at: t.at, userId: t.userId || "", how: t.how });
-    }
-    return { contacts: list, refused: no };
-  }, [log, touches, carts]);
+  const { contacts, refused, rows } = useMemo(() => cartContacts(carts, touches || [], log), [log, touches, carts]);
   const lastContact = useMemo(() => { const m = new Map<string, number>(); contacts.forEach((x) => m.set(x.cartId, Math.max(m.get(x.cartId) || 0, x.at))); return m; }, [contacts]);
 
   const open = useMemo<Ranked[]>(() => carts
@@ -89,13 +76,11 @@ export default function CartsPriorityTab() {
 
   const result = useMemo(() => {
     const own = mine ? contacts.filter((x) => x.userId === user?.id) : contacts, touched = new Set(own.map((x) => x.cartId)), others = new Set(contacts.map((x) => x.cartId));
-    const rows: CartRow[] = carts.filter((c) => !mine || touched.has(c.id) || (c.assigned_seller_id === user?.id && !others.has(c.id))).map((c) => ({ id: c.id, at: Date.parse(c.updated_at || ""), value: Number(c.total_value) || 0, boughtAt: c.recovered_at ? Date.parse(c.recovered_at) : null, boughtValue: Number(c.recovered_value) || 0, owner: c.assigned_seller_id }));
-    return { rows, contacts: own };
-  }, [carts, contacts, mine, user?.id]);
+    return { rows: rows.filter((c) => !mine || touched.has(c.id) || (c.owner === user?.id && !others.has(c.id))), contacts: own };
+  }, [rows, contacts, mine, user?.id]);
   const waiting = open.filter((c) => !c.contactedAt);
   // Sem dono, ou com alguém que não é mais vendedor.
   const people = team.data, loose = useMemo(() => (isAdmin && people?.length ? open.filter((c) => !c.contactedAt && (!c.assigned_seller_id || !people.some(([id]) => id === c.assigned_seller_id))).map((c) => ({ id: c.id, value: Number(c.total_value) || 0, email: c.customer_email || "", owner: c.assigned_seller_id })) : []), [isAdmin, people, open]);
-  const holding = useMemo(() => { const m = new Map<string, number>(); open.forEach((c) => { if (c.assigned_seller_id) m.set(c.assigned_seller_id, (m.get(c.assigned_seller_id) || 0) + (Number(c.total_value) || 0)); }); return m; }, [open]);
 
   const quentes = open.filter((c) => c.s.label === "quente");
   const message = target ? cartRecoveryMessage({ name: target.customer_name, items: target.items || [], template }) : "";
@@ -120,7 +105,7 @@ export default function CartsPriorityTab() {
         <Kpi icon={Send} label="Ninguém falou ainda" value={waiting.length} sub={brl(waiting.reduce((a, c) => a + Number(c.total_value || 0), 0))} />
       </div>
 
-      {!loading && !mine && loose.length > 0 && <CartSplit carts={loose} team={people || []} holding={holding} onDone={() => void load()} />}
+      {!loading && !mine && loose.length > 0 && <CartSplit carts={loose} team={people || []} onDone={() => void load()} />}
       {loading ? <Loading /> : open.length === 0 ? <Empty>Nenhum carrinho aberto{mine ? " atribuído a você" : ""}.</Empty> : (
         <div className="space-y-2">
           {open.slice(0, SHOW).map((c) => {

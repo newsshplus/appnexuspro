@@ -15,10 +15,10 @@ const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", curren
 const norm = (s: string) => s.trim().toLowerCase();
 
 /** Para o gestor: quem está falando com a carteira e o repasse, de uma vez, dos clientes que ficaram sem vendedor. */
-export default function RecoveryTeam({ leads, contacts, sellers, rows, register }: { leads: Lead[]; contacts: Contact[]; sellers: Seller[]; rows: Purchase[]; register: (l: Lead, how: How) => Promise<void> }) {
+export default function RecoveryTeam({ leads, contacts, sellers, rows, register, pool = [] }: { pool?: string[]; leads: Lead[]; contacts: Contact[]; sellers: Seller[]; rows: Purchase[]; register: (l: Lead, how: How) => Promise<void> }) {
   const { user } = useAuth();
-  const care = useMemo(() => careOf(leads, contacts, sellers), [leads, contacts, sellers]);
-  const loose = useMemo(() => leads.filter((l) => !ownerOf(l, sellers)), [leads, sellers]);
+  const care = useMemo(() => careOf(leads, contacts, sellers, undefined, pool), [leads, contacts, sellers, pool]);
+  const loose = useMemo(() => leads.filter((l) => !ownerOf(l, sellers, pool)), [leads, sellers, pool]);
   const team = useMemo(() => [...new Map(sellers.map((s) => [s.user_id, s])).values()], [sellers]);
   const sold = useMemo(() => new Set(rows.map((r) => norm(r.seller || ""))), [rows]);
   const [picked, setPicked] = useState<Record<string, boolean>>({});

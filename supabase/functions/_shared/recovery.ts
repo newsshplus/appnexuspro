@@ -225,14 +225,14 @@ export function leadCode(key: string): string {
   a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
-export interface Contact { code: string; source: Source; how: How; reason?: Reason; p: number; value: number; day: number; until?: number; userId?: string }
+export interface Contact { code: string; source: Source; how: How; reason?: Reason; p: number; value: number; day: number; until?: number; userId?: string; codes?: string[] }
 export const contactDetails = (l: Lead, how: How, reason?: Reason, until?: string): string => JSON.stringify({ c: leadCode(l.key), s: l.source, h: how, ...(reason ? { r: reason } : {}), ...(until ? { u: until } : {}), p: Math.round(l.p * 1000) / 1000, v: Math.round(l.value) });
 export function readContact(row: { details?: string | null; created_at: string; user_id?: string }): Contact | null {
-  try { const d = JSON.parse(row.details || ""); return d?.c ? { code: String(d.c), source: d.s, how: d.h, reason: d.r in REASONS ? d.r : undefined, p: Number(d.p) || 0, value: Number(d.v) || 0, day: dayOf(row.created_at), until: d.u ? dayOf(d.u) || undefined : undefined, userId: row.user_id } : null; } catch { return null; }
+  try { const d = JSON.parse(row.details || ""); return d?.c ? { code: String(d.c), source: d.s, how: d.h, reason: d.r in REASONS ? d.r : undefined, p: Number(d.p) || 0, value: Number(d.v) || 0, day: dayOf(row.created_at), until: d.u ? dayOf(d.u) || undefined : undefined, userId: row.user_id, ...(Array.isArray(d.k) ? { codes: d.k.map(String) } : {}) } : null; } catch { return null; }
 }
 export function resting(contacts: Contact[], now = new Date()): Set<string> {
   const today = dayOf(now.toISOString());
-  return new Set(contacts.filter((c) => c.how === "agendado" ? today <= (c.until ?? 0) : today - c.day < (c.how === "sem_interesse" ? (c.reason ? REASONS[c.reason][1] : NO_INTEREST_DAYS) : REST_DAYS)).map((c) => c.code));
+  return new Set(contacts.filter((c) => c.how === "agendado" ? today <= (c.until ?? 0) : today - c.day < (c.how === "sem_interesse" ? (c.reason ? REASONS[c.reason][1] : NO_INTEREST_DAYS) : REST_DAYS)).flatMap((c) => [c.code, ...(c.codes || [])]));
 }
 export interface Outcome { contacted: number; bought: number; revenue: number; closed: number; closedBought: number; closedExpected: number }
 /** Venda em até 30 dias depois do contato. A comparação com o esperado só usa contatos com os 30 dias já completos. */
