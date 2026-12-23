@@ -17,7 +17,7 @@ const TONE: Record<string, string> = {
 type Finding = { code: string; text: string };
 
 /** Resumo do motor de regras (determinístico) exibido acima do parecer da IA. */
-export default function CreditPolicyPanel({ policy, documentNumber }: { policy: any; documentNumber?: string }) {
+export default function CreditPolicyPanel({ policy, documentNumber, suggested }: { policy: any; documentNumber?: string; suggested?: number | null }) {
   const { isAdmin, user } = useAuth();
   const [reason, setReason] = useState("");
   const [done, setDone] = useState<string[]>([]);
@@ -37,6 +37,7 @@ export default function CreditPolicyPanel({ policy, documentNumber }: { policy: 
     ["Score Serasa (documento)", policy.bureauScore != null ? String(policy.bureauScore) : "não identificado"],
     ["Score do sistema", policy.systemScore != null ? String(policy.systemScore) : "—"],
     ["Limite do bureau", policy.bureauLimit ? brl(policy.bureauLimit) : "não identificado"],
+    ...(suggested != null ? [["Limite sugerido", suggested > 0 ? brl(suggested) : "sem limite agora"] as [string, string]] : []),
     ["Valor solicitado", brl(policy.amount)],
     ["Entrada", brl(policy.entryValue)],
     ["Valor a prazo", `${brl(policy.financedValue)} em ${policy.installments}x de ${brl(policy.installmentValue)}`],

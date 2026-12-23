@@ -17,6 +17,7 @@ import { AnimatedPage, AnimatedCard } from "@/components/AnimatedComponents";
 import TvPanel from "@/components/TvPanel";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { SellerPerformanceCards } from "@/components/SellerPerformanceCards";
+import ContainersComing from "@/components/ContainersComing";
 import BusinessHealthCard from "@/components/BusinessHealthCard";
 import { supabase } from "@/integrations/supabase/client";
 import { streamEdge } from "@/lib/edge-functions";
@@ -1539,6 +1540,7 @@ const WarRoomPage = () => {
           </div>
           <SellerPerformanceCards data={allData} goals={rankingGoals} variant="overview" />
         </section>
+        <ContainersComing />
         <Tabs defaultValue="overview" className="space-y-6">
           <TabsList className="bg-card border border-border w-full flex-wrap h-auto p-1">
             <TabsTrigger value="overview">Visão Geral</TabsTrigger>

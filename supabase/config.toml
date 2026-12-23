@@ -162,3 +162,6 @@ verify_jwt = false
 
 [functions.customer-app-admin]
 verify_jwt = false
+
+[functions.china-sheet-fix]
+verify_jwt = false

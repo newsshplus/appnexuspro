@@ -68,8 +68,8 @@ export function decimal(v: unknown): number | null {
   const s = String(v ?? "").replace(/[^\d.,-]/g, ""), at = Math.max(s.lastIndexOf(","), s.lastIndexOf(".")); if (!/\d/.test(s)) return null;
   const n = at < 0 ? Number(s) : Number(`${s.slice(0, at).replace(/[.,]/g, "")}.${s.slice(at + 1)}`); return Number.isFinite(n) && n > 0 ? n : null;
 }
-export interface BoxNeed { sku: string; name: string; supplier: string; qty: number; extra: number; orderIn: number; unitUsd: number | null; cbm: number | null; kg: number | null; price: number | null }
-export interface BoxLine { sku: string; name: string; supplier: string; qty: number; extra: number; cbm: number; kg: number; usd: number; wanted: number }
+export interface BoxNeed { sku: string; name: string; supplier: string; qty: number; extra: number; orderIn: number; unitUsd: number | null; cbm: number | null; kg: number | null; price: number | null; sized?: boolean }
+export interface BoxLine { sku: string; name: string; supplier: string; qty: number; extra: number; cbm: number; kg: number; usd: number; wanted: number; sized?: boolean }
 export interface Box { lines: BoxLine[]; cbm: number; kg: number; usd: number; sale: number; noSize: BoxNeed[]; noCost: BoxNeed[]; out: BoxNeed[]; noWeight: number; stop: "espaço" | "peso" | "dinheiro" | "" }
 export const BOXES = [{ id: "20", name: "20 pés", cbm: 28, kg: 21500 }, { id: "40", name: "40 pés", cbm: 58, kg: 26500 }, { id: "40hc", name: "40 pés alto", cbm: 68, kg: 26500 }];
 /** Primeiro o que falta antes; depois completa o espaço com o que rende mais venda por m³, até a quantidade extra. */
@@ -79,7 +79,7 @@ export function fillBox(needs: BoxNeed[], size: { cbm: number; kg: number }, bud
     const by: [Box["stop"], number][] = [["espaço", left.cbm / n.cbm!], ["peso", n.kg ? left.kg / n.kg : Infinity], ["dinheiro", left.usd / n.unitUsd!]], [why, max] = by.reduce((a, b) => (b[1] < a[1] ? b : a)), q = Math.max(0, Math.min(want, Math.floor(max + 1e-9)));
     if (q < want && !stop) stop = why; if (!q) return;
     left.cbm -= q * n.cbm!; left.kg -= q * (n.kg || 0); left.usd -= q * n.unitUsd!;
-    const l = m.get(n.sku) ?? { sku: n.sku, name: n.name, supplier: n.supplier, qty: 0, extra: 0, cbm: 0, kg: 0, usd: 0, wanted: n.qty }; l.qty += q; if (extra) l.extra += q; l.cbm += q * n.cbm!; l.kg += q * (n.kg || 0); l.usd += q * n.unitUsd!; m.set(n.sku, l);
+    const l = m.get(n.sku) ?? { sku: n.sku, name: n.name, supplier: n.supplier, qty: 0, extra: 0, cbm: 0, kg: 0, usd: 0, wanted: n.qty, sized: n.sized }; l.qty += q; if (extra) l.extra += q; l.cbm += q * n.cbm!; l.kg += q * (n.kg || 0); l.usd += q * n.unitUsd!; m.set(n.sku, l);
   };
   const worth = (n: BoxNeed) => (n.price || 0) / n.cbm!;
   [...ok].sort((a, b) => a.orderIn - b.orderIn || worth(b) - worth(a)).forEach((n) => put(n, n.qty, false));

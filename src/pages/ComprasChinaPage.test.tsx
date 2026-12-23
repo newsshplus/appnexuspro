@@ -35,6 +35,7 @@ vi.mock("@/hooks/useCachedData", () => ({
   }),
 }));
 
+import { MemoryRouter } from "react-router-dom";
 import ComprasChinaPage, { aggregateSalesRows, COMPRAS_CHINA_SHEETS, parseCsvRows, getItemEan, getItemManufacturerCode, getItemSku, getItemUnit, getItemTotal, getItemCurrency, getItemTotalCurrency, getItemDisplayCurrencies, hasItemCurrencyConflict, sumItemTotalsUsd, getDeclaredQuoteTotalUsd, summarizeSupplierPrices, parseNumber, areProductClustersCompatible, getExactProductCodeMatch, buildProductComparisonCandidates, buildUniqueCatalogNameIndex, findCatalogProductByUniqueName, buildUniqueCatalogSkuIndex, findCatalogProductByUniqueSku, buildMagentoImageMap, getItemPhotoCandidates, normalizeInventorySku, countUniqueSkuMatches, shouldIncludeReorderCandidate, shouldIncludeSupplierSheet, isLowStockWithoutRecentSales, resolveReorderProductName, buildReorderCandidateSkus, buildLatestPurchaseBySku, isPurchaseHistoryLimited, buildPurchasePriceAnalysis, productSpecSignature, hasConflictingProductSpecs } from "./ComprasChinaPage";
 
 describe("selecção das abas de fornecedores", () => {
@@ -64,7 +65,7 @@ describe("limite do histórico de compras", () => {
 
 describe("abertura de Compras China", () => {
   it("abre as abas com vendas, estoque e compras sem referências indefinidas", () => {
-    render(<QueryClientProvider client={new QueryClient()}><ComprasChinaPage /></QueryClientProvider>);
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ComprasChinaPage /></MemoryRouter></QueryClientProvider>);
     for (const name of ["Custos & Histórico", "Produtos & cruzamento", "Cronograma", "Por fornecedor (0)", "DI / Fretes / Aux"]) {
       fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0, ctrlKey: false });
     }
@@ -72,7 +73,7 @@ describe("abertura de Compras China", () => {
   });
 
   it("inclui na tabela de recompra SKUs com stock Magento baixo sem linha nas folhas de fornecedores", () => {
-    render(<QueryClientProvider client={new QueryClient()}><ComprasChinaPage /></QueryClientProvider>);
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ComprasChinaPage /></MemoryRouter></QueryClientProvider>);
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Visão CEO" }), { button: 0, ctrlKey: false });
     expect(screen.getAllByText("STOCK-LOW-ONLY").length).toBeGreaterThanOrEqual(1);
   });
@@ -94,7 +95,7 @@ describe("abertura de Compras China", () => {
       itemCount: 1,
       totalUsd: 37.5,
     }];
-    render(<QueryClientProvider client={new QueryClient()}><ComprasChinaPage /></QueryClientProvider>);
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ComprasChinaPage /></MemoryRouter></QueryClientProvider>);
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Por fornecedor (1)" }), { button: 0, ctrlKey: false });
     expect(screen.getByText("Serra circular 7 polegadas")).toBeTruthy();
     expect(screen.getByText("SKU-ABC")).toBeTruthy();

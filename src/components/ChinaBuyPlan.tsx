@@ -10,7 +10,7 @@ import { buyPlan } from "@/lib/intelligence/buyPlan";
 import { demandForecast } from "@/lib/intelligence/demand";
 import { seasonQuery } from "@/lib/intelligence/queries";
 
-export interface ChinaProduct { sku: string; name: string; supplier: string; stock: number | null; unitUsd: number | null; price: number | null; priceVista: number | null; coming: { eta: Date | null; qty: number }[]; cbm?: number | null; kg?: number | null }
+export interface ChinaProduct { sku: string; name: string; supplier: string; stock: number | null; unitUsd: number | null; price: number | null; priceVista: number | null; coming: { eta: Date | null; qty: number }[]; cbm?: number | null; kg?: number | null; /** CBM estimado, não escrito na planilha. */ sized?: boolean }
 const DAY = 86_400_000, br = (d: Date) => d.toLocaleDateString("pt-BR"), usd = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const saved = (k: string, d: number, max: number) => { try { const v = Number(localStorage.getItem(k)); return v > 0 && v <= max ? v : d; } catch { return d; } };
 
@@ -31,7 +31,7 @@ export default function ChinaBuyPlan({ products, bufferDays }: { products: China
       return plan && plan.orderIn <= 60 ? [{ ...p, ...plan, extra: Math.max(0, (longer?.qty || 0) - plan.qty), stock: p.stock, unsure, way: coming.reduce((a, c) => a + c.qty, 0), by: new Date(now + plan.orderIn * DAY), out: new Date(now + plan.runsOutIn * DAY) }] : [];
     }).sort((a, b) => a.orderIn - b.orderIn || b.lostUnits - a.lostUnits);
   }, [forecast, products, lead, cover, bufferDays]);
-  const needs = useMemo(() => rows.map((r) => ({ sku: r.sku, name: r.name, supplier: r.supplier, qty: r.qty, extra: r.extra, orderIn: r.orderIn, unitUsd: r.unitUsd, cbm: r.cbm ?? null, kg: r.kg ?? null, price: r.priceVista ?? r.price })), [rows]);
+  const needs = useMemo(() => rows.map((r) => ({ sku: r.sku, name: r.name, supplier: r.supplier, qty: r.qty, extra: r.extra, orderIn: r.orderIn, unitUsd: r.unitUsd, cbm: r.cbm ?? null, kg: r.kg ?? null, sized: !!r.sized, price: r.priceVista ?? r.price })), [rows]);
   const total = rows.reduce((a, r) => a + (r.unitUsd || 0) * r.qty, 0), noPrice = rows.filter((r) => !r.unitUsd).length;
   return (
     <Card>

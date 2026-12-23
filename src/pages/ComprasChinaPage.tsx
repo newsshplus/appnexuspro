@@ -1,6 +1,6 @@
 import { notifyDataChanged } from "@/lib/data-refresh";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent, type PointerEvent } from "react";
-import { read, utils as XLSXUtils } from "xlsx";
+import { read, SSF, utils as XLSXUtils, type WorkSheet } from "xlsx";
 import {
   AlertCircle, ExternalLink, Package, RefreshCw, Search, Ship, Wallet,
   TrendingUp, TrendingDown, AlertTriangle, BarChart3, Boxes, Clock, ImageOff,
@@ -25,6 +25,11 @@ import PreSale from "@/components/PreSale";
 import StackedTables, { MobileSort } from "@/components/StackedTables";
 import SupplierScore from "@/components/SupplierScore";
 import LotDefects from "@/components/LotDefects";
+import ChinaCodes from "@/components/ChinaCodes";
+import ChinaShipments from "@/components/ChinaShipments";
+import { isOrderRow, sameOrder } from "@/lib/china-shipments";
+import { useSearchParams } from "react-router-dom";
+import { arrivedOn, blockInfo, brDate, eansIn, fixHeader, ncmsIn, NOT_SUPPLIER, readAll, volumeIn, type CodeRow } from "../../supabase/functions/_shared/china-codes";
 import { decimal, type Lot } from "@/lib/intelligence/lot5";
 import { computeStockoutRisks, parseBrDate } from "@/lib/compras-china-stockout";
 
@@ -165,6 +170,8 @@ export interface SupplierQuote {
   trade: string;
   embarqueChina: string;
   previsaoNavio: string;
+  /** Chegada no galpão escrita no próprio bloco do pedido. */
+  chegadaGalpao?: string;
   items: AnyRow[];
 }
 
@@ -287,11 +294,24 @@ export interface ComprasChinaData {
   fiscalBySku: Record<string, FiscalItem>;
   purchases: PurchaseRecord[];
   inventoryBySku: Record<string, InventoryInfo>;
+  /** SKU, código, EAN e NCM de cada linha, com a posição na planilha. */
+  codes?: CodeRow[];
 }
 
 export const toText = (v: unknown) => String(v ?? "").trim();
 export const norm = (v: unknown) => toText(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 export const normSku = (v: unknown) => toText(v).toUpperCase().replace(/\s+/g, "").replace(/^0+/, "") || toText(v).toUpperCase();
+
+/** Sem CBM unitário: usa o total da linha, as medidas do texto ou a parte do contêiner que sobra, dividida pelo valor. */
+export function fillSizes(items: { cbm: number | null; qty: number | null; total: number | null; unit: number | null; sized?: boolean; size: number | null; lineCbm: number | null }[], q: { cbm: number | null }) {
+  for (const i of items) {
+    if (i.cbm && i.qty && i.cbm * i.qty > 300) i.cbm = null; // unidade errada: não caberia em quatro contêineres
+    if (!i.cbm && i.lineCbm && i.qty && i.lineCbm <= 300) i.cbm = i.lineCbm / i.qty;
+    if (!i.cbm && i.size && (!i.qty || i.size * i.qty <= 300)) { i.cbm = i.size; i.sized = true; }
+  }
+  const worth = (i: (typeof items)[number]) => i.total || (i.unit || 0) * (i.qty || 0), open = items.filter((i) => !i.cbm && i.qty && worth(i) > 0), left = (q.cbm || 0) - items.reduce((a, i) => a + (i.cbm || 0) * (i.qty || 0), 0), all = open.reduce((a, i) => a + worth(i), 0);
+  if (q.cbm && q.cbm <= 300 && left > q.cbm * 0.02) for (const i of open) { i.cbm = (left * worth(i)) / all / i.qty!; i.sized = true; }
+}
 
 /** Medida unitária do item (CBM ou peso), só da coluna "unitário" da aba do fornecedor: a de total encheria o contêiner errado. */
 export function getItemMeasure(item: Record<string, unknown>, column: RegExp, max: number): number | null {
@@ -367,7 +387,7 @@ function parseImportacoes(rows: string[][]): CronogramaItem[] {
     const r = rows[i] || [];
     const c0 = toText(r[0]);
     const c1 = toText(r[1]);
-    if (!/^\d+$/.test(c0) || !c1) continue;
+    if (!isOrderRow(r.map(toText))) continue;
     if (norm(c1) === "fornecedor") continue;
     const saldoHf = parseNumber(r[12]);
     const saldoHorus = parseNumber(r[13]);
@@ -466,7 +486,7 @@ function parseSupplierSheet(name: string, rows: string[][]): SupplierSheet {
     const itemHeaderIdx = findHeader(cursor + 1, nextQuote);
     const items: AnyRow[] = [];
     if (itemHeaderIdx >= 0) {
-      const header = (rows[itemHeaderIdx] || []).map(toText);
+      const header = fixHeader((rows[itemHeaderIdx] || []).map(toText));
       const productIdx = findColumn(header, [/produto/, /product/, /descricao/, /description/, /product name/, /^item$/]);
       const identifierIdx = findColumn(header, [/sku/, /codigo/, /code/, /referencia/, /reference/, /barcode/, /ean/, /gtin/]);
       const qtyIdx = findColumn(header, [/^qty$/, /qtd/, /quantidade/, /quantity/]);
@@ -487,17 +507,20 @@ function parseSupplierSheet(name: string, rows: string[][]): SupplierSheet {
     }
     const quoteNo = toText(meta[0]) || toText(quoteRow[0]);
     const totalUsd = getDeclaredQuoteTotalUsd(quoteRow, meta, meta2, items);
-    const pagamentos = [toText(meta[4]), toText(meta[5]), toText(meta[7]), toText(meta[8])].filter(Boolean).join(" | ");
+    // Linha de títulos e, embaixo, os valores. Sem títulos, vale a posição antiga.
+    const info = blockInfo(meta, meta2), pay = info ? meta2 : meta;
+    const pagamentos = [toText(pay[4]), toText(pay[5]), toText(pay[7]), toText(pay[8])].filter(Boolean).join(" | ");
     quotes.push({
       quote: quoteNo, importador: toText(meta[1]), totalUsd: totalUsd ?? null, pagamentos,
-      pesoKg: parseNumber(meta[9]) ?? parseNumber(meta2[9]),
-      cbm: parseNumber(meta[10]) ?? parseNumber(meta2[10]),
-      qty: toText(meta[11]) || toText(meta2[11]),
-      invoice: toText(meta[12]) || toText(meta2[12]),
-      consolidado: toText(meta[13]) || toText(meta2[13]),
-      trade: toText(meta[15]) || toText(meta2[15]),
-      embarqueChina: parseDateText(meta[17]) || parseDateText(meta2[17]),
-      previsaoNavio: parseDateText(meta[19]) || parseDateText(meta2[19]),
+      pesoKg: info ? parseNumber(info.kg) : parseNumber(meta[9]) ?? parseNumber(meta2[9]),
+      cbm: info ? parseNumber(info.cbm) : parseNumber(meta[10]) ?? parseNumber(meta2[10]),
+      qty: info ? info.qty : toText(meta[11]) || toText(meta2[11]),
+      invoice: info ? info.invoice : toText(meta[12]) || toText(meta2[12]),
+      consolidado: info ? info.consolidado : toText(meta[13]) || toText(meta2[13]),
+      trade: info ? info.trade : toText(meta[15]) || toText(meta2[15]),
+      embarqueChina: info ? brDate(info.embarque) : parseDateText(meta[17]) || parseDateText(meta2[17]),
+      chegadaGalpao: info ? arrivedOn(info.chegada) : "",
+      previsaoNavio: info ? brDate(info.previsao) : parseDateText(meta[19]) || parseDateText(meta2[19]),
       items,
     });
     cursor = nextQuote;
@@ -733,6 +756,16 @@ export function parseCsvRows(csv: string): string[][] {
   return rows;
 }
 
+/** Datas em dia/mês/ano, EAN sem notação científica e linhas contadas desde a primeira, como na planilha. */
+export function exactCells(ws: WorkSheet) {
+  for (const [at, c] of Object.entries(ws) as [string, any][]) {
+    if (at[0] === "!" || c?.t !== "n") continue;
+    if (c.z && SSF.is_date(c.z)) { const d = SSF.parse_date_code(c.v); if (d && d.y > 2000) c.w = `${String(d.d).padStart(2, "0")}/${String(d.m).padStart(2, "0")}/${d.y}`; }
+    else if (Number.isInteger(c.v) && c.v >= 1e10) c.w = String(c.v);
+  }
+  if (ws["!ref"]) ws["!ref"] = `A1:${ws["!ref"].split(":").pop()}`;
+}
+
 async function fetchWorkbook(): Promise<{ rowsBySheet: Record<string, string[][]>; source: "xlsx" | "csv"; warnings: string[] }> {
   const warnings: string[] = [];
   const xlsxUrl = `https://docs.google.com/spreadsheets/d/1_3-HqgglVEQw37jICmjvFT_XX6z9bccyjOgoML2SSg4/export?format=xlsx`;
@@ -740,10 +773,11 @@ async function fetchWorkbook(): Promise<{ rowsBySheet: Record<string, string[][]
     const res = await fetch(xlsxUrl);
     if (!res.ok) throw new Error(`XLSX export falhou (${res.status})`);
     const buf = await res.arrayBuffer();
-    const wb = read(new Uint8Array(buf), { type: "array" });
+    const wb = read(new Uint8Array(buf), { type: "array", cellNF: true });
     const rowsBySheet: Record<string, string[][]> = {};
     for (const name of wb.SheetNames) {
       const ws = wb.Sheets[name];
+      exactCells(ws);
       rowsBySheet[name] = (XLSXUtils.sheet_to_json(ws, { header: 1, defval: "", raw: false }) as any[][])
         .map((r) => (r || []).map((c) => toText(c)));
     }
@@ -952,7 +986,7 @@ function buildData(rowsBySheet: Record<string, string[][]>, source: "xlsx" | "cs
     if (shouldIncludeSupplierSheet(parsed)) suppliers.push(parsed);
   }
   suppliers.sort((a, b) => b.totalUsd - a.totalUsd);
-  return { fetchedAt: new Date().toISOString(), source, cronograma, suppliers, aux, ignored, warnings, catalog, salesBySku, fiscalBySku, purchases, inventoryBySku };
+  return { fetchedAt: new Date().toISOString(), source, cronograma, suppliers, aux, ignored, warnings, catalog, salesBySku, fiscalBySku, purchases, inventoryBySku, codes: readAll(rowsBySheet, NOT_SUPPLIER) };
 }
 
 export async function loadComprasChina(): Promise<ComprasChinaData> {
@@ -1023,10 +1057,12 @@ export function getItemManufacturerCode(it: AnyRow): string {
   ], [/ean|gtin|barcode|sku/]);
 }
 export function getItemEan(it: AnyRow): string {
-  return getCellByHeaderIncludes(it, [
+  const cell = getCellByHeaderIncludes(it, [
     "GTIN EAN", "EAN GTIN", "EAN", "GTIN", "BARCODE",
     "CODIGO DE BARRAS", "UPC", "ISBN",
   ], [/sku|fabricante|manufacturer|factory|mfr/]);
+  // Várias abas guardam o NCM (8 dígitos) ou o código HS da China (10) no campo do código de barras.
+  return eansIn(cell)[0] || (ncmsIn(cell).length || /^\d{8,10}$/.test(cell) ? "" : cell);
 }
 export function getItemName(it: AnyRow): string {
   return getCellByHeader(it, ["NOME DO PRODUTO", "PRODUCT NAME", "DESCRICAO DO PRODUTO", "DESCRICAO", "DESCRIPTION", "PRODUTO", "PRODUCT", "NOME", "ITEM"]);
@@ -1572,7 +1608,10 @@ export function areProductClustersCompatible(left: Set<string>[], right: Set<str
 
 
 export default function ComprasChinaPage() {
-  const [activeTab, setActiveTab] = useState("painel");
+  // O dashboard abre direto no pedido escolhido.
+  const [params] = useSearchParams(), askedOrder = params.get("pedido");
+  const [activeTab, setActiveTab] = useState(askedOrder ? "embarques" : "painel");
+  useEffect(() => { if (askedOrder) setActiveTab("embarques"); }, [askedOrder]);
   const [search, setSearch] = useState("");
   const [supplierFilter, setSupplierFilter] = useState("all");
   const [empresaFilter, setEmpresaFilter] = useState("all");
@@ -1619,7 +1658,7 @@ export default function ComprasChinaPage() {
   const stopComparisonResize = () => { comparisonResize.current = null; };
 
   const { data, loading, refreshing, refresh, error } = useCachedData<ComprasChinaData>(
-    "compras_china_v6",
+    "compras_china_v7",
     loadComprasChina,
     { maxAgeMs: 2 * 60 * 1000 },
   );
@@ -1702,8 +1741,8 @@ export default function ComprasChinaPage() {
   // Flatten supplier items with enrichment
   const allItems = useMemo(() => {
     const out: Array<{
-      fornecedor: string; quote: string; invoice: string; trade: string; embarque: string; previsao: string;
-      sku: string; skuNorm: string; codigoFabricante: string; ean: string; nome: string; qty: number | null; unit: number | null; costTaxUsd: number | null; currency: "USD" | "BRL" | "EUR" | "CNY"; total: number | null; currencyConflict: boolean; cbm: number | null; kg: number | null;
+      fornecedor: string; quote: string; invoice: string; trade: string; embarque: string; previsao: string; chegada: string; sized?: boolean;
+      sku: string; skuNorm: string; codigoFabricante: string; ean: string; nome: string; qty: number | null; unit: number | null; costTaxUsd: number | null; currency: "USD" | "BRL" | "EUR" | "CNY"; total: number | null; currencyConflict: boolean; cbm: number | null; kg: number | null; size: number | null; lineCbm: number | null;
       photo: string; catalog?: CatalogProduct; sales?: SalesAgg; inventory?: InventoryInfo;
     }> = [];
     for (const s of data?.suppliers || []) {
@@ -1718,12 +1757,13 @@ export default function ComprasChinaPage() {
           const sales = skuNorm ? data?.salesBySku?.[skuNorm] : undefined;
           out.push({
             fornecedor: s.name, quote: q.quote, invoice: q.invoice, trade: q.trade,
-            embarque: q.embarqueChina, previsao: q.previsaoNavio,
-            sku, skuNorm, codigoFabricante, ean, nome, qty: getItemQty(it), unit: getItemUnit(it), costTaxUsd: getItemCostWithTaxUsd(it), currency: getItemCurrency(it), total: getItemTotal(it), currencyConflict: hasItemCurrencyConflict(it), cbm: getItemMeasure(it, /cbm|m3|cubagem/, 20), kg: getItemMeasure(it, /peso|weight|\bkg\b/, 20000),
+            embarque: q.embarqueChina, previsao: q.previsaoNavio, chegada: q.chegadaGalpao || "",
+            sku, skuNorm, codigoFabricante, ean, nome, qty: getItemQty(it), unit: getItemUnit(it), costTaxUsd: getItemCostWithTaxUsd(it), currency: getItemCurrency(it), total: getItemTotal(it), currencyConflict: hasItemCurrencyConflict(it), cbm: getItemMeasure(it, /cbm|m3|cubagem/, 20), size: volumeIn(Object.values(it).join(" \n ")), lineCbm: decimal(getCellByHeaderIncludes(it, ["CBM TOTAL", "CBM"], [/unit|\bun\b/])), kg: getItemMeasure(it, /peso|weight|\bkg\b/, 20000),
             photo: getItemPhoto(it) || cat?.image || "",
             catalog: cat, sales, inventory: sku ? data?.inventoryBySku?.[normalizeInventorySku(sku)] : undefined,
           });
         }
+        if (q.items.length) fillSizes(out.slice(-q.items.length), q);
       }
     }
     return out;
@@ -1748,10 +1788,14 @@ export default function ComprasChinaPage() {
     })();
     return () => { alive = false; };
   }, []);
+  const shipmentRows = useMemo(() => cronograma.map((r) => r.raw), [cronograma]);
+  const shipmentItems = useMemo(() => allItems.map((i) => ({ ...i, stock: i.inventory?.qty ?? null, price: i.catalog?.priceCheio ?? null })), [allItems]);
   const arrived = useMemo(() => {
     const m = new Map<string, string>();
-    for (const r of cronograma) { if (r.chegadaGalpao) { if (r.invoice) m.set(norm(r.invoice), r.chegadaGalpao); if (r.numero) m.set(norm(r.numero), r.chegadaGalpao); } }
-    return m;
+    const orders: { ref: string; at: string }[] = [];
+    // "DATONG 7" no cronograma é o 7º pedido da aba DATONG. O número da linha não serve: é só uma contagem.
+    for (const r of cronograma) { if (!r.chegadaGalpao) continue; if (r.invoice) m.set(norm(r.invoice), r.chegadaGalpao); orders.push({ ref: r.fornecedor, at: r.chegadaGalpao }); }
+    return (i: { chegada: string; invoice: string; quote: string; fornecedor: string }) => i.chegada || (i.invoice && m.get(norm(i.invoice))) || orders.find((o) => sameOrder(o.ref, i.fornecedor, i.quote))?.at || "";
   }, [cronograma]);
   // Produtos comprados na China com o que está a caminho, para o plano de compra (só leitura).
   const chinaProducts = useMemo(() => {
@@ -1759,23 +1803,23 @@ export default function ComprasChinaPage() {
     for (const i of allItems) {
       if (!i.skuNorm) continue;
       const p = m.get(i.skuNorm) ?? { sku: i.skuNorm, name: i.catalog?.title || i.nome || i.skuNorm, supplier: i.fornecedor, stock: i.inventory?.qty ?? null, unitUsd: null, price: i.catalog?.priceCheio ?? null, priceVista: i.catalog?.priceCheio ? i.catalog.priceVista ?? null : null, coming: [], cbm: null, kg: null };
-      if (i.cbm) p.cbm = i.cbm; if (i.kg) p.kg = i.kg;
+      if (i.cbm && (!i.sized || !p.cbm || p.sized)) { p.cbm = i.cbm; p.sized = !!i.sized; } if (i.kg) p.kg = i.kg;
       if (i.unit && i.currency === "USD" && !i.currencyConflict) p.unitUsd = i.unit;
-      if (i.qty && !(arrived.get(norm(i.invoice)) || arrived.get(norm(i.quote)))) p.coming.push({ eta: parseBrDate(i.previsao), qty: i.qty });
+      if (i.qty && !arrived(i)) p.coming.push({ eta: parseBrDate(i.previsao), qty: i.qty });
       m.set(i.skuNorm, p);
     }
     return [...m.values()];
   }, [allItems, arrived]);
   // Lotes que já chegaram, para ligar as devoluções à compra de origem.
   const arrivedLots = useMemo((): Lot[] => allItems.flatMap((i) => {
-    const d = parseBrDate(arrived.get(norm(i.invoice)) || arrived.get(norm(i.quote)) || ""); if (!i.skuNorm || !d) return [];
+    const d = parseBrDate(arrived(i)); if (!i.skuNorm || !d) return [];
     return [{ sku: i.skuNorm, name: i.catalog?.title || i.nome || i.skuNorm, supplier: i.fornecedor, order: i.invoice || i.quote, arrived: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, qty: i.qty || 0 }];
   }), [allItems, arrived]);
   const lotUnits = useMemo(() => new Map(chinaProducts.flatMap((p): [string, number][] => (p.unitUsd ? [[p.sku, p.unitUsd]] : []))), [chinaProducts]);
   const stockoutRisks = useMemo(() => {
     return computeStockoutRisks(allItems.filter(i => i.skuNorm).map(i => ({
       sku: i.skuNorm, nome: i.catalog?.title || i.nome, fornecedor: i.fornecedor, quote: i.quote, previsao: i.previsao,
-      chegadaGalpao: arrived.get(norm(i.invoice)) || arrived.get(norm(i.quote)) || "",
+      chegadaGalpao: arrived(i),
       qtyComing: i.qty, stock: i.inventory?.qty ?? null, qty90: i.sales ? i.sales.qty90 : null,
     })), { bufferDays: stockoutBuffer });
   }, [allItems, arrived, stockoutBuffer]);
@@ -1880,7 +1924,7 @@ export default function ComprasChinaPage() {
 
 
   // Nota dos fornecedores: datas da aba IMPORTAÇÕES, preços já comparados acima e vendas por SKU.
-  const scoreShipments = useMemo(() => cronograma.map((r) => ({ supplier: r.fornecedor, order: r.numero, paid: r.pag30Status, shipped: r.embarqueChina, arrived: r.chegadaGalpao })), [cronograma]);
+  const scoreShipments = useMemo(() => cronograma.map((r) => ({ supplier: r.fornecedor, order: r.numero || r.fornecedor, paid: r.pag30Status, shipped: r.embarqueChina, arrived: r.chegadaGalpao })), [cronograma]);
   const scorePrices = useMemo(() => similarGroups.map((g) => ({ currency: g.currency, mixed: g.mixedCurrencies, items: g.items.map((i) => ({ supplier: i.fornecedor, unit: i.unit })) })), [similarGroups]);
   const scoreProducts = useMemo(() => allItems.map((i) => ({ supplier: i.fornecedor, sku: i.sales ? i.sales.sku : "", sold: i.sales?.qty365 || 0 })), [allItems]);
 
@@ -1957,7 +2001,7 @@ export default function ComprasChinaPage() {
     const list: Array<{ tipo: string; severidade: "alta" | "media" | "baixa"; fornecedor: string; detalhe: string; ref: string }> = [];
     const today = Date.now();
     for (const r of cronograma) {
-      const ref = `#${r.numero} ${r.fornecedor}`;
+      const ref = `${r.numero ? `#${r.numero} ` : ""}${r.fornecedor}`;
       if ((r.valorTotalUsd || 0) > 0 && (r.pag70Valor || 0) === 0 && (r.pag30Valor || 0) > 0) list.push({ tipo: "Pagamento 70% ausente", severidade: "media", fornecedor: r.fornecedor, detalhe: "Tem 30% mas não há registro de 70%.", ref });
       if (/a pagar|pend|aguard/i.test(r.pag70Status || "") && (r.pag70Valor || 0) > 0) list.push({ tipo: "70% pendente", severidade: "alta", fornecedor: r.fornecedor, detalhe: `Saldo 70% pendente: ${money(r.pag70Valor)}.`, ref });
       if (!r.invoice) list.push({ tipo: "Sem invoice", severidade: "media", fornecedor: r.fornecedor, detalhe: "Pedido sem número de invoice.", ref });
@@ -2274,6 +2318,8 @@ export default function ComprasChinaPage() {
             <TabsTrigger value="painel" className="gap-2"><BarChart3 className="w-4 h-4" />Painel central</TabsTrigger>
             <TabsTrigger value="ceo" className="gap-2"><BarChart3 className="w-4 h-4" />Visão CEO</TabsTrigger>
             <TabsTrigger value="produtos" className="gap-2"><Boxes className="w-4 h-4" />Produtos & cruzamento</TabsTrigger>
+            <TabsTrigger value="embarques" className="gap-2"><Ship className="w-4 h-4" />Embarques</TabsTrigger>
+            <TabsTrigger value="codigos" className="gap-2"><FileText className="w-4 h-4" />EAN e NCM</TabsTrigger>
             <TabsTrigger value="cronograma" className="gap-2"><Ship className="w-4 h-4" />Cronograma</TabsTrigger>
             <TabsTrigger value="erros" className="gap-2"><AlertTriangle className="w-4 h-4" />Alertas & erros ({issues.length})</TabsTrigger>
             <TabsTrigger value="fornecedores" className="gap-2"><Package className="w-4 h-4" />Por fornecedor ({data?.suppliers?.length || 0})</TabsTrigger>
@@ -2281,6 +2327,9 @@ export default function ComprasChinaPage() {
             <TabsTrigger value="custos" className="gap-2"><TrendingUp className="w-4 h-4" />Custos & Histórico</TabsTrigger>
           </TabsList>
 
+
+          <TabsContent value="embarques" className="space-y-4"><ChinaShipments rows={shipmentRows} items={shipmentItems} /></TabsContent>
+          <TabsContent value="codigos" className="space-y-4"><ChinaCodes rows={data?.codes || []} onSaved={refresh} /></TabsContent>
 
           <TabsContent value="painel" className="space-y-4">
             <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">

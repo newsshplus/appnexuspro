@@ -32,6 +32,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import CreditLimits from "@/components/score/CreditLimits";
 import CreditIdeaCard, { EMPTY_BUREAU, confirmedBureau, type BureauForm } from "@/components/score/CreditIdeaCard";
 import { readCreditDocs } from "../../supabase/functions/_shared/credit-docs";
+import SuggestedLimit from "@/components/score/SuggestedLimit";
 import CreditPolicyPanel from "@/components/score/CreditPolicyPanel";
 import ReactMarkdown from "react-markdown";
 
@@ -1146,11 +1147,14 @@ const ScorePage = () => {
   const [bureauForm, setBureauForm] = useState<BureauForm>(EMPTY_BUREAU);
   const [readingDocs, setReadingDocs] = useState(false);
   const available = useRef<number | null>(null);
-  const setAvailable = useCallback((value: number | null) => { available.current = value; }, []);
+  // O limite sugerido aparece junto do score e no resultado da avaliação.
+  const [suggested, setSuggested] = useState<number | null>(null);
+  const setAvailable = useCallback((value: number | null) => { available.current = value; if (value !== null) setSuggested(value); }, []);
   const docTexts = useMemo(() => attachments.filter((x) => x.extractedText).map((x) => `Arquivo: ${x.file.name}\n${x.extractedText}`), [attachments]);
   const docNames = useMemo(() => attachments.map((x) => x.file.name), [attachments]);
   const resultCnpj = String(result?.cnpj || result?.estabelecimento?.cnpj || "").replace(/\D/g, "");
   const shownDoc = resultCnpj.length === 14 ? resultCnpj : docNumber.replace(/\D/g, "");
+  useEffect(() => { setSuggested(null); }, [shownDoc]);
   useEffect(() => { setBureauForm(EMPTY_BUREAU); }, [shownDoc]);
   // Orçamento anexado preenche valor, entrada e parcelas que ainda estiverem vazios.
   useEffect(() => {
@@ -1600,6 +1604,7 @@ const ScorePage = () => {
             installments: parseInt(installments) || 1,
             policy: response?.policy ?? null,
             decision: response?.decision ?? null,
+            suggested_limit: docType === "cnpj" ? available.current : null,
           },
         });
         loadPortfolio();
@@ -2021,6 +2026,7 @@ const ScorePage = () => {
               <CardContent className="flex flex-col items-center gap-3">
                 <ScoreGauge score={score} />
                 {score > 0 && <Badge className={scoreInfo.bg}>{scoreInfo.label}</Badge>}
+                {result && <SuggestedLimit value={docType === "cpf" ? 0 : suggested} cpf={docType === "cpf"} admin={isAdmin} />}
                 {!result && <p className="text-xs text-muted-foreground text-center">Faça uma consulta para ver o score</p>}
               </CardContent>
             </Card>
@@ -2079,8 +2085,8 @@ const ScorePage = () => {
 
           <TabsContent value="score" className="mt-0">
             {result && docType === "cnpj" ? (
-              <ScoreTab data={result} score={score} deepScanData={deepScanData} setDeepScanData={setDeepScanData} includeReclameAqui={includeReclameAqui} />
-
+              <><SuggestedLimit value={suggested} admin={isAdmin} />
+              <ScoreTab data={result} score={score} deepScanData={deepScanData} setDeepScanData={setDeepScanData} includeReclameAqui={includeReclameAqui} /></>
             ) : (
               <Card className="border-border/40 bg-card/50 backdrop-blur-sm p-12 flex flex-col items-center justify-center text-center space-y-4">
                 <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center">
@@ -2236,7 +2242,8 @@ const ScorePage = () => {
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2"><Brain className="w-5 h-5" /> Análise de Risco IA</DialogTitle>
             </DialogHeader>
-            {policyResult && <CreditPolicyPanel policy={policyResult} documentNumber={docNumber} />}
+            {policyResult && <CreditPolicyPanel policy={policyResult} documentNumber={docNumber} suggested={docType === "cnpj" ? suggested : undefined} />}
+            {!policyResult && docType === "cnpj" && <SuggestedLimit value={suggested} admin={isAdmin} />}
             <div className="prose prose-sm dark:prose-invert max-w-none">
               <ReactMarkdown>{aiAnalysis}</ReactMarkdown>
             </div>

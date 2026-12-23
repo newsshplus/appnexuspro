@@ -1,5 +1,6 @@
 import { ALLOWED_ORIGIN } from "../_shared/cors.ts";
 import { withAuth } from "../_shared/guard.ts";
+import { forgetGoogleTokens, googleToken, type ServiceAccount } from "../_shared/google-auth.ts";
 import { getSecret } from "../_shared/secrets.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -16,92 +17,12 @@ const json = (body: unknown, status = 200) =>
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 
-type ServiceAccount = {
-  client_email?: string;
-  private_key?: string;
-  token_uri?: string;
-};
-
 type ReportRow = {
   dimensionValues?: Array<{ value?: string }>;
   metricValues?: Array<{ value?: string }>;
 };
 
-let cachedToken: { value: string; expiresAt: number; accountEmail: string } | null = null;
-
-const encodeBase64Url = (value: string | Uint8Array) => {
-  const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
-};
-
-const decodePem = (pem: string) => {
-  const base64 = pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
-  const binary = atob(base64);
-  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
-};
-
-async function getAccessToken(account: ServiceAccount): Promise<string> {
-  if (
-    cachedToken &&
-    cachedToken.accountEmail === account.client_email &&
-    cachedToken.expiresAt > Date.now() + 60_000
-  ) return cachedToken.value;
-  if (!account.client_email || !account.private_key) {
-    throw new Error("A conta de serviço Google está incompleta.");
-  }
-
-  // Endereço fixo: o arquivo enviado não escolhe para onde a assinatura vai.
-  const tokenUri = "https://oauth2.googleapis.com/token";
-  if (tokenUri !== "https://oauth2.googleapis.com/token") {
-    throw new Error("Endpoint OAuth da conta de serviço não permitido.");
-  }
-
-  const now = Math.floor(Date.now() / 1000);
-  const header = encodeBase64Url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-  const claims = encodeBase64Url(JSON.stringify({
-    iss: account.client_email,
-    scope: "https://www.googleapis.com/auth/analytics.readonly",
-    aud: tokenUri,
-    iat: now,
-    exp: now + 3600,
-  }));
-  const unsigned = header + "." + claims;
-  const key = await crypto.subtle.importKey(
-    "pkcs8",
-    decodePem(account.private_key.replace(/\\n/g, "\n")),
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signature = new Uint8Array(await crypto.subtle.sign(
-    "RSASSA-PKCS1-v1_5",
-    key,
-    new TextEncoder().encode(unsigned),
-  ));
-  const assertion = unsigned + "." + encodeBase64Url(signature);
-  const tokenResponse = await fetch(tokenUri, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      assertion,
-    }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  const tokenData = await tokenResponse.json().catch(() => ({}));
-  if (!tokenResponse.ok || typeof tokenData.access_token !== "string") {
-    console.error("[ga4] Falha na troca OAuth:", tokenResponse.status, tokenData.error || "sem detalhe");
-    throw new Error("Não foi possível autenticar na Google Analytics. Verifique a conta de serviço e as permissões.");
-  }
-  cachedToken = {
-    value: tokenData.access_token,
-    expiresAt: Date.now() + Math.max(60, Number(tokenData.expires_in || 3600)) * 1000,
-    accountEmail: account.client_email,
-  };
-  return cachedToken.value;
-}
+const getAccessToken = (account: ServiceAccount) => googleToken(account, "https://www.googleapis.com/auth/analytics.readonly", "Não foi possível autenticar na Google Analytics. Verifique a conta de serviço e as permissões.");
 
 type Ga4Configuration =
   | { configured: false; missing: string[] }
@@ -311,7 +232,7 @@ serve(withAuth("admin", async (req) => {
       if (raw.length > 20_000) throw new Error("Arquivo grande demais para uma conta de serviço.");
       const next = parseConfiguration(raw, id);
       if (!next.configured) throw new Error("Envie o arquivo JSON e o ID da propriedade.");
-      cachedToken = null;
+      forgetGoogleTokens();
       await requestRealtime(id, await getAccessToken(next.account));
       const now = new Date().toISOString();
       const { error } = await admin().from("system_settings").upsert([{ key: "ga4_service_account_json", value: raw, updated_at: now }, { key: "ga4_property_id", value: id, updated_at: now }], { onConflict: "key" });
