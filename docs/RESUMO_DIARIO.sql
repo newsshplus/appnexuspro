@@ -16,11 +16,33 @@ CREATE POLICY escalation_log_admin_read ON public.whatsapp_escalation_log FOR SE
 
 CREATE OR REPLACE FUNCTION public.whatsapp_escalate_overdue()
 RETURNS INTEGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE r RECORD; v_tried UUID[]; v_next UUID; v_n INTEGER := 0;
+DECLARE
+  r RECORD; v_tried UUID[]; v_next UUID; v_n INTEGER := 0;
+  v_away UUID[] := '{}'; v_json JSONB; v_local TIMESTAMP := NOW() AT TIME ZONE 'America/Sao_Paulo';
+  v_open BOOLEAN; v_row_open BOOLEAN;
 BEGIN
+  -- Ausentes hoje, marcados em Férias e sorteio. Se não der para ler, ninguém é tratado como ausente.
+  BEGIN
+    SELECT s.value::text::jsonb INTO v_json FROM public.system_settings s WHERE s.key = 'sales_rotation' LIMIT 1;
+    IF jsonb_typeof(v_json) = 'string' THEN v_json := (v_json #>> '{}')::jsonb; END IF;
+    IF jsonb_typeof(v_json -> 'away') = 'object' THEN
+      SELECT COALESCE(array_agg(a.key::uuid), '{}') INTO v_away
+        FROM jsonb_each(v_json -> 'away') a
+       WHERE to_char(v_local, 'YYYY-MM-DD') BETWEEN a.value ->> 'from' AND a.value ->> 'to';
+    END IF;
+  EXCEPTION WHEN OTHERS THEN v_away := '{}';
+  END;
+  -- O sorteio só vale no horário de atendimento; fora dele a conversa espera no bolsão, como antes.
+  v_open := EXTRACT(ISODOW FROM v_local) <= 5 AND v_local::time >= '09:00' AND v_local::time < '18:00';
+  BEGIN
+    SELECT h.is_open AND v_local::time >= h.opens_at AND v_local::time < h.closes_at INTO v_row_open
+      FROM public.crm_business_hours h WHERE h.weekday = EXTRACT(ISODOW FROM v_local)::int LIMIT 1;
+    v_open := COALESCE(v_row_open, v_open);
+  EXCEPTION WHEN OTHERS THEN NULL;
+  END;
+
   FOR r IN
-    SELECT c.id, c.assigned_to, c.assigned_team_id, c.escalation_tried,
-           COALESCE(c.assigned_at, c.handoff_requested_at) AS since
+    SELECT c.id, c.inbox_id, c.assigned_to, c.assigned_team_id, c.escalation_tried
       FROM public.whatsapp_conversations c
       LEFT JOIN public.whatsapp_teams t ON t.id = c.assigned_team_id
      WHERE c.status = 'open' AND NOT c.in_pool
@@ -33,10 +55,23 @@ BEGIN
      FOR UPDATE OF c SKIP LOCKED
   LOOP
     v_tried := COALESCE(r.escalation_tried, '{}');
-    IF r.assigned_to IS NOT NULL THEN v_tried := array_append(v_tried, r.assigned_to); END IF;
+    IF r.assigned_to IS NOT NULL AND NOT (r.assigned_to = ANY(v_tried)) THEN v_tried := array_append(v_tried, r.assigned_to); END IF;
     v_next := NULL;
     IF r.assigned_team_id IS NOT NULL THEN
-      v_next := public.pick_whatsapp_team_member(r.assigned_team_id, v_tried);
+      v_next := public.pick_whatsapp_team_member(r.assigned_team_id, v_tried || v_away);
+    END IF;
+    -- Sem setor, ou setor sem mais ninguém: sorteia vendedor com acesso à caixa, até 3 pessoas ao todo. Depois, bolsão.
+    IF v_next IS NULL AND v_open AND cardinality(v_tried) < 3 THEN
+      BEGIN
+        SELECT u.user_id INTO v_next
+          FROM public.user_roles u
+         WHERE u.role::text = 'user'
+           AND NOT (u.user_id = ANY(v_tried || v_away))
+           AND EXISTS (SELECT 1 FROM public.seller_assignments s WHERE s.user_id::text = u.user_id::text AND btrim(COALESCE(s.seller_name, '')) <> '')
+           AND EXISTS (SELECT 1 FROM public.whatsapp_inbox_permissions p WHERE p.user_id = u.user_id AND p.inbox_id = r.inbox_id AND COALESCE(p.can_send, TRUE))
+         ORDER BY random() LIMIT 1;
+      EXCEPTION WHEN OTHERS THEN v_next := NULL;
+      END;
     END IF;
     IF r.assigned_to IS NOT NULL THEN
       INSERT INTO public.whatsapp_escalation_log(conversation_id, from_user_id, to_user_id, to_pool)

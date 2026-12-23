@@ -173,7 +173,7 @@ export const VENDAS: HelpTopic[] = [
   v("crm-queue", "CRM: Bolsão de atendimento", "Vendas > CRM Comercial > Bolsão de atendimento", "/crm?tab=queue", {
     ask: "Que clientes ficaram sem resposta?",
     what: "Clientes que passaram do prazo sem resposta de uma pessoa. Qualquer vendedor pode assumir.",
-    steps: ["Veja o prazo definido em SLA de resposta humana.", "Assuma um cliente da lista e responda logo.", "O administrador ajusta prazo e horário de atendimento.", "Leia o relatório de perdas e recuperações para saber quem deixou clientes passar."],
+    steps: ["Veja o prazo definido em SLA de resposta humana.", "Assuma um cliente da lista e responda logo.", "O administrador ajusta prazo e horário de atendimento.", "Leia o relatório de perdas e recuperações para saber quem deixou clientes passar.", "No WhatsApp, a conversa que passa do prazo vai primeiro para outra pessoa do setor. Sem ninguém no setor, o sistema sorteia outro vendedor, no horário de atendimento e até 3 pessoas ao todo. Depois disso ela fica no bolsão. Quem está ausente é pulado."],
     problems: [["Agendador não confirmado", "A rotina automática não rodou. Veja o Diagnóstico no Painel Admin."]],
   }),
   v("p-nexus", "Nexus Intelligence", "Inteligência Comercial > Nexus Intelligence", "/nexus-intelligence", {

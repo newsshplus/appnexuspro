@@ -66,6 +66,7 @@ REVOKE ALL ON FUNCTION public.claim_whatsapp_conversation(UUID) FROM PUBLIC, ano
 GRANT EXECUTE ON FUNCTION public.claim_whatsapp_conversation(UUID) TO authenticated;
 
 -- BLOCO 4: escalonamento por prazo (setor -> próximo do setor -> bolsão)
+-- A versão atual desta rotina está em docs/REPASSE_POR_DEMORA.sql: rode aquele arquivo depois deste.
 CREATE OR REPLACE FUNCTION public.whatsapp_escalate_overdue()
 RETURNS INTEGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE r RECORD; v_tried UUID[]; v_next UUID; v_n INTEGER := 0;
