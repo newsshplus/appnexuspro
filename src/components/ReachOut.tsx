@@ -10,7 +10,7 @@ import { mailto, type Lead } from "../../supabase/functions/_shared/recovery";
 const SLOT = "nexus_contatos_feitos";
 const read = (): Record<string, { at: number; text: string }> => { try { return JSON.parse(localStorage.getItem(SLOT) || "{}"); } catch { return {}; } };
 const tomorrow = () => { const d = new Date(Date.now() + 86400_000); while ([0, 6].includes(d.getDay())) d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-const COMPANY = /\b(ltda|eireli|epp|mei?|s\/a|s\.a|com[eé]rcio|comercial|ind[uú]stria|distribuidora|agropecu[aá]ria|materiais|m[aá]quinas|ferramentas|servi[cç]os|transportes|constru\S*|prefeitura|munic[ií]pio|condom[ií]nio|associa\S*|cooperativa|supermercado|mercado|loja|oficina|auto|igreja|escola|hotel|fazenda|grupo|empresa)(?=\s|$|\.)/i;
+const COMPANY = /\b(ltda|eireli|epp|mei?|s\/a|s\.a|com[eé]rcio|comercial|ind[uú]stria|distribuidora|agropecu[aá]ria|metal[uú]rgica|serralheria|marcenaria|transportadora|posto|restaurante|padaria|cl[ií]nica|hospital|materiais|m[aá]quinas|ferramentas|servi[cç]os|transportes|constru\S*|prefeitura|munic[ií]pio|condom[ií]nio|associa\S*|cooperativa|supermercado|mercado|loja|oficina|auto|igreja|escola|hotel|fazenda|grupo|empresa)(?=\s|$|\.)/i;
 /** Primeiro nome para a saudação; empresa fica sem nome, para não sair "Olá, Distribuidora!". */
 export const firstName = (n: string | null | undefined) => { const f = String(n || "").trim().split(/\s+/)[0]; return !f || COMPANY.test(String(n)) || /^(cliente|visitante)$/i.test(f) ? "" : f.charAt(0).toUpperCase() + f.slice(1).toLowerCase(); };
 

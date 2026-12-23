@@ -58,6 +58,11 @@ const ReopenTab = lazy(() => import("@/pages/intelligence/ReopenTab"));
 const FreightEffectTab = lazy(() => import("@/pages/intelligence/FreightEffectTab"));
 const SpecialtyTab = lazy(() => import("@/pages/intelligence/SpecialtyTab"));
 const PersistenceTab = lazy(() => import("@/pages/intelligence/PersistenceTab"));
+const DroppedTab = lazy(() => import("@/pages/intelligence/DroppedTab"));
+const OwnerlessTab = lazy(() => import("@/pages/intelligence/OwnerlessTab"));
+const SplitOrdersTab = lazy(() => import("@/pages/intelligence/SplitOrdersTab"));
+const DispatchTab = lazy(() => import("@/pages/intelligence/DispatchTab"));
+const QuotePlanTab = lazy(() => import("@/pages/intelligence/QuotePlanTab"));
 const TendersTab = lazy(() => import("@/pages/intelligence/TendersTab"));
 const TrainingTab = lazy(() => import("@/pages/intelligence/TrainingTab"));
 const VisitsTab = lazy(() => import("@/pages/intelligence/VisitsTab"));
@@ -97,8 +102,13 @@ const TABS: { value: string; group: string; label: string; admin?: boolean; rend
   { value: "indicacao", group: "Vender mais", label: "Indicação e parceiros", render: () => <ReferralTab /> },
   { value: "epoca", group: "Vender mais", label: "Clientes da época", render: () => <SeasonClientsTab /> },
   { value: "reabrir", group: "Vender mais", label: "Orçamentos para reabrir", render: () => <ReopenTab /> },
+  { value: "deixou", group: "Vender mais", label: "Deixou de levar", render: () => <DroppedTab /> },
+  { value: "picadas", group: "Vender mais", label: "Compras picadas", render: () => <SplitOrdersTab /> },
+  { value: "sem-dono", group: "Vender mais", label: "Carteira sem dono", admin: true, render: () => <OwnerlessTab /> },
   { value: "empresas-novas", group: "Vender mais", label: "Empresas recém-abertas", render: () => <NewCompaniesTab /> },
   { value: "licitacoes", group: "Vender mais", label: "Licitações", render: () => <TendersTab /> },
+  { value: "conta", group: "Atendimento", label: "Quantos orçamentos fazer", render: () => <QuotePlanTab /> },
+  { value: "despacho", group: "Atendimento", label: "Despacho parado", admin: true, render: () => <DispatchTab /> },
   { value: "insistir", group: "Atendimento", label: "Quantas vezes insistir", render: () => <PersistenceTab /> },
   { value: "especialistas", group: "Atendimento", label: "Quem vende melhor o quê", admin: true, render: () => <SpecialtyTab /> },
   { value: "frete", group: "Atendimento", label: "Frete e fechamento", render: () => <FreightEffectTab /> },
