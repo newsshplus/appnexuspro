@@ -10,6 +10,7 @@ import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
 import { toast } from "sonner";
 import { scoreCart, type CartScore } from "@/lib/intelligence/cartScore";
 import { cartRecoveryMessage } from "@/lib/intelligence/messages";
+import SalesRotation from "@/components/SalesRotation";
 import CartSplit from "@/components/CartSplit";
 import CartResults from "@/components/CartResults";
 import ReachOut from "@/components/ReachOut";
@@ -41,6 +42,7 @@ export default function CartsPriorityTab() {
   const [template, setTemplate] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [mine, setMine] = useState(!isAdmin);
+  const [rota, setRota] = useState(false);
   const [target, setTarget] = useState<Ranked | null>(null);
 
   const load = useCallback(async () => {
@@ -94,10 +96,13 @@ export default function CartsPriorityTab() {
         </div>
         <div className="flex flex-wrap gap-2">
           {!loading && carts.length > 0 && <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => document.getElementById("resultado-carrinhos")?.scrollIntoView({ behavior: "smooth" })}>Ver resultado</Button>}
+          {isAdmin && <Button size="sm" variant={rota ? "default" : "outline"} className="h-8 text-xs" onClick={() => setRota((v) => !v)}>Férias e sorteio</Button>}
           {isAdmin && <Button size="sm" variant={mine ? "default" : "outline"} className="h-8 text-xs" onClick={() => setMine((v) => !v)}>{mine ? "Só os meus" : "Equipe toda"}</Button>}
           <Button size="sm" variant="outline" className="h-8" onClick={load} aria-label="Atualizar"><RefreshCw className="h-4 w-4" /></Button>
         </div>
       </div>
+
+      {isAdmin && rota && <SalesRotation team={people || []} onClose={() => setRota(false)} />}
 
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
         <Kpi icon={Flame} label="Carrinhos quentes" value={quentes.length} sub={`${brl(quentes.reduce((a, c) => a + Number(c.total_value || 0), 0))} em jogo`} tone="text-rose-600" />

@@ -36,7 +36,7 @@ describe("vendedores e recuperação", () => {
     const o = await loadCartOwners(sb, now.getTime());
     expect(await ownerForCart(sb, o, "cliente_1@x.com")).toBe("bia");
     for (let i = 0; i < 8; i++) expect(["ana", "bia"]).toContain(await ownerForCart(sb, o, i ? "novo@x.com" : ""));
-    expect(await ownerForCart(sb, { sellers: [], load: new Map() }, "a@x.com")).toBeNull();
+    expect(await ownerForCart(sb, { sellers: [], load: new Map(), pool: [] }, "a@x.com")).toBeNull();
   });
   it("reparte por valor e respeita o limite por pessoa", () => {
     const s = splitLeads([100, 90, 20, 10, 5].map((v, i) => lead(`c${i}`, "", v)), [{ user_id: "a" }, { user_id: "b" }], 2);

@@ -6,9 +6,11 @@ import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SOURCE_LABEL, reason } from "@/components/RecoveryLeads";
 import { useAuth } from "@/hooks/useAuth";
+import { useRotation } from "@/hooks/useRotation";
 import { notifySeller, passLead } from "@/lib/intelligence/passLead";
 import { splitLeads, type Contact, type How, type Lead, type Purchase } from "../../supabase/functions/_shared/recovery";
 import { careOf, ownerOf, type Seller } from "../../supabase/functions/_shared/recovery-alert";
+import { awayUntil, brDate } from "../../supabase/functions/_shared/rotation";
 
 const EACH = 5;
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -16,7 +18,7 @@ const norm = (s: string) => s.trim().toLowerCase();
 
 /** Para o gestor: quem está falando com a carteira e o repasse, de uma vez, dos clientes que ficaram sem vendedor. */
 export default function RecoveryTeam({ leads, contacts, sellers, rows, register, pool = [] }: { pool?: string[]; leads: Lead[]; contacts: Contact[]; sellers: Seller[]; rows: Purchase[]; register: (l: Lead, how: How) => Promise<void> }) {
-  const { user } = useAuth();
+  const { user } = useAuth(), { rotation } = useRotation(), off = (id: string) => (rotation ? awayUntil(rotation, id) : null);
   const care = useMemo(() => careOf(leads, contacts, sellers, undefined, pool), [leads, contacts, sellers, pool]);
   const loose = useMemo(() => leads.filter((l) => !ownerOf(l, sellers, pool)), [leads, sellers, pool]);
   const team = useMemo(() => [...new Map(sellers.map((s) => [s.user_id, s])).values()], [sellers]);
@@ -25,7 +27,7 @@ export default function RecoveryTeam({ leads, contacts, sellers, rows, register,
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<number | null>(null);
   // Vínculo com nome que nunca vendeu (o e-mail de um administrador, por exemplo) começa desmarcado.
-  const on = (s: Seller) => picked[s.user_id] ?? sold.has(norm(s.seller_name));
+  const on = (s: Seller) => picked[s.user_id] ?? (sold.has(norm(s.seller_name)) && !off(s.user_id));
   const plan = splitLeads(loose, team.filter(on), EACH), total = plan.reduce((a, p) => a + p.leads.length, 0);
 
   const distribute = async () => {
@@ -53,7 +55,7 @@ export default function RecoveryTeam({ leads, contacts, sellers, rows, register,
       <h3 className="text-sm font-black flex items-center gap-2"><Users className="h-4 w-4 text-primary" /> Quem está cuidando da carteira</h3>
       {care.length === 0 && <p>Nenhum cliente ligado a um vendedor com usuário no momento.</p>}
       {care.map((c) => <div key={c.user_id} className="flex justify-between gap-3">
-        <span className="min-w-0 break-words"><b>{c.name}</b><br /><span className={c.open && !c.week ? "text-amber-600" : "text-muted-foreground"}>{c.week ? `${c.week} contato${c.week === 1 ? "" : "s"} em 7 dias` : c.last === null ? "nenhum contato ainda" : `último contato há ${c.last} dias`}</span></span>
+        <span className="min-w-0 break-words"><b>{c.name}</b>{off(c.user_id) && <span className="text-amber-600"> · ausente até {brDate(off(c.user_id)!)}</span>}<br /><span className={c.open && !c.week ? "text-amber-600" : "text-muted-foreground"}>{c.week ? `${c.week} contato${c.week === 1 ? "" : "s"} em 7 dias` : c.last === null ? "nenhum contato ainda" : `último contato há ${c.last} dias`}</span></span>
         <span className="shrink-0 text-right">{c.open} esperando<br /><span className="text-muted-foreground">{brl(c.expected)} esperados</span></span>
       </div>)}
       {loose.length > 0 && <div className="rounded-lg border p-2 space-y-2">

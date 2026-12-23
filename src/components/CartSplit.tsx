@@ -10,6 +10,7 @@ import { notifySeller } from "@/lib/intelligence/passLead";
 import { splitCarts } from "@/lib/intelligence/splitCarts";
 import { brl } from "@/pages/intelligence/shared";
 import { knownOwner, loadCartOwners } from "../../supabase/functions/_shared/cart-owner";
+import { drawRow } from "../../supabase/functions/_shared/cart-pass";
 
 const db = supabase as any;
 interface Loose { id: string; value: number; email: string; owner: string | null }
@@ -22,8 +23,8 @@ export default function CartSplit({ carts, team, onDone }: { carts: Loose[]; tea
     try {
       const owners = await loadCartOwners(db), found = new Map<string, string>(), queue = [...carts];
       await Promise.all(Array.from({ length: 6 }, async () => { for (let c = queue.shift(); c; c = queue.shift()) { const id = await knownOwner(db, owners, c.email); if (id) found.set(c.id, id); } }));
-      // Quem não é vendedor no sistema (o administrador, por exemplo) começa desmarcado.
-      setOff(new Set(team.map(([id]) => id).filter((id) => owners.sellers.length && !owners.sellers.some((s) => s.user_id === id)))); setKnown(found);
+      // Quem não é vendedor no sistema (o administrador, por exemplo) e quem está ausente começam desmarcados.
+      setOff(new Set(team.map(([id]) => id).filter((id) => owners.sellers.length && !owners.pool.includes(id)))); setKnown(found);
     } catch (e: any) { toast.error(`Não foi possível montar a divisão: ${e?.message || "sem conexão"}`); } finally { setBusy(false); }
   };
   const save = async () => {
@@ -34,7 +35,9 @@ export default function CartSplit({ carts, team, onDone }: { carts: Loose[]; tea
       for (const owner of new Set(p.carts.map((c) => from.get(c.id) ?? null))) {
         const ids = p.carts.filter((c) => (from.get(c.id) ?? null) === owner).map((c) => c.id), q = db.from("abandoned_carts").update({ assigned_seller_id: p.id }).in("id", ids);
         const { data, error } = await (owner ? q.eq("assigned_seller_id", owner) : q.is("assigned_seller_id", null)).select("id");
-        if (error) failed.push(error.message); else got += data?.length || 0;
+        if (error) { failed.push(error.message); continue; } got += data?.length || 0;
+        // Só o sorteado entra no prazo de repasse; sem este registro, o carrinho apenas não gira.
+        const drawn = (data || []).filter((d: any) => known?.get(d.id) !== p.id).map((d: any) => drawRow(d.id, p.id, user.id)); if (drawn.length) await db.from("activity_logs").insert(drawn);
       }
       ok += got;
       if (got) await notifySeller(p.id, user.id, got, `Você recebeu ${got === 1 ? "um carrinho do site" : `${got} carrinhos do site`} para recuperar. Veja em Inteligência Comercial > Inteligência de Vendas > Vender mais > Carrinhos prioritários.`).catch(() => false);

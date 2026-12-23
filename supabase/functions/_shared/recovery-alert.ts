@@ -1,5 +1,8 @@
 // Aviso diário no sino do sistema: quantos clientes de cada vendedor valem contato hoje. Não envia nada a cliente.
 import { saveAutoContacts } from "./auto-contacts.ts";
+import { loadCartOwners } from "./cart-owner.ts";
+import { passCarts } from "./cart-pass.ts";
+import { awayNow, bell, brDate } from "./rotation.ts";
 import { drawFor, sellerPool } from "./draw.ts";
 import { weekMoney } from "./recovery-week.ts";
 import { readTouch, type Touch } from "./touches.ts";
@@ -54,10 +57,11 @@ export async function sendRecoveryAlerts(sb: any, now = new Date()): Promise<{ s
   const managers = [...new Set((admins || []).map((a: any) => String(a.user_id)))] as string[];
   if (!managers.length) return { sent: 0, skipped: "nenhum administrador cadastrado" };
   // Antes de cobrar o vendedor, o sistema registra as conversas e ligações que ele já fez.
-  try { await saveAutoContacts(sb, now.getTime()); } catch (e) { console.error("Contatos automáticos:", (e as any)?.message || e); }
-  const pool = await sellerPool(sb);
-  const [rows, { deals }, { data: log }] = await Promise.all([
-    loadSales(sb), loadDeals(sb),
+  const rows = await loadSales(sb);
+  try { await saveAutoContacts(sb, now.getTime(), rows); await passCarts(sb, await loadCartOwners(sb, now.getTime()), now.getTime()); } catch (e) { console.error("Contatos automáticos e repasse:", (e as any)?.message || e); }
+  const [pool, away] = await Promise.all([sellerPool(sb, now.getTime()), awayNow(sb, now.getTime())]);
+  const [{ deals }, { data: log }] = await Promise.all([
+    loadDeals(sb),
     sb.from("activity_logs").select("user_id,details,created_at").eq("action", CONTACT_ACTION).gte("created_at", new Date(now.getTime() - 100 * 86_400_000).toISOString()).order("created_at", { ascending: false }).limit(1000),
   ]);
   const contacts = (log || []).map(readContact).filter(Boolean) as Contact[];
@@ -65,12 +69,12 @@ export async function sendRecoveryAlerts(sb: any, now = new Date()): Promise<{ s
   let money = "";
   if (monday) try { money = await weekMoney(sb, (log || []).map(readTouch).filter((t: Touch | null): t is Touch => !!t), rows, now.getTime()); } catch (e) { console.error("Balanço em dinheiro:", (e as any)?.message || e); }
   const week = monday && sellers?.length ? managers.map((user_id) => ({ user_id, title: WEEK_TITLE, message: weekSummary(leads, contacts, sellers, rows, now, money, pool) })) : [];
+  // Quem está de férias não é cobrado; o gestor fica sabendo quem espera.
+  const off = careOf(leads, contacts, sellers || [], now, pool).filter((c) => c.open && away.has(c.user_id)).map((c) => `${c.name} está ausente até ${brDate(away.get(c.user_id)!)} e tem ${c.open} ${c.open === 1 ? "cliente" : "clientes"} esperando contato.`).join(" ");
+  const absent = off ? managers.map((user_id) => ({ user_id, title: "Clientes de quem está ausente", message: `${off} Veja em Vendas > Inteligência de Vendas > Recuperação e vendas futuras.` })) : [];
   let sent = 0;
-  for (const a of [...alertsFor(leads, contacts, sellers || [], now, managers, pool), ...week]) {
-    const { data: n, error } = await sb.from("notifications").insert({ sender_id: managers[0], title: a.title, message: a.message, target_type: "specific" }).select("id").single();
-    if (error) throw error;
-    const { error: e2 } = await sb.from("notification_targets").insert({ notification_id: n.id, user_id: a.user_id });
-    if (e2) { await sb.from("notifications").delete().eq("id", n.id); throw e2; }
+  for (const a of [...alertsFor(leads, contacts, sellers || [], now, managers, pool).filter((a) => !away.has(a.user_id) || managers.includes(a.user_id)), ...absent, ...week]) {
+    await bell(sb, managers[0], a.user_id, a.title, a.message);
     sent++;
   }
   return { sent };

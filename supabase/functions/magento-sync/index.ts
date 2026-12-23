@@ -1,4 +1,5 @@
-import { assignLoose, loadCartOwners, ownerForCart } from "../_shared/cart-owner.ts";
+import { passCarts, saveDraws, type Draw } from "../_shared/cart-pass.ts";
+import { assignLoose, loadCartOwners, ownerForCart, pickOwner } from "../_shared/cart-owner.ts";
 import { saveAutoContacts } from "../_shared/auto-contacts.ts";
 import { markBought } from "../_shared/cart-bought.ts";
 import { cartPerson, magentoTime, cartValue, sameCart } from "../_shared/cart-value.ts";
@@ -191,7 +192,7 @@ serve(withAuth("user", withSyncGuard(adminClient, {
     let partial = false
     const outOfTime = () => { if (Date.now() - startedAt > BUDGET_MS) { partial = true; return true } return false }
 
-    const owners = await loadCartOwners(supabase)
+    const owners = await loadCartOwners(supabase), draws: Draw[] = []
     const syncedResults: any[] = []
     let quotesKept = 0, quotesSaved = 0, noContact = 0, writeErrors = 0, writeError = ''; // gravação recusada não pode passar por sincronização concluída
 
@@ -281,12 +282,13 @@ serve(withAuth("user", withSyncGuard(adminClient, {
           ...(existing?.recovered_at && magentoTime(quote.updated_at) > magentoTime(existing.recovered_at) + 3600_000 ? { recovered_at: null, recovered_value: null } : {})
         }
         
-        if (!existing?.assigned_seller_id) { const id = await ownerForCart(supabase, owners, customerEmail); if (id) (cartData as any).assigned_seller_id = id }
+        const owner = existing?.assigned_seller_id ? null : await pickOwner(supabase, owners, customerEmail)
+        if (owner) (cartData as any).assigned_seller_id = owner.id
         
         // Regravar carrinho igual é trabalho à toa, e onde o banco ainda carimba a hora da gravação apagaria há quanto tempo ele está parado.
         if (!(cartData as any).assigned_seller_id && sameCart(existing, cartData)) { quotesKept++; return }
         const { data, error } = await supabase.from('abandoned_carts').upsert(cartData, { onConflict: 'magento_quote_id' }).select().single()
-        if (!error) { quotesSaved++; syncedResults.push(data) }
+        if (!error) { quotesSaved++; syncedResults.push(data); if (owner?.drawn && data?.id && !data.recovered_at) draws.push({ cart: data.id, user: owner.id, value: Number(data.total_value) || 0 }) }
         else { writeErrors++; writeError ||= error.message }
       }
     })
@@ -298,9 +300,11 @@ serve(withAuth("user", withSyncGuard(adminClient, {
     try { bought = await markBought(supabase) } catch (e) { console.error('Compras não marcadas nos carrinhos:', (e as Error)?.message || e) }
     // Só com folga de tempo: o aviso da manhã repete estas duas etapas do registro.
     if (Date.now() - startedAt < 30000) {
-      try { await assignLoose(supabase, owners) } catch (e) { console.error('Carrinhos sem vendedor:', (e as Error)?.message || e) }
-      try { await saveAutoContacts(supabase) } catch (e) { console.error('Contatos automáticos:', (e as Error)?.message || e) }
+      try { draws.push(...await assignLoose(supabase, owners)) } catch (e) { console.error('Carrinhos sem vendedor:', (e as Error)?.message || e) }
+      // Primeiro registra quem já falou com o cliente; só então o carrinho sem contato pode passar adiante.
+      try { await saveAutoContacts(supabase); await passCarts(supabase, owners) } catch (e) { console.error('Contatos automáticos e repasse:', (e as Error)?.message || e) }
     }
+    try { await saveDraws(supabase, draws) } catch (e) { console.error('Sorteio não registrado:', (e as Error)?.message || e) }
     // A tela de recuperação mostra quando os carrinhos entraram pela última vez e o motivo de uma falha.
     await supabase.from('system_settings').upsert({ key: 'magento_carts_status', value: JSON.stringify({ at: new Date().toISOString(), ok: !quotesWarning, found: quotes.length, saved: quotesSaved, kept: quotesKept, no_contact: noContact, bought, partial, write_errors: writeErrors, error: quotesWarning || writeError || '' }) }, { onConflict: 'key' })
 

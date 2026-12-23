@@ -116,7 +116,7 @@ export async function computeSellerMetrics(sb: any, win: Window) {
   const waiting = pendingEnd.filter((p) => inBusinessHours(p.at, hours));
   if (waiting.length) {
     const { data: convs } = await sb.from("whatsapp_conversations").select("id,assigned_to").in("id", waiting.map((w) => w.conv).slice(0, 500));
-    const owner = new Map((convs ?? []).map((c: any) => [c.id, c.assigned_to as string | null]));
+    const owner = new Map<string, string | null>((convs ?? []).map((c: any) => [c.id, c.assigned_to as string | null]));
     for (const w of waiting) { const o = owner.get(w.conv); if (o) row(o).resp_unanswered++; }
   }
 

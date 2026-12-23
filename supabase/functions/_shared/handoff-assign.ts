@@ -1,5 +1,6 @@
 // Coloca a conversa na fila de uma pessoa: escolhe o setor, o atendente com menos conversas, um vendedor sorteado ou o bolsão.
 import { drawSeller, sellerPool } from "./draw.ts";
+import { awayNow } from "./rotation.ts";
 import { loadSectors, matchSector } from "./whatsapp-handoff-routing.ts";
 
 export async function assignHandoff(sb: any, inboxId: string, conversationId: string, reason: string, context: string, sectorName = ""): Promise<void> {
@@ -15,7 +16,11 @@ export async function assignHandoff(sb: any, inboxId: string, conversationId: st
   let autoAssignee: string | null = null;
   if (teamId) {
     try {
-      const { data: picked } = await sb.rpc("pick_whatsapp_team_member", { _team_id: teamId });
+      const away = [...(await awayNow(sb)).keys()];
+      const first = await sb.rpc("pick_whatsapp_team_member", { _team_id: teamId, ...(away.length ? { _exclude: away } : {}) });
+      let picked = first.data;
+      // Banco com a função antiga, sem a lista de ausentes.
+      if (first.error && away.length) { ({ data: picked } = await sb.rpc("pick_whatsapp_team_member", { _team_id: teamId })); if (away.includes(String(picked))) picked = null; }
       if (picked) autoAssignee = String(picked);
     } catch (_) { /* cai no bolsão */ }
   }

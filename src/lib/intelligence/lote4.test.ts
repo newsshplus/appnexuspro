@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { newContacts, saveAutoContacts } from "../../../supabase/functions/_shared/auto-contacts";
+import { dueOn, newContacts, saveAutoContacts } from "../../../supabase/functions/_shared/auto-contacts";
+import { loadCartOwners } from "../../../supabase/functions/_shared/cart-owner";
+import { passCarts } from "../../../supabase/functions/_shared/cart-pass";
+import { sellerPool } from "../../../supabase/functions/_shared/draw";
+import { parseRotation } from "../../../supabase/functions/_shared/rotation";
 import { ownerOf } from "../../../supabase/functions/_shared/recovery-alert";
 import { weekMoney } from "../../../supabase/functions/_shared/recovery-week";
+import { buyersOf } from "../../../supabase/functions/_shared/recovery";
 import { cartResults } from "./cartResults";
 import { codesOf, readTouch, touchDetails } from "./contacts";
 import { splitCarts } from "./splitCarts";
@@ -57,7 +62,7 @@ describe("contato registrado sozinho", () => {
   it("lê conversas e chamadas e grava só código do cliente", async () => {
     const saved: any[] = [], data: Record<string, any[]> = {
       abandoned_carts: [{ customer_email: "a@x.com", phone: "11988887777", updated_at: iso(6) }], magento_orders: [{ customer_email: "p@x.com", customer_phone: "21977776666", order_date: iso(6), payment_method: "pix" }],
-      whatsapp_conversations: [{ id: "c1", contact_phone: "5511988887777" }, { id: "c2", contact_phone: "5531999990000" }], whatsapp_messages: [{ conversation_id: "c1", sent_by: "u", created_at: iso(5), status: "sent" }],
+      whatsapp_conversations: [{ id: "c1", contact_phone: "5511988887777" }, { id: "c2", contact_phone: "5531999990000" }], whatsapp_messages: [{ conversation_id: "c1", direction: "out", sent_by: "u", created_at: iso(5), status: "sent" }],
       nexuspro_telephony_call_sessions: [{ assigned_user_id: "v", remote_party: "021977776666", started_at: iso(4), duration_seconds: 60 }, { assigned_user_id: "w", remote_party: "21977776666", started_at: iso(4), duration_seconds: 20 }], activity_logs: [],
     };
     const sb = { from: (t: string) => { const q: any = new Proxy({}, { get: (_, k) => k === "then" ? (ok: any) => ok({ data: data[t], error: null }) : (...a: any[]) => { if (k === "insert") saved.push(...a[0]); return q; } }); return q; } };
@@ -66,5 +71,55 @@ describe("contato registrado sozinho", () => {
     data.cart_recovery_log = []; data.activity_logs = saved; data.abandoned_carts[0] = { ...data.abandoned_carts[0], id: "k", total_value: 90, recovered_at: iso(3), recovered_value: 80 }; Object.assign(data.magento_orders[0], { increment_id: "9", status: "pending", total_amount: 40 });
     expect(await weekMoney(sb, saved.map((x) => readTouch(x)!), [], now)).toMatch(/^ Nos contatos dos últimos 30 dias: carrinhos, 1 de 1 viraram venda \(R\$\s80\); pedidos sem pagamento, 0 de 1 viraram venda \(R\$\s0\)\.$/);
     expect(await weekMoney(sb, [], [], now)).toMatch(/^ Parados sem nenhum contato: 1 pedido sem pagamento \(R\$\s40\)\.$/);
+  });
+});
+describe("orçamento e recompra registrados sozinhos", () => {
+  const talk = (d: number, x: any = {}) => ({ phone: "5511988887777", userId: "u", at: now - d * D, how: "whatsapp" as const, started: true, ...x }), quote = { analysis: "orcamento" as const, email: "a@x.com", phone: "11988887777", at: now - 9 * D, until: null };
+  const buy = (...ago: number[]) => [...buyersOf(ago.map((d) => ({ key: "a@x.com", name: "Ana", phone: "11988887777", email: "a@x.com", date: iso(d).slice(0, 10), value: 100 }))).values()];
+  const kinds = (r: { details: string }[]) => r.map((x) => JSON.parse(x.details).a);
+  it("só conta quando o vendedor puxou a conversa, e não repete outro registro", () => {
+    expect(kinds(newContacts([quote], [talk(5), talk(1, { started: false })], []))).toEqual(["orcamento"]); expect(newContacts([quote], [talk(10)], [])).toEqual([]);
+    expect(newContacts([quote], [talk(5)], [t("a@x.com", 5, "email", "reabrir")])).toEqual([]);
+  });
+  it("recompra vale só com o cliente na hora, sem compra depois", () => {
+    expect([dueOn(buy(90, 60, 30)[0], now), dueOn(buy(90, 60, 10)[0], now), dueOn(buy(40)[0], now), dueOn(buy(5)[0], now)]).toEqual(["ritmo", null, "segunda", null]);
+    expect(kinds(newContacts([], [talk(0)], [], buy(90, 60, 31)))).toEqual(["ritmo"]); expect(kinds(newContacts([quote], [talk(0)], [], buy(90, 60, 31)))).toEqual(["orcamento"]);
+    expect(newContacts([], [talk(0)], [], [...buy(90, 60, 31), { ...buy(40)[0], key: "b" }])).toEqual([]);
+  });
+});
+describe("férias e repasse de carrinho", () => {
+  const cart = (id: string, x: any = {}) => ({ id, customer_email: `${id}@x.com`, phone: null, total_value: 100, updated_at: iso(6), recovered_at: null, assigned_seller_id: "a", ...x }), drawn = (k: string, u: string, d: number, x: any = {}) => ({ action: "carrinho_sorteado", created_at: iso(d), details: JSON.stringify({ k, u, ...x }) });
+  const db = (settings: any, carts: any[], logs: any[], extra: any = {}) => {
+    const data: Record<string, any[]> = { system_settings: [{ key: "sales_rotation", value: JSON.stringify(settings) }], user_roles: ["a", "b"].map((user_id) => ({ user_id, role: "user" })).concat({ user_id: "chefe", role: "admin" }), seller_assignments: [{ user_id: "a", seller_name: "Ana" }, { user_id: "b", seller_name: "Bia" }], abandoned_carts: carts, activity_logs: logs, ...extra }, bells: string[] = [];
+    const from = (tb: string) => {
+      let rows = data[tb] || [], patch: any = null, made: any[] | null = null; const f = (fn: (r: any) => boolean) => { rows = rows.filter(fn); return q; };
+      const q: any = { select: () => q, order: () => q, not: () => q, gte: () => q, single: () => q, limit: () => q, range: (a: number) => (a ? f(() => false) : q), eq: (k: string, v: any) => f((r) => r[k] === v), is: (k: string) => f((r) => r[k] == null), in: (k: string, v: any[]) => f((r) => v.includes(r[k])), ilike: (k: string, v: string) => f((r) => r[k] === v), update: (p: any) => { patch = p; return q; },
+        insert: (v: any) => { made = [v].flat(); if (tb === "activity_logs") logs.push(...made.map((r) => ({ ...r, created_at: new Date(now).toISOString() }))); if (tb === "notifications") bells.push(made[0].title); return q; },
+        then: (ok: any) => { if (patch) rows.forEach((r) => Object.assign(r, patch)); return ok({ data: made ? { id: "n" } : rows, error: null }); } };
+      return q;
+    };
+    return { from, bells } as any;
+  };
+  const pass = async (sb: any) => passCarts(sb, await loadCartOwners(sb, now), now);
+  it("ausente sai do sorteio só no período", async () => {
+    const s = (from: string, to: string) => sellerPool(db({ away: { a: { from, to } } }, [], []), now);
+    expect([await s("2026-12-20", "2026-12-23"), await s("2026-12-24", "2027-01-05"), await s("2026-12-01", "2026-12-22")]).toEqual([["b"], ["a", "b"], ["a", "b"]]);
+    expect(parseRotation('{"away":{"a":{"from":"2026-12-24","to":"2026-12-01"}},"days":"x"}')).toEqual({ away: {}, days: 1 }); expect(parseRotation("lixo").days).toBe(1);
+  });
+  it("passa só o sorteado, vencido e sem contato", async () => {
+    const carts = [cart("velho"), cart("novo"), cart("falou"), cart("pago", { recovered_at: iso(1) }), cart("gestor", { assigned_seller_id: "b" }), cart("manual"), cart("cliente")];
+    const logs: any[] = [...["velho", "falou", "pago", "gestor", "cliente"].map((k) => drawn(k, "a", 5)), drawn("novo", "a", 0.05), { action: "recuperacao_venda", user_id: "a", created_at: iso(2), details: touchDetails({ name: "", phone: "", email: "falou@x.com" }, "ritmo", "ligacao") }];
+    const sb = db({}, carts, logs, { magento_orders: [{ customer_email: "cliente@x.com", increment_id: "77" }], sales_orders: [{ requisicao_parceiro: "77", vendedora: "Ana" }] });
+    expect(await pass(sb)).toEqual({ moved: 1, stuck: 0 }); expect(carts.map((c) => c.assigned_seller_id)).toEqual(["b", "a", "a", "a", "b", "a", "a"]);
+    expect(sb.bells).toEqual(["Novos carrinhos para você", "Carrinhos passados adiante", "Carrinhos sorteados sem contato"]); expect(await pass(sb)).toEqual({ moved: 0, stuck: 0 });
+    expect(await pass(db({ days: 0 }, [cart("k")], [drawn("k", "a", 5)]))).toEqual({ moved: 0, stuck: 0 });
+  });
+  it("para depois que todos tentaram e avisa o gestor uma vez", async () => {
+    const c = cart("k", { assigned_seller_id: "b" }), sb = db({}, [c], [drawn("k", "a", 9), drawn("k", "b", 5)]);
+    expect(await pass(sb)).toEqual({ moved: 0, stuck: 1 }); expect(c.assigned_seller_id).toBe("b"); expect(await pass(sb)).toEqual({ moved: 0, stuck: 0 }); expect(sb.bells).toHaveLength(1);
+  });
+  it("quem saiu de férias passa o carrinho sorteado na hora, e ninguém livre não gera repasse", async () => {
+    const c = cart("k"), away = { a: { from: "2026-12-20", to: "2026-12-30" } }; expect(await pass(db({ away }, [c], [drawn("k", "a", 0.05)]))).toEqual({ moved: 1, stuck: 0 }); expect(c.assigned_seller_id).toBe("b");
+    expect(await pass(db({ away: { ...away, b: away.a } }, [cart("k")], [drawn("k", "a", 5)]))).toEqual({ moved: 0, stuck: 0 });
   });
 });
