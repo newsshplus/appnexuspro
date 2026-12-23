@@ -20,6 +20,8 @@ DECLARE
   r RECORD; v_tried UUID[]; v_next UUID; v_n INTEGER := 0;
   v_away UUID[] := '{}'; v_json JSONB; v_local TIMESTAMP := NOW() AT TIME ZONE 'America/Sao_Paulo';
   v_open BOOLEAN; v_row_open BOOLEAN;
+  v_hol BOOLEAN := FALSE; v_after BOOLEAN := FALSE; v_floor TIMESTAMPTZ := '-infinity'; v_opens TIME := '09:00';
+  y INT := EXTRACT(YEAR FROM v_local)::int; a INT; b INT; c0 INT; h0 INT; l0 INT; m0 INT; v_good_friday DATE;
 BEGIN
   -- Ausentes hoje, marcados em Férias e sorteio. Se não der para ler, ninguém é tratado como ausente.
   BEGIN
@@ -41,6 +43,24 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN NULL;
   END;
 
+  -- Feriados nacionais: datas fixas e Sexta-feira Santa (dois dias antes da Páscoa).
+  a := y % 19; b := y / 100; c0 := y % 100;
+  h0 := (19 * a + b - b / 4 - (b - (b + 8) / 25 + 1) / 3 + 15) % 30;
+  l0 := (32 + 2 * (b % 4) + 2 * (c0 / 4) - h0 - (c0 % 4)) % 7;
+  m0 := (a + 11 * h0 + 22 * l0) / 451;
+  v_good_friday := make_date(y, (h0 + l0 - 7 * m0 + 114) / 31, (h0 + l0 - 7 * m0 + 114) % 31 + 1) - 2;
+  v_hol := to_char(v_local, 'MM-DD') IN ('01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25') OR v_local::date = v_good_friday;
+  v_after := to_char(v_local - INTERVAL '1 day', 'MM-DD') IN ('01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25') OR v_local::date - 1 = v_good_friday;
+  IF v_hol THEN v_open := FALSE; END IF;
+  -- No dia seguinte ao feriado, o prazo conta a partir da abertura.
+  IF v_after THEN
+    BEGIN
+      SELECT COALESCE(h.opens_at, v_opens) INTO v_opens FROM public.crm_business_hours h WHERE h.weekday = EXTRACT(ISODOW FROM v_local)::int LIMIT 1;
+    EXCEPTION WHEN OTHERS THEN NULL;
+    END;
+    v_floor := (v_local::date + COALESCE(v_opens, '09:00'::time)) AT TIME ZONE 'America/Sao_Paulo';
+  END IF;
+
   FOR r IN
     SELECT c.id, c.inbox_id, c.assigned_to, c.assigned_team_id, c.escalation_tried
       FROM public.whatsapp_conversations c
@@ -48,6 +68,8 @@ BEGIN
      WHERE c.status = 'open' AND NOT c.in_pool
        AND c.handoff_status IN ('pending', 'accepted')
        AND c.handoff_requested_at IS NOT NULL
+       -- Feriado: quem já tem vendedor fica com ele; sem ninguém, segue para o bolsão como sempre.
+       AND (c.assigned_to IS NULL OR (NOT v_hol AND v_floor < NOW() - make_interval(mins => COALESCE(t.sla_minutes, 10))))
        AND COALESCE(c.assigned_at, c.handoff_requested_at) < NOW() - make_interval(mins => COALESCE(t.sla_minutes, 10))
        AND NOT EXISTS (SELECT 1 FROM public.whatsapp_messages m
                         WHERE m.conversation_id = c.id AND m.direction = 'out' AND m.sent_by IS NOT NULL
