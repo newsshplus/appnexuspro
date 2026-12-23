@@ -93,7 +93,7 @@ export function replaceTime(rows: Item[], contacts: Purchase[], own: boolean, no
 
 /* ---------- Próximas 4 semanas ---------- */
 export interface Coming { person: Contact; next: number; every: number; value: number; week: number; product: string; orders: number }
-const comingAt = (buyers: Iterable<ReturnType<typeof buyersOf> extends Map<string, infer B> ? B : never>, at: number): Coming[] => {
+export const comingAt = (buyers: Iterable<ReturnType<typeof buyersOf> extends Map<string, infer B> ? B : never>, at: number): Coming[] => {
   const out: Coming[] = [];
   for (const b of buyers) {
     const n = b.days.filter((d) => d <= at).length; if (n < 3 || MARKETPLACE.test(b.email)) continue;

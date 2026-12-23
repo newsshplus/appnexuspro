@@ -71,6 +71,7 @@ const BulkTab = lazy(() => import("@/pages/intelligence/BulkTab"));
 const ReplaceTab = lazy(() => import("@/pages/intelligence/ReplaceTab"));
 const NextWeeksTab = lazy(() => import("@/pages/intelligence/NextWeeksTab"));
 const CheckupTab = lazy(() => import("@/pages/intelligence/CheckupTab"));
+const AccuracyTab = lazy(() => import("@/pages/intelligence/AccuracyTab"));
 const ReceivablesTab = lazy(() => import("@/pages/intelligence/ReceivablesTab"));
 const WarrantyTab = lazy(() => import("@/pages/intelligence/WarrantyTab"));
 const StockCountTab = lazy(() => import("@/pages/intelligence/StockCountTab"));
@@ -96,6 +97,7 @@ const TABS: { value: string; group: string; label: string; admin?: boolean; rend
   { value: "recuperacao", group: "Hoje", label: "Recuperação e vendas futuras", render: () => <RecoveryTab /> },
   { value: "previsao", group: "Hoje", label: "Previsão da meta", render: () => <ForecastTab /> },
   { value: "semanas", group: "Hoje", label: "Próximas 4 semanas", render: () => <NextWeeksTab /> },
+  { value: "acertou", group: "Gestão", label: "O sistema acertou?", admin: true, render: (open) => <AccuracyTab open={open} /> },
   { value: "crescimento", group: "Gestão", label: "Crescimento", admin: true, render: () => <GrowthTab /> },
   { value: "dependencia", group: "Gestão", label: "Dependência", admin: true, render: () => <DependenceTab /> },
   { value: "previsao-produtos", group: "Produtos e estoque", label: "Previsão por produto", render: () => <ProductForecastTab /> },

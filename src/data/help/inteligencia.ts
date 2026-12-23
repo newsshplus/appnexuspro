@@ -427,6 +427,15 @@ export const INTELIGENCIA: HelpTopic[] = [
     steps: ["Em Seus custos, preencha imposto, comissão média, embalagem e taxas de cada canal e salve.", "Abra Dão prejuízo e reveja preço ou retire do canal.", "Abra Vale anunciar para achar oportunidades.", "Confira o preço dos concorrentes antes de publicar."],
     problems: [["Poucos produtos aparecem", "Só entram produtos com custo cadastrado. Veja Qualidade dos dados."]],
   }),
+  p("acertou", G, "O sistema acertou?", {
+    admin: true,
+    what: "Refaz as previsões do sistema em meses passados, só com as vendas até aquele dia, e compara com o que aconteceu. Mostra em quais dá para confiar.",
+    when: "No começo do mês, e antes de usar uma previsão em uma decisão grande, como uma compra.",
+    steps: ["Veja o selo de cada previsão: Pode confiar, Use com folga ou Não decida só por ela.", "Leia quanto ela errou e compare com o chute de repetir o último mês.", "Em fechamento do mês, troque o dia (5, 10 ou 20) para ver a partir de quando ela fica boa.", "Use a faixa em cinza: é o que esperar agora, pelo que ela já errou.", "Em produtos, confira os que venderam além do previsto antes de comprar."],
+    read: [["Faixa prevista", "o menor e o maior valor que a previsão mostrava no dia."], ["Costuma prever a mais ou a menos", "só aparece quando quase todos os meses erraram para o mesmo lado."], ["Risco de faltar", "vendeu bem mais que o previsto nos últimos 3 meses."]],
+    problems: [["Aparece Poucos dados", "São precisos pelo menos 3 meses para testar. A previsão por ano anterior pede mais de 1 ano de vendas."]],
+    tips: ["Nada aqui muda metas nem as previsões das outras telas.", "O próximo pedido de cada cliente tem um teste próprio em Pedidos do futuro."],
+  }),
   p("caixa", G, "Caixa 90 dias", {
     admin: true,
     what: "Prevê o saldo dos próximos 90 dias com vendas feitas, vendas previstas, contas a pagar e pagamentos da China.",
