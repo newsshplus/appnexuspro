@@ -2,6 +2,7 @@
 import { loadCartOwners } from "./cart-owner.ts";
 import { runAuto } from "./cart-pass.ts";
 import { awayNow, awayUntil, bell, brDate, brDay, coverOf, readRotation, type Rotation } from "./rotation.ts";
+import { dueTasks } from "./cover-day.ts";
 import { drawFor, sellerPool } from "./draw.ts";
 import { weekMoney } from "./recovery-week.ts";
 import { readTouch, type Touch } from "./touches.ts";
@@ -56,11 +57,11 @@ async function unreadOf(sb: any, ids: string[]): Promise<Map<string, number>> {
   return m;
 }
 /** Avisos sobre ausentes: quem cobre recebe o que espera; o gestor vê tudo, inclusive quem está sem cobertura. */
-export function awayAlerts(care: Care[], sellers: Seller[], rot: Rotation, unread: Map<string, number>, managers: string[], now = Date.now()): Alert[] {
+export function awayAlerts(care: Care[], sellers: Seller[], rot: Rotation, unread: Map<string, number>, managers: string[], now = Date.now(), due = new Map<string, number>()): Alert[] {
   const name = (id: string) => sellers.find((s) => s.user_id === id)?.seller_name.trim() || "", covers = new Map<string, string[]>(), all: string[] = [];
   for (const id of Object.keys(rot.away)) {
-    const until = awayUntil(rot, id, now), who = name(id), open = care.find((c) => c.user_id === id)?.open || 0, chats = unread.get(id) || 0; if (!until || !who || (!open && !chats)) continue;
-    const what = [open ? `${plural(open, "cliente", "clientes")} esperando contato` : "", chats ? `${plural(chats, "conversa do WhatsApp com mensagem não lida", "conversas do WhatsApp com mensagem não lida")}` : ""].filter(Boolean).join(" e "), c = coverOf(rot, id, now);
+    const until = awayUntil(rot, id, now), who = name(id), open = care.find((c) => c.user_id === id)?.open || 0, chats = unread.get(id) || 0, tasks = due.get(id) || 0; if (!until || !who || (!open && !chats && !tasks)) continue;
+    const parts = [tasks ? plural(tasks, "retorno marcado até hoje", "retornos marcados até hoje") : "", open ? `${plural(open, "cliente", "clientes")} esperando contato` : "", chats ? `${plural(chats, "conversa do WhatsApp com mensagem não lida", "conversas do WhatsApp com mensagem não lida")}` : ""].filter(Boolean), what = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} e ${parts[parts.length - 1]}` : parts[0], c = coverOf(rot, id, now);
     all.push(`${who} está ausente até ${brDate(until)} e tem ${what}. ${c && name(c) ? `${name(c)} está cobrindo.` : "Ninguém está cobrindo."}`);
     if (c && name(c)) (covers.get(c) ?? covers.set(c, []).get(c)!).push(`${who}, até ${brDate(until)}: ${what}.`);
   }
@@ -94,10 +95,12 @@ export async function sendRecoveryAlerts(sb: any, now = new Date()): Promise<{ s
   const { leads } = buildRecovery(rows, deals, now, { test: false }), monday = new Date(now.getTime() - 3 * 3600_000).getUTCDay() === 1;
   let money = "";
   if (monday) try { money = await weekMoney(sb, (log || []).map(readTouch).filter((t: Touch | null): t is Touch => !!t), rows, now.getTime()); } catch (e) { console.error("Balanço em dinheiro:", (e as any)?.message || e); }
+  // Promessa com data que passou: some do dia a dia sem ninguém notar.
+  if (monday && sellers?.length) { const late = await dueTasks(sb, sellers.map((s: Seller) => s.user_id), now.getTime(), true); if (late.size) money += ` Retornos marcados e atrasados: ${[...late].sort((a, b) => b[1] - a[1]).map(([id, n]) => `${sellers.find((s: Seller) => s.user_id === id)?.seller_name.trim() || "sem nome"} (${n})`).join(", ")}.`; }
   const week = monday && sellers?.length ? managers.map((user_id) => ({ user_id, title: WEEK_TITLE, message: weekSummary(leads, contacts, sellers, rows, now, money, pool) })) : [];
   // Quem está de férias não é cobrado: quem cobre e o gestor ficam sabendo quem espera.
   const rot = await readRotation(sb).catch(() => null), unread = away.size ? await unreadOf(sb, [...away.keys()]) : new Map<string, number>();
-  const absent = rot && away.size ? awayAlerts(careOf(leads, contacts, sellers || [], now, pool), sellers || [], rot, unread, managers, now.getTime()) : [];
+  const absent = rot && away.size ? awayAlerts(careOf(leads, contacts, sellers || [], now, pool), sellers || [], rot, unread, managers, now.getTime(), await dueTasks(sb, [...away.keys()], now.getTime())) : [];
   let sent = 0;
   for (const a of [...alertsFor(leads, contacts, sellers || [], now, managers, pool).filter((a) => !away.has(a.user_id) || managers.includes(a.user_id)), ...absent, ...(rot ? leavingAlert(careOf(leads, contacts, sellers || [], now, pool), sellers || [], rot, managers, now.getTime()) : []), ...week]) {
     await bell(sb, managers[0], a.user_id, a.title, a.message);

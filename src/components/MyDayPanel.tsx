@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { WhatsAppSendModal } from "@/components/WhatsAppSendModal";
 import ReasonsToTalk from "@/components/ReasonsToTalk";
+import CoverDay from "@/components/CoverDay";
 import RecoveryLeads from "@/components/RecoveryLeads";
 import { usePortfolio } from "@/hooks/useRecovery";
 import { pendingMissed } from "@/lib/my-day";
@@ -104,6 +105,7 @@ export default function MyDayPanel() {
         <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setView(view === "fila" ? "assunto" : "fila")}>{view === "fila" ? "Ver por assunto" : "Ver em fila"}</Button><Button size="sm" variant="outline" onClick={() => void load()}>Atualizar</Button></div></div>
       {failed.length > 0 && <p className="text-sm text-amber-600">Não foi possível ler: {failed.join(", ")}. A lista pode estar incompleta.</p>}
       {empty && !failed.length && <Card><CardContent className="p-6 text-sm">Tudo em dia por aqui. 🎉</CardContent></Card>}
+      <CoverDay />
       {view === "fila" ? <>
         {queue.slice(0, show).map((i) => <div key={`${i.kind}-${i.id}`}>{i.kind === "conversa" ? convRow(i.data, i.expected) : i.kind === "chamada" ? callRow(i.data, i.expected) : i.kind === "tarefa" ? taskRow(i.data, i.expected) : i.kind === "orcamento" ? quoteRow(i.data, i.expected) : <RecoveryLeads leads={[i.data]} register={recovery.register} showSeller={recovery.isAdmin} />}</div>)}
         {queue.length > show && <Button size="sm" variant="outline" className="w-full" onClick={() => setShow((n) => n + 15)}>Mostrar mais ({queue.length - show})</Button>}

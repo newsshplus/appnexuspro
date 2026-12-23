@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { loadCartOwners, ownerForCart } from "../../../supabase/functions/_shared/cart-owner";
 import { contactDetails, splitLeads, type Lead } from "../../../supabase/functions/_shared/recovery";
 import { awayAlerts, careOf, leavingAlert, sendRecoveryAlerts, WEEK_TITLE } from "../../../supabase/functions/_shared/recovery-alert";
+import { coverDay, coverDone } from "../../../supabase/functions/_shared/cover-day";
 import { brDay, parseRotation } from "../../../supabase/functions/_shared/rotation";
 import { recoveryFor } from "../../../supabase/functions/_shared/recovery-mine";
 
@@ -85,5 +86,17 @@ describe("vendedores e recuperação", () => {
     expect(awayAlerts(care, S, rot({ bia: { from: "2026-12-20", to: "2026-12-30" } }), new Map(), ["chefe"], t).map((x) => x.message)[0]).toContain("Ninguém está cobrindo.");
     const v = (from: string, at = t, cover?: string) => leavingAlert(care, S, rot({ bia: { from, to: "2027-01-05", cover } }), ["chefe"], at).length;
     expect([v("2026-12-24"), v("2026-12-25"), v("2026-12-23"), v("2026-12-24", t, "ana"), v("2026-12-28", Date.parse("2026-12-26T12:00:00Z"))]).toEqual([1, 0, 0, 0, 1]);
+  });
+  it("dia de quem está ausente: só para quem cobre, e só conclui o que é do ausente", async () => {
+    const d = brDay(now.getTime()), h = (n: number) => new Date(now.getTime() - n * 3_600_000).toISOString(), done: any[] = [];
+    const base = (away: any) => ({ system_settings: [{ key: "sales_rotation", value: JSON.stringify({ away }) }], seller_assignments: S,
+      crm_tasks: [{ id: "1", owner_user_id: "bia", status: "pending", due_at: h(30), title: "Retornar: X", contact_id: "c", crm_contacts: { full_name: "X", phone: "11", email: "" } }, { id: "2", owner_user_id: "bia", status: "pending", due_at: h(-72), title: "futuro" }, { id: "3", owner_user_id: "ana", status: "pending", due_at: h(30), title: "da Ana" }, { id: "4", owner_user_id: "bia", status: "done", due_at: h(30), title: "feito" }],
+      nexuspro_telephony_call_sessions: [{ id: "p", assigned_user_id: "bia", direction: "inbound", status: "missed", remote_party: "11999990001", started_at: h(5) }, { id: "q", assigned_user_id: "bia", direction: "inbound", status: "missed", remote_party: "11999990002", started_at: h(5) }, { id: "r", status: "completed", remote_party: "+5511999990002", started_at: h(1) }],
+      pdv_orders: [{ id: 9, seller_id: "bia", status: "sent", created_at: h(100), total_value: 50, customer_name: "Y" }, { id: 8, seller_id: "ana", status: "sent", created_at: h(100), total_value: 50 }] });
+    const wrap = (db: any) => { const sb = bank(db), from = sb.from; sb.from = (t: string) => { const q = from(t); q.lt = (k: string, v: string) => { const all: any[] = []; q.then((r: any) => all.push(...r.data)); const keep = all.filter((r) => r[k] && r[k] < v); const c: any = { gte: () => c, order: () => c, limit: () => c, then: (ok: any) => Promise.resolve({ data: keep, error: null }).then(ok) }; return c; }; const neq = q.neq; q.neq = (k: string, v: any) => (t.startsWith("nexus") ? { order: () => ({ limit: async () => ({ data: (db[t] as any[]).filter((r) => r[k] !== v), error: null }) }) } : neq(k, v)); q.update = (v: any) => { done.push(v); return q; }; return q; }; return sb; };
+    const on = { bia: { from: d, to: d, cover: "ana" } }, [c] = await coverDay(wrap(base(on)), "ana", now.getTime());
+    expect([c.name, c.tasks.map((t) => t.id), c.calls.map((x) => x.phone), c.quotes.map((x) => x.id)]).toEqual(["BIA", ["1"], ["11999990001"], ["9"]]);
+    expect(await coverDay(wrap(base({})), "ana", now.getTime())).toEqual([]); expect(await coverDay(wrap(base(on)), "outro", now.getTime())).toEqual([]);
+    expect(await coverDone(wrap(base(on)), "ana", "1", now.getTime())).toBe(true); expect(await coverDone(wrap(base(on)), "ana", "3", now.getTime())).toBe(false); expect(await coverDone(wrap(base({})), "ana", "1", now.getTime())).toBe(false);
   });
 });

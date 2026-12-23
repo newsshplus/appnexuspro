@@ -67,7 +67,7 @@ export default function RecoveryLeads({ leads, register, showSeller, sellers = [
           <div className="flex shrink-0 flex-wrap gap-2">
             {l.email && <Button size="sm" className="h-8 gap-1 text-xs" disabled={busy} onClick={() => open(l)}><Mail className="h-3.5 w-3.5" /> E-mail</Button>}
             {l.phone && <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" disabled={busy} onClick={async () => { if (await save(l, "ligacao", "Ligação registrada.")) navigate(`/vendas?tab=chamadas&ligar=${encodeURIComponent(l.phone)}`); }}><Phone className="h-3.5 w-3.5" /> Ligar</Button>}
-            <CustomerNote person={l} disabled={busy} onSaved={async (date) => { if (date) await register(l, "agendado", undefined, date); }} />
+            {!l.cover && <CustomerNote person={l} disabled={busy} onSaved={async (date) => { if (date) await register(l, "agendado", undefined, date); }} />}
             <select aria-label={`Não vai comprar: motivo de ${l.name || "cliente"}`} className="h-8 w-[9.25rem] rounded-md border bg-background px-2 text-xs" disabled={busy} value="" onChange={(e) => { const r = e.target.value as Reason; if (r) void save(l, "sem_interesse", `Registrado. Volta para a lista em ${REASONS[r][1]} dias, se ainda fizer sentido.`, r); }}>
               <option value="">Não vai comprar…</option>
               {(Object.keys(REASONS) as Reason[]).map((r) => <option key={r} value={r}>{REASONS[r][0]}</option>)}
